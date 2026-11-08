@@ -5,6 +5,7 @@ import { QUANTIZE_GRIDS, quantizeIndex } from "../../lib/io";
 import { formatCombo } from "../../shortcuts";
 import { useStudio } from "../../store";
 import { Icon } from "../../components/Icon";
+import { toast } from "../../overlays/toasts";
 
 const st = useStudio.getState;
 const settings = (patch: Partial<RecordSettings>) => void st().ioCall(() => api.io.settings(patch));
@@ -44,6 +45,44 @@ export function RecordButton() {
       onClick={() => void st().toggleRecord()}
     >
       <Icon name="record" size={12} />
+    </button>
+  );
+}
+
+/** What the capture button says: how many notes wait, or why there is nothing. */
+export function captureTitle(notes: number, recording: boolean, keys: string): string {
+  if (recording) return "Capture MIDI: not while recording";
+  if (notes === 0) return "Capture MIDI: play something first (notes played while not recording are kept)";
+  return `Capture MIDI: turn the last phrase you played (${notes} note${notes === 1 ? "" : "s"}) into a clip (${keys})`;
+}
+
+/** Lands the last phrase played while not recording as a clip. */
+export async function captureMidi() {
+  try {
+    const r = await api.io.capture();
+    st().setIo(r.status);
+    toast(`Captured ${r.notes} note${r.notes === 1 ? "" : "s"}`);
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), "error");
+  }
+}
+
+/** The capture button, with the number of notes waiting; shown only with live input. */
+export function CaptureButton() {
+  const available = useStudio((s) => s.ioAvailable === true);
+  const notes = useStudio((s) => s.io?.capture_notes ?? 0);
+  const recording = useStudio((s) => (s.io?.state ?? "idle") !== "idle");
+  if (!available) return null;
+  return (
+    <button
+      className={`tp-btn tp-small${notes > 0 && !recording ? " on" : ""}`}
+      title={captureTitle(notes, recording, formatCombo("Shift+Alt+R"))}
+      aria-label="Capture MIDI"
+      data-testid="capture-midi"
+      disabled={notes === 0 || recording}
+      onClick={() => void captureMidi()}
+    >
+      CAP{notes > 0 ? ` ${notes}` : ""}
     </button>
   );
 }
@@ -106,6 +145,14 @@ export function RecordOptions() {
         onClick={() => settings({ punch: punch ? null : loop })}
       >
         PUNCH
+      </button>
+      <button
+        className={`tp-btn tp-small${s.loop_merge ? " on" : ""}`}
+        title={s.loop_merge ? "Cycle merge: MIDI loop passes add up into one (click to keep each pass as a take)" : "Cycle merge off: each MIDI loop pass is a take (click to add the passes up into one)"}
+        aria-pressed={!!s.loop_merge}
+        onClick={() => settings({ loop_merge: !s.loop_merge })}
+      >
+        MERGE
       </button>
     </>
   );

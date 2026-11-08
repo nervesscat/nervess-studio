@@ -2,7 +2,7 @@
 
 # `open_plugin_editor`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Plugins · `crates/studio-mcp/src/tools/plugins.rs`
 
 Open a hosted plugin device's own editor window on the user's screen (to show them a sound, or let them tweak it). Knobs they turn there come back as parameter edits. An open editor stays as it is.
 

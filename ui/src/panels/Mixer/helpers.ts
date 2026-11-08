@@ -193,6 +193,25 @@ export function insertDropCommands(project: Project, device: Id, track: Id | nul
   return out;
 }
 
+/** A track's share of the audio deadline from the latest meter frame; 0 when stale or absent. */
+export function dspShare(frame: MeterFrame | null, at: number, now: number, track: Id): number {
+  if (!frame?.dsp || now - at > STALE_MS) return 0;
+  const v = frame.dsp[String(track)];
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0;
+}
+
+/** "12%", "<1%", or "" (nothing to show). */
+export function dspText(share: number): string {
+  if (!(share > 0)) return "";
+  if (share < 0.01) return "<1%";
+  return `${Math.min(999, Math.round(share * 100))}%`;
+}
+
+/** How much of the deadline: "low" under 10%, "mid" under 25%, "high" above. */
+export function dspBand(share: number): "low" | "mid" | "high" {
+  return share < 0.1 ? "low" : share < 0.25 ? "mid" : "high";
+}
+
 /**
  * The strip's monitor switch: hidden unless the track is an armed audio track and the studio
  * has live input; disabled without an audio input; else on or off as the studio monitors.

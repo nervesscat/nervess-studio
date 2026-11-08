@@ -7,9 +7,15 @@
 //! and message is listed in `PROTOCOL.md` next to this crate.
 
 pub mod autosave;
+pub mod cli;
 pub mod config;
+pub mod console_events;
+pub mod datalock;
+pub mod info;
 pub mod io;
+pub mod logging;
 pub mod plugins;
+pub mod reconnect;
 pub mod routes;
 pub mod security;
 pub mod state;
@@ -19,6 +25,8 @@ pub mod transport;
 
 #[cfg(test)]
 mod controllers_tests;
+#[cfg(test)]
+mod history_tests;
 #[cfg(test)]
 mod io_tests;
 #[cfg(test)]
@@ -60,6 +68,12 @@ pub struct Options {
     pub allowed_origins: Vec<String>,
     /// The largest request body accepted, in MB (`--max-body-mb`).
     pub max_body_mb: u64,
+    /// The server log's level (`--log-level`): error, warn, info, debug or trace.
+    pub log_level: String,
+    /// Where the rotating log files go (`--log-dir`); `None` is `logs` in the data dir.
+    pub log_dir: Option<PathBuf>,
+    /// The config file [`Options::load`] read, when there was one.
+    pub config_file: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -85,6 +99,9 @@ impl Default for Options {
                 .filter(|t| !t.is_empty()),
             allowed_origins: Vec::new(),
             max_body_mb: 64,
+            log_level: "info".into(),
+            log_dir: None,
+            config_file: None,
         }
     }
 }
@@ -105,14 +122,34 @@ impl Options {
                     .filter(|v| !v.is_empty())
                     .map(PathBuf::from)
             });
-        let cfg = match &named {
-            Some(p) => config::Config::load(p, true)?,
-            None => config::Config::load(&config::default_config_path(), false)?,
+        let file = named.clone().unwrap_or_else(config::default_config_path);
+        let cfg = config::Config::load(&file, named.is_some())?;
+        let mut o = Self {
+            config_file: file.exists().then_some(file),
+            ..Self::default()
         };
-        let mut o = Self::default();
         o.apply_config(&cfg);
-        o.apply_args(args);
+        if let Some(f) = &cfg.auth_token_file {
+            o.auth_token = Some(security::read_token_file(f)?);
+        }
+        let bad = o.apply_args(args);
+        if !bad.is_empty() {
+            anyhow::bail!("{} (see --help)", bad.join("; "));
+        }
+        if !logging::valid_level(&o.log_level) {
+            anyhow::bail!(
+                "log.level {:?} is not error, warn, info, debug or trace",
+                o.log_level
+            );
+        }
         Ok(o)
+    }
+
+    /// Where the rotating log files go: `log_dir`, else `logs` in the data dir.
+    pub fn log_dir(&self) -> PathBuf {
+        self.log_dir
+            .clone()
+            .unwrap_or_else(|| logging::default_dir(&self.data))
     }
 
     /// Takes every key the config file sets.
@@ -151,96 +188,132 @@ impl Options {
         if let Some(mb) = c.max_body_mb {
             self.max_body_mb = mb;
         }
+        if let Some(l) = &c.log.level {
+            self.log_level = l.clone();
+        }
+        if c.log.dir.is_some() {
+            self.log_dir = c.log.dir.clone();
+        }
     }
 
     /// `--port <n>`, `--bind <ip>`, `--data <dir>`, `--project <file>`, `--ui <dir>`,
     /// `--stdio`, `--no-audio`, `--audio-device <name>`, `--buffer-size <frames>`,
     /// `--plugin-path <dir>` (repeatable), `--autosave <secs>` (0: off), `--no-autosave`,
-    /// `--token <secret>`, `--allow-origin <origin>` (repeatable), `--max-body-mb <n>`.
+    /// `--token <secret>`, `--allow-origin <origin>` (repeatable), `--max-body-mb <n>`,
+    /// `--log-level <level>`, `--log-dir <dir>`.
     /// `--config <file>` is read by [`Options::load`]; here it is skipped. No config file.
     pub fn from_args(args: impl IntoIterator<Item = String>) -> Self {
         let mut a = Self::default();
-        a.apply_args(args);
+        for problem in a.apply_args(args) {
+            eprintln!("{problem}");
+        }
         a
     }
 
-    fn apply_args(&mut self, args: impl IntoIterator<Item = String>) {
+    /// Applies the flags; returns what it could not understand (unknown flags, bad values).
+    fn apply_args(&mut self, args: impl IntoIterator<Item = String>) -> Vec<String> {
         let a = self;
-        let mut it = args.into_iter();
+        let mut bad = Vec::new();
+        let mut it = args.into_iter().peekable();
         while let Some(arg) = it.next() {
+            // A flag's value; a missing one is a problem.
+            let mut value = |bad: &mut Vec<String>| {
+                let v = it.next();
+                if v.is_none() {
+                    bad.push(format!("{arg} needs a value"));
+                }
+                v
+            };
+            fn parsed<T: std::str::FromStr>(
+                flag: &str,
+                v: Option<String>,
+                bad: &mut Vec<String>,
+            ) -> Option<T> {
+                let v = v?;
+                let p = v.parse().ok();
+                if p.is_none() {
+                    bad.push(format!("{flag}: {v:?} is not a valid value"));
+                }
+                p
+            }
             match arg.as_str() {
-                "--port" => a.port = it.next().and_then(|v| v.parse().ok()).unwrap_or(a.port),
+                "--port" => {
+                    if let Some(p) = parsed(&arg, value(&mut bad), &mut bad) {
+                        a.port = p;
+                    }
+                }
                 "--data" => {
-                    if let Some(d) = it.next() {
+                    if let Some(d) = value(&mut bad) {
                         a.data = d.into();
                     }
                 }
-                "--project" => a.project = it.next().map(PathBuf::from),
-                "--ui" => a.ui = it.next().map(PathBuf::from),
+                "--project" => a.project = value(&mut bad).map(PathBuf::from),
+                "--ui" => a.ui = value(&mut bad).map(PathBuf::from),
                 "--stdio" => a.stdio = true,
                 "--no-audio" => a.audio = transport::AudioMode::Silent,
-                "--bind" => a.bind = it.next().and_then(|v| v.parse().ok()).unwrap_or(a.bind),
-                "--audio-device" => a.audio_device = it.next(),
-                "--buffer-size" => {
-                    a.buffer_size = it.next().and_then(|v| v.parse().ok()).filter(|&n| n > 0)
+                "--bind" => {
+                    if let Some(b) = parsed(&arg, value(&mut bad), &mut bad) {
+                        a.bind = b;
+                    }
                 }
-                "--plugin-path" => a.plugin_paths.extend(it.next().map(PathBuf::from)),
+                "--audio-device" => a.audio_device = value(&mut bad),
+                "--buffer-size" => match parsed::<u32>(&arg, value(&mut bad), &mut bad) {
+                    Some(0) => bad.push("--buffer-size must be at least 1".into()),
+                    Some(n) => a.buffer_size = Some(n),
+                    None => {}
+                },
+                "--plugin-path" => a.plugin_paths.extend(value(&mut bad).map(PathBuf::from)),
                 "--autosave" => {
-                    a.autosave_secs = it
-                        .next()
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or(a.autosave_secs)
+                    if let Some(s) = parsed(&arg, value(&mut bad), &mut bad) {
+                        a.autosave_secs = s;
+                    }
                 }
                 "--no-autosave" => a.autosave_secs = 0,
-                "--token" => a.auth_token = it.next().filter(|t| !t.is_empty()),
-                "--allow-origin" => a.allowed_origins.extend(it.next()),
+                "--log-level" => {
+                    if let Some(l) = value(&mut bad) {
+                        if logging::valid_level(&l) {
+                            a.log_level = l;
+                        } else {
+                            bad.push(format!(
+                                "--log-level: {l:?} is not error, warn, info, debug or trace"
+                            ));
+                        }
+                    }
+                }
+                "--log-dir" => a.log_dir = value(&mut bad).map(PathBuf::from),
+                "--token" => a.auth_token = value(&mut bad).filter(|t| !t.is_empty()),
+                "--token-file" => {
+                    if let Some(f) = value(&mut bad) {
+                        match security::read_token_file(std::path::Path::new(&f)) {
+                            Ok(t) => a.auth_token = Some(t),
+                            Err(e) => bad.push(e.to_string()),
+                        }
+                    }
+                }
+                "--allow-origin" => a.allowed_origins.extend(value(&mut bad)),
                 "--max-body-mb" => {
-                    a.max_body_mb = it
-                        .next()
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or(a.max_body_mb)
+                    if let Some(mb) = parsed(&arg, value(&mut bad), &mut bad) {
+                        a.max_body_mb = mb;
+                    }
                 }
                 "--config" => {
-                    it.next();
+                    value(&mut bad);
                 }
-                _ => eprintln!("unknown argument {arg}"),
+                // Read by the binary before the options.
+                "--print-config" => {}
+                // A project file on its own (file managers, `nervess-studio song.nervess`).
+                p if !p.starts_with('-') && a.project.is_none() => {
+                    a.project = Some(PathBuf::from(p))
+                }
+                _ => bad.push(format!("unknown argument {arg}")),
             }
         }
+        bad
     }
 }
 
-/// `nervess-studio --help`.
-pub const USAGE: &str = "\
-nervess-studio: the studio (engine, HTTP API, UI and MCP server) on http://127.0.0.1:<port>
-
-Usage: nervess-studio [options]
-
-Options:
-  --port <n>        port on 127.0.0.1 (default 7340; 0 picks a free one)
-  --data <dir>      action log, autosaves, projects and samples (default: the platform's
-                    data dir, e.g. ~/.local/share/nervess-studio)
-  --project <file>  open this .nervess project
-  --ui <dir>        the built UI to serve (default: NERVESS_UI_DIR, ./ui/dist, else the UI
-                    built into the binary, if any)
-  --stdio           MCP on stdin/stdout for an agent, no HTTP
-  --no-audio        play on a silent clock (also NERVESS_STUDIO_NO_AUDIO=1)
-  -h, --help        this help
-  -V, --version     the version
-
-Agents: MCP over HTTP at http://127.0.0.1:<port>/mcp, or run with --stdio.
-";
-
-/// A port that is taken gets an error that says what to do about it.
-fn bind_error(port: u16, e: std::io::Error) -> anyhow::Error {
-    if e.kind() == std::io::ErrorKind::AddrInUse {
-        anyhow::anyhow!(
-            "port {port} on 127.0.0.1 is in use (is another nervess studio running?): \
-             pick another with --port <n>, or --port 0 for any free port"
-        )
-    } else {
-        anyhow::anyhow!("cannot listen on 127.0.0.1:{port}: {e}")
-    }
-}
+/// `nervess-studio --help`: every option.
+pub const USAGE: &str = cli::HELP;
 
 /// Where the action log, autosaves, samples and bounces live: `%APPDATA%\nervess-studio` on
 /// Windows, `~/Library/Application Support/nervess-studio` on macOS, else
@@ -276,7 +349,7 @@ pub fn open_studio(opts: &Options) -> anyhow::Result<Studio> {
         let name = project.name.clone();
         studio.load(project, Some(path.clone()), &Actor::human(), Source::Api);
         if let Err(e) = studio_files::project::add_recent(&opts.data, path, &name) {
-            eprintln!("recent projects: {e}");
+            tracing::warn!("recent projects: {e}");
         }
     }
     let detail = json!({
@@ -292,8 +365,33 @@ pub fn open_studio(opts: &Options) -> anyhow::Result<Studio> {
 
 /// MCP over stdin/stdout until stdin closes.
 pub async fn run_stdio(opts: &Options) -> anyhow::Result<()> {
-    stdio::run(open_studio(opts)?).await
+    run_stdio_until(opts, std::future::pending()).await
 }
+
+/// MCP over stdin/stdout until stdin closes or `shutdown` resolves; then autosaves unsaved
+/// changes and logs `session_end`, like the HTTP server.
+pub async fn run_stdio_until(
+    opts: &Options,
+    shutdown: impl std::future::Future<Output = ()>,
+) -> anyhow::Result<()> {
+    let _lock = datalock::DataLock::acquire(&opts.data, "MCP over stdio")?;
+    stdio::run_until(open_studio(opts)?, shutdown).await
+}
+
+/// A listen failure that says what to do: a taken port is usually another studio.
+fn bind_error(addr: SocketAddr, e: std::io::Error) -> anyhow::Error {
+    if e.kind() == std::io::ErrorKind::AddrInUse {
+        anyhow::anyhow!(
+            "{addr} is in use (is another nervess studio running?): pick another port with \
+             --port <n>, or --port 0 for any free one"
+        )
+    } else {
+        anyhow::anyhow!("cannot listen on {addr}: {e}")
+    }
+}
+
+/// How long [`Running::shutdown`] waits for requests in flight before closing connections.
+pub const DRAIN: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// A running studio server.
 pub struct Running {
@@ -304,6 +402,8 @@ pub struct Running {
     task: JoinHandle<std::io::Result<()>>,
     /// The transport ticker and the autosave loop, stopped with the server.
     background: Vec<JoinHandle<()>>,
+    /// This studio's hold on its data dir, let go after the last autosave.
+    _lock: datalock::DataLock,
 }
 
 impl Running {
@@ -311,18 +411,34 @@ impl Running {
         format!("http://{}", self.addr)
     }
 
-    /// Stops serving, autosaves unsaved changes and logs `session_end`.
+    /// Stops cleanly: autosaves unsaved changes first (so nothing is lost whatever the open
+    /// connections do), tells every socket `{type:"shutdown"}` and closes it, lets requests in
+    /// flight finish for up to [`DRAIN`], stops the transport and autosave loops, autosaves
+    /// what changed meanwhile and logs `session_end`.
     pub async fn shutdown(self) -> anyhow::Result<()> {
+        tracing::info!("shutting down");
+        routes::files::autosave_if_dirty(&mut self.state.studio.lock().unwrap());
+        let _ = self.state.live.send(routes::ws::SHUTDOWN_MSG.into());
         let _ = self.stop.send(());
-        let served = self.task.await;
+        let mut task = self.task;
+        let served = match tokio::time::timeout(DRAIN, &mut task).await {
+            Ok(served) => served,
+            Err(_) => {
+                tracing::warn!("connections still open after {DRAIN:?}; closing them");
+                task.abort();
+                Ok(Ok(()))
+            }
+        };
         for t in &self.background {
             t.abort();
         }
+        self.state.audio.lock().unwrap().stop();
         let mut s = self.state.studio.lock().unwrap();
         routes::files::autosave_if_dirty(&mut s);
         s.session
             .note_event(&Actor::human(), Source::Api, "session_end", json!({}));
         studio_files::recovery::end_session(&s.data_dir);
+        tracing::info!("stopped");
         served??;
         Ok(())
     }
@@ -334,9 +450,16 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     // The port first: a studio that cannot serve should not log a session or open the device.
     let listener = tokio::net::TcpListener::bind(SocketAddr::new(opts.bind, opts.port))
         .await
-        .map_err(|e| bind_error(opts.port, e))?;
+        .map_err(|e| bind_error(SocketAddr::new(opts.bind, opts.port), e))?;
+    config::set_active_file(
+        opts.config_file
+            .clone()
+            .unwrap_or_else(config::default_config_path),
+    );
     studio_host::scan::set_extra_paths(opts.plugin_paths.clone());
     transport::set_output(opts.audio_device.clone(), opts.buffer_size);
+    let lock =
+        datalock::DataLock::acquire(&opts.data, &format!("on http://{}", listener.local_addr()?))?;
     let studio = open_studio(opts)?;
     autosave::begin_session(&opts.data);
     studio_files::recovery::set_default_settings(
@@ -356,13 +479,17 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     let state = AppState::new(studio, audio, ui_dir.clone());
     let addr = listener.local_addr()?;
     plugins::spawn(&state);
+    routes::browser::start(&state);
     let mut background = vec![tokio::spawn(transport::run(state.clone()))];
     if opts.autosave_secs > 0 {
         background.push(tokio::spawn(autosave::run(state.clone())));
     }
     background.push(tokio::spawn(io::run(state.clone())));
+    let app = routes::app(state.clone())
+        .merge(info::router(info::ServerInfo::new(opts, addr)))
+        .layer(axum::middleware::from_fn(logging::log_requests));
     let app = security::layer(
-        routes::app(state.clone()),
+        app,
         security::Policy {
             token: opts.auth_token.clone(),
             allowed_origins: opts.allowed_origins.clone(),
@@ -372,13 +499,16 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     );
     let (stop, stopped) = oneshot::channel::<()>();
     let task = tokio::spawn(async move {
-        axum::serve(listener, app)
-            .with_graceful_shutdown(async {
-                let _ = stopped.await;
-            })
-            .await
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(async {
+            let _ = stopped.await;
+        })
+        .await
     });
-    eprintln!(
+    tracing::info!(
         "nervess-studio on http://{addr} (MCP at /mcp, data in {}, audio {}, UI {})",
         opts.data.display(),
         output.as_deref().unwrap_or("silent"),
@@ -389,7 +519,7 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
         },
     );
     if opts.auth_token.is_some() {
-        eprintln!(
+        tracing::info!(
             "auth token required: open http://{addr}/?token=<token> once in a browser, \
              MCP clients send Authorization: Bearer <token>"
         );
@@ -400,6 +530,7 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
         stop,
         task,
         background,
+        _lock: lock,
     })
 }
 
@@ -408,14 +539,14 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
 /// for) as soon as it serves: the desktop shell points its window there.
 ///
 /// The binary is `run(&opts, |_| {}, shutdown_signal())`; with `opts.stdio` it serves MCP on
-/// stdin/stdout instead, until stdin closes.
+/// stdin/stdout instead, until stdin closes or `shutdown` resolves.
 pub async fn run(
     opts: &Options,
     on_ready: impl FnOnce(SocketAddr),
     shutdown: impl std::future::Future<Output = ()>,
 ) -> anyhow::Result<()> {
     if opts.stdio {
-        return run_stdio(opts).await;
+        return run_stdio_until(opts, shutdown).await;
     }
     let running = start(opts).await?;
     on_ready(running.addr);
@@ -423,7 +554,8 @@ pub async fn run(
     running.shutdown().await
 }
 
-/// Ctrl-C, or SIGTERM on Unix.
+/// Ctrl-C, or SIGTERM on Unix; on Windows also Ctrl-Break, closing the console, logoff and
+/// shutdown ([`console_events`]).
 pub async fn shutdown_signal() {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
@@ -438,7 +570,7 @@ pub async fn shutdown_signal() {
         }
     };
     #[cfg(not(unix))]
-    let term = std::future::pending::<()>();
+    let term = console_events::ended();
     tokio::select! {
         _ = ctrl_c => {}
         _ = term => {}
@@ -554,6 +686,7 @@ mod lib_tests {
         ];
         let o = Options::load(args.map(String::from)).unwrap();
         assert_eq!(o.port, 9100, "the flag wins");
+        assert_eq!(o.config_file.as_ref(), Some(&file));
         assert_eq!(
             o.data,
             PathBuf::from("/srv/studio"),
@@ -673,5 +806,26 @@ mod lib_tests {
             .unwrap();
         assert_eq!(mcp.status(), 401);
         running.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_second_studio_on_the_same_data_dir_is_refused() {
+        let data = std::env::temp_dir().join(format!("studio-twice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let opts = Options {
+            port: 0,
+            data: data.clone(),
+            audio: transport::AudioMode::Silent,
+            ..Default::default()
+        };
+        let first = start(&opts).await.unwrap();
+        let e = start(&opts).await.err().expect("refused").to_string();
+        assert!(e.contains("another nervess studio"), "{e}");
+        assert!(
+            e.contains(&first.addr.to_string()),
+            "names the one in the way: {e}"
+        );
+        first.shutdown().await.unwrap();
+        start(&opts).await.unwrap().shutdown().await.unwrap();
     }
 }

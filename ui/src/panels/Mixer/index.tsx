@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { Command, Id, Project } from "../../api/types";
-import { Toggle, useShared } from "../../components";
+import type { Command, Id, PanLaw, Project } from "../../api/types";
+import { Select, Toggle, useShared } from "../../components";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { useStudio } from "../../store";
 import {
@@ -8,27 +8,33 @@ import {
   clearCommands,
   type ClickMode,
   dropIndex,
-  isAudible,
   loadNarrow,
   muteCommands,
   outputCommand,
   outputOf,
   outputTargets,
   saveNarrow,
-  soloCommands,
   splitReturns,
   unityCommand,
   volumeNudgeCommand,
 } from "./helpers";
 import { MasterSection } from "./MasterSection";
+import { addVcaCommand, clearSoloCommands, isHeard, linkedMuteCommands, linkedSoloCommands, linkedVolumeCommands, PAN_LAWS } from "./console";
+import { loadMeterMode, METER_MODES, saveMeterMode, type MeterMode } from "./meterModes";
+import { Scenes } from "./Scenes";
 import { Strip } from "./Strip";
+import { VcaStrip } from "./VcaStrip";
 import "./mixer.css";
 import { Connecting } from "../../components/EmptyState";
 
-/** Space the strip uses above and below the fader (colour, name, inserts, pan, buttons, peak, the
- * output selector, the gaps between them, its padding and the fader cap that overhangs the
- * track). Measured; when it is wrong the strips no longer fit the panel and it scrolls. */
-const STRIP_CHROME = 246;
+/** Space the strip uses above and below the fader (colour, name, inserts, pan, strip stages, buttons, peak, the
+ * output selector, the gaps between them, its padding and the fader cap that overhangs the track). Measured; when it is
+ * wrong the strips no longer fit the panel and it scrolls. */
+/** The console row (trim, polarity, width, link, VCA) with its gap. */
+const CONSOLE_ROW = 40;
+/** The output selector under the fader, with its gap. */
+const OUTPUT_ROW = 20;
+const STRIP_CHROME = 252 + CONSOLE_ROW + OUTPUT_ROW;
 /** The sends box, when there are returns to send to. */
 const SENDS_H = 66;
 
@@ -60,6 +66,11 @@ export function Mixer() {
     setNarrowState(on);
     saveNarrow(on);
   };
+  const [meterMode, setMeterModeState] = useState<MeterMode>(loadMeterMode);
+  const setMeterMode = (m: MeterMode) => {
+    setMeterModeState(m);
+    saveMeterMode(m);
+  };
   const [peakReset, setPeakReset] = useState(0);
   const split = splitReturns(project?.tracks ?? []);
   const returnList = useShared(split.returns.map((r) => ({ id: r.id, name: r.name })));
@@ -68,7 +79,7 @@ export function Mixer() {
   const anySolo = !!project?.tracks.some((t) => t.solo);
 
   const solo = (p: Project, track: Id, mode: ClickMode) => {
-    const cmds = soloCommands(p, track, mode);
+    const cmds = linkedSoloCommands(p, track, mode);
     void run(...cmds);
     // Soloing a track on is listening to it: a taste signal.
     if (cmds.some((c) => c.track === track && c.solo === true)) note("solo_listen", { track });
@@ -135,7 +146,39 @@ export function Mixer() {
         <button className="mx-head-btn" title="Add a return bus: an effect chain other tracks send to" onClick={() => addTrack("return")}>
           + Return
         </button>
+        <button
+          className="mx-head-btn"
+          title="Add a VCA fader (with the selected track on it)"
+          onClick={() => project && void run(addVcaCommand(selectedTrack !== null && project.tracks.some((t) => t.id === selectedTrack && t.kind !== "return") ? [selectedTrack] : []))}
+        >
+          + VCA
+        </button>
         <span className="mx-fill" />
+        <button
+          className={`mx-head-btn mx-solo-clear${anySolo ? " is-lit" : ""}`}
+          disabled={!anySolo}
+          title="Clear every solo (solo-safe tracks stay safe)"
+          onClick={() => project && void run(...clearSoloCommands(project))}
+        >
+          Solo clear
+        </button>
+        {project && <Scenes project={project} />}
+        {project && (
+          <Select<PanLaw>
+            value={project.pan_law ?? "compensated"}
+            options={PAN_LAWS}
+            title="Pan law: how every pan knob shares a channel between left and right"
+            label="Pan law"
+            onChange={(law) => void run({ type: "set_pan_law", law })}
+          />
+        )}
+        <Select
+          value={meterMode}
+          options={METER_MODES}
+          onChange={setMeterMode}
+          label="Meter mode"
+          title={`Meters: ${METER_MODES.find((m) => m.value === meterMode)?.title ?? ""} (remembered)`}
+        />
         <Toggle on={narrow} onChange={setNarrow} label="Narrow" wide title="Narrow strips (remembered)" />
         <button className="mx-head-btn" title="Reset every peak readout" onClick={() => setPeakReset((n) => n + 1)}>
           Reset peaks
@@ -165,7 +208,11 @@ export function Mixer() {
                   returns={t.kind === "return" ? undefined : returnList}
                   firstReturn={t.kind === "return" && i === split.tracks.length}
                   alignSends={returnList.length > 0}
-                  silent={!isAudible(t, anySolo)}
+                  silent={!isHeard(t, anySolo)}
+                  model={{ track: t, project }}
+                  soloSafe={!!t.solo_safe}
+                  onSoloSafe={(safe) => void run({ type: "set_track_solo_safe", track: t.id, safe })}
+                  onVolume={(db) => void run(...linkedVolumeCommands(project, t.id, db))}
                   selected={selectedTrack === t.id}
                   narrow={narrow}
                   faderHeight={faderHeight}
@@ -178,7 +225,8 @@ export function Mixer() {
                     const cmd = outputCommand(project.tracks, t.id, group);
                     if (cmd) void run(cmd);
                   }}
-                  onMute={(mode) => void run(...muteCommands(project, t.id, mode))}
+                  meterMode={meterMode}
+                  onMute={(mode) => void run(...linkedMuteCommands(project, t.id, mode))}
                   onSolo={(mode) => solo(project, t.id, mode)}
                   onDropStrip={(dragged, after) => {
                     const index = dropIndex(
@@ -191,10 +239,14 @@ export function Mixer() {
                   }}
                 />
               ))}
+              {(project.vcas ?? []).map((v, i) => (
+                <VcaStrip key={v.id} vca={v} project={project} faderHeight={faderHeight} first={i === 0} />
+              ))}
             </div>
             <MasterSection />
             <Strip
               track={null}
+              alignConsole
               alignSends={returnList.length > 0}
               name="Master"
               color="var(--accent)"
@@ -203,6 +255,7 @@ export function Mixer() {
               narrow={false}
               faderHeight={faderHeight}
               peakReset={peakReset}
+              meterMode={meterMode}
             />
           </>
         )}

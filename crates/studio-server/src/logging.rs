@@ -119,6 +119,7 @@ pub fn init(level: &str, dir: Option<&Path>) -> LogGuard {
                 tracing::warn!("error log in {}: {e}", dir.display());
             }
             studio_errors::install_panic_hook();
+            studio_errors::spawn_drainer();
         }
     }
     if let (true, Some(e), Some(dir)) = (installed, error, dir) {

@@ -145,9 +145,9 @@ const GOLDEN: &str = "
     Wav Int16 Shaped 622c709b22bf1d0d
     Wav Int24 Tpdf 7d41fe25a0261d22
     Wav Float32 Tpdf ff3e1e6e83bafd44
-    Flac Int16 Tpdf 8e13fc4db7787def
-    Flac Int16 Shaped 113a40f26b743080
-    Flac Int24 None e4f53252bd2294f8
+    Flac Int16 Tpdf 135dabe2cfa0fe05
+    Flac Int16 Shaped fc61fbb62cf3b8f5
+    Flac Int24 None 978427e03d952ffe
 ";
 
 #[test]

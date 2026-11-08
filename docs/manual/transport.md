@@ -11,14 +11,14 @@ The bar across the top, left to right.
 | ⏮ | Go to start (Home). End jumps to the song end: the end of the last clip, or the loop end if later. |
 | ▶ / ❚❚ | Play / stop (Space). |
 | ■ | Stop; pressed again while stopped, back to the start. |
-| ● | Record arm (Ctrl+R). Only a look for now: there is no recording engine ([Recording](recording.md)). |
+| ● | Record (Shift+R, or Ctrl+R): records the armed tracks after the count-in; press again to stop. Mode, quantise and punch sit beside it ([Recording](recording.md)). |
 | ⟲ | Loop on / off (Ctrl+L). Off removes the loop region; on restores the last one, else the first 4 bars. Hover shows the region in beats. Draw or edit the region on the [playlist ruler](playlist.md#ruler-seek-loop-region-markers). |
 | Position | `bar:beat:tick` (96 ticks per beat) over clock time `m:ss.cs`. Click to type a position (`5`, `5:3`, `5.3.48`), Enter seeks, Esc cancels. |
 | Tempo (BPM) | 20–999, 0.1 steps. Drag up/down, mouse wheel, or double-click to type (`128`, `128.5`, `128 bpm`). Ctrl+↑/↓ ±1, Ctrl+Shift+↑/↓ ±0.1. |
 | **TAP** | Tap tempo (also T, from anywhere unless the focused panel uses T). Shows the tapped tempo; it is set 0.6 s after you stop tapping (one undo step). A gap over 2 s starts a new count. |
 | Time signature | Numerator 1–32 (drag or type) / denominator 1, 2, 4, 8, 16, 32. |
 | **SNAP** | The snap grid shared by the playlist and its gestures: Auto (follows zoom), None, Bar, Beat, 1/2, 1/3, 1/4, 1/6, 1/8, 1/16 beat. Hold Alt while dragging to bypass it. |
-| ♩ | Metronome on / off (Ctrl+M). Stored as a UI setting only; nothing clicks yet. |
+| ♩ | Metronome on / off (Ctrl+M). Count-in and pre-roll bars are set in its menu. |
 | **MASTER** knob + meter | Master volume, −60 to +6 dB (double-click: 0 dB). The meter shows master level. |
 | ? | Keyboard map (F1). |
 

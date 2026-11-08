@@ -141,6 +141,35 @@ fn indexes_a_place_searches_and_follows_changes() {
         1
     );
 
+    // The user's own tags: searchable, counted, kept across rescans.
+    let tags = index
+        .set_user_tags(
+            &g.path,
+            &[" Dusty ".into(), "keeper".into(), "keeper".into()],
+        )
+        .unwrap();
+    assert_eq!(tags, ["dusty", "keeper"]);
+    assert_eq!(
+        index
+            .search(&Query {
+                tags: vec!["keeper".into()],
+                ..Default::default()
+            })
+            .total,
+        1
+    );
+    assert_eq!(
+        index
+            .search(&Query {
+                text: "keeper".into(),
+                ..Default::default()
+            })
+            .total,
+        1
+    );
+    assert!(index.tags().iter().any(|(t, n)| t == "keeper" && *n == 1));
+    assert!(index.set_user_tags(Path::new("/nope.wav"), &[]).is_err());
+
     // Favourites and recent.
     index.set_favourite(&g.path, true).unwrap();
     assert_eq!(
@@ -176,6 +205,17 @@ fn indexes_a_place_searches_and_follows_changes() {
     // The cache brings it all back on the next start, without a scan.
     let again = Index::open(&data);
     assert_eq!(again.search(&Query::default()).total, 3);
+    again.scan();
+    assert_eq!(
+        again
+            .search(&Query {
+                tags: vec!["keeper".into()],
+                ..Default::default()
+            })
+            .total,
+        1,
+        "user tags survive a rescan"
+    );
     assert_eq!(again.places().last().unwrap(), &place);
     again.remove_place("Music").unwrap();
     assert_eq!(again.search(&Query::default()).total, 0);

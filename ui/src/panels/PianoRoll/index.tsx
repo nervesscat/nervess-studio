@@ -11,6 +11,7 @@ import { currentBeat, useStudio } from "../../store";
 import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
+import { fitView } from "./fit";
 import { insertSpace, removeSpace, repeatToFill } from "./timeOps";
 import { loopSpan, toggleLoop } from "./loopRange";
 import { selectBy } from "./selectBy";
@@ -594,6 +595,11 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     transform: (t) => void runTransform(t),
   };
 
+  const zoomToFit = () => {
+    const sel = selectedNotes();
+    setView((v) => g.clampView(fitView(v, sel.length ? sel : shown, clipLength, grid || 0.25)));
+  };
+
   const zoom = (f: number) =>
     setView((v) => {
       const half = (v.width - g.KEYS_W) / 2;
@@ -641,6 +647,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       { keys: "]", label: "Select the next note", repeat: true, run: () => walk(1) },
       { keys: "[", label: "Select the previous note", repeat: true, run: () => walk(-1) },
       { keys: "Escape", label: "Deselect notes", run: () => setSelected(new Set()) },
+      { keys: "F", label: "Zoom to fit the selection (or the notes)", run: () => zoomToFit() },
       { keys: "B", label: "Draw tool", run: () => setPrefs({ tool: "draw" }) },
       { keys: "V", label: "Select tool", run: () => setPrefs({ tool: "select" }) },
     ] as Shortcut[]
@@ -964,6 +971,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         selectedCount={selected.size}
         noteCount={notes.length}
         onZoom={zoom}
+        onFit={zoomToFit}
         chord={prefs.chord}
         setChord={(chord) => setPrefs({ chord })}
         ghosts={prefs.ghosts}

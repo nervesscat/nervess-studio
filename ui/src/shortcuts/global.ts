@@ -2,6 +2,7 @@ import type { Command } from "../api/types";
 import { focusArea } from "../layout/focus";
 import { layoutPatch, type LayoutPreset } from "../layout/presets";
 import { applyWorkspace } from "../layout/workspaceController";
+import { toggleDock } from "../layout/dock";
 import { nextTheme } from "../layout/theme";
 import { beatsPerBar } from "../lib/time";
 import { newProject, openImport } from "../panels/Transport/actions";
@@ -54,8 +55,8 @@ export function globalShortcuts(): Shortcut[] {
     { keys: "Ctrl+O", label: "Open project…", group: "File", inInputs: true, run: () => st().setDialog("open") },
     { keys: "Ctrl+S", label: "Save project", group: "File", inInputs: true, run: () => void st().saveProject() },
     { keys: "Ctrl+Shift+S", label: "Save as…", group: "File", inInputs: true, run: () => st().setDialog("saveAs") },
-    { keys: "Ctrl+I", label: "Import MIDI or audio…", group: "File", run: openImport },
-    { keys: "Ctrl+Shift+E", label: "Export audio (WAV)…", group: "File", run: () => st().setDialog("export") },
+    { keys: "Ctrl+I", label: "Import MIDI, audio or DAWproject…", group: "File", run: openImport },
+    { keys: "Ctrl+Shift+E", label: "Export…", group: "File", run: () => st().setDialog("export") },
 
     // View (FL's F-keys)
     { keys: "F5", label: "Focus playlist", group: "View", run: () => focusArea("playlist") },
@@ -63,6 +64,7 @@ export function globalShortcuts(): Shortcut[] {
     { keys: ["F6", "Alt+3"], label: "Device rack", group: "View", run: () => showTab("rack") },
     { keys: ["F7", "Alt+1"], label: "Piano roll", group: "View", run: () => showTab("pianoroll") },
     { keys: "Alt+4", label: "Presets", group: "View", run: () => showTab("presets") },
+    { keys: "Alt+9", label: "Taste profile", group: "View", run: () => showTab("taste") },
     { keys: ["F8", "Ctrl+B"], label: "Browser", group: "View", run: () => st().setUi({ browserOpen: !st().ui.browserOpen }) },
     { keys: ["F9", "Alt+2"], label: "Mixer", group: "View", run: () => showTab("mixer") },
     { keys: ["F10", "Ctrl+Shift+L"], label: "Action log", group: "View", run: () => st().setUi({ logOpen: !st().ui.logOpen }) },
@@ -97,6 +99,7 @@ export function globalShortcuts(): Shortcut[] {
     { keys: "Ctrl+Alt+4", label: "Layout: sound design", group: "Layout", run: () => applyWorkspace("sound") },
     { keys: "Ctrl+Shift+F", label: "Hide / show side panes", group: "Layout", run: () => applyLayout("focus") },
     { keys: "Ctrl+Alt+0", label: "Reset layout", group: "Layout", run: () => applyLayout("reset") },
+    { keys: "Ctrl+Alt+S", label: "Swap the side panes (browser ⇄ log)", group: "Layout", run: toggleDock },
   ];
 }
 

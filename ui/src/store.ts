@@ -4,9 +4,10 @@ import type { Beats, Command, DeviceInfoWithPresets, Id, IoStatus, Metronome, Pr
 import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
 import { share } from "./lib/share";
+import { wakeFrames } from "./components/ticker";
 import { isWorkspaceId, type WorkspaceId } from "./layout/workspaces";
 
-export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "input" | "controllers" | "midimon";
+export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "taste" | "input" | "controllers" | "midimon";
 
 /** Layout and editing preferences; kept in localStorage per browser. */
 export interface UiState {
@@ -30,6 +31,8 @@ export interface UiState {
   collapsedGroups: Id[];
   /** The workspace showing (layout/workspaces.ts); each keeps its own layout, per project. */
   workspace: WorkspaceId;
+  /** Tracks whose automation lanes the playlist shows. */
+  automationOpen: Id[];
 }
 
 export const DEFAULT_UI: UiState = {
@@ -46,6 +49,7 @@ export const DEFAULT_UI: UiState = {
   theme: "graphite",
   collapsedGroups: [],
   workspace: "arrange",
+  automationOpen: [],
 };
 
 const UI_KEY = "nervess.ui.v1";
@@ -141,6 +145,8 @@ export interface StudioState {
   ) => void;
   /** Sends commands to the studio as one undo step; the new project arrives over the socket. */
   run: (...commands: Command[]) => Promise<number[][]>;
+  /** Freezes (renders, then plays the render) or unfreezes a track; one undo step either way. */
+  freezeTrack: (track: Id, on: boolean) => Promise<void>;
   undo: () => Promise<void>;
   redo: () => Promise<void>;
   /** Logs a taste event (audition, solo, preset browse...). Fire and forget. */
@@ -260,6 +266,14 @@ export const useStudio = create<StudioState>((set, get) => {
       } catch (e) {
         fail(e);
         return [];
+      }
+    },
+    freezeTrack: async (track, on) => {
+      try {
+        await (on ? api.freezeTrack(track) : api.unfreezeTrack(track));
+        set({ error: null });
+      } catch (e) {
+        fail(e);
       }
     },
     undo: async () => {
@@ -396,6 +410,12 @@ export const useStudio = create<StudioState>((set, get) => {
       get().setUi({ bottomOpen: true, bottomTab: "pianoroll" });
     },
   };
+});
+
+// Playheads and the position display settle while stopped: any transport change (play, stop,
+// seek, a report) draws them again.
+useStudio.subscribe((s, prev) => {
+  if (s.transport !== prev.transport) wakeFrames();
 });
 
 /** The playhead now, extrapolated between transport reports (call it from animation frames). */

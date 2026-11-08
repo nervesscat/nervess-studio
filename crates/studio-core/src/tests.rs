@@ -2462,6 +2462,10 @@ fn old_projects_open_with_a_neutral_strip() {
         group: None,
         frozen: None,
         sends: Vec::new(),
+        solo_safe: false,
+        link: None,
+        vca: None,
+        icon: None,
     });
     let json = serde_json::to_string(&p).unwrap();
     // Defaults are left out, so a project saved before the strip had them reads the same.
@@ -2794,4 +2798,246 @@ fn relink_audio_repoints_every_clip_of_a_file_in_one_undo_step() {
         &c.content,
         ClipContent::Audio { source, .. } if source == "/old/break.wav"
     )));
+}
+
+#[test]
+fn solo_safe_and_link_groups_set_and_undo() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let before = s.project().clone();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackSoloSafe {
+            track: t,
+            safe: true,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackLink {
+            track: t,
+            link: Some(2),
+        },
+    )
+    .unwrap();
+    let tr = s.project().track(t).unwrap();
+    assert!(tr.solo_safe);
+    assert_eq!(tr.link, Some(2));
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::SetTrackLink {
+                track: t,
+                link: Some(26)
+            }
+        )
+        .is_err());
+    assert!(s.undo(&me, Source::Ui) && s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
+fn removing_a_sliver_of_time_never_moves_a_clip_before_zero() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddMidiClip {
+            track: t,
+            start: 0.0,
+            length: 4.0,
+            name: None,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::RemoveTime {
+            start: -0.0,
+            end: 1e-120,
+        },
+    )
+    .unwrap();
+    assert!(s.project().clips.iter().all(|c| c.start >= 0.0));
+}
+
+#[test]
+fn vcas_assign_level_mute_and_go_without_moving_faders() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let b = add_synth_track(&mut s);
+    let before = s.project().clone();
+    let vca = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddVca {
+                name: None,
+                tracks: vec![a, b],
+            },
+        )
+        .unwrap()
+        .created[0];
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetVcaVolume {
+            vca,
+            volume_db: -6.0,
+        },
+    )
+    .unwrap();
+    s.execute(&me, Source::Ui, Command::SetVcaMute { vca, mute: true })
+        .unwrap();
+    let p = s.project();
+    assert_eq!(p.vca(vca).unwrap().name, "VCA 1");
+    assert_eq!(p.vca_gain(p.track(a).unwrap()), (-6.0, true));
+    assert_eq!(p.track(b).unwrap().bus.volume_db, 0.0);
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackVca {
+            track: b,
+            vca: None,
+        },
+    )
+    .unwrap();
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::SetTrackVca {
+                track: b,
+                vca: Some(9999)
+            }
+        )
+        .is_err());
+    s.execute(&me, Source::Ui, Command::RemoveVca { vca })
+        .unwrap();
+    assert!(s.project().tracks.iter().all(|t| t.vca.is_none()));
+    for _ in 0..5 {
+        assert!(s.undo(&me, Source::Ui));
+    }
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
+fn a_mixer_scene_recalls_the_console_in_one_undo_step() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let ret = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddTrack {
+                name: "Verb".into(),
+                kind: TrackKind::Return,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let send = |level_db| Command::SetSend {
+        track: t,
+        target: ret,
+        level_db,
+        pre_fader: false,
+    };
+    s.execute(&me, Source::Ui, send(-10.0)).unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackVolume {
+            track: t,
+            volume_db: -3.0,
+        },
+    )
+    .unwrap();
+    let scene = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::SaveMixerScene {
+                name: None,
+                scene: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let saved = s.project().clone();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackVolume {
+            track: t,
+            volume_db: -20.0,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackMute {
+            track: t,
+            mute: true,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::RemoveSend {
+            track: t,
+            target: ret,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetMasterVolume { volume_db: -6.0 },
+    )
+    .unwrap();
+    let changed = s.project().clone();
+    s.execute(&me, Source::Ui, Command::RecallMixerScene { scene })
+        .unwrap();
+    assert_eq!(s.project().tracks, saved.tracks);
+    assert_eq!(s.project().master, saved.master);
+    assert_eq!(s.project().scenes[0].name, "Scene 1");
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &changed);
+    assert!(s
+        .execute(&me, Source::Ui, Command::RecallMixerScene { scene: 4242 })
+        .is_err());
+}
+
+#[test]
+fn track_icons_set_clear_and_stay_short() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let icon = |icon: Option<&str>| Command::SetTrackIcon {
+        track: t,
+        icon: icon.map(str::to_string),
+    };
+    s.execute(&me, Source::Ui, icon(Some(" kick "))).unwrap();
+    assert_eq!(s.project().track(t).unwrap().icon.as_deref(), Some("kick"));
+    s.execute(&me, Source::Ui, icon(Some(""))).unwrap();
+    assert_eq!(s.project().track(t).unwrap().icon, None);
+    assert!(s
+        .execute(&me, Source::Ui, icon(Some(&"x".repeat(33))))
+        .is_err());
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project().track(t).unwrap().icon.as_deref(), Some("kick"));
 }

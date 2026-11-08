@@ -6,7 +6,7 @@ import { SNAP_OPTIONS, type SnapId } from "../../lib/time";
 import { formatCombo, GLOBAL, useShortcuts } from "../../shortcuts";
 import { useStudio } from "../../store";
 import { CpuMeter } from "./Cpu";
-import { ExportDialog } from "./ExportDialog";
+import { ExportDialog } from "../Export";
 import { FileDialog } from "./FileDialog";
 import { SaveTemplateDialog } from "./SaveTemplateDialog";
 import { RecoverDialog } from "./RecoverDialog";
@@ -230,6 +230,7 @@ export function TransportBar() {
           bipolar={false}
           disabled={!project}
           title="Master volume"
+          ariaLabel="Master volume"
           onCommit={(volume_db) => run({ type: "set_master_volume", volume_db })}
         />
         <Meter getLevel={masterLevel} height={34} width={16} title="Master level" />

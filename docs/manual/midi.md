@@ -69,8 +69,16 @@ Choose the clock in *MIDI sync*:
   The panel shows the master's tempo as heard. A slow average evens out an interface's timing
   jitter, and a real tempo change is followed within a beat or two.
 
-The timecode side (MTC at 24, 25, 29.97 drop-frame and 30 fps) is built into the sync engine.
-Following and sending MTC are not yet in the panel.
+MIDI Time Code (24, 25, 29.97 drop-frame and 30 fps) can go out with the clock: from an agent,
+`set_midi_clock_out` takes an `mtc` rate, and the MIDI sync panel has a *MIDI Time Code* menu
+(24, 25, 29.97 drop-frame or 30 fps; it is enabled once a clock output is chosen). It is sent
+while the transport plays, from a full frame where playback starts or jumps.
+
+The clock source can follow the master's MIDI Time Code instead of its clock: choose
+*MIDI Time Code* in the menu beside the source. The transport then plays from where the
+timecode starts, locates when a full frame arrives, seeks back if it drifts more than 100 ms
+from the timecode, and stops when the quarter frames stop. Agents set it with
+`set_midi_clock_in` and `timecode: true`.
 
 ## MIDI files
 
@@ -94,8 +102,8 @@ imported again comes back the same.
 | `list_inputs` | The human's MIDI and audio inputs, what is connected, and the armed tracks. |
 | `list_midi_outputs` | The output ports and the ones in use. |
 | `set_external_instrument` | Makes a track play a hardware synth (port, channel, program, bank, delay). |
-| `set_midi_clock_out` | Sends clock to a port, or stops. |
-| `set_midi_clock_in` | Follows an input's clock master, or goes back to the studio's own clock. |
+| `set_midi_clock_out` | Sends clock to a port, or stops; `mtc` adds MIDI Time Code at a frame rate on the same port. |
+| `set_midi_clock_in` | Follows an input's clock master (its clock, or its MIDI Time Code with `timecode: true`), or goes back to the studio's own clock. |
 | `set_input_route` | An input's channels, kinds, remap, transpose and thru. |
 | `midi_monitor` | What the controllers sent lately. |
 | `get_meter_map` / `set_meter_map` | Time signature changes, by bar or beat. |

@@ -4,10 +4,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Clip, Id, Note, NoteSpec } from "../../api/types";
 import { onFrame } from "../../components";
 import { ghostSources, ghostsFrom, parseGhostSource } from "./ghosts";
-import { applyFunction, chordPitches, invertSelection, isReshape, reshape, selectPitch, velocityRamp, type NoteFunction } from "./tools";
+import { applyFunction, chordPitches, glue, invertSelection, isReshape, reshape, selectPitch, velocityRamp, type NoteEdit, type NoteFunction } from "./tools";
 import { describeChords, snapToScale, transposeInScale } from "./harmony";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
+import { glideX } from "../../lib/frameWrite";
 import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
@@ -27,6 +28,10 @@ import { transformArgs, type Transform } from "./transforms";
 import { api } from "../../api/client";
 import { chordTrack, chordTrackText } from "./chordTrack";
 import { HumanizeDialog, QuantizeDialog, type NoteDialogKind } from "./NoteDialogs";
+import { actsOnNotes, cursorOf, TOOLS } from "./toolset";
+import { extendStroke, paintedNotes, paintSpacing, startStroke, type Stroke } from "./paint";
+import { cutCommands, muteCommands, nextTouching, notesAlong, sliceAlong, sliceNote, toggleMuted, yToQ, type Cut } from "./cutting";
+import { ControllerStrip, DEFAULT_LANE_PREFS, LaneSelect, type LanePrefs } from "./ControllerStrip";
 import { StepInput } from "./StepInput";
 import { keyHold } from "./keyHold";
 import "./pianoroll.css";
@@ -62,6 +67,8 @@ interface Prefs {
   qStrength: number;
   /** Quantise swing, 0..0.75 of a grid step on the off-beats. */
   qSwing: number;
+  /** The controller lane under the velocity lane (ControllerStrip.tsx). */
+  lanes: LanePrefs;
 }
 
 /** The piano roll for the selected MIDI clip. */
@@ -83,6 +90,7 @@ export function PianoRoll() {
     lock: false,
     qStrength: 1,
     qSwing: 0,
+    lanes: DEFAULT_LANE_PREFS,
   });
 
   if (!project) return <Hint loading title="Connecting to the studio…" />;
@@ -100,7 +108,7 @@ function Hint(props: EmptyStateProps) {
   );
 }
 
-type DragKind = "move" | "copy" | "resize" | "draw" | "marquee" | "velocity" | "ramp" | "clipEnd" | "cursor" | "key" | "pan";
+type DragKind = "move" | "copy" | "resize" | "draw" | "marquee" | "velocity" | "ramp" | "clipEnd" | "cursor" | "key" | "pan" | "paint" | "slice" | "glue" | "mute";
 
 interface Drag {
   kind: DragKind;
@@ -114,6 +122,11 @@ interface Drag {
   base: Set<Id>;
   scroll: { beat: number; top: number };
   lastPitch: number;
+  /** The paint tool's stamps so far. */
+  stroke?: Stroke;
+  /** The glue and mute tools: the notes passed over so far, and the pointer's last point. */
+  trail?: Note[];
+  last?: { x: number; y: number };
 }
 
 /** Copied notes, starts relative to the earliest one. Shared by every clip. */
@@ -321,7 +334,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         cursor,
         pressedKey,
         hoverPitch,
-        playhead: beat >= 0 && beat <= clipLength ? beat : null,
+        playhead: !playing && beat >= 0 && beat <= clipLength ? beat : null,
         layers,
         loop: project.loop_region ? [project.loop_region[0] - clip.start, project.loop_region[1] - clip.start] : null,
       },
@@ -342,21 +355,23 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   };
   const followRef = useRef(follow);
   followRef.current = follow;
-  // While playing, repaint only when the playhead lands on another pixel (or the view pages).
-  const viewNow = useRef(view);
-  viewNow.current = view;
-  const clipStart = useRef(clip.start);
-  clipStart.current = clip.start;
+  // While playing, the playhead is an element over the grid that glides on the compositor: the
+  // canvas is not repainted for it at all, only when the view pages along (follow) or the notes
+  // change. Stopped, the canvas draws it where the transport rests.
+  const viewNow = useRef({ view, start: clip.start, length: clipLength });
+  viewNow.current = { view, start: clip.start, length: clipLength };
+  const head = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!playing) return undefined;
-    let drawn = "";
     return onFrame(() => {
       followRef.current();
-      const v = viewNow.current;
-      const key = `${Math.round(g.beatToX(currentBeat() - clipStart.current, v))}|${v.scrollBeat}|${v.beatPx}`;
-      if (key === drawn) return;
-      drawn = key;
-      paintRef.current();
+      const { view: v, start, length } = viewNow.current;
+      const beat = currentBeat() - start;
+      const bpm = useStudio.getState().project?.tempo_bpm ?? 120;
+      // In the head's own box, which starts at the grid's left edge and clips at its right.
+      const x = g.beatToX(beat, v) - g.KEYS_W;
+      const end = Math.min(v.width - g.KEYS_W, g.beatToX(length, v) - g.KEYS_W);
+      glideX(head.current, beat < 0 ? -2 : x, (bpm / 60_000) * v.beatPx, end);
     }, canvas.current);
   }, [playing]);
 
@@ -512,8 +527,10 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   };
 
   /** Glue / Chop: updates, removals and additions in one run call (one undo step). */
-  const runReshape = async (targets: Note[], fn: "Glue" | "Chop") => {
-    const edit = reshape(fn, targets, grid);
+  const runReshape = (targets: Note[], fn: "Glue" | "Chop") => runEdit(targets, reshape(fn, targets, grid));
+
+  /** A reshape's updates, removals and additions in one run call (one undo step). */
+  const runEdit = async (targets: Note[], edit: NoteEdit) => {
     const cmds = g.noteUpdates(clip.id, targets, edit.update);
     if (edit.remove.length) cmds.push({ type: "remove_notes", clip: clip.id, notes: edit.remove });
     if (edit.add.length) cmds.push({ type: "add_notes", clip: clip.id, notes: edit.add });
@@ -524,6 +541,23 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     const keep = targets.map((n) => n.id).filter((id) => !edit.remove.includes(id));
     const added = edit.add.length ? (created[created.length - 1] ?? []) : [];
     if (before.size) setSelected((s) => (s === before ? new Set([...keep, ...added]) : s));
+  };
+
+  /** The scissors' cuts in one run call; a cut muted note's new piece is muted after it. */
+  const runCuts = async (cuts: Cut[]) => {
+    const cmds = cutCommands(clip.id, cuts);
+    if (!cmds.length) return;
+    const created = await run(...cmds);
+    const pieces = (created[created.length - 1] ?? []).filter((_, i) => cuts[i]?.muted);
+    if (pieces.length) void run({ type: "set_notes_muted", clip: clip.id, notes: pieces, muted: true });
+  };
+
+  /** Mutes the selection, or unmutes it when every selected note is muted already. */
+  const toggleSelectionMuted = () => {
+    const sel = selectedNotes();
+    if (!sel.length) return;
+    const muted = !sel.every((n) => n.muted);
+    void run({ type: "set_notes_muted", clip: clip.id, notes: sel.map((n) => n.id), muted });
   };
 
   /** The inspector edits the selection: pitch and start move it, length and velocity set it. */
@@ -613,6 +647,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     time: (op) => void runTime(op),
     loop: () => loopSelection(),
     transform: (t) => void runTransform(t),
+    mute: toggleSelectionMuted,
     length: (op) => {
       const targets = selected.size ? selectedNotes() : shown;
       if (targets.length) updateNotes(targets, applyLength(op, targets, shown));
@@ -623,6 +658,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     const sel = selectedNotes();
     setView((v) => g.clampView(fitView(v, sel.length ? sel : shown, clipLength, grid || 0.25)));
   };
+
+  const setLanes = (p: Partial<LanePrefs>) => setPrefs({ lanes: { ...prefs.lanes, ...p } });
 
   const zoom = (f: number) =>
     setView((v) => {
@@ -681,10 +718,10 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       { keys: "Alt+ArrowDown", label: "Velocity down 5%", repeat: true, run: () => louder(-0.05) },
       { keys: "]", label: "Select the next note", repeat: true, run: () => walk(1) },
       { keys: "[", label: "Select the previous note", repeat: true, run: () => walk(-1) },
-      { keys: "Escape", label: "Cancel the gesture in progress, else deselect notes", run: () => (drag.current ? cancelGesture() : setSelected(new Set())) },
       { keys: "F", label: "Zoom to fit the selection (or the notes)", run: () => zoomToFit() },
-      { keys: "B", label: "Draw tool", run: () => setPrefs({ tool: "draw" }) },
-      { keys: "V", label: "Select tool", run: () => setPrefs({ tool: "select" }) },
+      { keys: "Escape", label: "Cancel the gesture in progress, else deselect notes", run: () => (drag.current ? cancelGesture() : setSelected(new Set())) },
+      { keys: "Shift+M", label: "Mute / unmute notes", run: toggleSelectionMuted },
+      ...TOOLS.map((t) => ({ keys: t.key, label: `${t.title.split(" (")[0]} tool`, run: () => setPrefs({ tool: t.tool }) })),
     ] as Shortcut[]
   ).map((s) => ({ ...s, group: "Piano roll" }));
   useShortcuts("pianoroll", shortcuts);
@@ -757,6 +794,15 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       return;
     }
     if (e.button !== 0) return;
+    // Scissors, glue and mute act on the notes they touch (Shift still selects).
+    if (actsOnNotes(prefs.tool) && !e.shiftKey) {
+      const kind = prefs.tool as "slice" | "glue" | "mute";
+      const trail = hit ? [hit.note] : [];
+      if (kind === "slice") setRampLine({ x0: x, y0: y, x1: x, y1: y });
+      if (kind === "mute") previewMuted(trail);
+      if (kind === "glue") setSelected(new Set(trail.map((n) => n.id)));
+      return begin(e, { kind, anchor: hit?.note ?? null, trail, last: { x, y } }, x, y);
+    }
     if (hit) {
       let sel = selected;
       if (e.shiftKey) {
@@ -774,6 +820,17 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       audition(hit.note.pitch, hit.note.velocity);
       const kind: DragKind = hit.zone === "end" ? "resize" : e.ctrlKey || e.metaKey ? "copy" : "move";
       return begin(e, { kind, anchor: hit.note, originals: shown.filter((n) => sel.has(n.id)) }, x, y);
+    }
+    if (prefs.tool === "paint" && !e.shiftKey) {
+      const gr = e.altKey ? 0 : grid;
+      const pitch = view.rows ? g.yToPitch(y, view) : onScale(g.clampPitch(g.yToPitch(y, view)));
+      const pitches = drums ? [pitch] : chordPitches(pitch, prefs.chord, { root: prefs.root, scale: prefs.scale });
+      const origin = Math.max(0, g.snapFloor(g.xToBeat(x, view), gr));
+      const stroke = startStroke(origin, paintSpacing(gr, lastLength.current), pitches, lastLength.current, lastVelocity.current, DRAFT);
+      setOverlay(new Map(stroke.notes.map((n) => [n.id, n])));
+      setSelected(new Set());
+      pitches.forEach((p) => audition(p, lastVelocity.current));
+      return begin(e, { kind: "paint", stroke }, x, y);
     }
     if (prefs.tool === "draw" && !e.shiftKey) {
       const pitch = view.rows ? g.yToPitch(y, view) : onScale(g.clampPitch(g.yToPitch(y, view)));
@@ -797,13 +854,17 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     begin(e, { kind: "marquee", base: e.shiftKey ? new Set(selected) : new Set() }, x, y);
   };
 
+  /** The mute tool's preview: the notes passed over, each toggled. */
+  const previewMuted = (trail: Note[]) => setOverlay(trail.length ? new Map(trail.map((n) => [n.id, { ...n, muted: !n.muted }])) : null);
+
   const hover = (x: number, y: number) => {
     const cv = canvas.current!;
     const region = g.regionAt(x, y, view);
     let cur = "default";
     if (region === "grid") {
       const hit = g.hitNote(shown, x, y, view);
-      cur = hit ? (hit.zone === "end" ? "ew-resize" : "move") : prefs.tool === "draw" ? "crosshair" : "default";
+      if (actsOnNotes(prefs.tool)) cur = cursorOf(prefs.tool);
+      else cur = hit ? (hit.zone === "end" ? "ew-resize" : "move") : cursorOf(prefs.tool);
     } else if (region === "ruler") cur = Math.abs(x - g.beatToX(clipLength, view)) <= 7 ? "ew-resize" : "text";
     else if (region === "velocity") cur = g.hitVelocity(shown, x, view, selected) ? "ns-resize" : "crosshair";
     else if (region === "keys") cur = "pointer";
@@ -824,6 +885,32 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       setOverlay(new Map(ns.map((n) => [n.id, n])));
     };
     switch (d.kind) {
+      case "paint": {
+        const pitch = view.rows ? g.yToPitch(y, view) : onScale(g.clampPitch(g.yToPitch(y, view)));
+        const pitches = drums ? [pitch] : chordPitches(pitch, prefs.chord, { root: prefs.root, scale: prefs.scale });
+        if (extendStroke(d.stroke!, g.xToBeat(x, view), pitches)) {
+          setOverlay(new Map(d.stroke!.notes.map((n) => [n.id, n])));
+          if (pitch !== d.lastPitch) {
+            d.lastPitch = pitch;
+            audition(pitch, lastVelocity.current);
+          }
+        }
+        return;
+      }
+      case "slice":
+        setRampLine({ x0: d.x, y0: d.y, x1: x, y1: y });
+        return;
+      case "glue":
+      case "mute": {
+        const trail = d.trail!;
+        const more = notesAlong(notes, d.last!.x, d.last!.y, x, y, view).filter((n) => !trail.some((m) => m.id === n.id));
+        d.last = { x, y };
+        if (!more.length) return;
+        trail.push(...more);
+        if (d.kind === "mute") previewMuted(trail);
+        else setSelected(new Set(trail.map((n) => n.id)));
+        return;
+      }
       case "pan":
         setView((v) => g.clampView({ ...v, scrollBeat: d.scroll.beat - (x - d.x) / v.beatPx, topPitch: d.scroll.top + (y - d.y) / v.keyH }));
         return;
@@ -912,6 +999,41 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         setPressedKey(null);
         keys.release();
         return;
+      case "paint": {
+        const painted = paintedNotes(d.stroke!, notes);
+        if (!painted.length) return setOverlay(null);
+        hold();
+        void addNotes(painted.map(spec));
+        return;
+      }
+      case "slice": {
+        setRampLine(null);
+        const gr = e.altKey ? 0 : grid;
+        const [x, y] = at(e);
+        // A click cuts the note under it at the snapped beat; a drag cuts every note it crosses.
+        const cuts = !d.moved
+          ? d.anchor
+            ? [sliceNote(d.anchor, g.xToBeat(d.x, view), gr)].filter((c): c is Cut => !!c)
+            : []
+          : sliceAlong(notes, { b0: g.xToBeat(d.x, view), q0: yToQ(d.y, view), b1: g.xToBeat(x, view), q1: yToQ(y, view) }, gr, (p) => g.rowOfPitch(p, view));
+        void runCuts(cuts);
+        return;
+      }
+      case "glue": {
+        // A click joins the note with the next one it touches; a drag glues what it passed over.
+        const next = !d.moved && d.anchor ? nextTouching(notes, d.anchor) : null;
+        const targets = next ? [d.anchor!, next] : d.moved ? d.trail! : [];
+        const edit = glue(targets);
+        if (edit.update.length || edit.remove.length) void runEdit(targets, edit);
+        return;
+      }
+      case "mute": {
+        const cmds = muteCommands(clip.id, toggleMuted(d.trail!));
+        if (!cmds.length) return setOverlay(null);
+        hold();
+        void run(...cmds);
+        return;
+      }
       case "clipEnd":
         if (lengthPreview !== null && Math.abs(lengthPreview - clip.length) > 1e-9) {
           void run({ type: "resize_clip", clip: clip.id, length: lengthPreview });
@@ -1078,7 +1200,17 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
           onDoubleClick={onDoubleClick}
           onContextMenu={(e) => e.preventDefault()}
         />
+        {playing && (
+          <div
+            className="pr-playhead-box"
+            style={{ left: g.KEYS_W, top: g.RULER_H, width: Math.max(0, view.width - g.KEYS_W), height: Math.max(0, g.gridBottom(view) - g.RULER_H) }}
+          >
+            <div className="pr-playhead" ref={head} data-testid="pianoroll-playhead" />
+          </div>
+        )}
+        <LaneSelect clip={clip} lane={prefs.lanes.lane} onPick={(lane) => setLanes({ lane })} />
       </div>
+      <ControllerStrip clip={clip} view={view} setView={setView} grid={grid} bar={bar} color={color} clipLength={clipLength} prefs={prefs.lanes} setPrefs={setLanes} />
       <AutomationLane clip={clip} track={track} view={view} grid={grid} />
       {dialogProps && dialog.kind === "quantize" && (
         <QuantizeDialog

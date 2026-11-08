@@ -4,10 +4,10 @@ import type { BrowserEntry, BrowserPlace, BrowserQuery, BrowserStatus } from "..
 import { beatsPerBar, snapTo } from "../../lib/time";
 import { currentBeat, useStudio } from "../../store";
 import { placeSample, setSamplePayload } from "../Browser/samples";
-import { ALL_KEYS, tempoRange, fmtBpm, fmtSeconds, previewPlan, queryFor, secondsToNextBar, splitTags, subfolders, type View } from "./model";
+import { ALL_KEYS, listStep, tempoRange, fmtBpm, fmtSeconds, previewPlan, queryFor, secondsToNextBar, splitTags, subfolders, type View } from "./model";
 import { onPreview, preview, previewProgress, stopPreview } from "./preview";
 import { Thumb } from "./Thumb";
-import { folderPath, loadIntoSelected, loadKit, loadMultisample, selectedSampler } from "./actions";
+import { KIT_KINDS, folderPath, loadIntoSelected, loadKit, loadMultisample, selectedSampler } from "./actions";
 import { openContextMenu } from "../../overlays/ContextMenu/menu";
 import "./sampleBrowser.css";
 
@@ -200,13 +200,14 @@ export function SampleBrowser() {
 
   const onKey = (ev: React.KeyboardEvent) => {
     const i = entries.findIndex((e) => e.path === cursor);
+    const step = listStep(ev.key, i, entries.length);
+    if (step !== null) {
+      select(entries[step] ?? null);
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
     switch (ev.key) {
-      case "ArrowDown":
-        select(entries[Math.min(entries.length - 1, i + 1)] ?? entries[0] ?? null);
-        break;
-      case "ArrowUp":
-        select(entries[Math.max(0, i - 1)] ?? null);
-        break;
       case " ":
         if (playing) stopPreview();
         else if (current) play(current);
@@ -263,10 +264,10 @@ export function SampleBrowser() {
     ev.preventDefault();
     const st = useStudio.getState();
     const selKind = selectedSampler(st.project, st.selectedDevice)?.kind;
-    const onSelected = selKind === "synth.drumsampler";
+    const onSelected = !!selKind && KIT_KINDS.includes(selKind);
     const name = rel.split("/").pop() || place;
     openContextMenu(ev.clientX, ev.clientY, [
-      { label: onSelected ? `Load “${name}” as the selected drum sampler's kit` : `New drum sampler with the “${name}” kit`, run: () => void loadKit(folderPath(p, rel), name) },
+      { label: onSelected ? `Load “${name}” as the selected drum device's kit` : `New drum sampler with the “${name}” kit`, run: () => void loadKit(folderPath(p, rel), name) },
       {
         label: selKind === "synth.sampler" ? `Load “${name}” into the selected sampler (note-named zones)` : `New sampler with “${name}” as note-named zones`,
         run: () => void loadMultisample(folderPath(p, rel), name),

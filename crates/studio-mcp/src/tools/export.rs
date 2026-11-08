@@ -1,12 +1,14 @@
-//! Export: the mix or stems to WAV or FLAC through `studio-export`, with sample-rate
-//! conversion, dither, peak or loudness normalisation under a true-peak ceiling, tags, and a
-//! loudness report against the streaming platforms' targets. Not edits; logged as `render`.
+//! Export: the mix, stems or one file per marker section through `studio-export`, to WAV, FLAC,
+//! MP3, Ogg Vorbis or Opus, with sample-rate conversion, dither, peak or loudness normalisation
+//! under a true-peak ceiling, tags, a loudness report against the streaming platforms' targets,
+//! and the export presets as starting points. Not edits; logged as `render`.
 
 use crate::notation::{beats_per_bar, position_arg};
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use studio_core::{Id, Project, Source};
+use studio_export::presets::{self, Preset};
 use studio_export::{
     BitDepth, Channels, Dither, ExportOptions, Exported, Format, Metadata, Normalize, Range,
     StemOptions,
@@ -15,7 +17,8 @@ use studio_export::{
 /// The options every export tool shares.
 fn common_schema() -> serde_json::Map<String, Value> {
     let v = json!({
-        "format": { "type": "string", "enum": ["wav", "flac"], "description": "Default from the path's extension, else wav" },
+        "format": { "type": "string", "enum": ["wav", "flac", "mp3", "ogg", "opus"], "description": "Default from the path's extension, else the preset's, else wav. mp3, ogg and opus are lossy: bit_depth is ignored and opus is always 48 kHz" },
+        "bitrate_kbps": { "type": "integer", "description": "Lossy formats only: mp3 128..320 (default 320), ogg 96..320 (default 192), opus 64..256 (default 160)" },
         "bit_depth": { "type": "string", "enum": ["16", "24", "32f"], "description": "Default 24 (FLAC: 16 or 24)" },
         "sample_rate": { "type": "integer", "description": "The file's rate, 8000..192000, default 48000" },
         "render_rate": { "type": "integer", "description": "Render at this rate, then convert (high-quality sinc) to sample_rate; default the same as sample_rate" },
@@ -30,8 +33,15 @@ fn common_schema() -> serde_json::Map<String, Value> {
         "true_peak_db": { "type": "number", "description": "With lufs: the true-peak ceiling, default -1 dBTP" },
         "limit": { "type": "boolean", "description": "With lufs: limit peaks that would pass the ceiling (default true); false stops the gain at the ceiling instead" },
         "metadata": { "type": "object", "description": "Tags: title (default the project's or track's name), artist, album, album_artist, date, genre, comment, composer, copyright, isrc, track_number, cover (path to a PNG or JPEG)" },
+        "wrap_tail": { "type": "boolean", "description": "Fold the rendered tail back onto the start, so an exported loop repeats without a gap; the file is exactly the range long. Default false" },
+        "preset": { "type": "string", "enum": preset_ids(), "description": "Start from an export preset (streaming, CD, archive, MP3, stems, loop...); the other arguments override it" },
     });
     v.as_object().unwrap().clone()
+}
+
+/// The preset ids, from `studio-export` (so a new preset needs no change here).
+fn preset_ids() -> Vec<&'static str> {
+    presets::presets().iter().map(|p| p.id).collect()
 }
 
 pub fn tools() -> Vec<Tool> {
@@ -45,6 +55,16 @@ pub fn tools() -> Vec<Tool> {
                 json!({ "type": "object", "properties": p })
             },
             call: export_mix,
+        },
+        Tool {
+            name: "export_sections",
+            description: "Export one file per marker section into a folder (`NN <marker>.<ext>`; unnamed markers are `Section N`), each from its marker to the next (the last to the end of the song), with the same options as export_mix (and its presets, which are mix presets). Needs at least one marker. `path` is the folder: absolute or relative to the data directory; default <data>/bounces/<project name> sections. Not an edit. Returns the folder and each file as export_mix does.",
+            input_schema: || {
+                let mut p = common_schema();
+                p.insert("path".into(), json!({ "type": "string", "description": "The folder; default <data>/bounces/<project name> sections" }));
+                json!({ "type": "object", "properties": p })
+            },
+            call: export_sections,
         },
         Tool {
             name: "export_stems",
@@ -100,29 +120,53 @@ fn enum_arg<T: serde::de::DeserializeOwned>(args: &Value, key: &str) -> Result<O
     }
 }
 
-/// The export options the arguments ask for.
-fn options(p: &Project, args: &Value, path: Option<&Path>) -> Result<ExportOptions, String> {
-    let d = ExportOptions::default();
+/// The named preset, if `preset` is given: it must be of `kind` ("mix" or "stems").
+fn preset_arg(args: &Value, kind: &str) -> Result<Option<Preset>, String> {
+    let Some(id) = args::opt_str(args, "preset")? else {
+        return Ok(None);
+    };
+    let all = presets::presets();
+    let p = all.iter().find(|p| p.id == id).ok_or_else(|| {
+        format!(
+            "no export preset {id:?}; the presets are {}",
+            preset_ids().join(", ")
+        )
+    })?;
+    if p.kind != kind {
+        return Err(format!("preset {id:?} is a {} preset", p.kind));
+    }
+    Ok(Some(p.clone()))
+}
+
+/// The export options the arguments ask for, over `base` (the preset's, or the defaults): an
+/// argument given wins, anything else keeps the base's value.
+fn options(
+    p: &Project,
+    args: &Value,
+    path: Option<&Path>,
+    base: &ExportOptions,
+) -> Result<ExportOptions, String> {
     let format = match enum_arg::<Format>(args, "format")? {
         Some(f) => f,
-        None => path.and_then(Format::from_path).unwrap_or_default(),
+        None => path.and_then(Format::from_path).unwrap_or(base.format),
     };
     let bit_depth = match args.get("bit_depth") {
         Some(Value::Number(n)) if n.as_u64() == Some(16) => BitDepth::Int16,
         Some(Value::Number(n)) if n.as_u64() == Some(24) => BitDepth::Int24,
         Some(Value::Number(n)) if n.as_u64() == Some(32) => BitDepth::Float32,
         Some(Value::String(s)) if s == "32" => BitDepth::Float32,
-        _ => enum_arg(args, "bit_depth")?.unwrap_or(d.bit_depth),
+        _ => enum_arg(args, "bit_depth")?.unwrap_or(base.bit_depth),
     };
     let bpb = beats_per_bar(p.time_signature);
-    let range = match args::opt_str(args, "range")?.unwrap_or("song") {
-        "song" => Range::Song,
-        "loop" => Range::Loop,
-        "selection" => Range::Selection {
+    let range = match args::opt_str(args, "range")? {
+        None => base.range.clone(),
+        Some("song") => Range::Song,
+        Some("loop") => Range::Loop,
+        Some("selection") => Range::Selection {
             from_beats: position_arg(args, "from", bpb)?.unwrap_or(0.0),
             to_beats: position_arg(args, "to", bpb)?.ok_or("`range: selection` needs `to`")?,
         },
-        r => return Err(format!("`range` is song, loop or selection, got {r:?}")),
+        Some(r) => return Err(format!("`range` is song, loop or selection, got {r:?}")),
     };
     let peak = args::opt_f64(args, "normalize_peak_db")?;
     let lufs = args::opt_f64(args, "lufs")?;
@@ -134,27 +178,33 @@ fn options(p: &Project, args: &Value, path: Option<&Path>) -> Result<ExportOptio
             true_peak_db: args::f64_or(args, "true_peak_db", -1.0)? as f32,
             limit: args::bool_or(args, "limit", true)?,
         },
-        (None, None) => Normalize::None,
+        (None, None) => base.normalize.clone(),
     };
     let metadata: Metadata = match args.get("metadata") {
-        None | Some(Value::Null) => Metadata::default(),
+        None | Some(Value::Null) => base.metadata.clone(),
         Some(v) => serde_json::from_value(v.clone()).map_err(|e| format!("`metadata`: {e}"))?,
     };
     Ok(ExportOptions {
         range,
         format,
         bit_depth,
-        sample_rate: args::opt_u64(args, "sample_rate")?.map_or(d.sample_rate, |r| r as u32),
-        render_rate: args::opt_u64(args, "render_rate")?.map(|r| r as u32),
-        bitrate_kbps: args::opt_u64(args, "bitrate_kbps")?.map(|r| r as u32),
-        wrap_tail: args::bool_or(args, "wrap_tail", false)?,
-        dither: enum_arg::<Dither>(args, "dither")?.unwrap_or(d.dither),
+        sample_rate: args::opt_u64(args, "sample_rate")?.map_or(base.sample_rate, |r| r as u32),
+        render_rate: match args::opt_u64(args, "render_rate")? {
+            Some(r) => Some(r as u32),
+            None => base.render_rate,
+        },
+        bitrate_kbps: match args::opt_u64(args, "bitrate_kbps")? {
+            Some(r) => Some(r as u32),
+            None => base.bitrate_kbps,
+        },
+        wrap_tail: args::bool_or(args, "wrap_tail", base.wrap_tail)?,
+        dither: enum_arg::<Dither>(args, "dither")?.unwrap_or(base.dither),
         normalize,
-        tail_seconds: args::f64_or(args, "tail_seconds", d.tail_seconds)?,
-        channels: if args::bool_or(args, "mono", false)? {
-            Channels::Mono
-        } else {
-            Channels::Stereo
+        tail_seconds: args::f64_or(args, "tail_seconds", base.tail_seconds)?,
+        channels: match args::opt_bool(args, "mono")? {
+            Some(true) => Channels::Mono,
+            Some(false) => Channels::Stereo,
+            None => base.channels,
         },
         metadata,
     })
@@ -181,10 +231,20 @@ fn note_render(ctx: &mut Ctx, kind: &str, path: &Path, opts: &ExportOptions) {
         .note_event(&actor, Source::Mcp, "render", detail);
 }
 
+/// The defaults a call starts from: the named preset's options, else the studio's defaults.
+fn base_options(args: &Value, kind: &str) -> Result<(ExportOptions, Option<Preset>), String> {
+    let preset = preset_arg(args, kind)?;
+    let base = preset
+        .as_ref()
+        .map_or_else(ExportOptions::default, |p| p.options.clone());
+    Ok((base, preset))
+}
+
 fn export_mix(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let given = path_arg(ctx, args)?;
+    let (base, _) = base_options(args, "mix")?;
     let p = ctx.session.project();
-    let opts = options(p, args, given.as_deref())?;
+    let opts = options(p, args, given.as_deref(), &base)?;
     let path = given.unwrap_or_else(|| {
         data_dir(ctx).join("bounces").join(format!(
             "{}.{}",
@@ -196,6 +256,23 @@ fn export_mix(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         .map_err(|e| e.to_string())?;
     note_render(ctx, "export_mix", &f.path, &opts);
     Ok(json!({ "file": file_json(&f) }))
+}
+
+fn export_sections(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
+    let given = path_arg(ctx, args)?;
+    let (base, _) = base_options(args, "mix")?;
+    let p = ctx.session.project();
+    let opts = options(p, args, None, &base)?;
+    let dir = given.unwrap_or_else(|| {
+        data_dir(ctx)
+            .join("bounces")
+            .join(format!("{} sections", studio_export::file_stem(&p.name)))
+    });
+    let files =
+        studio_export::export_sections(p, &dir, &opts, Some(sample_dir(ctx)), &mut |_| true)
+            .map_err(|e| e.to_string())?;
+    note_render(ctx, "export_sections", &dir, &opts);
+    Ok(json!({ "folder": dir, "files": files.iter().map(file_json).collect::<Vec<_>>() }))
 }
 
 fn tracks_arg(p: &Project, args: &Value) -> Result<Option<Vec<Id>>, String> {
@@ -212,18 +289,24 @@ fn tracks_arg(p: &Project, args: &Value) -> Result<Option<Vec<Id>>, String> {
 
 fn export_stems(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let given = path_arg(ctx, args)?;
+    let (base, preset) = base_options(args, "stems")?;
     let p = ctx.session.project();
-    let opts = options(p, args, None)?;
+    let opts = options(p, args, None, &base)?;
     let dir = given.unwrap_or_else(|| {
         data_dir(ctx)
             .join("bounces")
             .join(format!("{} stems", studio_export::file_stem(&p.name)))
     });
+    let from_preset = preset.and_then(|p| p.stems).unwrap_or_default();
     let stems = StemOptions {
-        tracks: tracks_arg(p, args)?,
-        master_fx: args::bool_or(args, "master_fx", true)?,
-        mix: args::bool_or(args, "mix", false)?,
-        same_gain_as_mix: args::bool_or(args, "same_gain_as_mix", true)?,
+        tracks: match args.get("tracks") {
+            None | Some(Value::Null) => from_preset.tracks,
+            Some(_) => tracks_arg(p, args)?,
+        },
+        master_fx: args::opt_bool(args, "master_fx")?.unwrap_or(from_preset.master_fx),
+        mix: args::opt_bool(args, "mix")?.unwrap_or(from_preset.mix),
+        same_gain_as_mix: args::opt_bool(args, "same_gain_as_mix")?
+            .unwrap_or(from_preset.same_gain_as_mix),
     };
     let files =
         studio_export::export_stems(p, &dir, &opts, &stems, Some(sample_dir(ctx)), &mut |_| true)
@@ -294,5 +377,73 @@ mod tests {
         // One bar of 4/4 at 120 bpm: 2 s.
         assert!((files[1]["seconds"].as_f64().unwrap() - 2.0).abs() < 1e-3);
         assert!(out["folder"].as_str().unwrap().ends_with("Untitled stems"));
+    }
+
+    #[test]
+    fn a_preset_sets_the_defaults_and_arguments_override_it() {
+        let mut s = song();
+        // The CD preset: 16-bit WAV at 44.1 kHz. Its bit depth is overridden here.
+        let out = s.ok(
+            "export_mix",
+            json!({ "path": "out/cd.wav", "preset": "cd", "bit_depth": 24 }),
+        );
+        let f = &out["file"];
+        assert_eq!(f["sample_rate"], 44100);
+        assert_eq!(f["bit_depth"], "24");
+        assert!(f["path"].as_str().unwrap().ends_with("out/cd.wav"));
+        // A lossy preset: MP3 at the bit rate asked for.
+        let out = s.ok(
+            "export_mix",
+            json!({ "path": "out/mp3", "preset": "mp3", "bitrate_kbps": 192 }),
+        );
+        assert_eq!(out["file"]["format"], "mp3");
+        assert!(out["file"]["path"].as_str().unwrap().ends_with("mp3.mp3"));
+        assert_eq!(out["file"]["bitrate_kbps"], 192);
+    }
+
+    #[test]
+    fn presets_are_checked_against_the_tool_and_named_ones_exist() {
+        let mut s = song();
+        assert!(s.call("export_mix", json!({ "preset": "nope" })).is_err());
+        // The stems preset carries stem options: it is for export_stems, not a mix.
+        let err = s
+            .call("export_mix", json!({ "preset": "stems" }))
+            .unwrap_err();
+        assert!(err.contains("stems preset"), "{err}");
+        let out = s.ok(
+            "export_stems",
+            json!({ "preset": "stems", "tracks": ["Bass"], "path": "out/stems" }),
+        );
+        assert_eq!(out["files"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn export_sections_needs_markers_and_writes_one_file_each() {
+        let mut s = song();
+        assert!(s.call("export_sections", json!({})).is_err());
+        for (beat, name) in [(0.0, "Intro"), (1.0, "Drop")] {
+            s.session
+                .execute(
+                    &studio_core::Actor::human(),
+                    studio_core::Source::Mcp,
+                    studio_core::Command::AddMarker {
+                        beat,
+                        name: Some(name.into()),
+                        color: None,
+                    },
+                )
+                .unwrap();
+        }
+        let out = s.ok(
+            "export_sections",
+            json!({ "path": "out/sections", "format": "flac", "bit_depth": 16 }),
+        );
+        let files = out["files"].as_array().unwrap();
+        assert_eq!(files.len(), 2);
+        assert!(files[0]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("01 Intro.flac"));
+        assert!(files[1]["path"].as_str().unwrap().ends_with("02 Drop.flac"));
     }
 }

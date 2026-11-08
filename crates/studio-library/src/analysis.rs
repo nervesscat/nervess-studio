@@ -329,9 +329,17 @@ pub fn tags_of(rel_path: &str) -> Vec<String> {
         .map(|w| w.trim_matches('-').to_lowercase())
         .filter(|w| w.len() > 1 && !w.chars().all(|c| c.is_ascii_digit()))
     {
-        if SKIP.contains(&word.as_str()) || word.ends_with("bpm") {
+        // Tempos, and keys ("am", "f#m", "eb"): those are columns of their own.
+        if SKIP.contains(&word.as_str())
+            || word.ends_with("bpm")
+            || (word.len() <= 4 && parse_key(&word).is_some())
+        {
             continue;
         }
+        let word = match word.as_str() {
+            "loops" => "loop".to_string(),
+            _ => word,
+        };
         for (words, family) in FAMILIES {
             if words.contains(&word.as_str()) {
                 add(family);
@@ -430,6 +438,12 @@ mod tests {
             "{t:?}"
         );
         assert!(tags_of("Loops/Trap 140 BPM.wav").contains(&"loop".to_string()));
+        let t = tags_of("Loops/Music/101 Bassline 120 BPM Em.flac");
+        assert!(
+            !t.contains(&"em".to_string()) && !t.contains(&"loops".to_string()),
+            "{t:?}"
+        );
+        assert!(!tags_of("808 Kick.wav").contains(&"bass".to_string()));
         assert_eq!(parse_key("Bbm"), Some((10, true)));
     }
 }

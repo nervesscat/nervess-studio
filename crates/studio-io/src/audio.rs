@@ -75,6 +75,9 @@ const CAPTURE: usize = 2 * 96_000 * 2;
 /// Room in the monitor ring; the hook keeps at most a few ms of it.
 const MONITOR: usize = 8192;
 
+/// How long a punch fades in and out at its edges, so the take does not click where it starts and stops.
+const PUNCH_FADE_SECONDS: f64 = 0.005;
+
 /// State shared by the tap, the recorder and the status.
 #[derive(Debug, Default)]
 struct TapShared {
@@ -305,6 +308,15 @@ impl AudioRecording {
             if beat < from || beat >= to {
                 continue;
             }
+            let mut gain = 1.0f32;
+            if let Some((_, po)) = self.settings.punch() {
+                // The frames written so far, and the frames left before the punch-out, each
+                // over the fade's length, scale the take in from silence and out to it.
+                let fade = (PUNCH_FADE_SECONDS * self.sample_rate as f64).max(1.0);
+                let into = self.written as f64 / fade;
+                let out = (po - beat) / bps / fade;
+                gain = into.min(out).clamp(0.0, 1.0) as f32;
+            }
             if self.file_start.is_none() {
                 // A loop recording's file starts at the loop start, so every pass is a whole
                 // loop's length into it.
@@ -323,10 +335,10 @@ impl AudioRecording {
                 self.file_start = Some(at);
             }
             if self.stereo {
-                writer.write_sample(l).map_err(wav_err)?;
-                writer.write_sample(r).map_err(wav_err)?;
+                writer.write_sample(l * gain).map_err(wav_err)?;
+                writer.write_sample(r * gain).map_err(wav_err)?;
             } else {
-                writer.write_sample(l).map_err(wav_err)?;
+                writer.write_sample(l * gain).map_err(wav_err)?;
             }
             self.written += 1;
         }
@@ -616,6 +628,43 @@ mod tests {
         let rec = AudioRecording::start(&input, 1, &path, 0.0, 0.0, 120.0, settings, None).unwrap();
         assert!(rec.finish(&mut input).unwrap().is_none());
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_punch_fades_its_edges_so_the_take_does_not_click() {
+        let (mut tap, mut input, _mon) = input(
+            48_000,
+            InputChannels {
+                first: 1,
+                stereo: false,
+            },
+        );
+        let path = tmp("punch-fade.wav");
+        let settings = RecordSettings {
+            punch: Some((1.0, 2.0)),
+            ..Default::default()
+        };
+        let mut rec =
+            AudioRecording::start(&input, 1, &path, 0.0, 0.0, 120.0, settings, None).unwrap();
+        feed(&mut tap, &mut input, &mut rec, 2.0);
+        rec.finish(&mut input).unwrap().unwrap();
+        let samples: Vec<f32> = hound::WavReader::open(&path)
+            .unwrap()
+            .samples::<f32>()
+            .map(|s| s.unwrap())
+            .collect();
+        let _ = std::fs::remove_file(&path);
+        // One beat at 120 bpm is 24 000 frames; the fade is 5 ms (240 frames) at each end.
+        assert_eq!(samples.len(), 24_000);
+        let mid = samples[12_000].abs();
+        assert!(mid > 0.1, "{mid}");
+        assert!(samples[0].abs() < 0.01 * mid, "{}", samples[0]);
+        assert!(
+            (samples[120].abs() - 0.5 * mid).abs() < 0.05 * mid,
+            "{}",
+            samples[120]
+        );
+        assert!(samples[23_999].abs() < 0.01 * mid, "{}", samples[23_999]);
     }
 
     #[test]

@@ -686,6 +686,8 @@ export interface AudioInfo {
   /** Render time over the time the audio covers (1.0 = the deadline). */
   cpu_load: number;
   xruns: number;
+  /** How far what is heard trails the transport: the delay compensation the devices' latency needs, in frames. */
+  latency_frames?: number;
   /** Playing, but the device stopped calling back (it is being reopened). */
   stalled: boolean;
   /** Frames per callback the output last asked for (its buffer size); 0 before it ran. */

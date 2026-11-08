@@ -195,7 +195,7 @@ function Mappings() {
         <span>MIDI mappings</span>
         <span className="io-dim">{mappings.length || ""}</span>
         <span className="tabbar-fill" />
-        <span className="io-dim">Right-click (or Alt-click) a knob or fader → MIDI learn</span>
+        <span className="io-dim" title="Right-click (or Alt-click) a knob or fader → MIDI learn">Right-click (or Alt-click) a knob or fader → MIDI learn</span>
       </div>
       {learn && (
         <div className="io-learning" data-testid="learning">

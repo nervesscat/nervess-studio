@@ -77,11 +77,12 @@ pub fn tools() -> Vec<Tool> {
             input_schema: || json!({ "type": "object", "properties": {
                 "track": { "type": ["integer", "string"], "description": "Track id or name, or \"master\"" },
                 "effect": { "type": "string" },
+                "kind": { "type": "string", "description": "Same as `effect`" },
                 "preset": { "type": "string" },
                 "params": { "type": "object" },
                 "name": { "type": "string" },
                 "position": { "type": "integer", "minimum": 1 },
-            }, "required": ["track", "effect"] }),
+            }, "required": ["track"] }),
             call: add_effect,
         },
         Tool {
@@ -500,7 +501,14 @@ fn chain_owner(p: &Project, v: &Value) -> Result<Option<Id>, String> {
 fn add_effect(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
     let track = chain_owner(p, a.get("track").unwrap_or(&Value::Null))?;
-    let info = catalog::resolve_kind(Some(DeviceRole::Effect), args::str(a, "effect")?)?;
+    // `kind` reads as well as `effect`: create_track and list_devices call it a kind.
+    let query = match args::opt_str(a, "effect")? {
+        Some(e) => e,
+        None => args::opt_str(a, "kind")?.ok_or(
+            "missing argument `effect` (an effect kind such as \"fx.reverb\", or search words)",
+        )?,
+    };
+    let info = catalog::resolve_kind(Some(DeviceRole::Effect), query)?;
     let index = match args::opt_u64(a, "position")? {
         Some(0) => return Err("`position` starts at 1".into()),
         Some(n) => Some(n as usize - 1),

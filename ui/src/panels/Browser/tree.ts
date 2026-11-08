@@ -17,18 +17,31 @@ export interface Row {
   preset?: string;
   /** Has children and shows them. */
   open?: boolean;
+  /** A hosted plugin's format, shown as a badge: "CLAP", "VST3", "LV2". */
+  badge?: string;
 }
 
-const SECTIONS: { role: DeviceInfo["role"]; label: string }[] = [
-  { role: "instrument", label: "Instruments" },
-  { role: "effect", label: "Effects" },
+/** Built-in devices by category, then hosted plugins (by vendor) in their own sections. */
+const SECTIONS: { role: DeviceInfo["role"]; label: string; plugins: boolean }[] = [
+  { role: "instrument", label: "Instruments", plugins: false },
+  { role: "effect", label: "Effects", plugins: false },
+  { role: "instrument", label: "Plugin instruments", plugins: true },
+  { role: "effect", label: "Plugin effects", plugins: true },
 ];
+
+const FORMAT_LABELS: Record<string, string> = { clap: "CLAP", vst3: "VST3", lv2: "LV2" };
+
+/** "CLAP", "VST3" or "LV2" for a hosted plugin. */
+export function formatLabel(info: DeviceInfoWithPresets): string | undefined {
+  return info.plugin ? (FORMAT_LABELS[info.plugin.format] ?? info.plugin.format.toUpperCase()) : undefined;
+}
 
 const words = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean);
 
 /** Whether every word of the search is found in the device's own text. */
-export function deviceMatches(info: DeviceInfo, ws: readonly string[]): boolean {
-  const text = `${info.name} ${info.kind} ${info.category} ${info.description}`.toLowerCase();
+export function deviceMatches(info: DeviceInfoWithPresets, ws: readonly string[]): boolean {
+  const plugin = info.plugin ? ` ${info.plugin.vendor} ${info.plugin.format}` : "";
+  const text = `${info.name} ${info.kind} ${info.category} ${info.description}${plugin}`.toLowerCase();
   return ws.every((w) => text.includes(w));
 }
 
@@ -54,21 +67,21 @@ export function buildRows(devices: readonly DeviceInfoWithPresets[], query: stri
   for (const sec of SECTIONS) {
     const byCat = new Map<string, { info: DeviceInfoWithPresets; presets: string[]; self: boolean }[]>();
     for (const d of devices) {
-      if (d.role !== sec.role) continue;
+      if (d.role !== sec.role || !!d.plugin !== sec.plugins) continue;
       const self = !searching || deviceMatches(d, ws);
       const presets = searching ? presetMatches(d, ws) : [];
       if (!self && presets.length === 0) continue;
-      const cat = d.category || "Other";
+      const cat = sec.plugins ? d.plugin?.vendor || "Unknown vendor" : d.category || "Other";
       byCat.set(cat, [...(byCat.get(cat) ?? []), { info: d, presets, self }]);
     }
     const total = [...byCat.values()].reduce((n, l) => n + l.length, 0);
-    if (searching && total === 0) continue;
-    const secKey = `sec:${sec.role}`;
+    if ((searching || sec.plugins) && total === 0) continue;
+    const secKey = sec.plugins ? `sec:plugin:${sec.role}` : `sec:${sec.role}`;
     const secOpen = searching || !flipped.has(secKey);
     rows.push({ key: secKey, type: "section", depth: 0, label: sec.label, role: sec.role, count: total, open: secOpen });
     if (!secOpen) continue;
     for (const [cat, list] of [...byCat.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-      const catKey = `cat:${sec.role}:${cat}`;
+      const catKey = sec.plugins ? `cat:plugin:${sec.role}:${cat}` : `cat:${sec.role}:${cat}`;
       const catOpen = searching || !flipped.has(catKey);
       rows.push({ key: catKey, type: "category", depth: 1, label: cat, role: sec.role, count: list.length, open: catOpen });
       if (!catOpen) continue;
@@ -86,6 +99,7 @@ export function buildRows(devices: readonly DeviceInfoWithPresets[], query: stri
           info,
           count: all.length,
           open: shown.length > 0,
+          badge: formatLabel(info),
         });
         for (const name of shown) {
           rows.push({ key: `pre:${info.kind}:${name}`, type: "preset", depth: 3, label: name, role: sec.role, info, preset: name });

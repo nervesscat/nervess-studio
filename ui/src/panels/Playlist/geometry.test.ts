@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Clip } from "../../api/types";
-import { beatToX, clipRect, clipsInRect, gainY, gridStep, hitClip, loopFrom, moveDelta, resizeLength, trimStart, xToBeat, yToGain, zoomAt, type View } from "./geometry";
+import { beatToX, clipRect, clipsInRect, gainY, gridStep, hitClip, loopFrom, moveDelta, resizeLength, rowTop, trimStart, xToBeat, yToGain, yToRow, zoomAt, type View } from "./geometry";
 
 const v: View = { pxPerBeat: 20, scrollX: 40, scrollY: 0, trackH: 50 };
 const clip = (id: number, track: number, start: number, length: number): Clip => ({
@@ -76,5 +76,16 @@ describe("clip start trim and gain line", () => {
     expect(trimStart(4, 8, 2.3, 1)).toBe(6);
     expect(trimStart(4, 8, 20, 1)).toBe(11);
     expect(trimStart(4, 8, -10, 1)).toBe(0);
+  });
+});
+
+describe("take lane gaps", () => {
+  it("push the rows below an open row down", () => {
+    const v = { pxPerBeat: 10, scrollX: 0, scrollY: 0, trackH: 40, gaps: [0, 30] };
+    expect(rowTop(1, v)).toBe(40);
+    expect(rowTop(2, v)).toBe(110);
+    expect(yToRow(100, v)).toBe(1);
+    expect(yToRow(115, v)).toBe(2);
+    expect(yToRow(155, v)).toBe(3);
   });
 });

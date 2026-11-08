@@ -1,0 +1,19 @@
+{
+  "id": "m-audio.oxygen",
+  "name": "M-Audio Oxygen",
+  "vendor": "M-Audio",
+  "match": ["Oxygen"],
+  "exclude": ["DAW", "Mackie", "HUI"],
+  "notes": "Generic preset: eight knobs on CC 22-29, nine faders on CC 12-20, pads on channel 10 from note 36, transport on CC 113-118.",
+  "knobs": { "cc": [22, 23, 24, 25, 26, 27, 28, 29] },
+  "faders": { "cc": [12, 13, 14, 15, 16, 17, 18, 19, 20] },
+  "pads": { "notes": [36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51], "channel": 10 },
+  "buttons": {
+    "loop": { "cc": 113 },
+    "rewind": { "cc": 114 },
+    "forward": { "cc": 115 },
+    "stop": { "cc": 116 },
+    "play": { "cc": 117 },
+    "record": { "cc": 118 }
+  }
+}

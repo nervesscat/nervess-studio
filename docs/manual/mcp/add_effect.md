@@ -10,7 +10,8 @@ Insert an effect on a track's chain (id or name) or on "master": `effect` is a k
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `effect` | string | yes |  |
+| `effect` | string |  |  |
+| `kind` | string |  | Same as `effect` |
 | `name` | string |  |  |
 | `params` | object |  |  |
 | `position` | integer ≥ 1 |  |  |
@@ -23,6 +24,10 @@ Insert an effect on a track's chain (id or name) or on "master": `effect` is a k
 {
   "properties": {
     "effect": {
+      "type": "string"
+    },
+    "kind": {
+      "description": "Same as `effect`",
       "type": "string"
     },
     "name": {
@@ -47,8 +52,7 @@ Insert an effect on a track's chain (id or name) or on "master": `effect` is a k
     }
   },
   "required": [
-    "track",
-    "effect"
+    "track"
   ],
   "type": "object"
 }

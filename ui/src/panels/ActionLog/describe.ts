@@ -161,6 +161,34 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `${onOff(f.armed, "Armed", "Disarmed")} ${track()}`;
     case "set_master_volume":
       return `Master volume → ${formatDb(num(f.volume_db) ?? 0)}`;
+    case "set_track_solo_safe":
+      return `${onOff(f.safe, "Made solo safe:", "No longer solo safe:")} ${track()}`;
+    case "set_track_link":
+      return typeof f.link === "number" ? `Linked ${track()} to group ${String.fromCharCode(65 + f.link)}` : `Unlinked ${track()}`;
+    case "add_vca":
+      return `Added ${quote(str(f.name) ?? "a VCA")}`;
+    case "remove_vca":
+      return `Removed a VCA`;
+    case "rename_vca":
+      return `Renamed a VCA to ${quote(str(f.name) ?? "")}`;
+    case "set_vca_volume":
+      return `VCA → ${formatDb(num(f.volume_db) ?? 0)}`;
+    case "set_vca_mute":
+      return `${onOff(f.mute, "Muted", "Unmuted")} a VCA`;
+    case "set_track_vca":
+      return typeof f.vca === "number" ? `Assigned ${track()} to a VCA` : `Took ${track()} off its VCA`;
+    case "save_mixer_scene":
+      return f.scene == null ? `Saved mixer scene ${quote(str(f.name) ?? "")}`.trimEnd() : `Updated a mixer scene`;
+    case "recall_mixer_scene":
+      return `Recalled a mixer scene`;
+    case "rename_mixer_scene":
+      return `Renamed a mixer scene to ${quote(str(f.name) ?? "")}`;
+    case "remove_mixer_scene":
+      return `Removed a mixer scene`;
+    case "set_track_icon":
+      return f.icon ? `${track()} icon → ${str(f.icon)}` : `${track()} icon → auto`;
+    case "set_channel_mono":
+      return `${f.track == null ? "Master" : track()} ${onOff(f.mono, "in mono", "in stereo")}`;
     case "set_track_trim":
       return `${track()} trim → ${formatDb(num(f.trim_db) ?? 0)}`;
     case "set_track_phase":
@@ -236,6 +264,10 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Picked a take of ${clip()}`;
     case "remove_take":
       return `Removed a take of ${clip()}`;
+    case "rename_take":
+      return `Renamed a take of ${clip()} to "${String(f.name ?? "")}"`;
+    case "flatten_takes":
+      return `Flattened the takes of ${clip()}`;
     case "comp_takes":
       return `Comped ${clip()} from ${plural(((f.segments ?? []) as unknown[]).length, "part")}`;
     case "add_midi_mapping":

@@ -43,6 +43,9 @@ plays on a silent clock) and Playwright scripts against `http://127.0.0.1:7400`.
 | Duplicating a group made an empty group wedged between the group and its tracks | `duplicating_a_group_copies_the_tracks_inside_it`, `ui/e2e/duplicate-group.spec.ts` | #951 |
 | No build a human runs had MIDI or audio input (`hardware` was not a default feature) | `ui/e2e/input-hardware.spec.ts` | #1000 |
 | At 1280x720 the seven editor tabs broke "Piano roll", "Device rack" and "MIDI monitor" over two lines | `ui/e2e/bottom-tabs-fit.spec.ts` | #1023 |
+| Ctrl+R twice quickly left the studio recording (the second toggle saw "idle" while the first start was in flight) | `store.test.ts`, `ui/e2e/record-double-press.spec.ts` | #1060 |
+| Ctrl+L twice quickly always left the loop on (the second toggle read the loop before the first change came back) | `ui/e2e/loop-double-press.spec.ts` | #1092 |
+| The menu bar's Alt+letter took panel keys: Alt+H opened Help instead of Humanise in the piano roll, Alt+R took ripple | `pianoroll-quantize.spec.ts`, `ripple.spec.ts` | #1091 |
 
 Main was red twice during the run from crossing merges (new instruments missing from the
 sound-quality OPEN list; the golden-fixture test destructuring every audio-clip field); both

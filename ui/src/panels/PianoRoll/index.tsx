@@ -11,13 +11,19 @@ import { currentBeat, useStudio } from "../../store";
 import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
+import { selectBy } from "./selectBy";
+import { stepLength, stepVelocity, walkSelection } from "./keyEdit";
 import { drumName, isDrumKind } from "./drummap";
 import { drumRows, foldRows, pitchAtRow, rowOf, sameRows, shiftRows, type RowMap } from "./rows";
+import { detectKey } from "./keyDetect";
+import { ArpButton } from "./ArpButton";
+import { StrumButton } from "./StrumButton";
 import { AutomationLane } from "./AutomationLane";
 import { transformArgs, type Transform } from "./transforms";
 import { api } from "../../api/client";
 import { chordTrack, chordTrackText } from "./chordTrack";
 import { HumanizeDialog, QuantizeDialog, type NoteDialogKind } from "./NoteDialogs";
+import { StepInput } from "./StepInput";
 import "./pianoroll.css";
 import { AudioClipEditor } from "../AudioClip";
 import { EmptyState, type EmptyStateProps } from "../../components/EmptyState";
@@ -418,10 +424,28 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     if (sel.length === 1) audition(sel[0].pitch + dp, sel[0].velocity);
   };
 
-  const nudge = (dir: number) => {
+  const nudge = (dir: number, fine = false) => {
     const sel = selectedNotes();
-    const dt = g.clampShift(sel, dir * (grid || 0.25));
+    // A tick: 1/960 beat, the finest step MIDI files keep.
+    const dt = g.clampShift(sel, dir * (fine ? 1 / 960 : grid || 0.25));
     if (dt) updateNotes(sel, sel.map((n) => ({ ...n, start: tidy(n.start + dt) })));
+  };
+
+  const lengthen = (dir: number) => {
+    const sel = selectedNotes();
+    if (sel.length) updateNotes(sel, stepLength(sel, dir * (grid || 0.25), grid || 0.25));
+  };
+  const louder = (delta: number) => {
+    const sel = selectedNotes();
+    if (sel.length) updateNotes(sel, stepVelocity(sel, delta));
+  };
+  /** The selection moves to the next (or previous) note in time; it is heard. */
+  const walk = (dir: 1 | -1) => {
+    const id = walkSelection(shown, selected, dir);
+    if (id === null) return;
+    setSelected(new Set([id]));
+    const n = shown.find((x) => x.id === id);
+    if (n) audition(n.pitch, n.velocity);
   };
 
   const doQuantise = (ends: boolean) => {
@@ -525,6 +549,13 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     cut: () => copy() && removeNotes([...selected]),
     paste,
     selectAll: () => setSelected(new Set(notes.map((n) => n.id))),
+    selectBy: (e) => {
+      const selection = selectedNotes();
+      const rule = e.rule({ grid, root: prefs.root, scale: prefs.scale, selection });
+      // Within a selection of several notes; among all of them otherwise (and for same pitches).
+      const pool = rule.kind !== "samePitch" && selection.length > 1 ? selection : notes;
+      setSelected(selectBy(pool, rule));
+    },
     transpose,
     quantise: doQuantise,
     dialog: openDialog,
@@ -562,6 +593,14 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       { keys: "Shift+ArrowDown", label: "Octave down", repeat: true, run: () => transpose(-12) },
       { keys: "ArrowLeft", label: "Nudge earlier", repeat: true, run: () => nudge(-1) },
       { keys: "ArrowRight", label: "Nudge later", repeat: true, run: () => nudge(1) },
+      { keys: "Alt+ArrowLeft", label: "Nudge earlier by a tick", repeat: true, run: () => nudge(-1, true) },
+      { keys: "Alt+ArrowRight", label: "Nudge later by a tick", repeat: true, run: () => nudge(1, true) },
+      { keys: "Shift+ArrowLeft", label: "Shorten by a grid step", repeat: true, run: () => lengthen(-1) },
+      { keys: "Shift+ArrowRight", label: "Lengthen by a grid step", repeat: true, run: () => lengthen(1) },
+      { keys: "Alt+ArrowUp", label: "Velocity up 5%", repeat: true, run: () => louder(0.05) },
+      { keys: "Alt+ArrowDown", label: "Velocity down 5%", repeat: true, run: () => louder(-0.05) },
+      { keys: "]", label: "Select the next note", repeat: true, run: () => walk(1) },
+      { keys: "[", label: "Select the previous note", repeat: true, run: () => walk(-1) },
       { keys: "Escape", label: "Deselect notes", run: () => setSelected(new Set()) },
       { keys: "B", label: "Draw tool", run: () => setPrefs({ tool: "draw" }) },
       { keys: "V", label: "Select tool", run: () => setPrefs({ tool: "select" }) },
@@ -869,6 +908,11 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         setRoot={(r) => setPrefs({ root: r })}
         scale={prefs.scale}
         setScale={(scale) => setPrefs({ scale })}
+        onDetectKey={() => {
+          const k = detectKey(notes);
+          if (k) setPrefs({ root: k.root, scale: k.scale });
+          useStudio.getState().setError(k ? null : "Too few different notes to tell the key");
+        }}
         clipLength={clipLength}
         bar={bar}
         onLength={(length) => void run({ type: "resize_clip", clip: clip.id, length })}
@@ -896,6 +940,15 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         setGhostSource={(ghostSource) => setPrefs({ ghostSource, ghosts: true })}
         chords={prefs.chords}
         setChords={(chords) => setPrefs({ chords })}
+        arp={
+          <ArpButton
+            clip={clip.id}
+            notes={selected.size ? notes.filter((n) => selected.has(n.id)) : notes}
+            run={run}
+            onDone={(ids) => setSelected(new Set(ids))}
+          />
+        }
+        strum={<StrumButton notes={selected.size ? notes.filter((n) => selected.has(n.id)) : notes} apply={updateNotes} />}
         follow={prefs.follow}
         setFollow={(follow) => setPrefs({ follow })}
         lock={prefs.lock}
@@ -904,6 +957,17 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         onFunction={runFunction}
         inspected={inspected ?? null}
         onInspect={inspect}
+        extra={
+          <StepInput
+            clip={clip}
+            bar={bar}
+            grid={grid}
+            cursor={cursor}
+            setCursor={setCursor}
+            run={run}
+            onAdded={(ids) => setSelected(new Set(ids))}
+          />
+        }
       />
       <div className="pr-canvas-wrap" ref={wrap}>
         <canvas

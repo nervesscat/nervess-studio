@@ -16,7 +16,9 @@ import type {
   AdjectiveInfo,
   AdjectiveResult,
   AdjectiveTarget,
+  AudioDevices,
   AudioInfo,
+  ServerInfo,
   Command,
   DeviceInfoWithPresets,
   MeterFrame,
@@ -46,6 +48,11 @@ import type {
   BounceOptions,
   BounceResult,
   MidiImportOptions,
+  DawProjectImportOptions,
+  DawProjectImportResult,
+  ProjectImportOptions,
+  ProjectImportResult,
+  ScoreExportOptions,
   AudioImportOptions,
   SampleEntry,
   SampleInfo,
@@ -88,6 +95,19 @@ const post = (url: string, body?: unknown) =>
     body: JSON.stringify(body ?? {}),
   });
 
+/**
+ * Logs a taste event (a non-edit that says something about the human's taste: audition,
+ * preset browse, solo to listen...). Fire-and-forget: it never blocks the caller and never
+ * throws, whether fetch fails or is missing.
+ */
+export function postEvent(what: string, detail: unknown = null): void {
+  try {
+    void post("/api/event", { what, detail }).catch(() => {});
+  } catch {
+    // No fetch (tests, SSR): nothing to log to.
+  }
+}
+
 export const api = {
   project: () => fetch("/api/project").then((r) => json<Project>(r)),
   /** Runs commands as one undo step. */
@@ -97,6 +117,10 @@ export const api = {
   music: (tool: string, args: Record<string, unknown>) => post(`/api/music/${tool}`, args).then((r) => json<Record<string, unknown>>(r)),
   undo: () => post("/api/undo").then((r) => json<{ undone: boolean }>(r)),
   redo: () => post("/api/redo").then((r) => json<{ redone: boolean }>(r)),
+  /** Renders a track to `frozen/<file>.wav` and plays that instead of its devices (one undo step). */
+  freezeTrack: (track: Id) => post("/api/tracks/freeze", { track }).then((r) => json<{ track: Id; source: string }>(r)),
+  /** Back to running the track's devices; the frozen file stays. */
+  unfreezeTrack: (track: Id) => post("/api/tracks/unfreeze", { track }).then((r) => json<{ track: Id }>(r)),
   /** The labelled undo history and where the session stands in it. */
   history: () => fetch("/api/history").then((r) => json<History>(r)),
   /** Undoes or redoes until `position` steps of the history are applied. */
@@ -127,6 +151,14 @@ export const api = {
   /** Reopens the audio output (a new default device, or the silent clock). */
   disk: () => fetch("/api/status/disk").then((r) => json<DiskInfo>(r)),
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
+  server: () => fetch("/api/server").then((r) => json<ServerInfo>(r)),
+  setLogLevel: (level: "error" | "warn" | "info" | "debug" | "trace") =>
+    post("/api/server/log-level", { level }).then((r) => json<{ level: string }>(r)),
+  audioDevices: () => fetch("/api/audio/devices").then((r) => json<AudioDevices>(r)),
+  /** Reopens on `device` ("" = the default) with `buffer_size` frames (0 = the device's);
+   * `remember` also writes them to the config file for the next start. */
+  setAudioOutput: (out: { device?: string; buffer_size?: number; remember?: boolean }) =>
+    post("/api/audio", { action: "reopen", ...out }).then((r) => json<AudioInfo>(r)),
   inbox: {
     list: () => fetch("/api/inbox").then((r) => json<InboxRequest[]>(r)),
     post: (text: string, track?: number) => post("/api/inbox", { text, track }).then((r) => json<InboxRequest>(r)),
@@ -199,6 +231,26 @@ export const api = {
       body: file,
     }).then((r) => json<MidiImportResult>(r));
   },
+  /** Adds a DAWproject file's tracks, devices, mixer and clips (one undo step). */
+  importDawProject: (file: Blob, opts: DawProjectImportOptions = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(opts)) if (v !== undefined && v !== null) q.set(k, String(v));
+    return fetch(`/api/import/dawproject?${q}`, {
+      method: "POST",
+      headers: { "content-type": "application/zip" },
+      body: file,
+    }).then((r) => json<DawProjectImportResult>(r));
+  },
+  /** Adds another DAW's project (FL Studio .flp, DAWproject): one undo step. */
+  importProject: (file: Blob, opts: ProjectImportOptions = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(opts)) if (v !== undefined && v !== null) q.set(k, String(v));
+    return fetch(`/api/import/project?${q}`, {
+      method: "POST",
+      headers: { "content-type": "application/octet-stream" },
+      body: file,
+    }).then((r) => json<ProjectImportResult>(r));
+  },
   /**
    * Stores a WAV sample; with `track` (an audio track) or `add_track` it is also placed as an
    * audio clip at `start` beats (one undo step).
@@ -232,6 +284,18 @@ export const api = {
     if (!r.ok) await json(r);
     return r.blob();
   },
+  /** The project as a DAWproject file (for Bitwig, Studio One, Cubase, ...), audio included. */
+  exportDawProject: async (): Promise<Blob> => {
+    const r = await post("/api/export/dawproject", {});
+    if (!r.ok) await json(r);
+    return r.blob();
+  },
+  /** The MIDI clips as a MusicXML score (MuseScore, Sibelius, Dorico). */
+  exportMusicXml: async (opts: ScoreExportOptions = {}): Promise<Blob> => {
+    const r = await post("/api/export/musicxml", opts);
+    if (!r.ok) await json(r);
+    return r.blob();
+  },
   /** Bounces the mix and/or stems to WAV files on the studio's disk. */
   exportWav: (opts: BounceOptions) => post("/api/export/wav", opts).then((r) => json<BounceResult>(r)),
   /** Renders the project offline (from `from_beats`, for `seconds`) and analyses it; null on failure. */
@@ -242,6 +306,9 @@ export const api = {
     /** Opens (or closes) a hosted plugin device's own editor window. */
     editor: (device: number, open: boolean) =>
       post("/api/plugins/editor", { device, open }).then((r) => json<{ device: number; editor_open: boolean }>(r)),
+    /** Restarts a sandboxed plugin's host process (one that crashed) with its last settings. */
+    reload: (device: number) =>
+      post(`/api/plugins/${device}/reload`).then((r) => json<{ device: number; reloaded: number; pid: number | null; latency: number | null }>(r)),
   },
 
   /** Device presets the user saved, and every favourite. */
@@ -308,6 +375,7 @@ export const api = {
     /** Follows the clock and transport of a MIDI input (an external master), or stops (`null`). */
     setClockIn: (port: string | null) => post("/api/io/midi/clock-in", { port }).then((r) => json<IoStatus>(r)),
     setClockOut: (port: string | null) => post("/api/io/midi/clock-out", { port }).then((r) => json<IoStatus>(r)),
+    setMtcOut: (rate: string | null) => post("/api/io/midi/mtc-out", { rate }).then((r) => json<IoStatus>(r)),
     connectMidi: (id: string) => post("/api/io/midi/connect", { id }).then((r) => json<IoStatus>(r)),
     /** Sets what an input lets through: channel filter, kinds dropped, remap, transpose, thru. */
     setInputRoute: (id: string, route: Partial<InputRoute>) => post("/api/io/midi/route", { id, route }).then((r) => json<IoStatus>(r)),
@@ -366,12 +434,13 @@ export const meters: { latest: MeterFrame | null; at: number } = { latest: null,
 export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
   return {
     tracks: msg.tracks ?? {},
+    track_rms: msg.track_rms,
     master: msg.master ?? [0, 0],
     master_rms: msg.master_rms,
     master_analysis: msg.master_analysis,
     loudness: msg.loudness,
     reduction: msg.reduction,
-    dsp: msg.dsp,
+    cpu: msg.cpu,
   };
 }
 
@@ -388,6 +457,13 @@ export const midiIn: { latest: MidiInEvent | null; at: number; recent: (MidiInEv
   recent: [],
 };
 
+const midiListeners = new Set<(e: MidiInEvent) => void>();
+/** Hears every controller message (WS `midi_in`) until the returned function is called. */
+export function onMidiIn(listener: (e: MidiInEvent) => void): () => void {
+  midiListeners.add(listener);
+  return () => midiListeners.delete(listener);
+}
+
 export interface StudioHandlers {
   project: (p: Project) => void;
   transport?: (t: TransportState) => void;
@@ -395,6 +471,8 @@ export interface StudioHandlers {
   io?: (s: IoStatus) => void;
   midiIn?: (e: MidiInEvent) => void;
   connection?: (connected: boolean) => void;
+  /** The studio said it is stopping; reconnecting continues until it is back. */
+  shutdown?: () => void;
 }
 
 /** Hands one socket message to its handler (and the meter / MIDI activity buffers). */
@@ -429,8 +507,12 @@ export function dispatchMessage(msg: ServerMessage, handlers: StudioHandlers) {
       midiIn.recent.push({ ...e, at: midiIn.at });
       if (midiIn.recent.length > MIDI_IN_RECENT) midiIn.recent.splice(0, midiIn.recent.length - MIDI_IN_RECENT);
       handlers.midiIn?.(e);
+      for (const l of midiListeners) l(e);
       break;
     }
+    case "shutdown":
+      handlers.shutdown?.();
+      break;
   }
 }
 

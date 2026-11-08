@@ -165,6 +165,11 @@ impl studio_mcp::Host for Host<'_> {
         Ok(crate::transport::live_meters(&monitor))
     }
 
+    fn cpu(&mut self) -> Result<studio_mcp::LiveCpu, String> {
+        let monitor = self.st.audio.lock().unwrap().monitor();
+        Ok(crate::transport::live_cpu(&monitor))
+    }
+
     fn audition(
         &mut self,
         track: studio_core::Id,
@@ -242,6 +247,18 @@ impl studio_mcp::Host for Host<'_> {
                     }
                 }
                 io.live.set_clock_out(port);
+                self.st.broadcast(&io.status_msg());
+                Ok(outputs())
+            }
+            "mtc_out" => {
+                let rate = match args.get("mtc").and_then(Value::as_str) {
+                    None => None,
+                    Some(name) => Some(
+                        studio_io::sync::MtcRate::from_name(name)
+                            .ok_or(format!("mtc {name:?}: one of 24, 25, 29.97, 30"))?,
+                    ),
+                };
+                io.live.set_clock_out_mtc(rate);
                 self.st.broadcast(&io.status_msg());
                 Ok(outputs())
             }

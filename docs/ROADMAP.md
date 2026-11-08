@@ -30,7 +30,7 @@ authoritative lists of instruments, effects and agent tools.
       copy/paste) and in the piano roll
 - [ ] Knobs that follow their automation while playing, and a write mode that records moves
 - [x] An offline time-stretch and pitch-shift engine in `studio-dsp`
-- [ ] Warping audio clips to the tempo (clips still play at their own speed)
+- [x] Warping audio clips to the tempo: warp markers, stretch modes, pitch, quantize
 - [ ] Clip pitch shift, reverse, and audio editing beyond trim, gain line and fades
 - [ ] Choosing the live sample rate (the engine follows the device; `nervess render --rate`
       sets it for offline renders)
@@ -46,9 +46,8 @@ authoritative lists of instruments, effects and agent tools.
 - [x] Recording from the UI: record with count-in, mode, quantise and punch in the transport
       bar; metronome settings; the Input tab (MIDI inputs, audio input, monitoring, level,
       mappings); MIDI learn by right-click; the computer keyboard as piano; take badges and menus
-- [ ] Hardware ports in the shipped builds: they need the `hardware` feature, which no
-      download or `make` target enables
-- [ ] Take lanes and comping in the playlist (takes are picked one at a time from a clip's menu)
+- [x] Hardware ports in the shipped builds: `hardware` is on by default
+- [x] Take lanes and comping in the playlist: swipe across the lanes to comp, Shift+T shows them
 - [x] Controllers unplugged and plugged back in reconnect by themselves
 - [x] Mackie Control (MCU) and HUI protocol codecs
 - [ ] Control-surface support end to end (the codecs are not wired to the mixer yet)

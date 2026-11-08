@@ -38,6 +38,9 @@ pub struct Ctx<'a> {
     /// Where the edits come from in the action log: the MCP, or the UI when the studio runs a
     /// tool for the human (the audio clip actions).
     pub source: studio_core::Source,
+    /// The tool being called (empty outside a tool call): an undo step a tool makes out of
+    /// several commands is named after it.
+    pub tool: &'static str,
 }
 
 impl<'a> Ctx<'a> {
@@ -49,6 +52,7 @@ impl<'a> Ctx<'a> {
             data_dir,
             host: None,
             source: studio_core::Source::Mcp,
+            tool: "",
         }
     }
 }
@@ -104,6 +108,11 @@ pub trait Host {
         Err("no live meters here: this MCP server is not running inside the studio".into())
     }
 
+    /// What the realtime engine's devices and tracks cost right now.
+    fn cpu(&mut self) -> Result<LiveCpu, String> {
+        Err("no live CPU meters here: this MCP server is not running inside the studio".into())
+    }
+
     /// The audio output as `GET /api/audio` reports it: device, sample rate, DSP load, dropouts,
     /// and whatever else the studio measures (latency, realtime scheduling).
     fn audio_status(&mut self) -> Result<Value, String> {
@@ -144,8 +153,8 @@ pub trait Host {
         None
     }
 
-    /// MIDI hardware: `what` is "outputs" (the output ports), "clock_out" ({port}), "clock_in"
-    /// ({port}),
+    /// MIDI hardware: `what` is "outputs" (the output ports), "clock_out" ({port}), "mtc_out"
+    /// ({mtc}), "clock_in" ({port}),
     /// "input_route" ({id, channels, block, channel, transpose, thru}) or "monitor" ({since}).
     fn midi_io(&mut self, _what: &str, _args: &Value) -> Result<Value, String> {
         Err("MIDI hardware is only available inside the studio".into())
@@ -174,6 +183,21 @@ pub struct LiveMeters {
     pub master: MeterLevel,
     /// Whether the master went over full scale since the last read.
     pub clipped: bool,
+}
+
+/// The realtime engine's CPU meters, as [`Host::cpu`] reads them: render time as a share of
+/// the audio deadline (1.0 = all of it), smoothed over about 0.3 s.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LiveCpu {
+    pub playing: bool,
+    /// The whole engine (every track, the master and the output).
+    pub engine: f64,
+    /// By device id: an instrument (with its note handling) or one effect.
+    pub devices: Vec<(studio_core::Id, f64)>,
+    /// By track id: everything the track rendered.
+    pub tracks: Vec<(studio_core::Id, f64)>,
+    /// The master chain.
+    pub master: f64,
 }
 
 pub type ToolFn = fn(&mut Ctx, &Value) -> Result<Value, String>;
@@ -268,21 +292,28 @@ fn dispatch(ctx: &mut Ctx, msg: &Value) -> Option<Value> {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
             match tools::all().into_iter().find(|t| t.name == name) {
-                Some(t) => Ok(match (t.call)(ctx, &args) {
-                    // A text answer (describe_project) reads as is; its structured form is
-                    // `{"text": ...}`, since structured content must be an object.
-                    Ok(Value::String(s)) => json!({
-                        "content": [{ "type": "text", "text": s }],
-                        "structuredContent": { "text": s },
-                    }),
-                    Ok(v) => json!({
-                        "content": [{ "type": "text", "text": text_of(&v) }],
-                        "structuredContent": v,
-                    }),
-                    Err(e) => {
-                        json!({ "content": [{ "type": "text", "text": e }], "isError": true })
-                    }
-                }),
+                Some(t) => Ok(
+                    match {
+                        ctx.tool = t.name;
+                        let out = (t.call)(ctx, &args);
+                        ctx.tool = "";
+                        out
+                    } {
+                        // A text answer (describe_project) reads as is; its structured form is
+                        // `{"text": ...}`, since structured content must be an object.
+                        Ok(Value::String(s)) => json!({
+                            "content": [{ "type": "text", "text": s }],
+                            "structuredContent": { "text": s },
+                        }),
+                        Ok(v) => json!({
+                            "content": [{ "type": "text", "text": text_of(&v) }],
+                            "structuredContent": v,
+                        }),
+                        Err(e) => {
+                            json!({ "content": [{ "type": "text", "text": e }], "isError": true })
+                        }
+                    },
+                ),
                 None => Err((-32602, format!("unknown tool {name}"))),
             }
         }

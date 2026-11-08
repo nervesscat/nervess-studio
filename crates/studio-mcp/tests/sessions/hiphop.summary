@@ -1,0 +1,7 @@
+Corner Store | 90 BPM | 4/4
+sections: Intro@0 Verse@16 Hook@48 Verse 2@80 Hook 2@112 Outro@144
+master: fx.eq > fx.tape > fx.compressor > fx.master_limiter @ 0 dB
+"Drums" Instrument inst=synth.drums fx=[] vol=-3 sends=0 clips=4 notes=440 sum=2bcc0e83d1d42780
+"Sub" Instrument inst=synth.mono fx=[] vol=-4 sends=0 clips=4 notes=64 sum=76674c01a4dce500
+"Keys" Instrument inst=synth.fm4 fx=[] vol=-9 sends=0 clips=6 notes=800 sum=40f80d0a863aa4e2
+"Lead" Instrument inst=synth.mono fx=[] vol=-6 sends=0 clips=3 notes=50 sum=8127abce69c1f5d7

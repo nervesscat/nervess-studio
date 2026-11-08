@@ -286,7 +286,9 @@ mod tests {
             json!({ "device": "Keys", "path": "samples/ramp.wav", "slot": "zone.low",
                     "root": "C3", "lo": 0, "hi": 59, "vel_lo": 0, "vel_hi": 100 }),
         );
-        assert!(z["value"].as_str().unwrap().starts_with("48 0 59 0 100 /"));
+        let zone = z["value"].as_str().unwrap();
+        let file = zone.strip_prefix("48 0 59 0 100 ").unwrap();
+        assert!(Path::new(file).is_absolute(), "{zone}");
         s.ok("undo", json!({}));
         s.ok("undo", json!({}));
         assert!(data(&s).is_empty());

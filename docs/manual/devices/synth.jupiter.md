@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (53)
+## Parameters (54)
 
 ### VCO-1
 
@@ -106,6 +106,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | `glide` | Portamento | 0 – 2 | 0 | s |
+| `voice_mode` | Mode | 0 Poly · 1 Mono · 2 Legato | Poly | choice |
 | `unison` | Unison | off / on | off | on/off |
 | `unison_detune` | Unison Detune | 0–100 % | 30 % | % (0..1) |
 | `spread` | Voice Pan | 0–100 % | 30 % | % (0..1) |

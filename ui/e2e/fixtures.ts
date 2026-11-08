@@ -83,7 +83,11 @@ export const test = base.extend<{ studio: Page }>({
     const r = await request.post("/api/files/new", { data: {} });
     expect(r.ok()).toBe(true);
     // A taller editor area than the default, so the piano roll shows two octaves.
-    await page.addInitScript(() => localStorage.setItem("nervess.ui.v1", JSON.stringify({ bottomHeight: 480 })));
+    await page.addInitScript(() => {
+      localStorage.setItem("nervess.ui.v1", JSON.stringify({ bottomHeight: 480 }));
+      // The first-run welcome would cover the window and eat each test's first click.
+      localStorage.setItem("nervess.welcome.seen", "1");
+    });
     await page.goto("/");
     // The playlist shows its toolbar once the project arrived over the socket.
     await expect(page.getByRole("button", { name: "+ Track" })).toBeVisible();

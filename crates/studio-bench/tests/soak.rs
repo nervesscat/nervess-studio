@@ -1,7 +1,8 @@
 //! Soak: the realtime engine runs flat out on an "audio" thread (no pacing, so an hour of audio
 //! takes minutes) while the control side fires random transport changes and edits at it: play,
 //! stop, stop-and-return, seek, count-in, loop regions, tempo changes, live notes, panic,
-//! monitoring, and project edits (notes, clips, tracks, devices, parameters, undo and redo)
+//! monitoring, the live hook (metronome settings changed under it, the hook swapped or
+//! removed), and project edits (notes, clips, tracks, devices, parameters, undo and redo)
 //! sent while playing. The audio thread runs under [`studio_bench::rt::guarded`] the whole
 //! time.
 //!
@@ -261,8 +262,41 @@ impl Edits {
 }
 
 /// One random transport or live action.
-fn transport(c: &mut Controller, rng: &mut Rng, tracks: &[Id]) -> &'static str {
-    match rng.below(12) {
+fn transport(
+    c: &mut Controller,
+    rng: &mut Rng,
+    tracks: &[Id],
+    click: &studio_io::metronome::ClickControl,
+) -> &'static str {
+    match rng.below(14) {
+        12 => {
+            // The metronome's settings change under the running hook.
+            use studio_core::live::{ClickOutput, ClickSound, Metronome};
+            click.set(&Metronome {
+                enabled: rng.below(4) != 0,
+                volume_db: -(rng.below(30) as f32),
+                accent: rng.below(2) == 0,
+                sound: [ClickSound::Click, ClickSound::Beep, ClickSound::Wood][rng.below(3)],
+                output: if rng.below(3) == 0 {
+                    ClickOutput::Cue { first: 2 }
+                } else {
+                    ClickOutput::Master
+                },
+                ..Metronome::default()
+            });
+            "metronome"
+        }
+        13 => {
+            // The live hook (click, input monitoring) swapped or removed while playing; the old
+            // one comes back to be dropped here.
+            if rng.below(4) == 0 {
+                c.set_hook(None);
+            } else {
+                let (hook, _control) = studio_io::hook::live_audio(c.sample_rate(), click.clone());
+                c.set_hook(Some(Box::new(hook)));
+            }
+            "live hook"
+        }
         0 | 1 => {
             c.play();
             "play"
@@ -343,6 +377,9 @@ fn soak(seconds: f64, seed: u64, sample_rate: f32, frames: usize) -> (Report, u6
     }
     let (mut c, processor) = channel(sample_rate);
     c.set_project(ed.p());
+    let click = studio_io::metronome::ClickControl::default();
+    let (hook, _hook_control) = studio_io::hook::live_audio(sample_rate, click.clone());
+    c.set_hook(Some(Box::new(hook)));
     c.play();
     let stop = Arc::new(AtomicBool::new(false));
     let callbacks = Arc::new(AtomicU64::new(0));
@@ -378,7 +415,7 @@ fn soak(seconds: f64, seed: u64, sample_rate: f32, frames: usize) -> (Report, u6
             c.set_project(ed.p());
         } else {
             let tracks = ed.tracks();
-            last = transport(&mut c, &mut rng, &tracks);
+            last = transport(&mut c, &mut rng, &tracks, &click);
         }
         actions += 1;
         let tr = c.transport();

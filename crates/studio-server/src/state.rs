@@ -24,6 +24,8 @@ pub struct Studio {
     /// Where this project autosaves while it has no file: chosen once, free of other autosaves
     /// (see [`Studio::autosave_target`]).
     pub untitled_autosave: Option<PathBuf>,
+    /// Unix seconds of the last autosave of this project since it was loaded or saved.
+    pub autosaved_at: Option<u64>,
 }
 
 impl Studio {
@@ -37,6 +39,7 @@ impl Studio {
             saved_revision: 0,
             autosaved_revision: 0,
             untitled_autosave: None,
+            autosaved_at: None,
         }
     }
 
@@ -61,9 +64,11 @@ impl Studio {
         }
     }
 
-    /// Whether the project changed since it was last saved or loaded.
+    /// Whether the project changed since it was last saved or loaded. Undoing (or redoing) back
+    /// to the saved state is not a change.
     pub fn dirty(&self) -> bool {
         self.session.revision() != self.saved_revision
+            && !self.session.is_state_of(self.saved_revision)
     }
 
     /// Replaces the project (new, open) and logs `project_loaded` with the full project, so the
@@ -74,6 +79,7 @@ impl Studio {
         self.saved_revision = self.session.revision();
         self.autosaved_revision = self.saved_revision;
         self.untitled_autosave = None;
+        self.autosaved_at = None;
         let detail = json!({ "project": self.session.project(), "path": self.path });
         self.session
             .note_event(actor, source, "project_loaded", detail);
@@ -90,13 +96,24 @@ impl Studio {
             .unwrap_or_else(|| self.data_dir.join("projects"))
     }
 
-    /// `{path, name, dirty, revision}`: the file status the UI shows in its title bar.
+    /// The project was autosaved at `revision`, just now.
+    pub fn mark_autosaved(&mut self, revision: u64) {
+        self.autosaved_revision = revision;
+        self.autosaved_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .map(|d| d.as_secs());
+    }
+
+    /// `{path, name, dirty, revision, autosaved_at}`: the file status the UI shows in its title
+    /// bar (`autosaved_at`: unix seconds of the last autosave of these changes, or null).
     pub fn file_json(&self) -> Value {
         json!({
             "path": self.path,
             "name": self.session.project().name,
             "dirty": self.dirty(),
             "revision": self.session.revision(),
+            "autosaved_at": if self.dirty() { self.autosaved_at } else { None },
         })
     }
 
@@ -106,6 +123,8 @@ impl Studio {
         v["revision"] = json!(self.session.revision());
         v["can_undo"] = json!(self.session.can_undo());
         v["can_redo"] = json!(self.session.can_redo());
+        v["undo_label"] = json!(self.session.undo_label());
+        v["redo_label"] = json!(self.session.redo_label());
         v["file"] = json!({ "path": self.path, "dirty": self.dirty() });
         v
     }

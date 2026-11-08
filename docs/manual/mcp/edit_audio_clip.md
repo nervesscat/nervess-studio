@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-Change how an audio clip plays its sample, in one undoable step; anything left out stays. gain_db (clip gain, -144..24), offset_seconds (slip: where in the file the clip starts), fade_in / fade_out (beats) and fade_in_curve / fade_out_curve (linear, equal_power, exponential, logarithmic, s_curve), reverse (plays the same audio backwards), normalize (peak to normalize_peak_db, default 0), remove_dc. Nothing is written to the file. Answers the clip as get_audio_clip does.
+Change how an audio clip plays its sample, in one undoable step; anything left out stays. gain_db (clip gain, -144..24), offset_seconds (slip: where in the file the clip starts), fade_in / fade_out (beats) and fade_in_curve / fade_out_curve (linear, equal_power, exponential, logarithmic, s_curve), reverse (plays the same audio backwards), normalize: `normalize_mode` peak (the loudest sample to normalize_peak_db, default 0) or rms / lufs (the RMS level or EBU R128 integrated loudness to normalize_loudness_db, default -18, the peak kept under normalize_peak_db), remove_dc. Nothing is written to the file. Answers the clip as get_audio_clip does.
 
 ## Arguments
 
@@ -17,7 +17,9 @@ Change how an audio clip plays its sample, in one undoable step; anything left o
 | `fade_out_curve` | string: "linear", "equal_power", "exponential", "logarithmic", "s_curve" |  |  |
 | `gain_db` | number |  |  |
 | `normalize` | boolean |  |  |
-| `normalize_peak_db` | number ≤ 0 |  | Target peak, -60..0 dBFS |
+| `normalize_loudness_db` | number ≤ 0 |  | RMS dBFS or LUFS target of the rms and lufs modes, -60..0 |
+| `normalize_mode` | string: "peak", "rms", "lufs" |  |  |
+| `normalize_peak_db` | number ≤ 0 |  | Peak target (peak mode) or ceiling (rms, lufs), -60..0 dBFS |
 | `offset_seconds` | number ≥ 0 |  |  |
 | `remove_dc` | boolean |  |  |
 | `reverse` | boolean |  |  |
@@ -70,8 +72,21 @@ Change how an audio clip plays its sample, in one undoable step; anything left o
     "normalize": {
       "type": "boolean"
     },
+    "normalize_loudness_db": {
+      "description": "RMS dBFS or LUFS target of the rms and lufs modes, -60..0",
+      "maximum": 0,
+      "type": "number"
+    },
+    "normalize_mode": {
+      "enum": [
+        "peak",
+        "rms",
+        "lufs"
+      ],
+      "type": "string"
+    },
     "normalize_peak_db": {
-      "description": "Target peak, -60..0 dBFS",
+      "description": "Peak target (peak mode) or ceiling (rms, lufs), -60..0 dBFS",
       "maximum": 0,
       "type": "number"
     },

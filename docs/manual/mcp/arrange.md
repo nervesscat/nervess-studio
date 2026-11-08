@@ -2,7 +2,7 @@
 
 # `arrange`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Song and arrangement · `crates/studio-mcp/src/tools/arrange.rs`
 
 Lay out a song structure from existing material, in one undoable step. Each track's notes in the source range (`source_from`, default bar 1; `source_bars`, default the longest track's material rounded up to whole bars, at most 8) are the loop. `sections` is an ordered list, each {"name": "Intro", "bars": 8, "tracks": [...]}: tracks are names or ids, or objects {"track": "Lead", "transpose": 12, "velocity": 0.7} (transpose in semitones; velocity scales the loop's velocities, 0..2), or "all". Each section gets a marker with its name and, for each listed track, one clip named after the section holding the loop repeated to fill it. The song starts at `at` (default the source start, so the loop becomes the song's first section). With `replace` (default true) the clips of the arranged tracks that overlap the song's span are removed first, along with markers inside it; tracks named in no section are never touched. Tracks with no notes in the source range are an error. Returns the sections with their start bars and the clips made. Example: sections [{"name":"Intro","bars":4,"tracks":["Drums","Chords"]},{"name":"Main","bars":8,"tracks":"all"},{"name":"Outro","bars":4,"tracks":["Chords"]}].
 
@@ -80,4 +80,94 @@ Lay out a song structure from existing material, in one undoable step. Each trac
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "sections": [
+      {
+        "bars": 4,
+        "name": "Intro",
+        "tracks": [
+          "Drums",
+          "Pads"
+        ]
+      },
+      {
+        "bars": 8,
+        "name": "Main",
+        "tracks": "all"
+      }
+    ]
+  },
+  "name": "arrange"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "ends": "13.1",
+  "revision": 49,
+  "sections": [
+    {
+      "bars": "4",
+      "clips": [
+        {
+          "clip": 620,
+          "notes": 61,
+          "track": "Drums"
+        },
+        {
+          "clip": 682,
+          "notes": 12,
+          "track": "Pads"
+        }
+      ],
+      "name": "Intro",
+      "start": "1.1"
+    },
+    {
+      "bars": "8",
+      "clips": [
+        {
+          "clip": 696,
+          "notes": 122,
+          "track": "Drums"
+        },
+        {
+          "clip": 819,
+          "notes": 10,
+          "track": "Bass"
+        },
+        {
+          "clip": 830,
+          "notes": 24,
+          "track": "Pads"
+        },
+        {
+          "clip": 855,
+          "notes": 64,
+          "track": "Sub"
+        },
+        {
+          "clip": 920,
+          "notes": 80,
+          "track": "Lead"
+        },
+        {
+          "clip": 1001,
+          "notes": 20,
+          "track": "Perc"
+        }
+      ],
+      "name": "Main",
+      "start": "5.1"
+    }
+  ],
+  "song_bars": "12",
+… (5 more lines)
+```
+

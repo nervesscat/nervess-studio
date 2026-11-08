@@ -281,7 +281,7 @@ impl Effect for Wah {
             let pedal = self.pedal.next();
             let out = self.output.next();
             self.env.process(0.5 * (*l + *r));
-            self.lfo.next();
+            self.lfo.advance();
             if self.countdown == 0 {
                 // The pedal's own inertia: the effective position glides a little.
                 let target = self.target_position(pedal);

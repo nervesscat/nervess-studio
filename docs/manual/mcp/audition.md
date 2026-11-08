@@ -2,7 +2,7 @@
 
 # `audition`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Live meters and auditions · `crates/studio-mcp/src/tools/live.rs`
 
 Play notes on a track's instrument now, through the studio's audio output, for the human to hear: a chord or a single note, released after `seconds`. Use it to let the human hear a sound or voicing you propose. Logged as an audition event. Only available when the studio has its realtime engine.
 
@@ -61,4 +61,35 @@ Play notes on a track's instrument now, through the studio's audio output, for t
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "pitches": [
+      57,
+      60,
+      64
+    ],
+    "seconds": 1,
+    "track": 73
+  },
+  "name": "audition"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "pitches": [
+    57,
+    60,
+    64
+  ],
+  "seconds": 1.0,
+  "track": 73,
+  "velocity": 0.8
+}
+```
+

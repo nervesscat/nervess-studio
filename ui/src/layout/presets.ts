@@ -22,7 +22,7 @@ export function layoutPatch(preset: LayoutPreset, ui: UiState, windowH: number):
     case "edit":
       return {
         bottomOpen: true,
-        bottomTab: ui.bottomTab === "mixer" || ui.bottomTab === "input" || ui.bottomTab === "controllers" ? "pianoroll" : ui.bottomTab,
+        bottomTab: ui.bottomTab === "mixer" || ui.bottomTab === "input" || ui.bottomTab === "controllers" || ui.bottomTab === "midimon" ? "pianoroll" : ui.bottomTab,
         bottomHeight: clampHeight(Math.max(ui.bottomHeight, windowH * 0.55)),
       };
     case "mix":

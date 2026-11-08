@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -31,6 +32,10 @@ pub enum Source {
 /// One line of `errors.jsonl`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Record {
+    /// Unique across runs: the session and a counter within it. Names a record for
+    /// `dev_error_context`.
+    #[serde(default)]
+    pub id: String,
     /// Unix time in milliseconds.
     pub ts_ms: u64,
     pub level: Level,
@@ -69,7 +74,10 @@ impl Record {
     pub fn new(level: Level, source: Source, message: impl Into<String>) -> Self {
         let message = message.into();
         let (action_seq, action_paused) = crate::action_link();
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let session = crate::session();
         Self {
+            id: format!("{session}.{}", NEXT.fetch_add(1, Ordering::Relaxed)),
             ts_ms: now_ms(),
             level,
             source,
@@ -82,7 +90,7 @@ impl Record {
                 "" => None,
                 sha => Some(sha.to_string()),
             },
-            session: crate::session().to_string(),
+            session: session.to_string(),
             action_seq,
             action_paused,
         }

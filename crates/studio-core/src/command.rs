@@ -536,6 +536,16 @@ pub enum Command {
         clip: Id,
         segments: Vec<CompSegment>,
     },
+    /// Renames one of a clip's takes.
+    RenameTake {
+        clip: Id,
+        take: Id,
+        name: String,
+    },
+    /// Commits what plays: the clip keeps its content and drops all its takes.
+    FlattenTakes {
+        clip: Id,
+    },
     /// Maps a controller CC to a target (MIDI learn). A mapping for the same CC and channel is
     /// replaced. `min`/`max`: the part of the target's range swept, 0..1 (default 0 and 1).
     AddMidiMapping {
@@ -1865,6 +1875,8 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         CompTakes { clip, segments } => {
             crate::comp::comp_takes(p, *clip, segments, &mut out.created)?
         }
+        RenameTake { clip, take, name } => crate::comp::rename_take(p, *clip, *take, name)?,
+        FlattenTakes { clip } => crate::comp::flatten_takes(p, *clip)?,
         AddMidiMapping {
             channel,
             cc,

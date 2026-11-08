@@ -257,7 +257,7 @@ export const api = {
       body: file,
     }).then((r) => json<DawProjectImportResult>(r));
   },
-  /** Adds another DAW's project (FL Studio .flp, DAWproject): one undo step. */
+  /** Adds another DAW's project or a score (FL Studio .flp, DAWproject, MusicXML): one undo step. */
   importProject: (file: Blob, opts: ProjectImportOptions = {}) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(opts)) if (v !== undefined && v !== null) q.set(k, String(v));

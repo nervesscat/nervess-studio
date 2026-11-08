@@ -78,6 +78,16 @@ export interface AudioTools {
     /** The envelope points drawn and the windows' RMS range (dBFS) before and after. */
     reply: { clip: Id; points: number; level_db_before: [number, number]; level_db_after: [number, number] };
   };
+  /** Warping; with `detect` the original tempo is estimated from the audio. */
+  warp_clip: {
+    args: { clip: Id; warp?: boolean; detect?: boolean; original_bpm?: number };
+    reply: { clip: Id; warp: boolean; original_bpm?: number; detected_bpm?: number };
+  };
+  /** Pins the clip's transients to `grid` (beats) with warp markers. */
+  quantize_audio: {
+    args: { clip: Id; grid?: Beats; strength?: number; sensitivity?: number };
+    reply: { clip: Id; transients: { sample_seconds: number; from_beat: Beats; to_beat: Beats }[] };
+  };
 }
 
 /** Level clip settings (defaults: -20 dBFS RMS target, 400 ms windows, +6 / -12 dB, -50 dB gate). */
@@ -127,7 +137,7 @@ export function madeClips(tool: AudioToolName, reply: unknown): Id[] {
   const r = (reply ?? {}) as Record<string, unknown>;
   if (tool === "slice_clip") return Array.isArray(r.pieces) ? r.pieces.filter((x): x is Id => typeof x === "number") : [];
   if (tool === "strip_silence") return Array.isArray(r.clips) ? r.clips.filter((x): x is Id => typeof x === "number") : [];
-  if (tool === "detect_transients" || tool === "trim_audio_clip" || tool === "fade_clips" || tool === "crossfade_clips" || tool === "level_clip" || tool === "normalize_clips")
+  if (tool === "warp_clip" || tool === "quantize_audio" || tool === "detect_transients" || tool === "trim_audio_clip" || tool === "fade_clips" || tool === "crossfade_clips" || tool === "level_clip" || tool === "normalize_clips")
     return [];
   return typeof r.clip === "number" ? [r.clip] : [];
 }
@@ -167,6 +177,10 @@ export function replyNotice(tool: AudioToolName, reply: unknown): string | null 
       return n("points") === 0
         ? "Nothing loud enough to level"
         : `Levelled: ${plural(n("points"), "point")}, ${fmtRange(r.level_db_before)} → ${fmtRange(r.level_db_after)}`;
+    case "warp_clip":
+      return typeof r.detected_bpm === "number" ? `Original tempo: ${r.detected_bpm} bpm (detected)` : null;
+    case "quantize_audio":
+      return `${plural(n("transients"), "hit")} on the grid`;
     default:
       return null;
   }

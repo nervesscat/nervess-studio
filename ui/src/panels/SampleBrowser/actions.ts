@@ -6,6 +6,9 @@ import type { BrowserEntry, BrowserPlace, Device, Project } from "../../api/type
 import { addDevice } from "../../lib/devices";
 import { useStudio } from "../../store";
 
+/** Instruments that load a folder of hits as their `kit` (studio-library `KIT_KINDS`). */
+export const KIT_KINDS = ["synth.drumsampler", "synth.drummachine"];
+
 /** A folder of a place as an absolute path (`rel` is `/`-separated). */
 export function folderPath(place: Pick<BrowserPlace, "path">, rel: string): string {
   const sep = place.path.includes("\\") && !place.path.includes("/") ? "\\" : "/";
@@ -18,7 +21,7 @@ export function selectedSampler(project: Project | null, selectedDevice: number 
   if (!project || selectedDevice === null) return null;
   for (const t of project.tracks) {
     const d = t.instrument;
-    if (d && d.id === selectedDevice && (d.kind === "synth.sampler" || d.kind === "synth.drumsampler")) return d;
+    if (d && d.id === selectedDevice && (d.kind === "synth.sampler" || KIT_KINDS.includes(d.kind))) return d;
   }
   return null;
 }
@@ -44,7 +47,7 @@ export function padFor(name: string): number {
 export async function loadKit(folder: string, name: string) {
   const st = useStudio.getState();
   const sel = selectedSampler(st.project, st.selectedDevice);
-  const device = sel?.kind === "synth.drumsampler" ? sel.id : await addDevice({ kind: "synth.drumsampler", role: "instrument" }, { newTrack: true });
+  const device = sel && KIT_KINDS.includes(sel.kind) ? sel.id : await addDevice({ kind: "synth.drumsampler", role: "instrument" }, { newTrack: true });
   if (device === null) return;
   await st.run({ type: "set_device_data", device, key: "kit", value: folder });
   st.note("kit_load", { device, folder: name });

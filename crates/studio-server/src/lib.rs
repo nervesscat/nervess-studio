@@ -53,6 +53,10 @@ pub struct Options {
     pub audio: transport::AudioMode,
     /// The address to listen on (`--bind`); 127.0.0.1 by default.
     pub bind: IpAddr,
+    /// The audio API by name (`--audio-host`: alsa, jack, ...); `None` is the platform's default.
+    pub audio_host: Option<String>,
+    /// The sample rate in Hz (`--sample-rate`); `None` is the device's default.
+    pub sample_rate: Option<u32>,
     /// The output device by name (`--audio-device`); `None` is the system's default.
     pub audio_device: Option<String>,
     /// A fixed audio buffer size in frames (`--buffer-size`); `None` is the device's default.
@@ -72,6 +76,8 @@ pub struct Options {
     pub log_level: String,
     /// Where the rotating log files go (`--log-dir`); `None` is `logs` in the data dir.
     pub log_dir: Option<PathBuf>,
+    /// Daily log files kept (`--log-keep-days`).
+    pub log_keep_days: usize,
     /// The config file [`Options::load`] read, when there was one.
     pub config_file: Option<PathBuf>,
 }
@@ -90,6 +96,8 @@ impl Default for Options {
                 transport::AudioMode::Auto
             },
             bind: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            audio_host: None,
+            sample_rate: None,
             audio_device: None,
             buffer_size: None,
             plugin_paths: Vec::new(),
@@ -101,6 +109,7 @@ impl Default for Options {
             max_body_mb: 64,
             log_level: "info".into(),
             log_dir: None,
+            log_keep_days: logging::KEEP_FILES,
             config_file: None,
         }
     }
@@ -166,6 +175,12 @@ impl Options {
         if c.audio.enabled == Some(false) {
             self.audio = transport::AudioMode::Silent;
         }
+        if c.audio.host.is_some() {
+            self.audio_host = c.audio.host.clone();
+        }
+        if c.audio.sample_rate.is_some() {
+            self.sample_rate = c.audio.sample_rate;
+        }
         if c.audio.device.is_some() {
             self.audio_device = c.audio.device.clone();
         }
@@ -193,6 +208,9 @@ impl Options {
         }
         if c.log.dir.is_some() {
             self.log_dir = c.log.dir.clone();
+        }
+        if let Some(k) = c.log.keep_days {
+            self.log_keep_days = k;
         }
     }
 
@@ -257,6 +275,14 @@ impl Options {
                     }
                 }
                 "--audio-device" => a.audio_device = value(&mut bad),
+                "--audio-host" => a.audio_host = value(&mut bad).filter(|h| !h.is_empty()),
+                "--sample-rate" => match parsed::<u32>(&arg, value(&mut bad), &mut bad) {
+                    Some(r) if !config::RATE_RANGE.contains(&r) => {
+                        bad.push(format!("--sample-rate {r} is outside 8000-384000 Hz"))
+                    }
+                    Some(r) => a.sample_rate = Some(r),
+                    None => {}
+                },
                 "--buffer-size" => match parsed::<u32>(&arg, value(&mut bad), &mut bad) {
                     Some(0) => bad.push("--buffer-size must be at least 1".into()),
                     Some(n) => a.buffer_size = Some(n),
@@ -281,6 +307,11 @@ impl Options {
                     }
                 }
                 "--log-dir" => a.log_dir = value(&mut bad).map(PathBuf::from),
+                "--log-keep-days" => {
+                    if let Some(k) = parsed(&arg, value(&mut bad), &mut bad) {
+                        a.log_keep_days = k;
+                    }
+                }
                 "--token" => a.auth_token = value(&mut bad).filter(|t| !t.is_empty()),
                 "--token-file" => {
                     if let Some(f) = value(&mut bad) {
@@ -300,7 +331,7 @@ impl Options {
                     value(&mut bad);
                 }
                 // Read by the binary before the options.
-                "--print-config" => {}
+                "--print-config" | "--write-config" => {}
                 // A project file on its own (file managers, `nervess-studio song.nervess`).
                 p if !p.starts_with('-') && a.project.is_none() => {
                     a.project = Some(PathBuf::from(p))
@@ -468,6 +499,7 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     apply_process_settings(opts);
     let lock =
         datalock::DataLock::acquire(&opts.data, &format!("on http://{}", listener.local_addr()?))?;
+    transport::set_backend(opts.audio_host.clone(), opts.sample_rate);
     let studio = open_studio(opts)?;
     autosave::begin_session(&opts.data);
     studio_files::recovery::set_default_settings(
@@ -558,8 +590,56 @@ pub async fn run(
     }
     let running = start(opts).await?;
     on_ready(running.addr);
+    let reload = tokio::spawn(reload_on_hangup());
     shutdown.await;
+    reload.abort();
     running.shutdown().await
+}
+
+/// What re-reading the config file changes while running: the log level now; for other keys
+/// that differ from `running`, a note that they apply at the next start. Returns the notes.
+pub fn reload_config(running: &config::Config, now: &config::Config) -> Vec<String> {
+    let mut notes = Vec::new();
+    if let Some(level) = &now.log.level {
+        match logging::set_level(level) {
+            Ok(()) => {}
+            Err(e) => notes.push(format!("log.level: {e}")),
+        }
+    }
+    let mut same_but_level = now.clone();
+    same_but_level.log.level = running.log.level.clone();
+    if &same_but_level != running {
+        notes.push("other changes apply at the next start".into());
+    }
+    notes
+}
+
+/// SIGHUP (Unix) re-reads the config file: the log level changes at once (see
+/// [`reload_config`]). Elsewhere it waits forever.
+pub async fn reload_on_hangup() {
+    #[cfg(unix)]
+    {
+        let Ok(mut hup) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())
+        else {
+            return std::future::pending().await;
+        };
+        let file = config::active_file();
+        let mut running = config::Config::load(&file, false).unwrap_or_default();
+        while hup.recv().await.is_some() {
+            match config::Config::load(&file, false) {
+                Ok(now) => {
+                    for note in reload_config(&running, &now) {
+                        tracing::warn!("config {}: {note}", file.display());
+                    }
+                    tracing::info!("reloaded config {}", file.display());
+                    running = now;
+                }
+                Err(e) => tracing::error!("reload: {e:#}; keeping the running config"),
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    std::future::pending::<()>().await
 }
 
 /// Ctrl-C, or SIGTERM on Unix; on Windows also Ctrl-Break, closing the console, logoff and
@@ -835,5 +915,20 @@ mod lib_tests {
         );
         first.shutdown().await.unwrap();
         start(&opts).await.unwrap().shutdown().await.unwrap();
+    }
+
+    #[test]
+    fn reloading_says_what_waits_for_a_restart() {
+        let running = config::Config::parse("port = 1\n[log]\nlevel = \"info\"").unwrap();
+        let same = running.clone();
+        // The level may not apply (no logger installed in tests); the notes say so.
+        let notes = reload_config(&running, &same);
+        assert!(!notes.iter().any(|n| n.contains("next start")), "{notes:?}");
+        let moved = config::Config::parse("port = 2\n[log]\nlevel = \"debug\"").unwrap();
+        let notes = reload_config(&running, &moved);
+        assert!(notes.iter().any(|n| n.contains("next start")), "{notes:?}");
+        let bad = config::Config::parse("[log]\nlevel = \"loud\"").unwrap();
+        let notes = reload_config(&running, &bad);
+        assert!(notes.iter().any(|n| n.contains("log.level")), "{notes:?}");
     }
 }

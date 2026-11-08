@@ -87,9 +87,10 @@ const actions: MenuActions = {
       fail(e);
     }
   },
-  exportScore: async () => {
+  exportScore: async (compressed = false) => {
     try {
-      download(await api.exportMusicXml(), `${fileSafe(st().project?.name ?? "")}.musicxml`);
+      const ext = compressed ? "mxl" : "musicxml";
+      download(await api.exportMusicXml({ compressed }), `${fileSafe(st().project?.name ?? "")}.${ext}`);
       st().note("musicxml_export", null);
     } catch (e) {
       fail(e);

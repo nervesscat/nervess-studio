@@ -108,18 +108,25 @@ fn comp_midi(
         };
         for n in notes {
             if n.start >= s.start - EPS && n.start < s.end - EPS {
-                picked.push((n.pitch, n.start, n.length.min(s.end - n.start), n.velocity));
+                picked.push((
+                    n.pitch,
+                    n.start,
+                    n.length.min(s.end - n.start),
+                    n.velocity,
+                    n.muted,
+                ));
             }
         }
     }
     let mut notes: Vec<Note> = picked
         .into_iter()
-        .map(|(pitch, start, length, velocity)| Note {
+        .map(|(pitch, start, length, velocity, muted)| Note {
             id: p.alloc_id(),
             pitch,
             start,
             length,
             velocity,
+            muted,
         })
         .collect();
     notes.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.pitch.cmp(&b.pitch)));

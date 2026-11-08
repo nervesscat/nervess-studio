@@ -10,6 +10,7 @@ Set the song's settings in one undoable step; give only what changes. `name`; `t
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
+| `apply_taste` | boolean |  | Fill a tempo and time signature you leave out from the human's taste (their pins first); default false |
 | `loop` | object or null |  |  |
 | `name` | string |  |  |
 | `tempo` | number ≥ 20 ≤ 999 |  |  |
@@ -20,6 +21,10 @@ Set the song's settings in one undoable step; give only what changes. `name`; `t
 ```json
 {
   "properties": {
+    "apply_taste": {
+      "description": "Fill a tempo and time signature you leave out from the human's taste (their pins first); default false",
+      "type": "boolean"
+    },
     "loop": {
       "properties": {
         "from": {

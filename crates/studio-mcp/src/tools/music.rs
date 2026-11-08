@@ -92,48 +92,52 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "humanize",
-            description: "Loosen a clip's notes: random timing up to `timing` beats (default 0.015) and velocity up to `velocity` (default 0.08) either way, repeatable with `seed`. Undoable.",
+            description: "Loosen a clip's notes (or every clip on `track`): random timing up to `timing` beats (default 0.015) and velocity up to `velocity` (default 0.08) either way, repeatable with `seed`. `clip` may also be a list, or a name with `all_named: true` for a pattern and all its copies. Undoable (one step for all the clips).",
             input_schema: || json!({ "type": "object", "properties": {
-                "clip": { "type": ["integer", "string"] },
-                "all_named": { "type": "boolean", "description": "Every clip with this name (copies share it)" },
+                "clip": clip_targets(),
+                "track": { "type": ["integer", "string"], "description": "Instead of `clip`: every note clip on this track" },
+                "all_named": all_named(),
                 "timing": { "type": "number" },
                 "velocity": { "type": "number" },
                 "seed": { "type": "integer" },
-            }, "required": ["clip"] }),
+            } }),
             call: humanize,
         },
         Tool {
             name: "quantize",
-            description: "Snap a clip's note starts to a `grid` (beats or a note value: 1/8 = 0.5 beats; default 1/16 = 0.25) by `strength` (0..1, default 1), with `swing` (0 straight .. 1, every second step pushed late by half a step; ~0.33 is a light shuffle), and the note ends too with `ends: true`. Undoable.",
+            description: "Snap a clip's (or every clip on `track`'s) note starts to a `grid` (beats or a note value: 1/8 = 0.5 beats; default 1/16 = 0.25) by `strength` (0..1, default 1), with `swing` (0 straight .. 1, every second step pushed late by half a step; ~0.33 is a light shuffle), and the note ends too with `ends: true`. `clip` may also be a list, or a name with `all_named: true`. Undoable (one step).",
             input_schema: || json!({ "type": "object", "properties": {
-                "clip": { "type": ["integer", "string"] },
-                "all_named": { "type": "boolean", "description": "Every clip with this name (copies share it)" },
+                "clip": clip_targets(),
+                "track": { "type": ["integer", "string"], "description": "Instead of `clip`: every note clip on this track" },
+                "all_named": all_named(),
                 "grid": { "type": ["number", "string"], "description": concat!("Grid step; ", notation::lengths_doc!()) },
                 "strength": { "type": "number" },
                 "swing": { "type": "number" },
                 "ends": { "type": "boolean" },
-            }, "required": ["clip"] }),
+            } }),
             call: quantize,
         },
         Tool {
             name: "fit_to_scale",
-            description: "Move every note of a clip that is outside `key`'s scale to the nearest scale note. Undoable.",
+            description: "Move every note of a clip that is outside `key`'s scale to the nearest scale note. `clip` may also be a list, or a name with `all_named: true`. Undoable (one step).",
             input_schema: || json!({ "type": "object", "properties": {
-                "clip": { "type": ["integer", "string"] },
-                "all_named": { "type": "boolean", "description": "Every clip with this name (copies share it)" },
+                "clip": clip_targets(),
+                "track": { "type": ["integer", "string"], "description": "Instead of `clip`: every note clip on this track" },
+                "all_named": all_named(),
                 "key": { "type": "string" },
-            }, "required": ["clip", "key"] }),
+            }, "required": ["key"] }),
             call: fit_to_scale,
         },
         Tool {
             name: "transpose_in_key",
-            description: "Move a clip's notes by `steps` scale degrees of `key` (diatonic transposition: a third up is steps 2), keeping chromatic notes' offsets. Undoable.",
+            description: "Move a clip's notes by `steps` scale degrees of `key` (diatonic transposition: a third up is steps 2), keeping chromatic notes' offsets. `clip` may also be a list, or a name with `all_named: true`. Undoable (one step).",
             input_schema: || json!({ "type": "object", "properties": {
-                "clip": { "type": ["integer", "string"] },
-                "all_named": { "type": "boolean", "description": "Every clip with this name (copies share it)" },
+                "clip": clip_targets(),
+                "track": { "type": ["integer", "string"], "description": "Instead of `clip`: every note clip on this track" },
+                "all_named": all_named(),
                 "key": { "type": "string" },
                 "steps": { "type": "integer" },
-            }, "required": ["clip", "key", "steps"] }),
+            }, "required": ["key", "steps"] }),
             call: transpose_in_key,
         },
     ]
@@ -459,7 +463,9 @@ fn write_drums(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     Ok(out)
 }
 
-/// Rewrites a clip's notes through `f` as one undo step and reports the new text.
+/// Rewrites the notes of the clips `clip` names (one, a list, or every clip of that name with
+/// `all_named: true`) through `f`, as one undo step, and reports the new text. One clip answers
+/// `{clip, notes, text}`; several answer `{clips: [...], notes}` with the total.
 pub(crate) fn rewrite(
     ctx: &mut Ctx,
     a: &Value,
@@ -467,9 +473,10 @@ pub(crate) fn rewrite(
 ) -> Result<Value, String> {
     let p = ctx.session.project();
     let clips = resolve::clips_arg(p, a, "clip")?;
-    let mut edits = Vec::with_capacity(clips.len());
-    for &clip in &clips {
-        let mut notes = specs(midi_notes(p, clip)?);
+    let mut plan = Plan::new(ctx);
+    let mut done = Vec::new();
+    for clip in &clips {
+        let mut notes = specs(midi_notes(plan.project(), *clip)?);
         if notes.is_empty() {
             if clips.len() == 1 {
                 return Err("the clip has no notes".into());
@@ -477,24 +484,22 @@ pub(crate) fn rewrite(
             continue;
         }
         f(&mut notes)?;
-        edits.push((clip, notes));
-    }
-    if edits.is_empty() {
-        return Err("none of the clips has notes".into());
-    }
-    let mut plan = Plan::new(ctx);
-    for (clip, notes) in &edits {
         plan.push(Command::SetNotes {
             clip: *clip,
             notes: notes.clone(),
         })?;
+        done.push(json!({ "clip": clip, "notes": notes.len(), "text": format_notes(&notes) }));
+    }
+    if done.is_empty() {
+        return Err("none of those clips has notes".into());
     }
     plan.commit(ctx)?;
-    let (first, notes) = &edits[0];
-    let mut out = json!({ "clip": first, "notes": notes.len(), "text": format_notes(notes) });
-    if clips.len() > 1 {
-        out["clips"] = json!(edits.iter().map(|(c, _)| *c).collect::<Vec<_>>());
-    }
+    let out = if clips.len() == 1 {
+        done.remove(0)
+    } else {
+        let total: u64 = done.iter().filter_map(|d| d["notes"].as_u64()).sum();
+        json!({ "clips": done, "notes": total })
+    };
     Ok(reply(ctx, out))
 }
 
@@ -545,6 +550,22 @@ fn transpose_in_key(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         }
         Ok(())
     })
+}
+
+/// Schema of a `clip` argument that names one or several clips.
+fn clip_targets() -> Value {
+    json!({
+        "description": "Clip id or name (\"Chords/Bridge\" for one track's clip of a name), or a list of them",
+        "anyOf": [
+            { "type": ["integer", "string"] },
+            { "type": "array", "items": { "type": ["integer", "string"] } }
+        ]
+    })
+}
+
+/// Schema of the `all_named` flag that goes with a clip name.
+fn all_named() -> Value {
+    json!({ "type": "boolean", "description": "With a clip name: every clip of that name (a pattern and its copies from repeat or duplicate_clip), as one undo step" })
 }
 
 #[cfg(test)]
@@ -624,5 +645,41 @@ mod tests {
         s.ok("set_notes", json!({ "clip": clip, "notes": "C#4 F#4" }));
         let f = s.ok("fit_to_scale", json!({ "clip": clip, "key": "C" }));
         assert_eq!(f["text"], "C4 F4");
+    }
+
+    #[test]
+    fn a_pattern_and_its_copies_edit_together() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "D", "instrument": "synth.drums", "grid": { "rim": "x...x...x...x..." }, "repeat": 3, "clip_name": "Pulse" }),
+        );
+        let named = s
+            .project()
+            .clips
+            .iter()
+            .filter(|c| c.name == "Pulse")
+            .count();
+        assert_eq!(named, 3);
+        let err = s.call("humanize", json!({ "clip": "Pulse" })).unwrap_err();
+        assert!(err.contains("all_named"), "{err}");
+        let rev = s.session.revision();
+        let v = s.ok(
+            "humanize",
+            json!({ "clip": "Pulse", "all_named": true, "seed": 7 }),
+        );
+        assert_eq!(v["clips"].as_array().unwrap().len(), 3, "{v}");
+        assert_eq!(v["notes"], 12);
+        assert_eq!(
+            s.session.revision(),
+            rev + 1,
+            "one undo step for all the copies"
+        );
+        let ids: Vec<_> = s.project().clips.iter().map(|c| json!(c.id)).collect();
+        let q = s.ok("quantize", json!({ "clip": ids }));
+        assert_eq!(q["clips"].as_array().unwrap().len(), 3);
+        s.ok("undo", json!({}));
+        s.ok("undo", json!({}));
+        assert_eq!(s.session.revision(), rev + 4);
     }
 }

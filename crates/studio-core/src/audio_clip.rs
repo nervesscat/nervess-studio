@@ -60,8 +60,26 @@ pub struct GainPoint {
     pub db: f32,
 }
 
+/// What a clip's normalize measures and brings to its target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NormalizeMode {
+    /// The loudest sample to `normalize_peak_db`.
+    #[default]
+    Peak,
+    /// The RMS level (dBFS) to `normalize_loudness_db`, the peak kept under `normalize_peak_db`.
+    Rms,
+    /// The integrated loudness (LUFS, EBU R128) to `normalize_loudness_db`, the peak kept under
+    /// `normalize_peak_db`.
+    Lufs,
+}
+
+fn default_loudness_db() -> f32 {
+    -18.0
+}
+
 /// What an audio clip does to its sample on the way out, beyond offset, gain and fade lengths.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AudioClipProps {
     #[serde(default)]
     pub fade_in_curve: FadeCurve,
@@ -77,6 +95,11 @@ pub struct AudioClipProps {
     pub normalize: bool,
     #[serde(default)]
     pub normalize_peak_db: f32,
+    #[serde(default)]
+    pub normalize_mode: NormalizeMode,
+    /// The RMS (dBFS) or LUFS target of the loudness modes.
+    #[serde(default = "default_loudness_db")]
+    pub normalize_loudness_db: f32,
     /// Takes out the clip's DC offset (the mean of its audio, per channel).
     #[serde(default)]
     pub remove_dc: bool,
@@ -84,6 +107,23 @@ pub struct AudioClipProps {
     /// Empty means flat (0 dB). Sorted by `seconds`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gain_envelope: Vec<GainPoint>,
+}
+
+impl Default for AudioClipProps {
+    fn default() -> Self {
+        Self {
+            fade_in_curve: FadeCurve::Linear,
+            fade_out_curve: FadeCurve::Linear,
+            reversed: false,
+            reverse_anchor: 0.0,
+            normalize: false,
+            normalize_peak_db: 0.0,
+            normalize_mode: NormalizeMode::Peak,
+            normalize_loudness_db: default_loudness_db(),
+            remove_dc: false,
+            gain_envelope: Vec::new(),
+        }
+    }
 }
 
 impl AudioClipProps {
@@ -143,6 +183,10 @@ pub struct AudioClipPropsChange {
     #[serde(default)]
     pub normalize_peak_db: Option<f32>,
     #[serde(default)]
+    pub normalize_mode: Option<NormalizeMode>,
+    #[serde(default)]
+    pub normalize_loudness_db: Option<f32>,
+    #[serde(default)]
     pub remove_dc: Option<bool>,
 }
 
@@ -168,6 +212,13 @@ pub(crate) fn set_props(
     clip: Id,
     change: &AudioClipPropsChange,
 ) -> Result<(), CommandError> {
+    if let Some(db) = change.normalize_loudness_db {
+        if !db.is_finite() {
+            return Err(CommandError::Invalid(
+                "normalize_loudness_db must be finite".into(),
+            ));
+        }
+    }
     if let Some(db) = change.normalize_peak_db {
         if !db.is_finite() {
             return Err(CommandError::Invalid(
@@ -207,6 +258,12 @@ pub(crate) fn set_props(
     }
     if let Some(v) = change.normalize_peak_db {
         props.normalize_peak_db = v.clamp(-60.0, 0.0);
+    }
+    if let Some(v) = change.normalize_mode {
+        props.normalize_mode = v;
+    }
+    if let Some(v) = change.normalize_loudness_db {
+        props.normalize_loudness_db = v.clamp(-60.0, 0.0);
     }
     if let Some(v) = change.remove_dc {
         props.remove_dc = v;
@@ -531,5 +588,23 @@ mod tests {
         s.execute(&me, Source::Ui, cmd).unwrap();
         let (_, p) = props(&s, c);
         assert!(p.normalize && p.normalize_peak_db == -1.0);
+        assert_eq!(p.normalize_mode, NormalizeMode::Peak);
+        let json = serde_json::json!({
+            "type": "set_audio_clip_props", "clip": c, "normalize_mode": "lufs", "normalize_loudness_db": -99.0
+        });
+        s.execute(&me, Source::Ui, serde_json::from_value(json).unwrap())
+            .unwrap();
+        let (_, p) = props(&s, c);
+        assert_eq!(p.normalize_mode, NormalizeMode::Lufs);
+        assert_eq!(p.normalize_loudness_db, -60.0, "clamped");
+    }
+
+    #[test]
+    fn props_from_before_the_loudness_modes_load_as_peak() {
+        let old = serde_json::json!({ "normalize": true, "normalize_peak_db": -1.0 });
+        let p: AudioClipProps = serde_json::from_value(old).unwrap();
+        assert_eq!(p.normalize_mode, NormalizeMode::Peak);
+        assert_eq!(p.normalize_loudness_db, -18.0);
+        assert!(AudioClipProps::default().is_default());
     }
 }

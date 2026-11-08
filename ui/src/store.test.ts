@@ -102,7 +102,7 @@ describe("live input in the store", () => {
     audio_input: null,
     monitoring: false,
     input_peak: [0, 0],
-    settings: { mode: "overdub", quantize: null, punch: null, count_in: true },
+    settings: { mode: "overdub", quantize: null, punch: null, count_in: true, monitor: "off", audio_offset_ms: 0, midi_offset_ms: 0, pre_roll_bars: 0, loop_merge: false },
     state: "idle",
     record_start: null,
     learn: null,
@@ -153,6 +153,32 @@ describe("live input in the store", () => {
       await useStudio.getState().toggleRecord();
       expect(useStudio.getState().io?.state).toBe("idle");
       expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/api/io", "/api/io/record", "/api/io/record/stop"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a quick second record press stops what the first one started", async () => {
+    let release: () => void = () => {};
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "/api/io/record") {
+        // The start answers late, after the second press.
+        await new Promise<void>((r) => (release = r));
+        return Response.json(status({ state: "count_in" }));
+      }
+      if (url === "/api/io/record/stop") return Response.json({ status: status(), created: [] });
+      return new Response("?", { status: 500 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      useStudio.getState().setIo(status());
+      const first = useStudio.getState().toggleRecord();
+      const second = useStudio.getState().toggleRecord();
+      await new Promise((r) => setTimeout(r, 0));
+      release();
+      await Promise.all([first, second]);
+      expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/api/io/record", "/api/io/record/stop"]);
+      expect(useStudio.getState().io?.state).toBe("idle");
     } finally {
       vi.unstubAllGlobals();
     }

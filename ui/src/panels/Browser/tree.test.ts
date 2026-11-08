@@ -53,3 +53,39 @@ describe("browser tree", () => {
     expect(parentRow(rows, rows[2])?.key).toBe("cat:instrument:Analog");
   });
 });
+
+describe("hosted plugins in the browser tree", () => {
+  const plugin = (kind: string, name: string, role: "instrument" | "effect", vendor: string, format: "clap" | "vst3" | "lv2") => ({
+    ...dev(kind, name, role, "Synth"),
+    plugin: { format, vendor, version: "1.0" },
+  });
+  const all = [
+    ...devices,
+    plugin("clap:org.surge-synth-team.surge-xt", "Surge XT", "instrument", "Surge Synth Team", "clap"),
+    plugin("lv2:http://calf.sourceforge.net/plugins/Reverb", "Calf Reverb", "effect", "Calf Studio Gear", "lv2"),
+    plugin("vst3:0123", "Mystery", "effect", "", "vst3"),
+  ];
+
+  it("get their own sections, by vendor, with a format badge", () => {
+    const rows = buildRows(all, "", new Set());
+    const keys = rows.map((r) => r.key);
+    expect(keys.slice(keys.indexOf("sec:plugin:instrument"))).toEqual([
+      "sec:plugin:instrument",
+      "cat:plugin:instrument:Surge Synth Team",
+      "dev:clap:org.surge-synth-team.surge-xt",
+      "sec:plugin:effect",
+      "cat:plugin:effect:Calf Studio Gear",
+      "dev:lv2:http://calf.sourceforge.net/plugins/Reverb",
+      "cat:plugin:effect:Unknown vendor",
+      "dev:vst3:0123",
+    ]);
+    expect(rows.find((r) => r.key === "dev:clap:org.surge-synth-team.surge-xt")?.badge).toBe("CLAP");
+    expect(rows.find((r) => r.key === "dev:synth.poly")?.badge).toBeUndefined();
+    expect(rows.find((r) => r.key === "sec:instrument")?.count).toBe(2);
+  });
+
+  it("are found by vendor and format", () => {
+    expect(buildRows(all, "calf", new Set()).filter((r) => r.type === "device").map((r) => r.label)).toEqual(["Calf Reverb"]);
+    expect(buildRows(all, "lv2", new Set()).filter((r) => r.type === "device").map((r) => r.label)).toEqual(["Calf Reverb"]);
+  });
+});

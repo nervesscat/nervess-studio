@@ -46,7 +46,7 @@ How keys resolve:
 | Ctrl+S | Save project (*in fields*) |
 | Ctrl+Shift+S | Save as… (*in fields*) |
 | Ctrl+I | Import MIDI or audio… |
-| Ctrl+Shift+E | Export audio (WAV)… |
+| Ctrl+Shift+E | Export… |
 
 ### View
 

@@ -27,7 +27,8 @@ pub enum WarpMode {
     Tonal,
     /// Waveform-similarity overlap-add: drums and percussive loops keep tight attacks.
     Beats,
-    /// Varispeed like tape: speed and pitch change together (transpose adds to it).
+    /// Varispeed like tape: speed and pitch change together (transpose does not apply: the
+    /// speed sets the pitch).
     Repitch,
 }
 

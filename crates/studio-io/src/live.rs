@@ -93,6 +93,8 @@ pub enum LiveEvent {
     Transport(TransportAction),
     /// The status changed (a port came or went, a recording started or stopped).
     Status,
+    /// The clock master's MIDI Time Code: the transport follows it (`set_timecode_follow`).
+    Timecode { event: crate::sync::TimecodeEvent },
     /// The clock master started, stopped or moved its locator; `bpm` is its tempo as heard
     /// (once known). The studio's transport follows.
     Sync {
@@ -106,6 +108,8 @@ pub enum LiveEvent {
 pub struct ClockInStatus {
     pub port: String,
     pub running: bool,
+    /// The master's MIDI Time Code is followed instead of its clock (`set_timecode_follow`).
+    pub timecode: bool,
     pub bpm: Option<f64>,
     pub beat: f64,
 }
@@ -156,6 +160,8 @@ pub struct IoStatus {
     pub capture_notes: usize,
     /// The MIDI output the studio sends its clock to.
     pub clock_out: Option<String>,
+    /// The MIDI Time Code rate the studio sends with its clock ("24", "25", "29.97", "30").
+    pub clock_out_mtc: Option<String>,
     /// The MIDI input the studio follows as clock master, and what it hears from it.
     pub clock_in: Option<ClockInStatus>,
     /// The latency audio recordings compensate.
@@ -231,8 +237,13 @@ struct Inner {
     hook: Option<LiveAudioControl>,
     /// The MIDI output that gets the studio's clock, if any.
     clock_port: Option<String>,
+    /// The MIDI Time Code rate sent with it, if any.
+    clock_mtc: Option<crate::sync::MtcRate>,
     /// The MIDI input whose clock the transport follows, if any.
     clock_in: Option<String>,
+    /// Follow the master's MIDI Time Code rather than its clock.
+    timecode_follow: bool,
+    timecode: crate::sync::TimecodeFollower,
     follower: crate::sync::ClockFollower,
     click: ClickControl,
     monitoring: bool,
@@ -318,7 +329,10 @@ impl Live {
             pending_monitor: None,
             hook: None,
             clock_port: None,
+            clock_mtc: None,
             clock_in: None,
+            timecode_follow: false,
+            timecode: crate::sync::TimecodeFollower::new(),
             follower: crate::sync::ClockFollower::new(),
             click: ClickControl::default(),
             monitoring: false,
@@ -413,6 +427,7 @@ impl Live {
         }
         control.set_monitor_gain(if i.monitoring { 1.0 } else { 0.0 });
         control.clock.set_port(i.clock_port.as_deref());
+        control.clock.set_mtc(i.clock_mtc);
         i.hook = Some(control);
         Box::new(hook)
     }
@@ -434,6 +449,37 @@ impl Live {
             h.clock.set_port(port.as_deref());
         }
         i.clock_port = port;
+    }
+
+    /// Sends MIDI Time Code at `rate` with the clock, or stops it (`None`). Only while the clock
+    /// goes out (`set_clock_out`).
+    pub fn set_clock_out_mtc(&self, rate: Option<crate::sync::MtcRate>) {
+        let mut i = self.lock();
+        if let Some(h) = i.hook.as_ref() {
+            h.clock.set_mtc(rate);
+        }
+        i.clock_mtc = rate;
+    }
+
+    /// Follows the clock master's MIDI Time Code (quarter frames and full frames) instead of its
+    /// MIDI clock, so the transport runs where the master's timecode says. Needs a clock input
+    /// (`set_clock_in`).
+    pub fn set_timecode_follow(&self, on: bool) {
+        let mut i = self.lock();
+        i.timecode = crate::sync::TimecodeFollower::new();
+        i.timecode_follow = on;
+        let _ = i.tx.send(LiveEvent::Status);
+    }
+
+    /// Notices that the master's timecode has stopped (called on the server's tick).
+    pub fn poll_timecode(&self) {
+        let mut i = self.lock();
+        if !i.timecode_follow || i.clock_in.is_none() {
+            return;
+        }
+        if let Some(event) = i.timecode.poll(crate::sync::monotonic_micros()) {
+            let _ = i.tx.send(LiveEvent::Timecode { event });
+        }
     }
 
     /// Lists the ports again (devices plugged in or out), MIDI and audio.
@@ -757,11 +803,24 @@ impl Live {
         let status = bytes.first().copied().unwrap_or(0);
         // Clock and transport messages: to the clock follower when this port is the master;
         // otherwise they play nothing. Clock ticks (24 a beat) stay out of the monitor.
+        // Timecode from the master, when the transport follows it: quarter frames (not shown in
+        // the monitor, they come four to a frame) and full frames.
+        let timecode =
+            status == crate::sync::QUARTER_FRAME || (status == 0xf0 && bytes.get(1) == Some(&0x7f));
+        if timecode && i.timecode_follow && i.clock_in.as_deref() == Some(port) {
+            if status == 0xf0 {
+                i.monitor.record(slot, bytes);
+            }
+            if let Some(event) = i.timecode.feed(crate::sync::monotonic_micros(), bytes) {
+                let _ = i.tx.send(LiveEvent::Timecode { event });
+            }
+            return;
+        }
         if matches!(status, 0xf8 | 0xfa | 0xfb | 0xfc | 0xf2) {
             if status != 0xf8 {
                 i.monitor.record(slot, bytes);
             }
-            if i.clock_in.as_deref() == Some(port) {
+            if i.clock_in.as_deref() == Some(port) && !i.timecode_follow {
                 if let Some(event) = i.follower.feed(micros, bytes) {
                     let bpm = i.follower.bpm_display();
                     let _ = i.tx.send(LiveEvent::Sync { event, bpm });
@@ -1137,9 +1196,15 @@ impl Live {
             step_input: i.step.as_ref().map(|s| s.input),
             capture_notes: i.heard.phrase_len(i.clock.seconds()),
             clock_out: i.clock_port.clone(),
+            clock_out_mtc: i.clock_mtc.map(|r| r.name().to_string()),
             clock_in: i.clock_in.clone().map(|port| ClockInStatus {
                 port,
-                running: i.follower.running(),
+                running: if i.timecode_follow {
+                    i.timecode.running()
+                } else {
+                    i.follower.running()
+                },
+                timecode: i.timecode_follow,
                 bpm: i.follower.bpm_display(),
                 beat: i.follower.beat(),
             }),

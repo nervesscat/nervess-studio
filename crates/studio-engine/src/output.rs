@@ -371,6 +371,11 @@ fn open(
     Ok((stream, controller, info, slot))
 }
 
+/// A latency the device reported, in frames at `sample_rate` (at least 1, so 0 stays "unknown").
+fn latency_frames(d: std::time::Duration, sample_rate: u32) -> u32 {
+    ((d.as_secs_f64() * sample_rate as f64).round() as u32).max(1)
+}
+
 fn build<T: SizedSample + FromSample<f32>>(
     device: &cpal::Device,
     config: StreamConfig,
@@ -379,13 +384,19 @@ fn build<T: SizedSample + FromSample<f32>>(
     slot: Arc<ThreadSlot>,
 ) -> Result<cpal::Stream, EngineError> {
     let channels = config.channels as usize;
+    let sample_rate = config.sample_rate;
+    let latency = monitor.clone();
     // Rendered as f32 into a buffer sized here, then converted: no allocation in the callback.
     let mut scratch = vec![0f32; 4096 * channels.max(1)];
     device
         .build_output_stream::<T, _, _>(
             config,
-            move |data: &mut [T], _| {
+            move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
                 slot.publish();
+                let t = info.timestamp();
+                if let Some(d) = t.playback.checked_duration_since(t.callback) {
+                    latency.set_output_latency(latency_frames(d, sample_rate));
+                }
                 for chunk in data.chunks_mut(scratch.len()) {
                     let buf = &mut scratch[..chunk.len()];
                     processor.process(buf, channels);
@@ -417,6 +428,7 @@ fn build<T: SizedSample + FromSample<f32>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn buffer_sizes_fit_the_device() {
@@ -455,5 +467,12 @@ mod tests {
         assert_eq!(pick_host(Some("nope")).id(), cpal::default_host().id());
         assert_eq!(pick_host(Some("")).id(), cpal::default_host().id());
         assert_eq!(pick_host(None).id(), cpal::default_host().id());
+    }
+
+    #[test]
+    fn latencies_convert_to_frames() {
+        assert_eq!(latency_frames(Duration::from_millis(10), 48_000), 480);
+        assert_eq!(latency_frames(Duration::from_micros(5333), 48_000), 256);
+        assert_eq!(latency_frames(Duration::ZERO, 48_000), 1);
     }
 }

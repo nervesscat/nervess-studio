@@ -4,9 +4,9 @@
 //! - `POST /api/audition {track, pitch, velocity?, on}`: plays (or releases) a note on a
 //!   track's instrument now, for piano keys and note previews.
 //! - `GET /api/audio` → `{device, sample_rate, channels, fallback, cpu_load, xruns, stalled,
-//!   block_frames, buffer_size, latency_frames}` (`block_frames`: frames per callback, the buffer size in use; 0
+//!   block_frames, buffer_size, latency_frames, output_latency_ms}` (`block_frames`: frames per callback, the buffer size in use; 0
 //!   before it ran; `buffer_size`: the size asked for; `latency_frames`: how far delay compensation holds the
-//!   audio back); `GET /api/audio/devices` → `{devices, device, buffer_size}`;
+//!   audio back; `output_latency_ms`: render-to-speaker time as the device reports it); `GET /api/audio/devices` → `{devices, device, buffer_size}`;
 //!   `POST /api/audio {action: "reopen", silent?}` closes the output and opens it again (the
 //!   default device as it is now, or the silent clock), keeping position and playback.
 //!
@@ -276,6 +276,7 @@ pub fn audio_json(st: &AppState) -> Value {
     v["xruns"] = json!(t.xruns);
     v["block_frames"] = json!(a.monitor().block_frames());
     v["latency_frames"] = json!(t.latency_frames);
+    v["output_latency_ms"] = json!(a.monitor().output_latency_ms(a.sample_rate()));
     v["stalled"] = json!(stalled);
     v
 }

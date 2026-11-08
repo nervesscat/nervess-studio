@@ -2,7 +2,7 @@
 
 # `set_tempo_map`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Tempo map · `crates/studio-mcp/src/tools/tempo_map.rs`
 
 Lay out the tempo map in one undoable step. `bpm` sets the starting tempo; `changes` is a list of {bar (1-based) or at (beats or "bar.beat"), bpm} where the tempo jumps, or ramps with {.., bpm, ramp_to: {bar or at}} for a gradual change from the tempo before it, starting there, to `bpm`, reached at `ramp_to` (written as tempo steps every `step` beats, default 1). The existing changes are replaced unless `keep: true`; `changes: []` removes them all. Tempos are 20..999. Example: {"changes": [{"bar": 17, "bpm": 140}, {"bar": 33, "bpm": 90, "ramp_to": {"bar": 37}}]}. Answers the map as get_tempo_map does.
 
@@ -71,4 +71,92 @@ Lay out the tempo map in one undoable step. `bpm` sets the starting tempo; `chan
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "changes": [
+      {
+        "bar": 5,
+        "bpm": 120
+      },
+      {
+        "bar": 9,
+        "bpm": 100,
+        "ramp_to": {
+          "bar": 11
+        }
+      }
+    ]
+  },
+  "name": "set_tempo_map"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "bpm": 112.0,
+  "changes": [
+    {
+      "at": "5.1",
+      "beat": 16.0,
+      "bpm": 120.0,
+      "seconds": 8.57
+    },
+    {
+      "at": "9.2",
+      "beat": 33.0,
+      "bpm": 117.5,
+      "seconds": 17.07
+    },
+    {
+      "at": "9.3",
+      "beat": 34.0,
+      "bpm": 115.0,
+      "seconds": 17.58
+    },
+    {
+      "at": "9.4",
+      "beat": 35.0,
+      "bpm": 112.5,
+      "seconds": 18.1
+    },
+    {
+      "at": "10.1",
+      "beat": 36.0,
+      "bpm": 110.0,
+      "seconds": 18.64
+    },
+    {
+      "at": "10.2",
+      "beat": 37.0,
+      "bpm": 107.5,
+      "seconds": 19.18
+    },
+    {
+      "at": "10.3",
+      "beat": 38.0,
+      "bpm": 105.0,
+      "seconds": 19.74
+    },
+    {
+      "at": "10.4",
+      "beat": 39.0,
+      "bpm": 102.5,
+      "seconds": 20.31
+    },
+    {
+      "at": "11.1",
+      "beat": 40.0,
+      "bpm": 100.0,
+      "seconds": 20.9
+    }
+  ],
+  "length_beats": 64.0,
+  "length_seconds": 35.3,
+… (2 more lines)
+```
+

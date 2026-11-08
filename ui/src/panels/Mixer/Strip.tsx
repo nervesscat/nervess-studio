@@ -2,13 +2,17 @@ import { useRef, useState } from "react";
 import { meters } from "../../api/client";
 import type { Bus, Device, DeviceInfo, Id, Send, Track } from "../../api/types";
 import { Fader, Learnable, Meter, PanKnob, Toggle, memoLatest } from "../../components";
+import { Dsp } from "./Dsp";
 import { useStudio } from "../../store";
 import { clickMode, insertDropCommands, levelFrom, meterTicks, slotName, tickLabel, type ClickMode } from "./helpers";
 import { Clip } from "./Clip";
 import { Monitor } from "./Monitor";
 import { Peak } from "./Peak";
 import { Sends } from "./Sends";
+import { Stereo } from "./Stereo";
 import { Words } from "./Words";
+import { insertMenu } from "./insertMenu";
+import { openContextMenu } from "../../overlays/ContextMenu";
 
 export interface StripProps {
   /** Track id, or null for master. */
@@ -179,11 +183,13 @@ function StripView(p: StripProps) {
             key={d.id}
             draggable
             className={`mx-insert${d.bypass ? " is-bypassed" : ""}${selectedDevice === d.id ? " is-selected" : ""}`}
-            title={`${slotName(d, devices)}${d.bypass ? " (bypassed)" : ""}: click to open, drag to reorder or onto another strip (Alt-drag copies), right-click to remove`}
+            title={`${slotName(d, devices)}${d.bypass ? " (bypassed)" : ""}: click to open, drag to reorder or onto another strip (Alt-drag copies), right-click for more`}
             onClick={() => openDevice(d.id)}
             onContextMenu={(e) => {
               e.preventDefault();
-              void run({ type: "remove_device", device: d.id });
+              const info = devices.find((x) => x.kind === d.kind);
+              const items = insertMenu(d, info, i, p.bus.effects.length, (...c) => void run(...c), () => openDevice(d.id));
+              openContextMenu(e.clientX, e.clientY, items);
             }}
             onDragStart={(e) => {
               e.stopPropagation();
@@ -227,6 +233,8 @@ function StripView(p: StripProps) {
         )}
       </div>
 
+      <Stereo track={p.track} name={p.name} bus={p.bus} />
+
       {p.track !== null && p.returns && p.returns.length > 0 ? (
         <Sends track={p.track} trackName={p.name} sends={p.sends ?? []} returns={p.returns} />
       ) : (
@@ -261,6 +269,7 @@ function StripView(p: StripProps) {
       <div className="mx-readouts">
         <Peak meterKey={key} resetToken={p.peakReset} />
         {isMaster && <Clip resetToken={p.peakReset} />}
+        {p.track !== null && <Dsp track={p.track} />}
       </div>
       <div className="mx-fader">
         <Learnable target={p.track === null ? { type: "master_volume" } : { type: "track_volume", track: p.track }}>

@@ -12,6 +12,7 @@ export const SCOPE_LABELS: Record<string, string> = {
   rack: "Device rack",
   presets: "Presets",
   input: "Input",
+  midimon: "MIDI monitor",
   browser: "Browser",
   log: "Action log",
   agent: "Agent",

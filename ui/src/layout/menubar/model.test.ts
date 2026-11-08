@@ -1,0 +1,96 @@
+import { describe, expect, it, vi } from "vitest";
+import { isItem, type MenuItem } from "../../overlays/ContextMenu/menu";
+import { globalShortcuts } from "../../shortcuts/global";
+import { buildMenus, menuForMnemonic, stepMenu, type MenuActions, type MenuShortcut, type MenuState } from "./model";
+
+const state: MenuState = {
+  playing: false,
+  loop: true,
+  metronome: false,
+  recording: false,
+  browserOpen: true,
+  logOpen: false,
+  bottomOpen: true,
+  bottomTab: "mixer",
+  hasProject: true,
+  hasTrack: false,
+  dirty: false,
+  recent: [{ name: "Neon Drive", path: "/p/neon.nervess" }],
+};
+const actions: MenuActions = {
+  addTrack: vi.fn(),
+  deleteTrack: vi.fn(),
+  openDocs: vi.fn(),
+  openRecent: vi.fn(),
+  exportMidi: vi.fn(),
+  saveTemplate: vi.fn(),
+  unsavedWork: vi.fn(),
+  audioFiles: vi.fn(),
+  previousVersions: vi.fn(),
+  startPage: vi.fn(),
+  projectInfo: vi.fn(),
+  saveCopy: vi.fn(),
+  revert: vi.fn(),
+};
+const fromGlobal = (): MenuShortcut[] =>
+  globalShortcuts().map((d) => ({ label: d.label, keys: Array.isArray(d.keys) ? d.keys : [d.keys], run: vi.fn() }));
+const item = (menus: ReturnType<typeof buildMenus>, menu: string, label: string) =>
+  menus.find((m) => m.id === menu)!.items.filter(isItem).find((i) => i.label === label) as MenuItem;
+
+describe("menu bar", () => {
+  it("has the seven menus in order, with distinct Alt letters", () => {
+    const menus = buildMenus(fromGlobal(), state, actions);
+    expect(menus.map((m) => m.label)).toEqual(["File", "Edit", "View", "Insert", "Track", "Transport", "Help"]);
+    expect(new Set(menus.map((m) => m.mnemonic)).size).toBe(7);
+    for (const m of menus) expect(m.label.toLowerCase()).toContain(m.mnemonic.toLowerCase());
+  });
+
+  it("names every global shortcut it uses by a label that exists", () => {
+    // Items built from global shortcuts must be enabled when the global ones are all there.
+    const menus = buildMenus(fromGlobal(), state, actions);
+    const file = menus.find((m) => m.id === "file")!.items.filter(isItem);
+    expect(file.filter((i) => i.disabled).map((i) => i.label)).toEqual(["Recent projects"]);
+    expect(item(menus, "transport", "Play").keys).toBe("Space");
+    expect(item(menus, "edit", "Undo").disabled).toBeFalsy();
+  });
+
+  it("runs the shortcut an item names", () => {
+    const shortcuts = fromGlobal();
+    const menus = buildMenus(shortcuts, state, actions);
+    item(menus, "file", "Save as…").run!();
+    expect(shortcuts.find((s) => s.label === "Save as…")!.run).toHaveBeenCalled();
+  });
+
+  it("greys out what no mounted panel answers to, and track items with no track", () => {
+    const menus = buildMenus(fromGlobal(), state, actions);
+    expect(item(menus, "edit", "Copy").disabled).toBe(true); // the playlist is not mounted
+    expect(item(menus, "track", "Delete track…").disabled).toBe(true);
+  });
+
+  it("checks toggles from the studio's state", () => {
+    const menus = buildMenus(fromGlobal(), state, actions);
+    expect(item(menus, "transport", "Loop").checked).toBe(true);
+    expect(item(menus, "view", "Mixer").checked).toBe(true);
+    expect(item(menus, "view", "Piano roll").checked).toBe(false);
+    expect(item(menus, "view", "Action log").checked).toBe(false);
+  });
+
+  it("opens a recent project", () => {
+    item(buildMenus(fromGlobal(), state, actions), "file", "Neon Drive").run!();
+    expect(actions.openRecent).toHaveBeenCalledWith("/p/neon.nervess");
+  });
+
+  it("adds tracks through the actions", () => {
+    const menus = buildMenus(fromGlobal(), state, actions);
+    item(menus, "insert", "Return bus").run!();
+    expect(actions.addTrack).toHaveBeenCalledWith("return");
+  });
+
+  it("steps along the bar and finds menus by letter", () => {
+    const menus = buildMenus([], state, actions);
+    expect(stepMenu(menus, "file", -1)).toBe("help");
+    expect(stepMenu(menus, "help", 1)).toBe("file");
+    expect(menuForMnemonic(menus, "k")).toBe("track");
+    expect(menuForMnemonic(menus, "z")).toBeNull();
+  });
+});

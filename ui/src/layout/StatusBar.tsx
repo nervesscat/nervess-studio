@@ -1,7 +1,19 @@
+import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { formatCombo } from "../shortcuts";
 import { useStudio } from "../store";
+import { cpuBand, formatCpu } from "../panels/Transport/cpu";
+import { describeOutput, diskLevel, formatBuffer, formatBytes, formatRate, SAVE_LABEL, saveState } from "./status/format";
+import { useStatusInfo } from "./status/useStatusInfo";
+import { autosavedLabel, useAutosaved } from "./status/useAutosaved";
+import { useHoverHint } from "./status/hint";
+import "./status/status.css";
 
-/** One line at the bottom: connection, what is selected, and the hint of the moment. */
+/**
+ * One line at the bottom: connection and what is selected on the left (or, while the pointer is
+ * over something with a `data-hint`, what it does); on the right the save
+ * state, the room left on the projects drive, the audio format and buffer, DSP load and
+ * dropouts, then the hints.
+ */
 export function StatusBar() {
   const connected = useStudio((s) => s.connected);
   const project = useStudio((s) => s.project);
@@ -10,18 +22,69 @@ export function StatusBar() {
   const track = project?.tracks.find((t) => t.id === trackId);
   const setUi = useStudio((s) => s.setUi);
   const setDialog = useStudio((s) => s.setDialog);
+  const saveProject = useStudio((s) => s.saveProject);
+  const { audio, disk } = useStatusInfo();
+  const save = saveState(project?.file);
+  const autosaved = useAutosaved(!!project?.file?.dirty);
+  const level = diskLevel(disk);
+  const hint = useHoverHint();
   return (
     <footer className="status-bar">
       <span className={`dot ${connected ? "ok" : "off"}`} />
       <span>{connected ? "Connected" : "Offline: reconnecting…"}</span>
+      {hint ? (
+        // What the thing under the pointer does, in place of the counts while it is there.
+        <span className="status-info" aria-live="off">
+          {hint}
+        </span>
+      ) : (
+        <>
+          {project && (
+            <span className="status-dim">
+              {project.tracks.length} tracks · {project.clips.length} clips
+            </span>
+          )}
+          {track && <span>Track: {track.name}</span>}
+          {selectedClips > 0 && <span>{selectedClips} clip{selectedClips > 1 ? "s" : ""} selected</span>}
+        </>
+      )}
+      <span className="tabbar-fill" />
       {project && (
-        <span className="status-dim">
-          {project.tracks.length} tracks · {project.clips.length} clips
+        <button
+          className={`status-seg status-save is-${save}`}
+          title={
+            save === "saved"
+              ? `Saved to ${project.file?.path}`
+              : `${SAVE_LABEL[save]}${autosaved ? ` (${autosavedLabel(autosaved)})` : ""}: click to save (${formatCombo("Ctrl+S")})`
+          }
+          onClick={() => void saveProject()}
+        >
+          <span className="status-led" />
+          {SAVE_LABEL[save]}
+          {save !== "saved" && autosaved && <span className="status-dim"> · {autosavedLabel(autosaved)}</span>}
+        </button>
+      )}
+      {disk && disk.free_bytes !== null && (
+        <span className={`status-seg is-disk-${level}`} title={`Free on the drive of ${disk.path}${disk.total_bytes ? ` (of ${formatBytes(disk.total_bytes)})` : ""}`}>
+          Disk <b>{formatBytes(disk.free_bytes)}</b> free
         </span>
       )}
-      {track && <span>Track: {track.name}</span>}
-      {selectedClips > 0 && <span>{selectedClips} clip{selectedClips > 1 ? "s" : ""} selected</span>}
-      <span className="tabbar-fill" />
+      {audio && (
+        <span className="status-seg" title={describeOutput(audio)}>
+          {audio.device ? "" : "Silent · "}
+          <b>{formatRate(audio.sample_rate)}</b> · {formatBuffer(audio.block_frames, audio.sample_rate)}
+        </span>
+      )}
+      {audio && (
+        <span className={`status-seg is-cpu-${cpuBand(audio.cpu_load)}`} title="DSP load: render time against the audio deadline">
+          CPU <b>{formatCpu(audio.cpu_load)}</b>
+        </span>
+      )}
+      {audio && (
+        <span className={`status-seg${audio.xruns > 0 ? " is-xruns" : ""}`} title="Dropouts (buffer under/overruns) since the output opened">
+          Xruns <b>{audio.xruns}</b>
+        </span>
+      )}
       <button className="status-hint" title="Keyboard map" onClick={() => setUi({ helpOpen: true })}>
         <kbd>F1</kbd> shortcuts
       </button>
@@ -29,6 +92,7 @@ export function StatusBar() {
       <button className="status-hint" title="Command palette" onClick={() => setDialog("palette")}>
         <kbd>{formatCombo("Ctrl+K")}</kbd> palette
       </button>
+      <WorkspaceSwitcher />
     </footer>
   );
 }

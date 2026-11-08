@@ -10,6 +10,7 @@ import {
   beatToX, contentSeconds, curveGain, envelopeDb, fadeGain, lineY, pointX, pointY, RULER_H, xToBeat,
   type Fades, type LineMap, type View,
 } from "./geometry";
+import { markerXs, type Hit } from "./transients";
 import { clipColumns, type ClipWave } from "./wave";
 
 export { readPalette, type Palette } from "../PianoRoll/draw";
@@ -37,6 +38,8 @@ export interface Scene {
   hot: "fadeIn" | "fadeOut" | "line" | number | null;
   /** Clip-local beat of the playhead, or null when outside the clip. */
   playhead: Beats | null;
+  /** Detected transients (clip-local), drawn as thin markers; null when not shown. */
+  transients?: readonly Hit[] | null;
 }
 
 /** The peak resolution the editor asks for at this zoom. */
@@ -109,6 +112,16 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
       ctx.rect(xs + c.x, y0, step, Math.max(step, (hi - lo) * half));
     }
     ctx.fill();
+  }
+
+  // ---- Transient markers: brighter for stronger hits ----
+  if (s.transients) {
+    ctx.fillStyle = pal.accent2;
+    for (const m of markerXs(s.transients, v)) {
+      ctx.globalAlpha = 0.35 + 0.65 * m.strength;
+      ctx.fillRect(m.x - 0.5, top, 1, waveH);
+    }
+    ctx.globalAlpha = 1;
   }
 
   // ---- Fades: shade over what they take away, the curve, the handles ----

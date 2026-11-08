@@ -7,6 +7,10 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use studio_core::{Actor, Project, Session};
 
+/// Tests that change the process-wide plugin registry (`studio_host::set_plugins`) or rely on it
+/// being empty hold this, so they do not see each other's plugins.
+pub static PLUGIN_REGISTRY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub struct Studio {
     pub session: Session,
     pub data_dir: PathBuf,

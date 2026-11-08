@@ -8,7 +8,7 @@ import { flagWidth, MARKER_STRIP } from "./markers";
 import { peaksFor } from "../../lib/peaks";
 import { dbToGain, PEAK_LEVELS, peakLevel, secondsPerPx } from "./waveform";
 import { DEFAULT_PROPS, type FadeEdge, type Fades } from "../AudioClip/geometry";
-import { clipColumns, clipPeak, normalizeGain, type ClipWave } from "../AudioClip/wave";
+import { clipColumns, clipPeak, clipRms, normalizeGainFor, type ClipWave } from "../AudioClip/wave";
 import { crossfades, fadeCurvePoints, handleX, HANDLE_PX, overlapsByIndex, playedFades, shapeColumns, showsHandles, type Crossfade } from "./fades";
 
 export interface Palette {
@@ -389,7 +389,15 @@ function drawWaveform(
     reversed: props.reversed,
     reverseAnchor: props.reverse_anchor,
   };
-  const norm = props.normalize ? normalizeGain(true, props.normalize_peak_db, cachedPeak(peaks, wave)) : 1;
+  const mode = props.normalize_mode ?? "peak";
+  const norm = props.normalize
+    ? normalizeGainFor(true, {
+        mode,
+        peakDb: props.normalize_peak_db,
+        loudnessDb: props.normalize_loudness_db ?? DEFAULT_PROPS.normalize_loudness_db!,
+        ...cachedLevels(peaks, wave, mode !== "peak"),
+      })
+    : 1;
   const raw = clipColumns(peaks, wave, Math.max(0, -x0), Math.min(r.w, s.width - x0), step);
   const cols = shapeColumns(
     raw,
@@ -422,16 +430,19 @@ export function takeBadge(clip: Pick<Clip, "takes" | "active_take">): string | n
   return `${at < 0 ? "?" : at + 1}/${takes.length}`;
 }
 
-/** `clipPeak` per peaks and file span: normalize needs it every frame, the span rarely changes. */
-const peakCache = new WeakMap<SamplePeaks, Map<string, number>>();
-function cachedPeak(peaks: SamplePeaks, w: ClipWave): number {
-  let m = peakCache.get(peaks);
-  if (!m) peakCache.set(peaks, (m = new Map()));
-  const k = `${w.offsetSeconds}|${w.clipSeconds}|${w.reversed}|${w.reverseAnchor}`;
+/**
+ * `clipPeak` (and `clipRms` when `rms` is asked for) per peaks and file span: normalize needs
+ * them every frame, the span rarely changes.
+ */
+const levelCache = new WeakMap<SamplePeaks, Map<string, { peak: number; rms: number }>>();
+function cachedLevels(peaks: SamplePeaks, w: ClipWave, rms: boolean): { peak: number; rms: number } {
+  let m = levelCache.get(peaks);
+  if (!m) levelCache.set(peaks, (m = new Map()));
+  const k = `${w.offsetSeconds}|${w.clipSeconds}|${w.reversed}|${w.reverseAnchor}|${rms}`;
   let v = m.get(k);
   if (v === undefined) {
     if (m.size > 256) m.clear();
-    v = clipPeak(peaks, w);
+    v = { peak: clipPeak(peaks, w), rms: rms ? clipRms(peaks, w) : 0 };
     m.set(k, v);
   }
   return v;

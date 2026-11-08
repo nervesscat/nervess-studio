@@ -17,3 +17,4 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 roxmltree = "0.20"
 studio-host.workspace = true
 studio-device.workspace = true
+flate2 = "1"

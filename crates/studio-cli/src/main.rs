@@ -179,6 +179,15 @@ enum Cmd {
         #[arg(long, value_enum, default_value = "json")]
         format: OutFormat,
     },
+    /// Show one factory preset: every parameter in its unit, and what it moves from the default.
+    Preset {
+        /// Device kind, short name or search words (synth.dx, dx, "tape echo").
+        kind: String,
+        /// Preset name (case-insensitive; a unique part also matches).
+        name: String,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
+    },
     /// List factory presets, optionally of devices matching a kind or search words.
     Presets {
         query: Option<String>,
@@ -224,8 +233,9 @@ enum Cmd {
         #[arg(long)]
         tracks: bool,
     },
-    /// Convert an audio file between WAV and FLAC, bit depths and sample rates, or a project
-    /// between .nervess and .dawproject (Bitwig, Studio One, Cubase), or to .mid.
+    /// Convert an audio file between WAV and FLAC, bit depths and sample rates, or a project:
+    /// .nervess and .dawproject (Bitwig, Studio One, Cubase) both ways, .flp (FL Studio) and
+    /// .musicxml/.mxl (a score) in, .mid or .musicxml out.
     Convert {
         input: PathBuf,
         /// The output file; its extension (.wav or .flac) sets the format.
@@ -245,6 +255,9 @@ enum Cmd {
         /// Fold to mono (both channels the same).
         #[arg(long)]
         mono: bool,
+        /// Cut silence from both ends: below this level, -60 dBFS when given without a value.
+        #[arg(long, allow_hyphen_values = true, num_args = 0..=1, default_missing_value = "-60")]
+        trim: Option<f32>,
         /// Replace an existing output file.
         #[arg(long)]
         force: bool,
@@ -466,6 +479,11 @@ enum Cmd {
         /// Pass `--data <dir>` to the server.
         #[arg(long)]
         data: Option<PathBuf>,
+        /// Register it now with Claude Code: runs `claude mcp add --scope user`, so every
+        /// project sees the studio. Needs the `claude` CLI on PATH; without it, the command
+        /// is printed to run where it is.
+        #[arg(long, conflicts_with = "for")]
+        install: bool,
     },
     /// Serve MCP over stdin/stdout (the same as `nervess-studio --stdio`).
     Mcp {
@@ -625,6 +643,40 @@ fn main() {
             eprintln!("nervess: {e:#}");
             std::process::exit(1);
         }
+    }
+}
+
+/// A word for a shell command line: quoted when it has a space or a quote.
+fn shell_quote(s: &str) -> String {
+    if s.contains([' ', '"', '\'']) {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    } else {
+        s.to_string()
+    }
+}
+
+/// Runs `claude mcp add --scope user <name> -- <exe> <args>` with Claude Code's own CLI, so
+/// the registration is the one `claude` would write. Without the CLI, the line to run is the
+/// error, so nothing is half-done.
+fn install_claude(name: &str, exe: &str, args: &[String]) -> anyhow::Result<i32> {
+    let mut words: Vec<&str> = vec!["mcp", "add", "--scope", "user", name, "--", exe];
+    words.extend(args.iter().map(String::as_str));
+    let line = std::iter::once("claude".to_string())
+        .chain(words.iter().map(|w| shell_quote(w)))
+        .collect::<Vec<_>>()
+        .join(" ");
+    match std::process::Command::new("claude").args(&words).status() {
+        Ok(status) if status.success() => {
+            println!("Registered `{name}` with Claude Code for every project (user scope).");
+            Ok(0)
+        }
+        Ok(status) => {
+            anyhow::bail!("`{line}` failed ({status}); if `{name}` is registered already, remove it with `claude mcp remove {name}` and try again")
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            anyhow::bail!("the claude CLI is not on PATH; run this where it is: {line}")
+        }
+        Err(e) => anyhow::bail!("could not run claude: {e}"),
     }
 }
 
@@ -917,6 +969,13 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 OutFormat::Md => out(&devices::devices_markdown(&infos, params)),
             }
         }
+        Cmd::Preset { kind, name, format } => {
+            let (v, md) = devices::preset_show(&kind, &name)?;
+            match format {
+                OutFormat::Json => print_json(&v),
+                OutFormat::Md => print!("{md}"),
+            }
+        }
         Cmd::Presets {
             query,
             role,
@@ -1169,6 +1228,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             gain,
             normalize,
             mono,
+            trim,
             force,
         } => {
             if interchange::handles(&input, &output) {
@@ -1184,6 +1244,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 gain_db: gain,
                 normalize_db: normalize,
                 mono,
+                trim_db: trim,
             };
             let file = convert::convert(&input, &output, &opts)?;
             print_json(&serde_json::to_value(&file)?);
@@ -1536,6 +1597,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             name,
             no_audio,
             data,
+            install,
         } => {
             let exe = std::env::current_exe()
                 .ok()
@@ -1550,19 +1612,15 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 args.push("--data".into());
                 args.push(std::path::absolute(&d).unwrap_or(d).display().to_string());
             }
+            if install {
+                return install_claude(&name, &exe, &args);
+            }
             if r#for == "claude" {
-                let quote = |s: &str| {
-                    if s.contains([' ', '"', '\'']) {
-                        format!("'{}'", s.replace('\'', "'\\''"))
-                    } else {
-                        s.to_string()
-                    }
-                };
-                let rest: Vec<String> = args.iter().map(|a| quote(a)).collect();
+                let rest: Vec<String> = args.iter().map(|a| shell_quote(a)).collect();
                 println!(
                     "claude mcp add {} -- {} {}",
-                    quote(&name),
-                    quote(&exe),
+                    shell_quote(&name),
+                    shell_quote(&exe),
                     rest.join(" ")
                 );
             } else {

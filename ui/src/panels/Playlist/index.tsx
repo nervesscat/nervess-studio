@@ -616,6 +616,8 @@ export function Playlist() {
         cut: () => cutSelected(targets),
         remove: (ids: Id[]) => removeClips(ids),
         nextId: project?.next_id,
+        allClips: clips,
+        selectClips: (ids: Id[]) => select({ selectedClips: ids, selectedClip: ids[0] }),
         audioTool: ((tool, args) => void runAudioTool(tool, args)) as RunAudioTool,
         bpm,
       };

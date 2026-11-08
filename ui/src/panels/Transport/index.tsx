@@ -6,7 +6,7 @@ import { SNAP_OPTIONS, type SnapId } from "../../lib/time";
 import { formatCombo, GLOBAL, useShortcuts } from "../../shortcuts";
 import { useStudio } from "../../store";
 import { CpuMeter } from "./Cpu";
-import { ExportDialog } from "./ExportDialog";
+import { ExportDialog } from "../Export";
 import { FileDialog } from "./FileDialog";
 import { SaveTemplateDialog } from "./SaveTemplateDialog";
 import { RecoverDialog } from "./RecoverDialog";
@@ -22,10 +22,9 @@ import { CaptureButton, RecordButton, RecordOptions } from "./RecordControls";
 import { DENOMINATORS, parseTempo, pushTap, tapBpm } from "./tap";
 import "./transport.css";
 import { tip, useShortcutTips } from "../../shortcuts/tip";
+import { undoText } from "../../lib/undoLabel";
 import { Icon } from "../../components/Icon";
 
-/** "Set track volume" → "set track volume", for "Undo set track volume". */
-const lower = (label: string) => label.charAt(0).toLowerCase() + label.slice(1);
 
 const SNAPS = SNAP_OPTIONS.map((o) => ({ value: o.id, label: o.label }));
 const DENS = DENOMINATORS.map((d) => ({ value: d, label: String(d) }));
@@ -113,7 +112,7 @@ export function TransportBar() {
         <button
           className="tp-btn"
           aria-label="Undo"
-          title={tip(project?.undo_label ? `Undo ${lower(project.undo_label)}` : "Undo", "Undo")}
+          title={tip(undoText("Undo", project?.undo_label), "Undo")}
           disabled={!project?.can_undo}
           onClick={() => void st().undo()}
         >
@@ -122,7 +121,7 @@ export function TransportBar() {
         <button
           className="tp-btn"
           aria-label="Redo"
-          title={tip(project?.redo_label ? `Redo ${lower(project.redo_label)}` : "Redo", "Redo")}
+          title={tip(undoText("Redo", project?.redo_label), "Redo")}
           disabled={!project?.can_redo}
           onClick={() => void st().redo()}
         >
@@ -231,6 +230,7 @@ export function TransportBar() {
           bipolar={false}
           disabled={!project}
           title="Master volume"
+          ariaLabel="Master volume"
           onCommit={(volume_db) => run({ type: "set_master_volume", volume_db })}
         />
         <Meter getLevel={masterLevel} height={34} width={16} title="Master level" />

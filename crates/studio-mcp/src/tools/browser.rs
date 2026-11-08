@@ -54,7 +54,64 @@ pub fn tools() -> Vec<Tool> {
             }, "required": ["path"] }),
             call: place_sample,
         },
+        Tool {
+            name: "similar_samples",
+            description: "Samples that sound like the one at `path` (from search_samples): close in character (brightness, attack, sustain), length, loop or one-shot, tempo (half/double time counts) and category, sharing tags. Answers up to `limit` (default 10) entries, closest first, each with a `distance` (0 = alike). Use it to find alternatives: \"a kick like this but from another kit\".",
+            input_schema: || json!({ "type": "object", "properties": {
+                "path": { "type": "string" },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+            }, "required": ["path"] }),
+            call: similar_samples,
+        },
+        Tool {
+            name: "tag_sample",
+            description: "Give a browser sample the user's own tags (searchable with search_samples `tags` or `text`, kept across rescans): `add` and/or `remove` tags, or `tags` to replace them all. Returns the sample's user tags. Use the human's words (\"verse\", \"keeper\", \"too bright\").",
+            input_schema: || json!({ "type": "object", "properties": {
+                "path": { "type": "string" },
+                "tags": { "type": "array", "items": { "type": "string" } },
+                "add": { "type": "array", "items": { "type": "string" } },
+                "remove": { "type": "array", "items": { "type": "string" } },
+            }, "required": ["path"] }),
+            call: tag_sample,
+        },
     ]
+}
+
+fn similar_samples(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let (index, e) = entry_arg(ctx, a)?;
+    if e.kind != FileKind::Audio {
+        return Err(format!(
+            "{} is a MIDI file; similar_samples compares audio",
+            e.name
+        ));
+    }
+    let limit = args::opt_u64(a, "limit")?.unwrap_or(10).clamp(1, 100) as usize;
+    let bpm = ctx.session.project().tempo_bpm;
+    let list = index.similar(&e.path, limit).unwrap_or_default();
+    Ok(json!({
+        "like": entry_json(bpm, &e),
+        "samples": list.iter().map(|(d, x)| {
+            let mut v = entry_json(bpm, x);
+            v["distance"] = json!(d);
+            v
+        }).collect::<Vec<_>>(),
+    }))
+}
+
+fn tag_sample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let (index, e) = entry_arg(ctx, a)?;
+    let replace: Option<Vec<String>> = args::opt(a, "tags")?;
+    let add: Vec<String> = args::opt(a, "add")?.unwrap_or_default();
+    let remove: Vec<String> = args::opt(a, "remove")?.unwrap_or_default();
+    if replace.is_none() && add.is_empty() && remove.is_empty() {
+        return Err("give `tags`, `add` or `remove`".into());
+    }
+    let mut tags = replace.unwrap_or_else(|| e.user_tags.clone());
+    tags.extend(add);
+    let remove: Vec<String> = remove.iter().map(|t| t.trim().to_lowercase()).collect();
+    tags.retain(|t| !remove.contains(&t.trim().to_lowercase()));
+    let stored = index.set_user_tags(&e.path, &tags)?;
+    Ok(json!({ "path": e.path, "name": e.name, "user_tags": stored, "tags": e.tags }))
 }
 
 fn the_index(ctx: &Ctx) -> std::sync::Arc<Index> {
@@ -84,6 +141,9 @@ fn entry_json(project_bpm: f64, e: &Entry) -> Value {
         "loop": e.is_loop,
         "tags": e.tags,
     });
+    if !e.user_tags.is_empty() {
+        v["user_tags"] = json!(e.user_tags);
+    }
     if let Some(s) = stretch(project_bpm, e) {
         v["stretch"] = json!(s);
     }
@@ -438,6 +498,22 @@ mod tests {
             (json!(120.0), json!(true))
         );
         assert_eq!(g["stretch"], 1.0);
+        let t = s.ok(
+            "tag_sample",
+            json!({ "path": g["path"], "add": ["Verse", "keeper"] }),
+        );
+        assert_eq!(t["user_tags"], json!(["verse", "keeper"]));
+        let t = s.ok(
+            "tag_sample",
+            json!({ "path": g["path"], "remove": ["keeper"] }),
+        );
+        assert_eq!(t["user_tags"], json!(["verse"]));
+        let v = s.ok("search_samples", json!({ "tags": ["verse"] }));
+        assert_eq!(
+            (v["total"].clone(), v["samples"][0]["user_tags"].clone()),
+            (json!(1), json!(["verse"]))
+        );
+        assert!(s.call("tag_sample", json!({ "path": g["path"] })).is_err());
         let near = s.ok(
             "search_samples",
             json!({ "near_tempo": true, "place": "Music" }),
@@ -445,6 +521,11 @@ mod tests {
         assert_eq!(near["total"], 1);
         assert!(s.call("search_samples", json!({ "key": "H#" })).is_err());
 
+        let sim = s.ok("similar_samples", json!({ "path": g["path"] }));
+        assert_eq!(
+            sim["samples"][0]["name"], "Big Snare",
+            "the only other sample"
+        );
         let path = music.join("Big Snare.flac");
         let p = s.ok("preview_sample", json!({ "path": path }));
         assert_eq!(p["sound"]["shape"], "decays (one-shot)");

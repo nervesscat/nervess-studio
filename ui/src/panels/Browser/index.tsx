@@ -4,6 +4,9 @@ import { addDevice, defaultTarget, presetParams, setDevicePayload, type DevicePa
 import { useStudio } from "../../store";
 import { buildRows, formatLabel, parentRow, stepRow, type Row } from "./tree";
 import { Samples } from "./Samples";
+import { SampleBrowser } from "../SampleBrowser";
+import { browserRowMenu } from "./menu";
+import { openContextMenu } from "../../overlays/ContextMenu";
 import "./browser.css";
 
 const BROWSE_MS = 800;
@@ -23,6 +26,21 @@ export function Browser() {
   const selectedTrack = useStudio((s) => s.selectedTrack);
   const selectedDevice = useStudio((s) => s.selectedDevice);
   const [query, setQuery] = useState("");
+  const [tab, setTab] = useState<"devices" | "samples">(() => {
+    try {
+      return localStorage.getItem("nervess.browserTab") === "samples" ? "samples" : "devices";
+    } catch {
+      return "devices";
+    }
+  });
+  const showTab = (t: "devices" | "samples") => {
+    setTab(t);
+    try {
+      localStorage.setItem("nervess.browserTab", t);
+    } catch {
+      /* private mode */
+    }
+  };
   const [flipped, setFlipped] = useState<Set<string>>(new Set());
   const [cursor, setCursor] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -77,6 +95,26 @@ export function Browser() {
     void addDevice(payload, defaultTarget(r.role, replace));
   };
 
+  /** Right-click: where to add it, or apply the preset to the selected device. */
+  const openMenu = (e: React.MouseEvent, r: Row) => {
+    e.preventDefault();
+    moveTo(r);
+    const t = project?.tracks.find((x) => x.id === selectedTrack);
+    const items = browserRowMenu(
+      r,
+      {
+        track: t ? { id: t.id, name: t.name, kind: t.kind, hasInstrument: !!t.instrument } : null,
+        device: selected ? { id: selected.id, kind: selected.kind, name: selected.name || selected.kind } : null,
+      },
+      {
+        add: (target) => r.info && void addDevice({ kind: r.info.kind, role: r.role, preset: r.preset }, target),
+        applyPreset: () => activate(r),
+        toggle: () => toggle(r.key),
+      },
+    );
+    openContextMenu(e.clientX, e.clientY, items);
+  };
+
   const onKey = (e: React.KeyboardEvent) => {
     const r = current;
     switch (e.key) {
@@ -111,13 +149,33 @@ export function Browser() {
     return t && t.kind === "instrument" && !t.instrument ? `instrument → ${t.name}` : "instrument → new track";
   })();
 
+  const tabs = (
+    <div className="panel-title br-tabs">
+      <button className={`br-tab${tab === "devices" ? " on" : ""}`} onClick={() => showTab("devices")}>
+        Devices
+      </button>
+      <button className={`br-tab${tab === "samples" ? " on" : ""}`} onClick={() => showTab("samples")} data-testid="browser-tab-samples">
+        Samples
+      </button>
+    </div>
+  );
+
+  if (tab === "samples")
+    return (
+      <div className="panel br">
+        {tabs}
+        <SampleBrowser />
+      </div>
+    );
+
   return (
     <div className="panel br">
-      <div className="panel-title">Browser</div>
+      {tabs}
       <div className="br-search">
         <input
           type="search"
           placeholder="Search devices and presets"
+          aria-label="Search devices and presets"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -160,6 +218,7 @@ export function Browser() {
                 if (r.type === "section" || r.type === "category") toggle(r.key);
               }}
               onDoubleClick={() => (r.type === "device" || r.type === "preset") && activate(r)}
+              onContextMenu={(e) => openMenu(e, r)}
               title={
                 r.type === "device"
                   ? `${r.info?.description ?? ""}\nDouble-click or Enter: add (${target}). Shift+Enter: replace the selected track's instrument. Drag onto a track.`

@@ -746,6 +746,56 @@ async fn plugin_editor_routes_take_plugin_devices_only() {
 }
 
 #[tokio::test]
+async fn vst3_preset_routes_take_vst3_devices_only() {
+    let (app, dir) = studio("vst3-preset-routes");
+    let add = json!({ "commands": [
+        { "type": "add_track", "name": "Keys", "kind": "instrument", "color": null, "index": null },
+    ] });
+    call(&app, "POST", "/api/commands", Some(add)).await;
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    let track = p["tracks"][0]["id"].as_u64().unwrap();
+    let set = json!({ "commands": [
+        { "type": "set_instrument", "track": track, "kind": "synth.basic", "name": null },
+    ] });
+    call(&app, "POST", "/api/commands", Some(set)).await;
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    let device = p["tracks"][0]["instrument"]["id"].as_u64().unwrap();
+    let (s, e) = call(
+        &app,
+        "GET",
+        &format!("/api/plugins/{device}/vst3-presets"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    let body = json!({ "path": "/nowhere/else.vstpreset" });
+    let (s, e) = call(
+        &app,
+        "POST",
+        &format!("/api/plugins/{device}/vst3-preset"),
+        Some(body),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    let (s, _) = call(&app, "GET", "/api/plugins/987654/vst3-presets", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn sandbox_choice_routes_take_plugin_kinds_only() {
+    let (app, dir) = studio("plugin-sandbox-choice");
+    let (s, v) = call(&app, "GET", "/api/plugins/sandboxed", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(v["kinds"].is_array(), "{v}");
+    assert!(v["all"].is_boolean() && v["host_found"].is_boolean(), "{v}");
+    let body = json!({ "kind": "synth.basic", "on": true });
+    let (s, e) = call(&app, "PUT", "/api/plugins/sandboxed", Some(body)).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn recent_projects_can_be_forgotten() {
     let (app, _) = studio("forget-recent");
     for name in ["one", "two"] {
@@ -822,6 +872,54 @@ async fn mcp_file_tools_move_the_studio_open_file() {
         (t["playing"].clone(), t["position_beats"].clone()),
         (json!(false), json!(0.0))
     );
+}
+
+#[tokio::test]
+async fn freeze_renders_a_wav_and_unfreeze_undoes() {
+    let (app, dir) = studio("freeze");
+    let (track, _) = poly_track(&app).await;
+    let frozen = |p: &Value| p["tracks"][0]["frozen"].clone();
+
+    let (s, out) = call(
+        &app,
+        "POST",
+        "/api/tracks/freeze",
+        Some(json!({ "track": track })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{out}");
+    let source = out["source"].as_str().unwrap().to_string();
+    // An unsaved project: the file goes to `<data>/projects/frozen`, stored absolute.
+    let file = PathBuf::from(&source);
+    assert!(file.starts_with(std::path::absolute(dir.join("projects/frozen")).unwrap()));
+    let wav = studio_engine::wav::read(&file).unwrap();
+    assert!(wav.len() > 48_000, "the arrangement plus a tail");
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(frozen(&p), json!(source));
+
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/tracks/unfreeze",
+        Some(json!({ "track": track })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert!(frozen(&p).is_null());
+    assert!(file.exists(), "unfreezing leaves the file");
+    call(&app, "POST", "/api/undo", None).await;
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(frozen(&p), json!(source));
+
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/tracks/freeze",
+        Some(json!({ "track": 9999 })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
 /// Saving an "Untitled" project as "My Song" names it "My Song" (the title bar and the

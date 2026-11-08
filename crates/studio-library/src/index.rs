@@ -864,27 +864,36 @@ pub fn shared(data_dir: &Path) -> Arc<Index> {
 pub fn distance(a: &Entry, b: &Entry) -> Option<f64> {
     let (sa, sb) = (a.sound?, b.sound?);
     let log2 = |x: f64, y: f64| (x.max(1e-3) / y.max(1e-3)).log2().abs();
+    // Zero-crossing brightness swings with a loop's hat pattern: a light weight.
     let mut d =
-        1.0 * log2(
+        0.6 * log2(
             sa.brightness_hz as f64 + 20.0,
             sb.brightness_hz as f64 + 20.0,
-        ) + 0.5 * log2(sa.attack_ms as f64 + 5.0, sb.attack_ms as f64 + 5.0)
-            + 1.5 * (sa.sustain - sb.sustain).abs() as f64
+        ) + 1.5 * (sa.sustain - sb.sustain).abs() as f64
             + 0.5 * log2(a.seconds + 0.05, b.seconds + 0.05);
+    if a.is_loop && b.is_loop {
+        // A loop's loudest hit can be anywhere in it: attack says nothing; tempo does.
+        if let (Some(x), Some(y)) = (a.bpm, b.bpm) {
+            // Half and double time count as close.
+            let r = log2(x, y);
+            d += 2.0 * (r - r.round()).abs();
+        }
+    } else {
+        d += 0.5 * log2(sa.attack_ms as f64 + 5.0, sb.attack_ms as f64 + 5.0);
+    }
     if a.is_loop != b.is_loop {
         d += 1.5;
     }
-    if let (true, Some(x), Some(y)) = (a.is_loop && b.is_loop, a.bpm, b.bpm) {
-        // Half and double time count as close.
-        let r = log2(x, y);
-        d += 2.0 * (r - r.round()).abs().min(r);
+    // Tonal (it has a key) against percussive.
+    if a.key.is_some() != b.key.is_some() {
+        d += 0.6;
     }
     if !a.category.is_empty() && a.category != b.category {
         d += 0.4;
     }
     let ta: Vec<&String> = a.all_tags().collect();
     let shared = b.all_tags().filter(|t| ta.contains(t)).count();
-    d -= 0.15 * shared.min(4) as f64;
+    d -= 0.15 * shared.min(6) as f64;
     Some((d.max(0.0) * 1000.0).round() / 1000.0)
 }
 

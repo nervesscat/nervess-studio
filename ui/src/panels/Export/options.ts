@@ -5,13 +5,15 @@ import type {
   ExportBitDepth,
   ExportFormat,
   ExportMetadata,
+  ExportPreset,
   ExportRequest,
   Id,
   Project,
   Track,
 } from "../../api/types";
 
-export type What = "mix" | "stems" | "both";
+/** Mix, stems, both, or one file per marker section. */
+export type What = "mix" | "stems" | "both" | "sections";
 export type RangeKind = "song" | "loop" | "selection";
 export type NormalizeMode = "none" | "peak" | "lufs";
 export type Dither = "none" | "tpdf" | "shaped";
@@ -50,6 +52,8 @@ export interface ExportOptions {
   truePeakDb: number;
   limit: boolean;
   tailSeconds: number;
+  /** Fold the tail back onto the start, so a loop repeats without a gap. */
+  wrapTail: boolean;
   channels: "mono" | "stereo";
   meta: MetaFields;
   path: string;
@@ -89,6 +93,7 @@ export const DEFAULT_OPTIONS: ExportOptions = {
   truePeakDb: -1,
   limit: true,
   tailSeconds: 2,
+  wrapTail: false,
   channels: "stereo",
   meta: EMPTY_META,
   path: "",
@@ -190,7 +195,43 @@ export function problem(o: ExportOptions, project: Project | null, formats: read
   if (!isrcOk(o.meta.isrc)) return "ISRC should look like CC-XXX-YY-NNNNN (12 letters and digits).";
   if (o.meta.track_number.trim() && !/^\d+$/.test(o.meta.track_number.trim())) return "Track number must be a whole number.";
   if (!(o.tailSeconds >= 0)) return "Tail must be 0 s or more.";
+  if (o.what === "sections" && project.markers.length === 0) return "The project has no markers to export as sections.";
   return null;
+}
+
+/**
+ * The form after a preset is picked: its format, level, range, tail and stem options. Tags,
+ * the output path and the chosen tracks stay as they are.
+ */
+export function applyPreset(o: ExportOptions, p: ExportPreset): ExportOptions {
+  const po = p.options;
+  const range: Pick<ExportOptions, "range" | "fromBeats" | "toBeats"> =
+    po.range.kind === "selection"
+      ? { range: "selection", fromBeats: po.range.from_beats, toBeats: po.range.to_beats }
+      : { range: po.range.kind, fromBeats: o.fromBeats, toBeats: o.toBeats };
+  const n = po.normalize;
+  const normalize: Pick<ExportOptions, "normalize" | "peakDb" | "lufs" | "truePeakDb" | "limit"> =
+    n.mode === "peak"
+      ? { normalize: "peak", peakDb: n.db, lufs: o.lufs, truePeakDb: o.truePeakDb, limit: o.limit }
+      : n.mode === "lufs"
+        ? { normalize: "lufs", peakDb: o.peakDb, lufs: n.lufs, truePeakDb: n.true_peak_db, limit: n.limit }
+        : { normalize: "none", peakDb: o.peakDb, lufs: o.lufs, truePeakDb: o.truePeakDb, limit: o.limit };
+  return {
+    ...o,
+    ...range,
+    ...normalize,
+    what: p.kind === "stems" ? (p.stems?.mix ? "both" : "stems") : "mix",
+    masterFx: p.stems?.master_fx ?? o.masterFx,
+    sameGainAsMix: p.stems?.same_gain_as_mix ?? o.sameGainAsMix,
+    format: po.format,
+    bitDepth: po.bit_depth,
+    bitrateKbps: po.bitrate_kbps ?? o.bitrateKbps,
+    sampleRate: po.sample_rate,
+    dither: po.dither,
+    tailSeconds: po.tail_seconds,
+    wrapTail: po.wrap_tail,
+    channels: po.channels,
+  };
 }
 
 /** The `POST /api/export` body for the form. */
@@ -206,7 +247,7 @@ export function buildRequest(o: ExportOptions, formats: readonly ExportFormat[])
     else metadata[k] = t;
   }
   const req: ExportRequest = {
-    kind: o.what === "mix" ? "mix" : "stems",
+    kind: o.what === "sections" ? "sections" : o.what === "mix" ? "mix" : "stems",
     range:
       o.range === "selection"
         ? { kind: "selection", from_beats: o.fromBeats, to_beats: o.toBeats }
@@ -226,6 +267,7 @@ export function buildRequest(o: ExportOptions, formats: readonly ExportFormat[])
     metadata,
   };
   if (lossy) req.bitrate_kbps = o.bitrateKbps;
+  if (o.wrapTail) req.wrap_tail = true;
   const path = o.path.trim();
   if (path) req.path = path;
   if (req.kind === "stems") {

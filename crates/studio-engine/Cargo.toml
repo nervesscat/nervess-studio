@@ -22,10 +22,12 @@ libc = "0.2"
 
 [dev-dependencies]
 serde_json.workspace = true
+claxon = "0.4"
 
 [features]
-# Realtime output on the default audio device (cpal; needs ALSA headers on Linux).
-realtime = ["dep:cpal"]
-
-[dev-dependencies]
-claxon = "0.4"
+# Realtime output (cpal; needs ALSA headers on Linux). JACK is loaded at run time when present.
+realtime = ["dep:cpal", "cpal/jack"]
+# ASIO on Windows: used instead of WASAPI whenever an ASIO driver is installed (see
+# `audio_host`). Opt-in, because building it needs Steinberg's ASIO SDK (CPAL_ASIO_DIR) and
+# LLVM for bindgen; see docs/BUILDING.md. A no-op on other platforms.
+asio = ["realtime", "cpal/asio"]

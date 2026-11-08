@@ -48,6 +48,17 @@ impl Lfo {
         }
     }
 
+    /// Advances one sample without evaluating the waveform: for callers that read the new
+    /// position through [`Lfo::value_at`] (often at two offsets), or not at all this sample.
+    /// `next` evaluates a sine every call, which such callers threw away.
+    #[inline]
+    pub fn advance(&mut self) {
+        self.phase += self.inc;
+        if self.phase >= 1.0 {
+            self.phase -= 1.0;
+        }
+    }
+
     /// Advances one sample and returns the new value.
     #[inline]
     pub fn next(&mut self) -> f32 {
@@ -129,6 +140,18 @@ mod tests {
         for _ in 0..48_000 {
             assert!(l.next().abs() <= 1.0);
             assert!(d.next().abs() <= 1.0);
+        }
+    }
+
+    #[test]
+    fn advance_moves_as_next_does() {
+        let (mut a, mut b) = (Lfo::new(LfoShape::Sine), Lfo::new(LfoShape::Sine));
+        a.set_rate(3.7, 48_000.0);
+        b.set_rate(3.7, 48_000.0);
+        for _ in 0..30_000 {
+            let v = a.next();
+            b.advance();
+            assert_eq!(v.to_bits(), b.value_at(0.0).to_bits());
         }
     }
 }

@@ -47,6 +47,8 @@ full list is `git log --oneline`. Add a line under **Unreleased** in the PR that
   without clicks [#266]; a new effect starts at its parameters [#159].
 - Faster: polyphase oversampler [#152], control-rate FDN modulation (hall -41% CPU) [#258],
   quiet multiband bands skip their dB maths [#176].
+- Per-device and per-track CPU meters: each instrument, effect, track and the master chain's
+  share of the block deadline, measured in the renderer and streamed with the meters.
 
 ### Instruments
 - `synth.basic` (reference subtractive), `synth.poly` (Juno-style, BBD chorus, OTA filter) [#13],
@@ -141,6 +143,7 @@ full list is `git log --oneline`. Add a line under **Unreleased** in the PR that
   actions as resources [#230]; the agent inbox for the human's requests [#245].
 - `analyze_mix` and `spectrum` measure tracks before the master chain [#147]; true peak and LRA
   [#242]; clearer, rounded replies [#149].
+- `get_cpu`: the heaviest devices and tracks right now, as a share of the audio deadline.
 - Fixes: parse errors answered over HTTP [#241] and stdio [#197]; MCP over stdio tested end to
   end [#180].
 
@@ -199,6 +202,7 @@ full list is `git log --oneline`. Add a line under **Unreleased** in the PR that
 - Themes: Graphite, Midnight, Ember, Daylight [#164]; rebindable shortcuts [#226]; context menus
   [#234]; an undo history overlay (Ctrl+Alt+Z) [#228]; toasts for every error and an Ask the
   agent box [#271, #334]; a CPU gauge with deadline load and dropouts [#292].
+- CPU per track in the mixer strips and per device on the rack's cards.
 - Accessible names on every dropdown [#162]. Fixes: the keyboard map's "+" key [#187]; a late
   note reply no longer overrides a newer selection [#368].
 

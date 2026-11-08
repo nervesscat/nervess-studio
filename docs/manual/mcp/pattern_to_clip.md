@@ -81,15 +81,15 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 
 ```json
 {
-  "clip": 305,
+  "clip": 1445,
   "length": 8.0,
   "name": "Pattern A",
   "notes": 29,
   "pattern": "A",
-  "revision": 39,
+  "revision": 58,
   "sequencer": "on",
   "start": 0.0,
-  "track": 303
+  "track": 1443
 }
 ```
 

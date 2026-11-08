@@ -289,6 +289,8 @@ export interface Bus {
   phase_invert?: boolean;
   /** Stereo width after the effects: 0 mono, 1 as is, 2 twice as wide. Absent at 1. */
   width?: number;
+  /** Summed to mono after the width (on the master: the whole mix). Absent when not. */
+  mono?: boolean;
 }
 
 /** How pan knobs share a channel between left and right (studio-core `PanLaw`). */
@@ -688,6 +690,8 @@ export interface AudioInfo {
   xruns: number;
   /** How far what is heard trails the transport: the delay compensation the devices' latency needs, in frames. */
   latency_frames?: number;
+  /** Render to speakers in ms, as the device reports it (null until it has). */
+  output_latency_ms?: number | null;
   /** Playing, but the device stopped calling back (it is being reopened). */
   stalled: boolean;
   /** Frames per callback the output last asked for (its buffer size); 0 before it ran. */

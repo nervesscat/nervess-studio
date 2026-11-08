@@ -6,10 +6,10 @@
 
 pub mod analysis;
 mod automation;
-pub mod flac;
 pub mod channel;
 pub mod clip_audio;
 pub mod crossfade;
+pub mod flac;
 pub mod latency;
 pub mod loudness;
 pub mod master_analysis;

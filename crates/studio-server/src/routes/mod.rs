@@ -2,8 +2,8 @@
 
 pub mod audio_tools;
 pub mod bounce;
-pub mod browser;
 pub mod browse;
+pub mod browser;
 pub mod controllers;
 pub mod copy;
 pub mod dawproject;

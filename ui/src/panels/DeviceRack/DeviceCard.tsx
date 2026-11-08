@@ -2,14 +2,17 @@ import { deviceMenu } from "./menus";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { useState } from "react";
 import type { Device, DeviceInfo, Id, ParamInfo } from "../../api/types";
-import { DevicePicker, Learnable, LearnDevice, NumberDrag, ParamControl, Toggle, noteEvent, memoLatest } from "../../components";
+import { DevicePicker, Learnable, LearnDevice, NumberDrag, Toggle, noteEvent, memoLatest } from "../../components";
 import { api } from "../../api/client";
 import { useStudio } from "../../store";
+import { AutoParam } from "./AutoParam";
 import { DeviceViewStrip } from "../../devices";
 import { DeviceFace, faceFor } from "./faces";
 import { useUsual } from "./usual";
 import { MacroStrip } from "./MacroStrip";
 import { MidiOutPort } from "./MidiOutPort";
+import { SidechainPicker } from "./SidechainPicker";
+import { PluginCrashStrip } from "./PluginCrash";
 import { type AbState, abCopyAToB, abSwitch, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 import { Icon } from "../../components/Icon";
 
@@ -154,6 +157,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
         <span className="rack-card-name">{device.name}</span>
         {info && info.name !== device.name && <span className="rack-card-kind">{info.name}</span>}
         <span className="rack-spacer" />
+        {isEffect && (info?.sidechain || device.sidechain != null) && <SidechainPicker device={device} />}
         {role === "instrument" && onSwap && (
           <DevicePicker devices={devices} role="instrument" label="⇄" title="Replace the instrument" current={device.kind} className="rack-swap" onPick={(k) => k !== device.kind && onSwap(k)} />
         )}
@@ -265,6 +269,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
           <Icon name="close" size={12} />
         </button>
       </div>
+      {hosted && <PluginCrashStrip device={device} />}
       {!folded && info && <MacroStrip device={device} info={info} />}
       {!folded && (
         <LearnDevice.Provider value={device.id}>
@@ -279,6 +284,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
                 set={(p, value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
                 setMany={moveTo}
                 usual={(p) => usual[p.id]}
+                control={(p, size) => <AutoParam key={p.id} device={device} info={info} param={p} size={size} usual={usual[p.id]} />}
               />
             )}
             {info && !showFace && info.params.length > 0 && (
@@ -392,7 +398,7 @@ function KnobGroups({ device, info, usual, filter, setFilter, closed, setClosed,
                       if (isChanged(device, p)) onCommit(p, p.default);
                     }}
                   >
-                    <ParamControl param={p} value={paramValue(device, p)} usual={usual[p.id]} onCommit={(value) => onCommit(p, value)} />
+                    <AutoParam device={device} info={info} param={p} usual={usual[p.id]} />
                   </div>
                 ))}
               </div>

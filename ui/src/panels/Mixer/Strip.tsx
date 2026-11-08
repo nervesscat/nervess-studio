@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { meters } from "../../api/client";
 import type { Bus, Device, DeviceInfo, Id, Send, Track } from "../../api/types";
 import { Fader, Learnable, Meter, PanKnob, Toggle, memoLatest } from "../../components";
+import { Dsp } from "./Dsp";
 import { useStudio } from "../../store";
 import { clickMode, insertDropCommands, levelFrom, meterTicks, slotName, tickLabel, type ClickMode } from "./helpers";
 import { Clip } from "./Clip";
@@ -261,6 +262,7 @@ function StripView(p: StripProps) {
       <div className="mx-readouts">
         <Peak meterKey={key} resetToken={p.peakReset} />
         {isMaster && <Clip resetToken={p.peakReset} />}
+        {p.track !== null && <Dsp track={p.track} />}
       </div>
       <div className="mx-fader">
         <Learnable target={p.track === null ? { type: "master_volume" } : { type: "track_volume", track: p.track }}>

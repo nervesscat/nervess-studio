@@ -190,3 +190,65 @@ fn a_controller_only_track_imports_as_a_part() {
     assert!(matches!(&bend.content, ClipContent::Midi { notes } if notes.is_empty()));
     assert_eq!(bend.controllers.len(), 1);
 }
+
+#[test]
+fn a_hardware_synth_track_exports_on_its_channel_with_its_patch() {
+    let mut p = song(vec![]);
+    let track = p.tracks[0].id;
+    let device = apply(
+        &mut p,
+        &Command::SetInstrument {
+            track,
+            kind: "synth.external".into(),
+            name: None,
+        },
+    )
+    .unwrap()
+    .created[0];
+    for (param, value) in [("channel", 5.0), ("program", 33.0), ("bank", 130.0)] {
+        apply(
+            &mut p,
+            &Command::SetParam {
+                device,
+                param: param.into(),
+                value,
+            },
+        )
+        .unwrap();
+    }
+    let bytes = export(&p, None);
+    let smf = midly::Smf::parse(&bytes).unwrap();
+    let msgs: Vec<(u8, midly::MidiMessage)> = smf.tracks[1]
+        .iter()
+        .filter_map(|e| match e.kind {
+            midly::TrackEventKind::Midi { channel, message } => Some((channel.as_int(), message)),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        msgs.iter().all(|(ch, _)| *ch == 4),
+        "channel 5 is 4 on the wire"
+    );
+    use midly::num::u7;
+    assert_eq!(
+        msgs[0].1,
+        midly::MidiMessage::Controller {
+            controller: u7::new(0),
+            value: u7::new(1)
+        }
+    );
+    assert_eq!(
+        msgs[1].1,
+        midly::MidiMessage::Controller {
+            controller: u7::new(32),
+            value: u7::new(1)
+        }
+    );
+    assert_eq!(
+        msgs[2].1,
+        midly::MidiMessage::ProgramChange {
+            program: u7::new(32)
+        }
+    );
+    assert!(matches!(msgs[3].1, midly::MidiMessage::NoteOn { .. }));
+}

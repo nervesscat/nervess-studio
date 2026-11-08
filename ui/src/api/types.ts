@@ -1739,6 +1739,9 @@ export interface BrowserStatus {
   library_done: number;
   library_total: number;
   revision: number;
+  /** New or changed files the running scan analyses (0 when idle). */
+  analysing_done: number;
+  analysing_total: number;
 }
 
 /** GET /api/browser/search query. */
@@ -1754,7 +1757,7 @@ export interface BrowserQuery {
   bpm_max?: number;
   key?: string;
   favourites?: boolean;
-  sort?: "name" | "bpm" | "key" | "seconds" | "modified" | "path";
+  sort?: "name" | "bpm" | "key" | "seconds" | "modified" | "path" | "taste";
   offset?: number;
   limit?: number;
 }

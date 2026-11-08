@@ -2476,6 +2476,7 @@ dependencies = [
  "studio-device",
  "studio-dsp",
  "studio-engine",
+ "studio-errors",
  "studio-files",
  "studio-fx",
  "studio-io",
@@ -2576,6 +2577,7 @@ dependencies = [
  "studio-core",
  "studio-device",
  "studio-dsp",
+ "studio-errors",
  "studio-fx",
  "studio-host",
  "studio-synths",
@@ -2585,6 +2587,7 @@ dependencies = [
 name = "studio-errors"
 version = "0.1.0"
 dependencies = [
+ "rtrb",
  "serde",
  "serde_json",
  "tracing",
@@ -2647,6 +2650,7 @@ dependencies = [
  "serde",
  "serde_json",
  "studio-device",
+ "studio-errors",
  "vst3",
  "windows-sys 0.59.0",
  "x11rb",

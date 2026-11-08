@@ -1,0 +1,7 @@
+# Techno in one call: compose_song writes the club form (intro, build, drop, break, drop, outro) with energy-driven parts, fills and risers; then the mix is mastered and measured.
+{"name":"compose_song","arguments":{"genre":"techno","seed":4}}
+{"expect":{"tempo":130,"sections.length":7,"tracks.length":5,"ends_bar":73}}
+{"name":"set_song","arguments":{"name":"Warehouse"}}
+{"name":"master_chain","arguments":{"style":"club"}}
+{"name":"analyze_mix","arguments":{"tracks":false}}
+{"expect":{"master.clipped_samples":0,"master.true_peak_dbtp":[-6,0],"sections.length":7}}

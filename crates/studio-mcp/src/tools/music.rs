@@ -92,27 +92,29 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "humanize",
-            description: "Loosen a clip's notes: random timing up to `timing` beats (default 0.015) and velocity up to `velocity` (default 0.08) either way, repeatable with `seed`. `clip` may also be a list, or a name with `all_named: true` for a pattern and all its copies. Undoable (one step for all the clips).",
+            description: "Loosen a clip's notes (or every clip on `track`): random timing up to `timing` beats (default 0.015) and velocity up to `velocity` (default 0.08) either way, repeatable with `seed`. `clip` may also be a list, or a name with `all_named: true` for a pattern and all its copies. Undoable (one step for all the clips).",
             input_schema: || json!({ "type": "object", "properties": {
                 "clip": clip_targets(),
+                "track": { "type": ["integer", "string"], "description": "Instead of `clip`: every note clip on this track" },
                 "all_named": all_named(),
                 "timing": { "type": "number" },
                 "velocity": { "type": "number" },
                 "seed": { "type": "integer" },
-            }, "required": ["clip"] }),
+            } }),
             call: humanize,
         },
         Tool {
             name: "quantize",
-            description: "Snap a clip's note starts to a `grid` (beats or a note value: 1/8 = 0.5 beats; default 1/16 = 0.25) by `strength` (0..1, default 1), with `swing` (0 straight .. 1, every second step pushed late by half a step; ~0.33 is a light shuffle), and the note ends too with `ends: true`. `clip` may also be a list, or a name with `all_named: true`. Undoable (one step).",
+            description: "Snap a clip's (or every clip on `track`'s) note starts to a `grid` (beats or a note value: 1/8 = 0.5 beats; default 1/16 = 0.25) by `strength` (0..1, default 1), with `swing` (0 straight .. 1, every second step pushed late by half a step; ~0.33 is a light shuffle), and the note ends too with `ends: true`. `clip` may also be a list, or a name with `all_named: true`. Undoable (one step).",
             input_schema: || json!({ "type": "object", "properties": {
                 "clip": clip_targets(),
+                "track": { "type": ["integer", "string"], "description": "Instead of `clip`: every note clip on this track" },
                 "all_named": all_named(),
                 "grid": { "type": ["number", "string"], "description": concat!("Grid step; ", notation::lengths_doc!()) },
                 "strength": { "type": "number" },
                 "swing": { "type": "number" },
                 "ends": { "type": "boolean" },
-            }, "required": ["clip"] }),
+            } }),
             call: quantize,
         },
         Tool {
@@ -120,9 +122,10 @@ pub fn tools() -> Vec<Tool> {
             description: "Move every note of a clip that is outside `key`'s scale to the nearest scale note. `clip` may also be a list, or a name with `all_named: true`. Undoable (one step).",
             input_schema: || json!({ "type": "object", "properties": {
                 "clip": clip_targets(),
+                "track": { "type": ["integer", "string"], "description": "Instead of `clip`: every note clip on this track" },
                 "all_named": all_named(),
                 "key": { "type": "string" },
-            }, "required": ["clip", "key"] }),
+            }, "required": ["key"] }),
             call: fit_to_scale,
         },
         Tool {
@@ -130,10 +133,11 @@ pub fn tools() -> Vec<Tool> {
             description: "Move a clip's notes by `steps` scale degrees of `key` (diatonic transposition: a third up is steps 2), keeping chromatic notes' offsets. `clip` may also be a list, or a name with `all_named: true`. Undoable (one step).",
             input_schema: || json!({ "type": "object", "properties": {
                 "clip": clip_targets(),
+                "track": { "type": ["integer", "string"], "description": "Instead of `clip`: every note clip on this track" },
                 "all_named": all_named(),
                 "key": { "type": "string" },
                 "steps": { "type": "integer" },
-            }, "required": ["clip", "key", "steps"] }),
+            }, "required": ["key", "steps"] }),
             call: transpose_in_key,
         },
     ]
@@ -551,7 +555,7 @@ fn transpose_in_key(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 /// Schema of a `clip` argument that names one or several clips.
 fn clip_targets() -> Value {
     json!({
-        "description": "Clip id or name, or a list of them",
+        "description": "Clip id or name (\"Chords/Bridge\" for one track's clip of a name), or a list of them",
         "anyOf": [
             { "type": ["integer", "string"] },
             { "type": "array", "items": { "type": ["integer", "string"] } }

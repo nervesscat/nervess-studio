@@ -27,9 +27,16 @@ export interface Project {
   pan_law?: PanLaw;
   /** Credits and notes; left out while empty. */
   info?: ProjectInfo;
+  /** VCA faders; absent when there are none. */
+  vcas?: Vca[];
+  /** Mixer scenes to recall; absent when there are none. */
+  scenes?: MixerScene[];
   revision?: number;
   can_undo?: boolean;
   can_redo?: boolean;
+  /** What undo and redo would do: the step's label ("Set track volume"), null when nothing. */
+  undo_label?: string | null;
+  redo_label?: string | null;
   /** The file the project is saved in (server-side), and whether it has unsaved changes. */
   file?: ProjectFileStatus;
 }
@@ -154,6 +161,50 @@ export interface FolderListing {
   places: { name: string; path: string }[];
 }
 
+/** An audio file the project plays (`GET /api/media`). */
+export interface MediaFile {
+  /** As the clips have it: relative to the project's folder, or absolute. */
+  source: string;
+  /** Where that resolves to. */
+  path: string;
+  exists: boolean;
+  bytes: number | null;
+  /** Clips (and frozen tracks) playing it. */
+  uses: number;
+  tracks: string[];
+}
+
+/** `GET /api/media` (and the reply of `relink`). */
+export interface MediaPool {
+  /** The folder relative sources resolve in. */
+  base: string;
+  files: MediaFile[];
+  missing: number;
+}
+
+/** `POST /api/media/consolidate`: what collecting the audio into `<project folder>/Audio` copies. */
+export interface ConsolidatePlan {
+  copies: { source: string; from: string; to: string; new_source: string; bytes: number }[];
+  in_pool: string[];
+  missing: string[];
+  bytes: number;
+  /** False for a dry run. */
+  applied: boolean;
+}
+
+/** A file in the project's `Audio/` that nothing (not even a kept version) plays. */
+export interface UnusedMedia {
+  path: string;
+  bytes: number;
+}
+
+/** `POST /api/media/search`. */
+export interface MediaSearch {
+  folders: string[];
+  /** Per missing source, the files found by name, best first. */
+  found: { source: string; candidates: string[] }[];
+}
+
 /** From `beat` on, the tempo is `bpm` (until the next change). */
 export interface TempoChange {
   beat: Beats;
@@ -221,6 +272,14 @@ export interface Track {
   frozen?: string;
   /** Sends to return tracks; absent when there are none. Return tracks do not send. */
   sends?: Send[];
+  /** Solo safe: other tracks' solos never silence it. Absent when not. */
+  solo_safe?: boolean;
+  /** Fader link group, 0-25 (A-Z): faders, mutes and solos of a group move together. */
+  link?: number | null;
+  /** The VCA fader it is assigned to. */
+  vca?: Id | null;
+  /** The icon it shows, by name; absent: the UI picks one from its kind and instrument. */
+  icon?: string | null;
 }
 
 /** A send from a track to a return track. */
@@ -242,6 +301,98 @@ export interface Bus {
   phase_invert?: boolean;
   /** Stereo width after the effects: 0 mono, 1 as is, 2 twice as wide. Absent at 1. */
   width?: number;
+  /** Summed to mono after the width (on the master: the whole mix). Absent when not. */
+  mono?: boolean;
+}
+
+/** A VCA fader: adds its level to (and its mute mutes) the tracks assigned to it, without moving their faders. */
+export interface Vca {
+  id: Id;
+  name: string;
+  color: string;
+  volume_db: number;
+  mute: boolean;
+}
+
+/** A mixer scene: every strip's settings at one moment (studio-core `MixerScene`). */
+export interface MixerScene {
+  id: Id;
+  name: string;
+  master_db: number;
+  strips: SceneStrip[];
+  vcas?: { vca: Id; volume_db: number; mute: boolean }[];
+}
+
+export interface SceneStrip {
+  track: Id;
+  volume_db: number;
+  pan: number;
+  mute: boolean;
+  solo: boolean;
+  trim_db: number;
+  phase_invert: boolean;
+  width: number;
+  sends?: Send[];
+}
+
+/** A VCA fader: adds its level to (and its mute mutes) the tracks assigned to it, without moving their faders. */
+export interface Vca {
+  id: Id;
+  name: string;
+  color: string;
+  volume_db: number;
+  mute: boolean;
+}
+
+/** A mixer scene: every strip's settings at one moment (studio-core `MixerScene`). */
+export interface MixerScene {
+  id: Id;
+  name: string;
+  master_db: number;
+  strips: SceneStrip[];
+  vcas?: { vca: Id; volume_db: number; mute: boolean }[];
+}
+
+export interface SceneStrip {
+  track: Id;
+  volume_db: number;
+  pan: number;
+  mute: boolean;
+  solo: boolean;
+  trim_db: number;
+  phase_invert: boolean;
+  width: number;
+  sends?: Send[];
+}
+
+/** A VCA fader: adds its level to (and its mute mutes) the tracks assigned to it, without moving their faders. */
+export interface Vca {
+  id: Id;
+  name: string;
+  color: string;
+  volume_db: number;
+  mute: boolean;
+}
+
+/** A mixer scene: every strip's settings at one moment (studio-core `MixerScene`). */
+export interface MixerScene {
+  id: Id;
+  name: string;
+  master_db: number;
+  strips: SceneStrip[];
+  vcas?: { vca: Id; volume_db: number; mute: boolean }[];
+}
+
+export interface SceneStrip {
+  track: Id;
+  volume_db: number;
+  pan: number;
+  mute: boolean;
+  solo: boolean;
+  trim_db: number;
+  phase_invert: boolean;
+  width: number;
+  sends?: Send[];
 }
 
 /** How pan knobs share a channel between left and right (studio-core `PanLaw`). */
@@ -356,6 +507,8 @@ export type ClipContent =
       fade_out_beats: number;
       /** Left out when every property is at its default. */
       props?: AudioClipProps;
+      /** Tempo-following, warp markers and pitch; absent for a plain clip. */
+      warp?: Warp;
     };
 
 /** Mirrors `studio_core::NormalizeMode`. */
@@ -385,6 +538,33 @@ export interface AudioClipProps {
   normalize_loudness_db?: number;
   remove_dc: boolean;
   gain_envelope?: GainPoint[];
+}
+
+/** How a warped clip is stretched (`studio_core::WarpMode`). */
+export type WarpMode = "tonal" | "beats" | "repitch";
+
+/** Pins a moment of the sample to a beat of the clip (`studio_core::WarpMarker`). */
+export interface WarpMarker {
+  id: Id;
+  /** Seconds into the sample file. */
+  sample_seconds: number;
+  /** Beats from the clip's start in the arrangement. */
+  beat: Beats;
+}
+
+/** An audio clip's stretch and pitch settings (`studio_core::Warp`). */
+export interface Warp {
+  /** Follow the project's tempo. */
+  enabled: boolean;
+  original_bpm?: number;
+  mode: WarpMode;
+  /** Sorted by sample time; beats rise with it. */
+  markers?: WarpMarker[];
+  /** Semitones, -48..48. */
+  transpose: number;
+  /** -100..100. */
+  cents: number;
+  preserve_formants: boolean;
 }
 
 export interface Note {
@@ -441,6 +621,9 @@ export type AutomationCommand =
   | { type: "remove_automation_points"; lane: Id; from: Beats; to: Beats }
   | { type: "set_automation_enabled"; lane: Id; enabled: boolean };
 
+/** Points every audio clip playing `from` at `to` instead (one undo step). */
+export type RelinkAudioCommand = { type: "relink_audio"; from: string; to: string };
+
 export type Unit =
   | "normal" | "hz" | "db" | "ms" | "seconds" | "semitones" | "cents"
   | "ratio" | "bpm" | "choice" | "toggle" | "generic";
@@ -463,6 +646,8 @@ export interface DeviceInfo {
   category: string;
   description: string;
   params: ParamInfo[];
+  /** Effects: whether it listens to a sidechain (key) input (GET /api/devices). */
+  sidechain?: boolean;
 }
 
 export interface ActionEntry {
@@ -582,6 +767,17 @@ export interface TransportState {
 /** `panic` silences every note and effect tail at once. */
 export type TransportAction = "play" | "stop" | "seek" | "toggle" | "panic";
 
+/** How the audio thread is scheduled (`studio_engine::rt::RealtimeStatus`). */
+export interface RealtimeStatus {
+  realtime: boolean;
+  /** fifo, rr, other, batch, idle or unknown. */
+  policy: string;
+  priority: number;
+  /** already (the sound server's), direct, rtkit, off (NERVESS_NO_REALTIME), none, unknown. */
+  via: string;
+  error?: string;
+}
+
 /** What the studio plays on (GET /api/audio); `device` is null on the silent clock. */
 export interface AudioInfo {
   device: string | null;
@@ -589,9 +785,17 @@ export interface AudioInfo {
   channels: number;
   /** Why there is no device, when there is none. */
   fallback: string | null;
+  /** How the audio thread is scheduled; null on the silent clock. */
+  realtime?: RealtimeStatus | null;
   /** Render time over the time the audio covers (1.0 = the deadline). */
   cpu_load: number;
   xruns: number;
+  /** The buffer size asked for in frames; null is the device's default. */
+  buffer_size: number | null;
+  /** How far what is heard trails the transport: the delay compensation the devices' latency needs, in frames. */
+  latency_frames?: number;
+  /** Render to speakers in ms, as the device reports it (null until it has). */
+  output_latency_ms?: number | null;
   /** Playing, but the device stopped calling back (it is being reopened). */
   stalled: boolean;
   /** Frames per callback the output last asked for (its buffer size); 0 before it ran. */
@@ -604,6 +808,38 @@ export interface DiskInfo {
   /** Null where the platform does not say. */
   free_bytes: number | null;
   total_bytes: number | null;
+}
+
+/** The output devices there are and what is asked for (GET /api/audio/devices); null is the
+ * default. */
+export interface AudioDevices {
+  devices: string[];
+  device: string | null;
+  buffer_size: number | null;
+}
+
+/** The studio process (GET /api/server): how it was started, never the token. */
+export interface ServerInfo {
+  version: string;
+  /** `ip:port` it listens on. */
+  addr: string;
+  /** Whether requests need the auth token. */
+  auth: boolean;
+  allowed_origins: string[];
+  max_body_mb: number;
+  config_file: string | null;
+  data_dir: string;
+  log_dir: string;
+  log_level: string;
+  plugin_paths: string[];
+  /** Seconds between autosaves; 0 is off. */
+  autosave_secs: number;
+  /** Unix seconds. */
+  started_at: number;
+  uptime_secs: number;
+  pid: number;
+  os: string;
+  arch: string;
 }
 
 /** Peak levels per channel, linear (1.0 = 0 dBFS). */
@@ -628,7 +864,7 @@ export interface MasterAnalysis {
   bands: number[];
 }
 
-/** Loudness of the master (BS.1770). Not sent yet: absent until the engine measures it. */
+/** Loudness of the master (BS.1770), measured live by the engine (studio-engine `live_loudness`); absent while nothing has played. */
 export interface LoudnessReadout {
   /** LUFS over 400 ms; null below the gate / when silent. */
   momentary: number | null;
@@ -638,11 +874,15 @@ export interface LoudnessReadout {
   integrated: number | null;
   /** Oversampled peak, dBTP. */
   true_peak: number | null;
+  /** Loudness range since the reset, LU. */
+  range?: number | null;
 }
 
 export interface MeterFrame {
   /** Keyed by track id (as a string, JSON object keys). */
   tracks: Record<string, StereoLevel>;
+  /** RMS per channel, linear, by track id; absent from older studios (and when no track plays). */
+  track_rms?: Record<string, StereoLevel>;
   master: StereoLevel;
   /** Master RMS per channel, linear. */
   master_rms?: StereoLevel;
@@ -650,9 +890,24 @@ export interface MeterFrame {
   loudness?: LoudnessReadout | null;
   /** Gain reduction (dB, > 0) by device id, while effects turn their signal down. */
   reduction?: Record<string, number>;
+  /** What the devices and tracks cost the audio thread. */
+  cpu?: CpuFrame;
   /** Each track's share of the audio deadline (1.0 = all of it) by track id; tracks costing
    * under 0.01% are left out. */
   dsp?: Record<string, number>;
+}
+
+/**
+ * Render time as a share of the block's real-time budget (0.031 = 3.1% of the deadline),
+ * smoothed over about half a second. Entries below 0.05% are left out.
+ */
+export interface CpuFrame {
+  /** By device id: an instrument (with its note handling) or one effect. */
+  devices: Record<string, number>;
+  /** By track id: everything the track rendered (instrument, clips, effects). */
+  tracks: Record<string, number>;
+  /** The master chain's effects. */
+  master: number;
 }
 
 /** The open project's file (GET /api/files/current and every files call). */
@@ -661,6 +916,8 @@ export interface FileStatus {
   name: string;
   dirty: boolean;
   revision: number;
+  /** Unix seconds of the last autosave of the unsaved changes, or null. */
+  autosaved_at?: number | null;
   projects_dir?: string;
 }
 
@@ -679,6 +936,54 @@ export interface MidiImportResult {
   controller_events?: number;
   tempo_bpm?: number;
   length_beats?: number;
+}
+
+/** POST /api/import/dawproject query (studio-server `routes/dawproject.rs`). */
+export interface DawProjectImportOptions {
+  /** Where the clips start, in beats. */
+  at?: Beats;
+  /** Take the name, tempo map, markers and master too (default: when the project is empty). */
+  whole_project?: boolean;
+  /** The file's name, for the folder its audio is unpacked to. */
+  name?: string;
+}
+
+/** What a DAWproject import brought in (studio-files `dawproject::Import`). */
+export interface DawProjectImportResult {
+  application?: string | null;
+  name?: string | null;
+  tracks: number;
+  clips: number;
+  notes: number;
+  tempo_bpm?: number | null;
+  length_beats?: number;
+  /** Plugins the file uses (`clap:<id>`, `vst3:<id>`). */
+  plugins: string[];
+  /** What could not be brought over, one line each. */
+  warnings: string[];
+  audio_dir?: string | null;
+}
+
+/** POST /api/import/project query (studio-server `routes/interchange.rs`). */
+export interface ProjectImportOptions {
+  /** `dawproject` or `flp`; default from `name`'s extension. */
+  format?: string;
+  at?: Beats;
+  whole_project?: boolean;
+  /** The file's name. */
+  name?: string;
+}
+
+/** What a project import brought in (studio-files `interchange::Summary`). */
+export interface ProjectImportResult extends DawProjectImportResult {
+  format: "daw_project" | "flp" | "musicxml";
+}
+
+/** POST /api/export/musicxml body. */
+export interface ScoreExportOptions {
+  tracks?: Id[];
+  /** Grid steps per quarter note: 4 = sixteenths. */
+  grid?: number;
 }
 
 /** POST /api/import/audio query. */
@@ -821,6 +1126,8 @@ export interface RecordSettings {
   midi_offset_ms: number;
   /** Bars of the song played before the record point when recording from a stop (0 = off). */
   pre_roll_bars: number;
+  /** Cycle merge: MIDI loop passes add up into one instead of becoming takes. */
+  loop_merge: boolean;
 }
 
 /** `GET /api/io/midi/outputs`: the MIDI output ports, and the ones an external instrument plays. */
@@ -851,8 +1158,30 @@ export interface IoStatus {
   learn: MappingTarget | null;
   /** The MIDI output the studio sends its clock to (the studio as clock master). */
   clock_out?: string | null;
+  clock_out_mtc?: string | null;
   /** Step input while on (`studio_io::StepInput`). */
   step_input?: StepInput | null;
+  /** Notes played while not recording that a capture would land (`POST /api/io/capture`). */
+  capture_notes?: number;
+  /** The MIDI input the studio follows as clock master, and what it hears from it. */
+  clock_in?: { port: string; running: boolean; timecode?: boolean; bpm: number | null; beat: number } | null;
+  /** The latency audio recordings compensate, as the devices report it (`null`: not reported). */
+  latency?: RecordLatency;
+}
+
+/** What a recording moves earlier: the devices' latency, in ms (`studio_io::RecordLatency`). */
+export interface RecordLatency {
+  input_ms: number | null;
+  output_ms: number | null;
+  /** Input plus output (the manual offset is separate). */
+  compensation_ms: number;
+}
+
+/** `POST /api/io/capture` answer: the new status, the clips made and how many notes landed. */
+export interface CaptureResult {
+  status: IoStatus;
+  created: Id[];
+  notes: number;
 }
 
 /** `POST /api/io/audio-input` body. */
@@ -1010,13 +1339,148 @@ export interface MidiMonitorPage {
   dropped: number;
 }
 
+// Audio export (studio-export, `routes/export.rs`): formats, the request, the job and its report.
+
+export type ExportFormatId = "wav" | "flac" | "mp3" | "ogg" | "opus";
+export type ExportBitDepth = "16" | "24" | "32f";
+
+/** One format the studio can write (`GET /api/export/formats`). Lossy ones have bitrates, no bit depths. */
+export interface ExportFormat {
+  id: ExportFormatId;
+  name: string;
+  ext: string;
+  bit_depths: ExportBitDepth[];
+  lossy: boolean;
+  bitrates_kbps: number[];
+}
+
+export type ExportRange = { kind: "song" } | { kind: "loop" } | { kind: "selection"; from_beats: Beats; to_beats: Beats };
+
+export type ExportNormalize =
+  | { mode: "none" }
+  | { mode: "peak"; db: number }
+  | { mode: "lufs"; lufs: number; true_peak_db: number; limit: boolean };
+
+/** Tags written into the files; `cover` is a PNG/JPEG path on the studio's machine. */
+export interface ExportMetadata {
+  title?: string;
+  artist?: string;
+  album?: string;
+  album_artist?: string;
+  date?: string;
+  genre?: string;
+  comment?: string;
+  composer?: string;
+  copyright?: string;
+  isrc?: string;
+  track_number?: number;
+  cover?: string;
+}
+
+export interface ExportStems {
+  /** Track ids; absent: every top-level unmuted track and the returns. */
+  tracks?: Id[];
+  master_fx: boolean;
+  /** Also write the mix next to the stems. */
+  mix: boolean;
+  same_gain_as_mix: boolean;
+}
+
+/** `POST /api/export` body. `path` is a file or folder for a mix, a folder for stems; absent: the server's default. */
+export interface ExportRequest {
+  kind: "mix" | "stems";
+  path?: string;
+  range: ExportRange;
+  format: string;
+  bit_depth: ExportBitDepth;
+  bitrate_kbps?: number;
+  sample_rate: number;
+  render_rate?: number | null;
+  dither: "none" | "tpdf" | "shaped";
+  normalize: ExportNormalize;
+  tail_seconds: number;
+  channels: "mono" | "stereo";
+  metadata: ExportMetadata;
+  stems?: ExportStems;
+}
+
+export interface ExportProgress {
+  stage: string;
+  file: string;
+  index: number;
+  count: number;
+  /** 0..1 of the whole job. */
+  fraction: number;
+}
+
+/** How one delivery platform would play a file back. */
+export interface PlatformLoudness {
+  name: string;
+  target_lufs: number;
+  max_true_peak_db: number;
+  gain_db: number;
+  true_peak_over: boolean;
+  verdict: string;
+}
+
+export interface LoudnessReport {
+  integrated_lufs: number | null;
+  short_term_max_lufs: number | null;
+  momentary_max_lufs: number | null;
+  lra: number | null;
+  true_peak_db: number;
+  sample_peak_db: number;
+  plr_db: number | null;
+  /** One value a second; null where it is silent. */
+  short_term_lufs: (number | null)[];
+  platforms: PlatformLoudness[];
+}
+
+/** A file an export wrote. `track` is null for the mix. */
+export interface Exported {
+  path: string;
+  track: Id | null;
+  name: string;
+  format: string;
+  bit_depth: string;
+  sample_rate: number;
+  channels: number | string;
+  seconds: number;
+  bytes: number;
+  gain_db: number;
+  limited_db: number;
+  short_of_target: boolean;
+  loudness: LoudnessReport;
+}
+
+export type ExportJobState = "running" | "done" | "failed" | "cancelled";
+
+/** `GET /api/export/jobs` entry. */
+export interface ExportJob {
+  job: number;
+  state: ExportJobState;
+  progress?: ExportProgress;
+  files?: Exported[];
+  error?: string;
+}
+
+/** `{type:"export"}` socket message. */
+export type ExportMessage =
+  | { type: "export"; job: number; state: "running"; progress: ExportProgress }
+  | { type: "export"; job: number; state: "done"; files: Exported[] }
+  | { type: "export"; job: number; state: "failed"; error: string }
+  | { type: "export"; job: number; state: "cancelled" };
+
 /** Messages the studio sends over /ws. */
 export type ServerMessage =
   | { type: "project"; project: Project }
   | ({ type: "transport" } & TransportState)
   | ({ type: "meters" } & MeterFrame)
   | ({ type: "io" } & IoStatus)
-  | ({ type: "midi_in" } & MidiInEvent);
+  | ({ type: "midi_in" } & MidiInEvent)
+  | ExportMessage
+  /** The studio is stopping (it autosaved first); the socket closes next. */
+  | { type: "shutdown" };
 
 // User presets, chains and templates (studio-files `presets.rs`) and their HTTP replies.
 
@@ -1179,6 +1643,31 @@ export interface AdjectiveResult {
   sends?: { to: string; from_db: number; to_db: number }[];
 }
 
+/** A `.vstpreset` file installed for a VST3 plugin (`GET /api/plugins/{device}/vst3-presets`). */
+export interface Vst3Preset {
+  /** The file name without `.vstpreset`. */
+  name: string;
+  path: string;
+  /** Sub-folders between the plugin's folder and the file, e.g. "Bass". */
+  folder: string;
+}
+
+/** The VST3 presets for a device's plugin, and the folder the user's own presets go in. */
+export interface Vst3Presets {
+  plugin: string;
+  presets: Vst3Preset[];
+  user_folder: string | null;
+}
+
+/** Which plugin kinds run in a host process of their own (`GET /api/plugins/sandboxed`). */
+export interface SandboxChoice {
+  kinds: string[];
+  /** `NERVESS_STUDIO_PLUGIN_SANDBOX` runs every plugin in a host process; the choice is moot. */
+  all: boolean;
+  /** A plugin host binary is installed; without one nothing can run sandboxed. */
+  host_found: boolean;
+}
+
 /** A hosted plugin device running now (`GET /api/plugins/running`). */
 export interface RunningPlugin {
   device: Id;
@@ -1188,6 +1677,13 @@ export interface RunningPlugin {
   /** It has an editor that can be shown on this system. */
   has_editor: boolean;
   editor_open: boolean;
+  /** Runs in a host process of its own (`studio_host::sandbox`). */
+  sandboxed: boolean;
+  pid: number | null;
+  /** Its host exited or stopped answering: bypassed until reloaded. */
+  crashed: boolean;
+  /** It stopped answering (rather than exiting). */
+  hung: boolean;
 }
 
 /** Step input: notes and chords played while not recording land in `clip` at `cursor`. */
@@ -1199,4 +1695,76 @@ export interface StepInput {
   step: Beats;
   /** Note length as a share of the step. */
   gate: number;
+}
+
+/** A folder of the sample browser (studio-library `index::Place`). */
+export interface BrowserPlace {
+  name: string;
+  path: string;
+  /** The library and the imported samples: always there. */
+  builtin: boolean;
+}
+
+/** One indexed file of the sample browser (studio-library `index::Entry` + `favourite`). */
+export interface BrowserEntry {
+  path: string;
+  place: string;
+  /** Path inside the place, `/`-separated. */
+  rel: string;
+  name: string;
+  kind: "audio" | "midi";
+  size: number;
+  /** Seconds since the Unix epoch. */
+  modified: number;
+  seconds: number;
+  sample_rate: number;
+  channels: number;
+  bpm?: number;
+  /** "C", "Am", "F#m", ... */
+  key?: string;
+  loop: boolean;
+  tags: string[];
+  /** The user's own tags (studio-library `Entry::user_tags`). */
+  user_tags?: string[];
+  /** From GET /api/browser/similar: how unlike the sample asked about (0 = alike). */
+  distance?: number;
+  category: string;
+  favourite: boolean;
+}
+
+/** GET /api/browser/status (studio-library `index::Status`). */
+export interface BrowserStatus {
+  files: number;
+  scanning: boolean;
+  library_done: number;
+  library_total: number;
+  revision: number;
+  /** New or changed files the running scan analyses (0 when idle). */
+  analysing_done: number;
+  analysing_total: number;
+}
+
+/** GET /api/browser/search query. */
+export interface BrowserQuery {
+  text?: string;
+  tags?: string[];
+  place?: string;
+  folder?: string;
+  category?: string;
+  kind?: "audio" | "midi";
+  loops?: boolean;
+  bpm_min?: number;
+  bpm_max?: number;
+  key?: string;
+  favourites?: boolean;
+  sort?: "name" | "bpm" | "key" | "seconds" | "modified" | "path" | "taste";
+  offset?: number;
+  limit?: number;
+}
+
+/** GET /api/browser/thumb: a small waveform, `min`/`max` per bucket in -1..1. */
+export interface BrowserThumb {
+  seconds: number;
+  min: number[];
+  max: number[];
 }

@@ -2,7 +2,7 @@
 
 # `name_chords`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Harmony · `crates/studio-mcp/src/tools/music_harmony.rs`
 
 Name the chords in a clip, span by span (`per`, default one bar; "2 beats", 2, "1/2"), weighting notes by how long they sound; neighbouring spans with the same chord merge. With `key`, each chord also gets its roman numeral. Or give `pitches` (note names or MIDI: ["E3","G3","C4"]) to name one chord, with its runners-up. Read-only. Examples: {"clip":4,"key":"A minor"} -> [{"at":"1.1","chord":"Am","roman":"i"},...]; {"pitches":["B3","D4","F4","A4"]} -> Bm7b5.
 
@@ -54,4 +54,81 @@ Name the chords in a clip, span by span (`per`, default one bar; "2 beats", 2, "
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "clip": "Chords",
+    "key": "A minor"
+  },
+  "name": "name_chords"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "chords": [
+    {
+      "at": "1.1",
+      "chord": "Am",
+      "fit": 1.0,
+      "length": 4.0,
+      "notes": [
+        "A",
+        "C",
+        "E"
+      ],
+      "roman": "i",
+      "start": 0.0
+    },
+    {
+      "at": "2.1",
+      "chord": "F/A",
+      "fit": 1.0,
+      "length": 4.0,
+      "notes": [
+        "F",
+        "A",
+        "C"
+      ],
+      "roman": "VI",
+      "start": 4.0
+    },
+    {
+      "at": "3.1",
+      "chord": "C/G",
+      "fit": 1.0,
+      "length": 4.0,
+      "notes": [
+        "C",
+        "E",
+        "G"
+      ],
+      "roman": "III",
+      "start": 8.0
+    },
+    {
+      "at": "4.1",
+      "chord": "G",
+      "fit": 1.0,
+      "length": 4.0,
+      "notes": [
+        "G",
+        "B",
+        "D"
+      ],
+      "roman": "VII",
+      "start": 12.0
+    }
+  ],
+  "clip": 75,
+  "progression": [
+    "Am",
+    "F/A",
+    "C/G",
+… (3 more lines)
+```
+

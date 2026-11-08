@@ -223,7 +223,7 @@ impl Effect for UniVibe {
                 self.countdown = CONTROL_EVERY;
             }
             self.countdown -= 1;
-            self.lfo.next();
+            self.lfo.advance();
             let drive = self.drive.next();
             let vol = self.volume.next();
             for (x, c) in [&mut *l, &mut *r].into_iter().zip(self.ch.iter_mut()) {

@@ -22,6 +22,7 @@ pub mod scanner;
 mod sidechain;
 pub mod state;
 pub mod vst3;
+pub mod vstpreset;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -241,10 +242,23 @@ fn entries(plugins: Vec<PluginDesc>, old: &[Entry]) -> Vec<Entry> {
         if out.iter().any(|e| e.info.kind == kind) {
             continue;
         }
-        let (info, presets) = match old.iter().find(|e| e.desc == desc) {
+        let (info, mut presets) = match old.iter().find(|e| e.desc == desc) {
             Some(e) => (e.info, e.presets),
             None => (leak_info(&desc), leak_presets(&desc)),
         };
+        if desc.format == Format::Lv2 {
+            // User presets live outside the plugin's bundle and change without it: read them
+            // on every rebuild.
+            let user = lv2::user_presets::presets_for(&desc);
+            if !user.is_empty() {
+                let mut all = desc.clone();
+                all.presets.extend(
+                    user.into_iter()
+                        .filter(|u| !desc.presets.iter().any(|p| p.name == u.name)),
+                );
+                presets = leak_presets(&all);
+            }
+        }
         out.push(Entry {
             desc,
             info,
@@ -299,6 +313,15 @@ pub fn set_plugins(plugins: Vec<PluginDesc>) {
     let old = std::mem::take(&mut *r);
     *r = entries(plugins, &old);
     failed().lock().unwrap().clear();
+}
+
+/// Reads the plugins' presets again (after a user preset was saved), keeping everything else.
+pub fn refresh_presets() {
+    let mut r = registry().write().unwrap();
+    let old = std::mem::take(&mut *r);
+    let plugins = old.iter().map(|e| e.desc.clone()).collect();
+    // Entries are reused only for unchanged descriptions; presets are re-read for LV2.
+    *r = entries(plugins, &old);
 }
 
 /// Scans the search paths again (loading only files that changed), updates the cache and the

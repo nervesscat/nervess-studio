@@ -30,7 +30,7 @@ authoritative lists of instruments, effects and agent tools.
       copy/paste) and in the piano roll
 - [ ] Knobs that follow their automation while playing, and a write mode that records moves
 - [x] An offline time-stretch and pitch-shift engine in `studio-dsp`
-- [ ] Warping audio clips to the tempo (clips still play at their own speed)
+- [x] Warping audio clips to the tempo: warp markers, stretch modes, pitch, quantize
 - [ ] Clip pitch shift, reverse, and audio editing beyond trim, gain line and fades
 - [ ] Choosing the live sample rate (the engine follows the device; `nervess render --rate`
       sets it for offline renders)
@@ -46,9 +46,8 @@ authoritative lists of instruments, effects and agent tools.
 - [x] Recording from the UI: record with count-in, mode, quantise and punch in the transport
       bar; metronome settings; the Input tab (MIDI inputs, audio input, monitoring, level,
       mappings); MIDI learn by right-click; the computer keyboard as piano; take badges and menus
-- [ ] Hardware ports in the shipped builds: they need the `hardware` feature, which no
-      download or `make` target enables
-- [ ] Take lanes and comping in the playlist (takes are picked one at a time from a clip's menu)
+- [x] Hardware ports in the shipped builds: `hardware` is on by default
+- [x] Take lanes and comping in the playlist: swipe across the lanes to comp, Shift+T shows them
 - [x] Controllers unplugged and plugged back in reconnect by themselves
 - [x] Mackie Control (MCU) and HUI protocol codecs
 - [ ] Control-surface support end to end (the codecs are not wired to the mixer yet)
@@ -92,7 +91,10 @@ authoritative lists of instruments, effects and agent tools.
       plugin thread that records editor edits
 - [x] Hosting on Windows; CLAP thread pool, wheels and transport reach plugins
 - [ ] macOS: no hosting tests, no editor embedding, no macOS build
-- [ ] AU and LV2 plugins
+- [x] LV2 plugins: Turtle reader (no lilv), ports and params, MIDI atoms, worker, state, presets
+      (bundle and user), sidechain, latency port
+- [ ] LV2 plugin UIs, `state:loadDefaultState`, `log:log`
+- [ ] AU plugins
 - [ ] Plugin sidechain inputs and multi-output instruments
 
 ## Agents (MCP)
@@ -148,8 +150,9 @@ authoritative lists of instruments, effects and agent tools.
       privacy controls, agent inbox, Agent panel (what the agent does live, accept or reject),
       command palette, undo history, context menus
 - [x] Keyboard map with rebinding; themes (Graphite, Midnight, Ember, Daylight)
-- [ ] **First run**: no welcome screen, audio-device choice, demo or template picker, or tour
-- [ ] **Help menu** linking the manual from inside the app
+- [x] A menu bar (File, Edit, View, Insert, Track, Transport, Help); a start page with recent
+      projects, genre templates and the demo songs; previous versions of a project to restore
+- [ ] A first-run welcome with a guided tour, and the manual's pages in the Help menu
 - [ ] Audio output settings in the UI (device and buffer size; inputs are in the Input tab)
 - [ ] Screen-reader support beyond accessible names; a UI scale setting
 
@@ -159,9 +162,8 @@ authoritative lists of instruments, effects and agent tools.
       `--check` mode)
 - [x] User manual per panel, agent guide with a tested walkthrough, developer guide, a CLI page
       whose examples are run, CHANGELOG
+- [x] A [troubleshooting](manual/troubleshooting.md) page with a section per `nervess doctor`
+      check, kept in step with doctor by a test
 - [ ] Keyboard shortcuts page generated from the UI's keymap (hand-written today)
-- [ ] A troubleshooting page that matches what `nervess doctor` checks
-- [ ] Some manual pages still call landed features missing (live playback, audio clips, live
-      input): [Transport](manual/transport.md), [Recording](manual/recording.md),
-      [Files](manual/files.md)
+- [ ] Manual pages for export, automation, plugins and the newer panels
 - [ ] Nothing runs docgen's `--check` while GitHub Actions is off

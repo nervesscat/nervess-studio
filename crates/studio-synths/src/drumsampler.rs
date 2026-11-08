@@ -273,7 +273,7 @@ pub(crate) fn load_kit(dir: &str, who: &str) -> Result<[Option<Arc<SampleBuf>>; 
     let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
         .map_err(|e| format!("{dir}: {e}"))?
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")))
+        .filter(|p| crate::sampler::is_audio_file(p))
         .collect();
     files.sort();
     let names: Vec<String> = files

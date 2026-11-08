@@ -66,6 +66,18 @@
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
+      },
+      "wix": {
+        "upgradeCode": "fd93ce9d-b712-5722-ab08-05e3c6a8137e",
+        "language": "en-US"
+      },
+      "nsis": {
+        "installMode": "both",
+        "installerIcon": "icons/icon.ico",
+        "startMenuFolder": "nervess studio",
+        "languages": [
+          "English"
+        ]
       }
     }
   },

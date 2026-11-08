@@ -71,6 +71,21 @@ mod tests {
         a == b || (a.is_nan() && b.is_nan())
     }
 
+    /// `x.round()`, except on windows-gnu, whose C runtime's `round` (as wine runs it) rounds
+    /// 0.49999997 up: there, halves away from zero from `trunc`, which it gets right.
+    fn reference_round(x: f32) -> f32 {
+        if cfg!(all(windows, target_env = "gnu")) {
+            let t = x.trunc();
+            if (x - t).abs() >= 0.5 {
+                t + x.signum()
+            } else {
+                t
+            }
+        } else {
+            x.round()
+        }
+    }
+
     #[test]
     fn match_the_standard_methods() {
         let mut xs = vec![
@@ -108,7 +123,7 @@ mod tests {
         for &x in &xs {
             assert!(same(trunc(x), x.trunc()), "trunc {x}");
             assert!(same(floor(x), x.floor()), "floor {x}");
-            assert!(same(round(x), x.round()), "round {x}");
+            assert!(same(round(x), reference_round(x)), "round {x}");
             assert!(same(fract(x), x.fract()), "fract {x}");
             if (-1.0..2.0).contains(&x) {
                 assert!(same(wrap01(x), x.rem_euclid(1.0)), "wrap01 {x}");

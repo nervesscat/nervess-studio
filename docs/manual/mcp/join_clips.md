@@ -2,7 +2,7 @@
 
 # `join_clips`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Splitting, joining and time edits · `crates/studio-mcp/src/tools/edit_ops.rs`
 
 Join clips on one track (`clips`: ids or names, two or more) into the earliest one, spanning from the first start to the last end. MIDI notes keep their song positions; audio clips join when they are pieces of one take (as split_clip leaves them). One undoable step.
 
@@ -39,4 +39,28 @@ Join clips on one track (`clips`: ids or names, two or more) into the earliest o
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "clips": [
+      67,
+      406
+    ]
+  },
+  "name": "join_clips"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "clip": 67,
+  "length": 8.0,
+  "revision": 41,
+  "start": "1.1"
+}
+```
+

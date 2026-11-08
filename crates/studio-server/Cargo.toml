@@ -13,6 +13,8 @@ studio-fx.workspace = true
 studio-log.workspace = true
 studio-mcp.workspace = true
 studio-files.workspace = true
+studio-library.workspace = true
+hound = "3"
 studio-host = { workspace = true, features = ["editor"] }
 studio-semantic.workspace = true
 studio-io.workspace = true
@@ -27,6 +29,7 @@ toml = "0.8"
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
+toml_edit = "0.22"
 
 [target.'cfg(unix)'.dependencies]
 # Free space on the projects drive (the status bar), without unsafe code.

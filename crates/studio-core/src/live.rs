@@ -326,6 +326,7 @@ pub(crate) fn record_audio(
         fade_in_beats: 0.0,
         fade_out_beats: 0.0,
         props: Default::default(),
+        warp: Default::default(),
     };
     if mode == RecordMode::Takes {
         let into = p.clips.iter().position(|c| {

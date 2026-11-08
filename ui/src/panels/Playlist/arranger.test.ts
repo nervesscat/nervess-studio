@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Marker } from "../../api/types";
-import { deleteCommand, duplicateCommand, moveCommand, nearestSlot, reordered, sections, slots } from "./arranger";
+import { deleteCommand, duplicateCommand, insertCommands, moveCommand, nearestSlot, reordered, sections, slots } from "./arranger";
 
 const m = (id: number, beat: number, name: string): Marker => ({ id, beat, name, color: "" });
 const song = [m(1, 0, "Intro"), m(3, 16, "Chorus"), m(2, 8, "Verse")];
@@ -39,5 +39,14 @@ describe("arranger", () => {
     const verse = sections(song, 24, 4)[1];
     expect(duplicateCommand(verse)).toEqual({ type: "duplicate_time", start: 8, end: 16 });
     expect(deleteCommand(verse)).toEqual({ type: "remove_time", start: 8, end: 16 });
+  });
+
+  it("inserts an empty section as long as the one clicked, before or after it", () => {
+    const verse = sections(song, 24, 4)[1];
+    expect(insertCommands(verse, "before", "Break")).toEqual([
+      { type: "insert_time", at: 8, length: 8 },
+      { type: "add_marker", beat: 8, name: "Break", color: null },
+    ]);
+    expect(insertCommands(verse, "after", "Break")[0]).toEqual({ type: "insert_time", at: 16, length: 8 });
   });
 });

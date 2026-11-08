@@ -415,6 +415,7 @@ export const meters: { latest: MeterFrame | null; at: number } = { latest: null,
 export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
   return {
     tracks: msg.tracks ?? {},
+    track_rms: msg.track_rms,
     master: msg.master ?? [0, 0],
     master_rms: msg.master_rms,
     master_analysis: msg.master_analysis,

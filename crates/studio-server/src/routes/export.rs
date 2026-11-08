@@ -464,7 +464,7 @@ mod tests {
 
         {
             let mut studio = st.studio.lock().unwrap();
-            for (beat, name) in [(0.0, "Intro"), (4.0, "Drop")] {
+            for (beat, name) in [(0.0, "Intro"), (1.0, "Drop")] {
                 studio
                     .session
                     .execute(

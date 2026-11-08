@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Cache format; a cache of another version is rebuilt.
-const CACHE_VERSION: u32 = 2;
+const CACHE_VERSION: u32 = 3;
 /// The most files indexed in all places together.
 pub const MAX_FILES: usize = 200_000;
 /// Folders deeper than this under a place are not scanned.
@@ -76,6 +76,9 @@ pub struct Entry {
     /// Tags the user gave it (kept in `user_tags.json`, so a rescan keeps them).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub user_tags: Vec<String>,
+    /// Its character (audio only), for [`Index::similar`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<analysis::Sound>,
 }
 
 impl Entry {
@@ -630,6 +633,21 @@ impl Index {
         }
     }
 
+    /// The `n` audio files that sound most like `path`'s (character, length, loop or not, tempo,
+    /// category and tags), closest first, with their distance (0 = alike).
+    pub fn similar(&self, path: &Path, n: usize) -> Option<Vec<(f64, Entry)>> {
+        let entries = self.entries.read().unwrap();
+        let me = entries.get(path)?;
+        let mut out: Vec<(f64, Entry)> = entries
+            .values()
+            .filter(|e| e.path != me.path && e.kind == FileKind::Audio)
+            .filter_map(|e| distance(me, e).map(|d| (d, e.clone())))
+            .collect();
+        out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.name.cmp(&b.1.name)));
+        out.truncate(n);
+        Some(out)
+    }
+
     /// Every tag in the index with how many files carry it, most used first.
     pub fn tags(&self) -> Vec<(String, usize)> {
         let mut counts: HashMap<String, usize> = HashMap::new();
@@ -749,6 +767,34 @@ pub fn shared(data_dir: &Path) -> Arc<Index> {
         .clone()
 }
 
+/// How unlike two audio files are (0 = alike); `None` without sound features.
+pub fn distance(a: &Entry, b: &Entry) -> Option<f64> {
+    let (sa, sb) = (a.sound?, b.sound?);
+    let log2 = |x: f64, y: f64| (x.max(1e-3) / y.max(1e-3)).log2().abs();
+    let mut d =
+        1.0 * log2(
+            sa.brightness_hz as f64 + 20.0,
+            sb.brightness_hz as f64 + 20.0,
+        ) + 0.5 * log2(sa.attack_ms as f64 + 5.0, sb.attack_ms as f64 + 5.0)
+            + 1.5 * (sa.sustain - sb.sustain).abs() as f64
+            + 0.5 * log2(a.seconds + 0.05, b.seconds + 0.05);
+    if a.is_loop != b.is_loop {
+        d += 1.5;
+    }
+    if let (true, Some(x), Some(y)) = (a.is_loop && b.is_loop, a.bpm, b.bpm) {
+        // Half and double time count as close.
+        let r = log2(x, y);
+        d += 2.0 * (r - r.round()).abs().min(r);
+    }
+    if !a.category.is_empty() && a.category != b.category {
+        d += 0.4;
+    }
+    let ta: Vec<&String> = a.all_tags().collect();
+    let shared = b.all_tags().filter(|t| ta.contains(t)).count();
+    d -= 0.15 * shared.min(4) as f64;
+    Some((d.max(0.0) * 1000.0).round() / 1000.0)
+}
+
 /// Analyses one file into an entry; `None` if it cannot be read.
 fn describe(
     place: &Place,
@@ -787,6 +833,7 @@ fn describe(
         tags: analysis::tags_of(&rel),
         category: first_folder,
         user_tags: Vec::new(),
+        sound: None,
     };
     match kind {
         FileKind::Midi => {
@@ -813,6 +860,20 @@ fn describe(
                     .then(|| m.samples.iter().find(|s| s.path == rel))
                     .flatten()
             });
+            let buf = studio_synths::sampler::load_wav(path).ok()?;
+            let n = buf
+                .len()
+                .min((analysis::MAX_SECONDS * buf.rate as f64) as usize);
+            let mono: Vec<f32> = if buf.right.is_empty() {
+                buf.left[..n].to_vec()
+            } else {
+                (0..n).map(|i| 0.5 * (buf.left[i] + buf.right[i])).collect()
+            };
+            let mono = Mono {
+                samples: &mono,
+                rate: buf.rate,
+            };
+            entry.sound = Some(analysis::sound_of(&mono));
             if let Some(s) = lib {
                 entry.name = s.name.clone();
                 entry.bpm = s.bpm;
@@ -825,23 +886,7 @@ fn describe(
                     }
                 }
             } else {
-                let buf = studio_synths::sampler::load_wav(path).ok()?;
-                let n = buf
-                    .len()
-                    .min((analysis::MAX_SECONDS * buf.rate as f64) as usize);
-                let mono: Vec<f32> = if buf.right.is_empty() {
-                    buf.left[..n].to_vec()
-                } else {
-                    (0..n).map(|i| 0.5 * (buf.left[i] + buf.right[i])).collect()
-                };
-                let found = analysis::analyse(
-                    &Mono {
-                        samples: &mono,
-                        rate: buf.rate,
-                    },
-                    seconds,
-                    &name,
-                );
+                let found = analysis::analyse(&mono, seconds, &name);
                 entry.bpm = found.bpm;
                 entry.key = found.key;
                 entry.is_loop = found.is_loop;

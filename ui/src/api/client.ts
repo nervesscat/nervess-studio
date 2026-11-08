@@ -1,5 +1,6 @@
 import type {
   SandboxChoice,
+  Vst3Presets,
   TrackPreset,
   ActionEntry,
   Beats,
@@ -258,7 +259,7 @@ export const api = {
       body: file,
     }).then((r) => json<DawProjectImportResult>(r));
   },
-  /** Adds another DAW's project (FL Studio .flp, DAWproject): one undo step. */
+  /** Adds another DAW's project or a score (FL Studio .flp, DAWproject, MusicXML): one undo step. */
   importProject: (file: Blob, opts: ProjectImportOptions = {}) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(opts)) if (v !== undefined && v !== null) q.set(k, String(v));
@@ -339,6 +340,11 @@ export const api = {
     /** Restarts a sandboxed plugin's host process (one that crashed) with its last settings. */
     reload: (device: number) =>
       post(`/api/plugins/${device}/reload`).then((r) => json<{ device: number; reloaded: number; pid: number | null; latency: number | null }>(r)),
+    /** The `.vstpreset` files installed for a VST3 device's plugin. */
+    vst3Presets: (device: number) => fetch(`/api/plugins/${device}/vst3-presets`).then((r) => json<Vst3Presets>(r)),
+    /** Loads one of those presets into the device (its states replace the device's, one undo step). */
+    loadVst3Preset: (device: number, path: string) =>
+      post(`/api/plugins/${device}/vst3-preset`, { path }).then((r) => json<{ device: number; preset: string }>(r)),
     /** The plugin kinds chosen to run in a host process of their own. */
     sandbox: () => fetch("/api/plugins/sandboxed").then((r) => json<SandboxChoice>(r)),
     /** Chooses (or un-chooses) a plugin kind for a host process of its own, from its next load on. */

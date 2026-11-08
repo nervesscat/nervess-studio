@@ -170,6 +170,25 @@ fn indexes_a_place_searches_and_follows_changes() {
     assert!(index.tags().iter().any(|(t, n)| t == "keeper" && *n == 1));
     assert!(index.set_user_tags(Path::new("/nope.wav"), &[]).is_err());
 
+    // Similar sounds: the other loop is nearer the groove than the keyed hit is.
+    std::fs::copy(
+        music.join("Breaks/dusty groove.wav"),
+        music.join("Breaks/dusty copy.wav"),
+    )
+    .unwrap();
+    index.scan();
+    let near = index.similar(&g.path, 5).unwrap();
+    assert_eq!(
+        near[0].1.name,
+        "dusty copy",
+        "{:?}",
+        near.iter().map(|(d, e)| (d, &e.name)).collect::<Vec<_>>()
+    );
+    assert!(near[0].0 < near.last().unwrap().0);
+    assert!(index.similar(Path::new("/nope.wav"), 5).is_none());
+    std::fs::remove_file(music.join("Breaks/dusty copy.wav")).unwrap();
+    index.scan();
+
     // Favourites and recent.
     index.set_favourite(&g.path, true).unwrap();
     assert_eq!(

@@ -90,6 +90,19 @@ const post = (url: string, body?: unknown) =>
     body: JSON.stringify(body ?? {}),
   });
 
+/**
+ * Logs a taste event (a non-edit that says something about the human's taste: audition,
+ * preset browse, solo to listen...). Fire-and-forget: it never blocks the caller and never
+ * throws, whether fetch fails or is missing.
+ */
+export function postEvent(what: string, detail: unknown = null): void {
+  try {
+    void post("/api/event", { what, detail }).catch(() => {});
+  } catch {
+    // No fetch (tests, SSR): nothing to log to.
+  }
+}
+
 export const api = {
   project: () => fetch("/api/project").then((r) => json<Project>(r)),
   /** Runs commands as one undo step. */

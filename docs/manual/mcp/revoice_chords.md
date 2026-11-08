@@ -2,7 +2,7 @@
 
 # `revoice_chords`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Harmony · `crates/studio-mcp/src/tools/music_harmony.rs`
 
 Re-voice the chords already in a clip (notes that start together are a chord), keeping rhythm, lengths and velocities, in one undoable step. `voicing`: invert_up (lowest note up an octave), invert_down (highest down), drop2 / drop3 (the 2nd / 3rd voice from the top down an octave: the jazz guitar and piano voicings), close (within an octave), spread (close, then every other voice up an octave), voice_lead (each chord to the inversion nearest the one before, so the parts move by steps). `times` repeats it (invert_up twice is the second inversion). Examples: {"clip":2,"voicing":"voice_lead"}; {"clip":2,"voicing":"drop2"}; {"clip":2,"voicing":"invert_up","times":2}.
 

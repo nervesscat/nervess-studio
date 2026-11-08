@@ -40,6 +40,10 @@ another word) and answers `{level}`.
   are answered with 204 before the token check.
 - **Throttling**: 10 wrong or missing tokens from one IP within a minute get 429 with
   `Retry-After` until the minute has passed (wrong attempts are logged as warnings).
+- **Headers**: answers carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer`, and API answers `Cache-Control: no-store` (unless the route
+  set its own). A page (not `/api`, `/ws`, `/mcp`) opened with `?token=` answers 303 to the same
+  URL without the token, with the cookie set.
 - **Body size**: bodies over `max_body_mb` / `--max-body-mb` (64 MB) get 413; sample uploads
   keep their own limit.
 

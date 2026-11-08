@@ -6,7 +6,7 @@
 //! Loudness is measured like ITU-R BS.1770 (K-weighting, 400 ms blocks, absolute and relative
 //! gates), in LUFS. Set `PRESET_REPORT=1` to print the table this test measures.
 
-use studio_device::{Effect, Instrument, Preset};
+use studio_device::{Instrument, Preset};
 
 const SR: f32 = 48_000.0;
 /// Two seconds: one bar at 120 BPM.

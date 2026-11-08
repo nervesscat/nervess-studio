@@ -56,6 +56,7 @@ pub mod reference;
 pub mod refmatch;
 pub mod render;
 pub mod resonance;
+pub mod routing;
 pub mod samples;
 pub mod section_edit;
 pub mod sections;
@@ -122,6 +123,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(phase::tools());
     v.extend(placement::tools());
     v.extend(sidechain::tools());
+    v.extend(routing::tools());
     v.extend(render::tools());
     v.extend(files::tools());
     v.extend(copy::tools());

@@ -68,6 +68,11 @@ export interface AudioTools {
     /** `from`..`to` is the overlap (song beats). */
     reply: { left: Id; right: Id; from: Beats; to: Beats; overlap: Beats };
   };
+  normalize_clips: {
+    args: ({ clips: Id[] } | { track: Id }) & { measure?: "peak" | "rms" | "lufs"; target_db?: number; together?: boolean };
+    /** Each clip's measured level (null when silent) and its new clip gain. */
+    reply: { measure: string; target_db: number; clips: { clip: Id; level_db: number | null; gain_db: number }[] };
+  };
   level_clip: {
     args: { clip: Id } & LevelSettings;
     /** The envelope points drawn and the windows' RMS range (dBFS) before and after. */
@@ -122,7 +127,8 @@ export function madeClips(tool: AudioToolName, reply: unknown): Id[] {
   const r = (reply ?? {}) as Record<string, unknown>;
   if (tool === "slice_clip") return Array.isArray(r.pieces) ? r.pieces.filter((x): x is Id => typeof x === "number") : [];
   if (tool === "strip_silence") return Array.isArray(r.clips) ? r.clips.filter((x): x is Id => typeof x === "number") : [];
-  if (tool === "detect_transients" || tool === "trim_audio_clip" || tool === "fade_clips" || tool === "crossfade_clips" || tool === "level_clip") return [];
+  if (tool === "detect_transients" || tool === "trim_audio_clip" || tool === "fade_clips" || tool === "crossfade_clips" || tool === "level_clip" || tool === "normalize_clips")
+    return [];
   return typeof r.clip === "number" ? [r.clip] : [];
 }
 
@@ -155,6 +161,8 @@ export function replyNotice(tool: AudioToolName, reply: unknown): string | null 
       return `Fades set on ${plural(n("clips"), "clip")}`;
     case "crossfade_clips":
       return `Crossfade of ${fmtBeats(n("overlap"))} beat${n("overlap") === 1 ? "" : "s"}`;
+    case "normalize_clips":
+      return `${plural(n("clips"), "clip")} normalized to ${typeof r.target_db === "number" ? r.target_db : "?"} ${r.measure === "lufs" ? "LUFS" : `dB ${r.measure === "rms" ? "RMS" : "peak"}`}`;
     case "level_clip":
       return n("points") === 0
         ? "Nothing loud enough to level"

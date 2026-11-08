@@ -229,6 +229,18 @@ fn midi_exports_and_converts_back_to_a_project() {
 }
 
 #[test]
+fn convert_reads_a_musicxml_score_back_as_a_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = song(dir.path());
+    let score = dir.path().join("score.musicxml");
+    nervess().arg("convert").arg(&project).arg(&score).assert().success();
+    let out = dir.path().join("from-score.nervess");
+    nervess().arg("convert").arg(&score).arg(&out).assert().success();
+    let v = json_out(nervess().arg("validate").arg(&out));
+    assert_eq!(v["validation"]["ok"], true, "{v}");
+}
+
+#[test]
 fn validate_fails_on_broken_projects() {
     let dir = tempfile::tempdir().unwrap();
     let project = song(dir.path());

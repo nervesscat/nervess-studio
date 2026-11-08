@@ -914,7 +914,7 @@ export interface ProjectImportOptions {
 
 /** What a project import brought in (studio-files `interchange::Summary`). */
 export interface ProjectImportResult extends DawProjectImportResult {
-  format: "daw_project" | "flp";
+  format: "daw_project" | "flp" | "musicxml";
 }
 
 /** POST /api/export/musicxml body. */

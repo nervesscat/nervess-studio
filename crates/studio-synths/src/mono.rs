@@ -125,6 +125,9 @@ struct Osc {
     offset: f32,
     range: i32,
     freq: f32,
+    /// The pitch (semitones) and sample rate the oscillators' frequency was last set for:
+    /// while a note holds still, `midi_to_hz` (a `powf`) and `set_freq` need not run again.
+    tuned: (f32, f32),
 }
 
 impl Osc {
@@ -136,6 +139,7 @@ impl Osc {
             offset: 0.0,
             range: 3,
             freq: 0.0,
+            tuned: (f32::NAN, f32::NAN),
         }
     }
 
@@ -160,10 +164,16 @@ impl Osc {
         self.offset = octaves * 12.0 + self.freq;
     }
 
+    /// The next sample at `pitch` (MIDI semitones, fractional).
     #[inline]
-    fn next(&mut self, hz: f32, sr: f32) -> f32 {
-        self.saw.set_freq(hz, sr);
-        self.shape.set_freq(hz, sr);
+    fn next(&mut self, pitch: f32, sr: f32) -> f32 {
+        // Bit-for-bit the same pitch: the same frequency as last time, already set.
+        if pitch.to_bits() != self.tuned.0.to_bits() || sr.to_bits() != self.tuned.1.to_bits() {
+            let hz = midi_to_hz(pitch);
+            self.saw.set_freq(hz, sr);
+            self.shape.set_freq(hz, sr);
+            self.tuned = (pitch, sr);
+        }
         let saw = self.saw.next();
         let shape = self.shape.next();
         match self.wave {
@@ -388,10 +398,10 @@ impl Mono {
             self.counter = (self.counter + 1) % CONTROL;
 
             let pitch_mod = if self.osc_mod { modv * 12.0 } else { 0.0 };
-            let o1 = midi_to_hz(note + self.oscs[0].offset + pitch_mod);
-            let o2 = midi_to_hz(note + self.oscs[1].offset + pitch_mod);
+            let o1 = note + self.oscs[0].offset + pitch_mod;
+            let o2 = note + self.oscs[1].offset + pitch_mod;
             let base3 = if self.osc3_kbd { note } else { 60.0 };
-            let o3 = midi_to_hz(base3 + self.oscs[2].offset);
+            let o3 = base3 + self.oscs[2].offset;
             let s1 = self.oscs[0].next(o1, sr);
             let s2 = self.oscs[1].next(o2, sr);
             let s3 = self.oscs[2].next(o3, sr);

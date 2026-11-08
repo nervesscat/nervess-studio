@@ -134,6 +134,8 @@ pub(crate) fn follow(p: &mut Project, cmd: &Command, out: &Outcome) {
         | SetAudioClip { clip, .. }
         | SetAudioClipProps { clip, .. }
         | SetClipGainEnvelope { clip, .. }
+        | SetAudioClipProps { clip, .. }
+        | SetClipGainEnvelope { clip, .. }
         | SelectTake { clip, .. }
         | RemoveTake { clip, .. }
         | CompTakes { clip, .. } => sync_from(p, *clip),

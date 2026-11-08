@@ -118,6 +118,7 @@ pub(crate) fn describe_factory(factory: Factory, path: &Path) -> Result<Vec<Plug
             description: String::new(),
             path: path.to_path_buf(),
             params,
+            presets: Vec::new(),
         });
     }
     Ok(out)
@@ -307,6 +308,55 @@ mod tests {
         let (mut l, mut r) = (vec![0.5; 64], vec![0.5; 64]);
         gain.process(&mut l, &mut r);
         assert!((l[0] - 1.0).abs() < 1e-6, "{}", l[0]);
+    }
+
+    #[test]
+    fn pitch_and_mod_wheels_reach_the_parameters_the_plugin_maps_them_to() {
+        let desc = described().remove(0);
+        let mut synth =
+            instrument_from(fake::factory(), &desc, leak_info(&desc), 44_100.0, 0).unwrap();
+        let mut level = |synth: &mut Box<dyn Instrument>| {
+            let (mut l, mut r) = (vec![0.0; 32], vec![0.0; 32]);
+            synth.render(&mut l, &mut r);
+            l[0]
+        };
+        let base = level(&mut synth);
+        synth.pitch_bend(1.0);
+        assert!((level(&mut synth) - base - 0.5).abs() < 1e-6, "bent up");
+        synth.pitch_bend(-1.0);
+        synth.mod_wheel(0.25);
+        assert!(
+            (level(&mut synth) - base + 0.25).abs() < 1e-6,
+            "bent down, wheel up"
+        );
+    }
+
+    #[test]
+    fn effects_hear_the_playing_transport() {
+        let desc = described().remove(1);
+        let mut gain = effect_from(fake::factory(), &desc, leak_info(&desc), 48_000.0, 0).unwrap();
+        gain.set_tempo(120.0);
+        let (mut l, mut r) = (vec![0.0; 64], vec![0.0; 64]);
+        gain.process(&mut l, &mut r);
+        let last = || fake::LAST_CONTEXT.with(|c| c.get()).unwrap();
+        assert!(!last().0, "stopped without a position");
+        gain.set_position(9.5);
+        gain.process(&mut l, &mut r);
+        assert_eq!(last(), (true, 9.5, 8.0));
+        // A long block goes in pieces: the second starts one plugin block (1024 frames) later.
+        gain.set_position(3.0);
+        let (mut l, mut r) = (vec![0.0; 2000], vec![0.0; 2000]);
+        gain.process(&mut l, &mut r);
+        let (playing, beats, bar) = last();
+        assert!(playing);
+        assert!(
+            (beats - (3.0 + 1024.0 / 48_000.0 * 2.0)).abs() < 1e-9,
+            "{beats}"
+        );
+        assert_eq!(bar, 0.0);
+        // The next block without a position: the transport stopped.
+        gain.process(&mut l, &mut r);
+        assert!(!last().0);
     }
 
     #[test]

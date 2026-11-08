@@ -22,6 +22,9 @@ export function usualValues(t: DeviceTaste | undefined): Record<string, number> 
 }
 
 let cache: { at: number; byKind: Map<string, DeviceTaste> } | null = null;
+/** usualValues per kind for the current cache, so a card gets the same object every render. */
+let values = new Map<string, Record<string, number>>();
+const NONE: Record<string, number> = {};
 let inflight: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
@@ -30,6 +33,7 @@ function refresh(force = false) {
   inflight = fetchTaste(0)
     .then((t) => {
       cache = { at: Date.now(), byKind: new Map(t.profile.devices.map((d) => [d.kind, d])) };
+      values = new Map();
       listeners.forEach((l) => l());
     })
     .catch(() => {
@@ -42,13 +46,24 @@ function refresh(force = false) {
 
 /** The usual values for a device kind (empty until the profile arrives or without habits). */
 export function useUsual(kind: string): Record<string, number> {
-  const revision = useStudio((s) => s.project?.revision);
   const [, tick] = useState(0);
   useEffect(() => {
     const l = () => tick((n) => n + 1);
     listeners.add(l);
-    return () => void listeners.delete(l);
+    refresh();
+    // Every edit may be due a refresh, but must not re-render the card: watch the revision
+    // outside React. The card renders again only when the profile really arrives.
+    const off = useStudio.subscribe((s, prev) => {
+      if (s.project?.revision !== prev.project?.revision) refresh();
+    });
+    return () => {
+      listeners.delete(l);
+      off();
+    };
   }, []);
-  useEffect(() => refresh(), [revision]);
-  return usualValues(cache?.byKind.get(kind));
+  const t = cache?.byKind.get(kind);
+  if (!t) return NONE;
+  let v = values.get(kind);
+  if (!v) values.set(kind, (v = usualValues(t)));
+  return v;
 }

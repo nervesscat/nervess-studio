@@ -1,0 +1,10 @@
+/* Empty and loading states: centred, quiet, one look across panels. */
+.empty-state { flex: 1; min-height: 0; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 16px; text-align: center; color: var(--muted); }
+.empty-glyph { font-size: 22px; line-height: 1; color: var(--dim); }
+.empty-title { font-size: var(--fs); color: var(--text); }
+.empty-hint { max-width: 360px; font-size: var(--fs-small); color: var(--muted); }
+.empty-hint kbd { margin: 0 1px; }
+.empty-actions { display: flex; gap: 6px; margin-top: 4px; }
+.empty-spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line-2); border-top-color: var(--accent); animation: empty-spin .8s linear infinite; }
+@keyframes empty-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .empty-spinner { animation-duration: 3s; } }

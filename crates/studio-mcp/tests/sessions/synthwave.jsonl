@@ -1,0 +1,12 @@
+# Synthwave, 100 BPM in A minor: gated drums, an octave bass, a string pad, an arpeggio and a poly lead, verse and chorus.
+{"name":"set_song","arguments":{"name":"Neon Drive","tempo":100}}
+{"name":"write_drums","arguments":{"genre":"synthwave","bars":4,"preset":"808 Classic"}}
+{"name":"write_bassline","arguments":{"track":"Bass","instrument":"mono","preset":"Classic Moog Bass","key":"A minor","progression":"synthwave","style":"octave"}}
+{"name":"write_chords","arguments":{"track":"Pad","instrument":"strings","preset":"Synthwave Pad","key":"A minor","progression":"synthwave","voicing":"open"}}
+{"name":"write_arpeggio","arguments":{"track":"Arp","instrument":"poly","preset":"Glass Pluck","key":"A minor","progression":"synthwave","mode":"up","rate":"1/16","octaves":2,"octave":4,"gate":0.6}}
+{"name":"write_melody","arguments":{"track":"Lead","instrument":"poly","preset":"Poly Lead","key":"A minor","progression":"synthwave","contour":"rise","seed":5}}
+{"name":"arrange","arguments":{"sections":[{"name":"Intro","bars":4,"tracks":["Pad","Arp"]},{"name":"Verse","bars":8,"tracks":["Drums","Bass","Pad"]},{"name":"Chorus","bars":8,"tracks":"all"},{"name":"Verse 2","bars":8,"tracks":["Drums","Bass","Pad","Arp"]},{"name":"Chorus 2","bars":8,"tracks":"all"},{"name":"Outro","bars":4,"tracks":["Pad",{"track":"Lead","velocity":0.6}]}]}}
+{"name":"describe_project","arguments":{}}
+{"name":"master_chain","arguments":{"style":"streaming"}}
+{"name":"analyze_mix","arguments":{}}
+{"expect":{"master.clipped_samples":0,"master.true_peak_dbtp":[-6,0],"tracks.length":5}}

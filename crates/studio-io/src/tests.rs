@@ -825,3 +825,23 @@ fn the_transport_follows_an_external_clock_master() {
         .iter()
         .any(|e| matches!(e, LiveEvent::Sync { .. })));
 }
+
+#[test]
+fn the_status_says_what_latency_recordings_compensate() {
+    let r = rig();
+    assert_eq!(r.live.status().latency, RecordLatency::default());
+    r.mic.set_latency(480);
+    r.live
+        .set_audio_input(Some(AudioInputChoice {
+            device: "Mic".into(),
+            first_channel: 0,
+            stereo: true,
+        }))
+        .unwrap();
+    let (c, _p) = studio_engine::realtime::channel(48_000.0);
+    r.live.set_output(c.monitor(), 48_000);
+    let l = r.live.status().latency;
+    assert_eq!(l.input_ms, Some(10.0));
+    assert_eq!(l.output_ms, None, "the output has not called back");
+    assert_eq!(l.compensation_ms, 10.0);
+}

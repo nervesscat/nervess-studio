@@ -1,9 +1,186 @@
-import { describe, expect, it } from "vitest";
-import { useStudio } from "./store";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, dispatchMessage, midiIn } from "./api/client";
+import type { IoStatus, Metronome } from "./api/types";
+import { SEEK_LOG_MS, useStudio, withDeviceNames } from "./store";
 
 describe("store", () => {
   it("keeps the selection", () => {
     useStudio.getState().select({ selectedTrack: 3 });
     expect(useStudio.getState().selectedTrack).toBe(3);
+  });
+});
+
+describe("controller focus", () => {
+  it("points the controllers at the selected device, only when it changes", () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({}));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      useStudio.setState({ ioAvailable: true, selectedTrack: null, selectedDevice: null });
+      useStudio.getState().select({ selectedTrack: 1, selectedDevice: 5 });
+      useStudio.getState().select({ selectedClip: 9 });
+      useStudio.getState().select({ selectedDevice: 5 });
+      useStudio.getState().select({ selectedTrack: 2 });
+      const calls = fetchMock.mock.calls.map(([url, init]) => [url, JSON.parse(String(init?.body))]);
+      expect(calls).toEqual([
+        ["/api/io/focus", { track: 1, device: 5 }],
+        ["/api/io/focus", { track: 2, device: 5 }],
+      ]);
+      useStudio.setState({ ioAvailable: false });
+      useStudio.getState().select({ selectedDevice: 6 });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+      useStudio.setState({ ioAvailable: null, selectedTrack: null, selectedDevice: null, selectedClip: null });
+    }
+  });
+});
+
+describe("withDeviceNames", () => {
+  const devices = [
+    { kind: "synth.poly", name: "Poly" },
+    { kind: "fx.delay", name: "Delay" },
+  ];
+  it("names new instruments and effects after their device", () => {
+    const out = withDeviceNames(
+      [
+        { type: "set_instrument", track: 1, kind: "synth.poly", name: null },
+        { type: "add_effect", track: null, kind: "fx.delay", name: null, index: null },
+      ],
+      devices,
+    );
+    expect(out.map((c) => c.name)).toEqual(["Poly", "Delay"]);
+  });
+  it("keeps given names, unknown kinds and other commands as they are", () => {
+    const cmds = [
+      { type: "set_instrument", track: 1, kind: "synth.poly", name: "Lead" },
+      { type: "add_effect", track: 1, kind: "fx.unknown", name: null, index: null },
+      { type: "add_track", name: "", kind: "instrument", color: null, index: null },
+    ];
+    expect(withDeviceNames(cmds, devices)).toEqual([cmds[0], { ...cmds[1], name: null }, cmds[2]]);
+  });
+});
+
+describe("taste events", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("logs a burst of seeks once, where it landed", async () => {
+    vi.useFakeTimers();
+    const event = vi.spyOn(api, "event").mockResolvedValue(null);
+    vi.spyOn(api, "transport").mockResolvedValue(null as never);
+    for (const b of [4, 8, 12]) void useStudio.getState().seek(b);
+    expect(event).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(SEEK_LOG_MS);
+    expect(event.mock.calls).toEqual([["seek", { beats: 12 }]]);
+  });
+
+  it("switches the project's metronome with a command, and play is left to the studio", async () => {
+    const event = vi.spyOn(api, "event").mockResolvedValue(null);
+    vi.spyOn(api, "transport").mockResolvedValue(null as never);
+    const run = vi.fn(async () => []);
+    const metronome = { enabled: false, volume_db: -6 } as Metronome;
+    const prev = useStudio.getState();
+    useStudio.setState({ run, project: { ...(prev.project ?? {}), metronome } as never });
+    try {
+      await useStudio.getState().toggleMetronome();
+      expect(run.mock.calls).toEqual([[{ type: "set_metronome", metronome: { ...metronome, enabled: true } }]]);
+      void useStudio.getState().play();
+      expect(event).not.toHaveBeenCalled();
+    } finally {
+      useStudio.setState({ run: prev.run, project: prev.project });
+    }
+  });
+});
+
+describe("live input in the store", () => {
+  const status = (over: Partial<IoStatus> = {}): IoStatus => ({
+    hardware: true,
+    midi_inputs: [{ id: "k1", name: "Keys", connected: true }],
+    audio_inputs: [],
+    audio_input: null,
+    monitoring: false,
+    input_peak: [0, 0],
+    settings: { mode: "overdub", quantize: null, punch: null, count_in: true, monitor: "off", audio_offset_ms: 0, midi_offset_ms: 0, pre_roll_bars: 0, loop_merge: false },
+    state: "idle",
+    record_start: null,
+    learn: null,
+    ...over,
+  });
+  const handlers = () => {
+    const s = useStudio.getState();
+    return { project: s.setProject, transport: s.setTransport, io: s.setIo };
+  };
+
+  it("takes io status and counting_in from the socket", () => {
+    dispatchMessage({ type: "io", ...status({ state: "count_in", learn: { type: "tempo" } }) }, handlers());
+    const io = useStudio.getState().io!;
+    expect(io.state).toBe("count_in");
+    expect(io.learn).toEqual({ type: "tempo" });
+    expect("type" in io).toBe(false);
+    expect(useStudio.getState().ioAvailable).toBe(true);
+    dispatchMessage({ type: "transport", playing: false, position_beats: 0, counting_in: true }, handlers());
+    expect(useStudio.getState().transport.counting_in).toBe(true);
+    // An older server's transport message has no counting_in: not counting.
+    dispatchMessage({ type: "transport", playing: true, position_beats: 1 }, handlers());
+    expect(useStudio.getState().transport.counting_in).toBe(false);
+  });
+
+  it("buffers controller activity for the activity light", () => {
+    dispatchMessage({ type: "midi_in", kind: "cc", channel: 0, number: 74, value: 64 }, handlers());
+    expect(midiIn.latest).toEqual({ kind: "cc", channel: 0, number: 74, value: 64 });
+  });
+
+  it("fails soft without /api/io, and records / stops through it", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "/api/io") return new Response("not found", { status: 404 });
+      if (url === "/api/io/record") return Response.json(status({ state: "recording" }));
+      if (url === "/api/io/record/stop") return Response.json({ status: status(), created: [9] });
+      return new Response("?", { status: 500 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      useStudio.setState({ io: null, ioAvailable: null });
+      await useStudio.getState().loadIo();
+      expect(useStudio.getState().ioAvailable).toBe(false);
+      await useStudio.getState().toggleRecord();
+      expect(fetchMock).toHaveBeenCalledTimes(1); // no record call without IO
+
+      useStudio.getState().setIo(status());
+      await useStudio.getState().toggleRecord();
+      expect(useStudio.getState().io?.state).toBe("recording");
+      await useStudio.getState().toggleRecord();
+      expect(useStudio.getState().io?.state).toBe("idle");
+      expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/api/io", "/api/io/record", "/api/io/record/stop"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a quick second record press stops what the first one started", async () => {
+    let release: () => void = () => {};
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "/api/io/record") {
+        // The start answers late, after the second press.
+        await new Promise<void>((r) => (release = r));
+        return Response.json(status({ state: "count_in" }));
+      }
+      if (url === "/api/io/record/stop") return Response.json({ status: status(), created: [] });
+      return new Response("?", { status: 500 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      useStudio.getState().setIo(status());
+      const first = useStudio.getState().toggleRecord();
+      const second = useStudio.getState().toggleRecord();
+      await new Promise((r) => setTimeout(r, 0));
+      release();
+      await Promise.all([first, second]);
+      expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/api/io/record", "/api/io/record/stop"]);
+      expect(useStudio.getState().io?.state).toBe("idle");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

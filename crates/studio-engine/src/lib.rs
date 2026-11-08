@@ -1,25 +1,83 @@
 //! The audio engine: turns a [`Project`] into sound.
 //!
-//! [`Renderer`] owns the live device instances (one per device id), keeps them in step with the
-//! project ([`Renderer::sync`]) and renders blocks from a transport position. Offline rendering
-//! ([`render`]) and, later, the realtime output both drive the same renderer.
+//! [`Renderer`] owns the live device instances (one per device id) and renders blocks from a
+//! transport position; [`Syncer`] keeps it in step with the project without allocating on the
+//! audio thread. Offline rendering ([`render`]) and the realtime output drive the same renderer.
 
 pub mod analysis;
+mod automation;
+pub mod clip_audio;
+pub mod crossfade;
+pub mod flac;
+pub mod loudness;
+pub mod master_analysis;
+pub mod meters;
+#[cfg(feature = "realtime")]
+pub mod output;
+pub mod pdc;
+mod pool;
+pub mod realtime;
+pub mod renderer;
+pub mod rt;
+pub mod samples;
+pub mod silence;
+pub mod strip;
+pub mod transients;
 pub mod wav;
 
-use std::collections::HashMap;
-use studio_core::{ClipContent, Device, Id, Project, TrackKind};
-use studio_device::{db_to_gain, DeviceInfo, Effect, Instrument};
+pub use master_analysis::{Analyzer, MasterAnalysis};
+pub use meters::{HeldPeak, HeldPeaks, MeterFrame, MeterLevels, Meters};
+#[cfg(feature = "realtime")]
+pub use output::{AudioEngine, EngineError, OutputInfo};
+pub use realtime::{
+    BlockInfo, Controller, LiveHook, Monitor, MonitorControls, Processor, TransportState, DIM_DB,
+};
+pub use renderer::{
+    default_threads, tempo_span, Garbage, Level, Prepared, Renderer, Syncer, BLOCK,
+};
+pub use samples::SampleCache;
+use studio_core::Project;
+use studio_device::DeviceInfo;
 
-pub const BLOCK: usize = 256;
-
-/// Every device type the engine can instantiate, built-in instruments and effects.
+/// Every device type the engine can instantiate: built-in instruments and effects, then hosted
+/// plugins (`clap:<id>`, `vst3:<id>`, from the plugin scan).
 pub fn device_infos() -> Vec<&'static DeviceInfo> {
-    studio_synths::infos().chain(studio_fx::infos()).collect()
+    studio_synths::infos()
+        .chain(studio_fx::infos())
+        .chain(studio_host::infos())
+        .collect()
 }
 
 pub fn device_info(kind: &str) -> Option<&'static DeviceInfo> {
     device_infos().into_iter().find(|i| i.kind == kind)
+}
+
+/// Checks that every device a batch adds is one the engine can instantiate, in the right role (an
+/// instrument for `SetInstrument`, an effect for `AddEffect`). The core does not know the device
+/// registries, so the HTTP API and MCP's `execute` check here before running a batch.
+pub fn check_device_kinds(commands: &[studio_core::Command]) -> Result<(), String> {
+    use studio_core::Command::{AddEffect, SetInstrument};
+    use studio_device::DeviceRole;
+    for c in commands {
+        let (kind, role) = match c {
+            SetInstrument { kind, .. } => (kind, DeviceRole::Instrument),
+            AddEffect { kind, .. } => (kind, DeviceRole::Effect),
+            _ => continue,
+        };
+        match device_info(kind) {
+            Some(info) if info.role == role => {}
+            Some(_) => return Err(format!("{kind} is not an {}", role_word(role))),
+            None => return Err(format!("unknown device kind {kind}")),
+        }
+    }
+    Ok(())
+}
+
+fn role_word(role: studio_device::DeviceRole) -> &'static str {
+    match role {
+        studio_device::DeviceRole::Instrument => "instrument",
+        studio_device::DeviceRole::Effect => "effect",
+    }
 }
 
 /// Stereo audio, non-interleaved.
@@ -44,295 +102,188 @@ impl Stereo {
     }
 }
 
-struct LiveInstrument {
-    kind: String,
-    params: Vec<(String, f32)>,
-    inner: Box<dyn Instrument>,
-}
-
-struct LiveEffect {
-    kind: String,
-    params: Vec<(String, f32)>,
-    inner: Box<dyn Effect>,
-}
-
-pub struct Renderer {
-    sample_rate: f32,
-    instruments: HashMap<Id, LiveInstrument>,
-    effects: HashMap<Id, LiveEffect>,
-    /// Notes sounding per track: (pitch, end in beats).
-    sounding: HashMap<Id, Vec<(u8, f64)>>,
-    scratch: [Vec<f32>; 4],
-}
-
-impl Renderer {
-    pub fn new(sample_rate: f32) -> Self {
-        Self {
-            sample_rate,
-            instruments: HashMap::new(),
-            effects: HashMap::new(),
-            sounding: HashMap::new(),
-            scratch: std::array::from_fn(|_| vec![0.0; BLOCK]),
-        }
-    }
-
-    /// Creates, drops and updates device instances to match the project. Allocates: call it off
-    /// the audio thread, or between blocks offline.
-    pub fn sync(&mut self, project: &Project) {
-        let mut seen_inst = Vec::new();
-        let mut seen_fx = Vec::new();
-        for t in &project.tracks {
-            if let Some(d) = &t.instrument {
-                seen_inst.push(d.id);
-                self.sync_instrument(d);
-            }
-            for d in &t.bus.effects {
-                seen_fx.push(d.id);
-                self.sync_effect(d);
-            }
-        }
-        for d in &project.master.effects {
-            seen_fx.push(d.id);
-            self.sync_effect(d);
-        }
-        self.instruments.retain(|id, _| seen_inst.contains(id));
-        self.effects.retain(|id, _| seen_fx.contains(id));
-    }
-
-    fn sync_instrument(&mut self, d: &Device) {
-        let sr = self.sample_rate;
-        let fresh = !matches!(self.instruments.get(&d.id), Some(l) if l.kind == d.kind);
-        if fresh {
-            let Some(inner) = studio_synths::create(&d.kind, sr) else {
-                return;
-            };
-            self.instruments.insert(
-                d.id,
-                LiveInstrument {
-                    kind: d.kind.clone(),
-                    params: Vec::new(),
-                    inner,
-                },
-            );
-        }
-        let live = self.instruments.get_mut(&d.id).unwrap();
-        let params: Vec<(String, f32)> = d.params.iter().map(|(k, v)| (k.clone(), *v)).collect();
-        if fresh || live.params != params {
-            reset_params(live.inner.info(), &live.params, &params, |k, v| {
-                live.inner.set_param(k, v)
-            });
-            live.params = params;
-        }
-    }
-
-    fn sync_effect(&mut self, d: &Device) {
-        let sr = self.sample_rate;
-        let fresh = !matches!(self.effects.get(&d.id), Some(l) if l.kind == d.kind);
-        if fresh {
-            let Some(inner) = studio_fx::create(&d.kind, sr) else {
-                return;
-            };
-            self.effects.insert(
-                d.id,
-                LiveEffect {
-                    kind: d.kind.clone(),
-                    params: Vec::new(),
-                    inner,
-                },
-            );
-        }
-        let live = self.effects.get_mut(&d.id).unwrap();
-        let params: Vec<(String, f32)> = d.params.iter().map(|(k, v)| (k.clone(), *v)).collect();
-        if fresh || live.params != params {
-            reset_params(live.inner.info(), &live.params, &params, |k, v| {
-                live.inner.set_param(k, v)
-            });
-            live.params = params;
-        }
-    }
-
-    /// Stops all notes and clears effect tails (on stop or seek).
-    pub fn panic(&mut self) {
-        for i in self.instruments.values_mut() {
-            i.inner.all_notes_off();
-        }
-        for e in self.effects.values_mut() {
-            e.inner.reset();
-        }
-        self.sounding.clear();
-    }
-
-    /// Renders `left.len()` frames (at most [`BLOCK`]) starting at `start_beats`, adding the mix
-    /// into `left`/`right`.
-    pub fn render_block(
-        &mut self,
-        project: &Project,
-        start_beats: f64,
-        left: &mut [f32],
-        right: &mut [f32],
-    ) {
-        let frames = left.len().min(BLOCK);
-        let beats_per_frame = project.tempo_bpm / 60.0 / self.sample_rate as f64;
-        let end_beats = start_beats + frames as f64 * beats_per_frame;
-        let any_solo = project.tracks.iter().any(|t| t.solo);
-
-        for track in &project.tracks {
-            let audible = !track.mute && (!any_solo || track.solo);
-            let [tl, tr, ..] = &mut self.scratch;
-            tl[..frames].fill(0.0);
-            tr[..frames].fill(0.0);
-
-            if track.kind == TrackKind::Instrument {
-                if let Some(inst) = track
-                    .instrument
-                    .as_ref()
-                    .and_then(|d| self.instruments.get_mut(&d.id))
-                {
-                    // Note events inside this block, rendered in sub-blocks so timing is exact.
-                    let mut events: Vec<(usize, bool, u8, f32)> = Vec::new();
-                    let sounding = self.sounding.entry(track.id).or_default();
-                    for clip in project.clips.iter().filter(|c| c.track == track.id) {
-                        let ClipContent::Midi { notes } = &clip.content else {
-                            continue;
-                        };
-                        for n in notes {
-                            let on = clip.start + n.start;
-                            if n.start >= clip.length {
-                                continue;
-                            }
-                            if on >= start_beats && on < end_beats {
-                                let off = clip.start + (n.start + n.length).min(clip.length);
-                                let at = ((on - start_beats) / beats_per_frame) as usize;
-                                events.push((at.min(frames - 1), true, n.pitch, n.velocity));
-                                sounding.push((n.pitch, off));
-                            }
-                        }
-                    }
-                    sounding.retain(|&(pitch, off)| {
-                        if off < end_beats {
-                            let at = ((off - start_beats).max(0.0) / beats_per_frame) as usize;
-                            events.push((at.min(frames - 1), false, pitch, 0.0));
-                            false
-                        } else {
-                            true
-                        }
-                    });
-                    // Offs before ons at the same frame, so retriggers work.
-                    events.sort_by_key(|&(at, on, ..)| (at, on));
-                    let mut pos = 0;
-                    for (at, on, pitch, vel) in events {
-                        if at > pos {
-                            inst.inner.render(&mut tl[pos..at], &mut tr[pos..at]);
-                            pos = at;
-                        }
-                        if on {
-                            inst.inner.note_on(pitch, vel);
-                        } else {
-                            inst.inner.note_off(pitch);
-                        }
-                    }
-                    inst.inner
-                        .render(&mut tl[pos..frames], &mut tr[pos..frames]);
-                }
-            }
-            // Audio clips: rendered by the sample player (not yet implemented).
-
-            for d in &track.bus.effects {
-                if d.bypass {
-                    continue;
-                }
-                if let Some(fx) = self.effects.get_mut(&d.id) {
-                    fx.inner.process(&mut tl[..frames], &mut tr[..frames]);
-                }
-            }
-            if audible {
-                let (gl, gr) = pan_gains(track.bus.pan, db_to_gain(track.bus.volume_db));
-                for i in 0..frames {
-                    left[i] += tl[i] * gl;
-                    right[i] += tr[i] * gr;
-                }
-            }
-        }
-
-        for d in &project.master.effects {
-            if d.bypass {
-                continue;
-            }
-            if let Some(fx) = self.effects.get_mut(&d.id) {
-                fx.inner.process(&mut left[..frames], &mut right[..frames]);
-            }
-        }
-        let g = db_to_gain(project.master.volume_db);
-        for i in 0..frames {
-            left[i] *= g;
-            right[i] *= g;
-        }
-    }
-}
-
-/// Applies changed parameters; ones removed from the project go back to their default.
-fn reset_params(
-    info: &DeviceInfo,
-    old: &[(String, f32)],
-    new: &[(String, f32)],
-    mut set: impl FnMut(&str, f32),
-) {
-    for (k, _) in old {
-        if !new.iter().any(|(n, _)| n == k) {
-            if let Some(p) = info.params.iter().find(|p| p.id == k) {
-                set(k, p.default);
-            }
-        }
-    }
-    for (k, v) in new {
-        set(k, *v);
-    }
-}
-
-/// Constant-power pan.
-fn pan_gains(pan: f32, gain: f32) -> (f32, f32) {
-    let a = (pan.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
-    (
-        a.cos() * gain * std::f32::consts::SQRT_2,
-        a.sin() * gain * std::f32::consts::SQRT_2,
-    )
-}
+/// The longest offline render, in seconds: an hour.
+pub const MAX_RENDER_SECONDS: f64 = 3600.0;
 
 /// Renders a project offline from `from_beats` for `seconds` (default: to the end of the last
-/// clip plus a two-second tail).
+/// clip plus a two-second tail). A start before 0 (or not finite) renders from 0; the length is
+/// at most [`MAX_RENDER_SECONDS`].
 pub fn render(
     project: &Project,
     sample_rate: u32,
     from_beats: f64,
     seconds: Option<f64>,
 ) -> Stereo {
+    render_with(
+        &mut Syncer::new(sample_rate as f32),
+        project,
+        from_beats,
+        seconds,
+    )
+}
+
+/// [`render`] with a given syncer: its sample rate, and its sample cache (base dir, loaded
+/// samples) for audio clips.
+pub fn render_with(
+    syncer: &mut Syncer,
+    project: &Project,
+    from_beats: f64,
+    seconds: Option<f64>,
+) -> Stereo {
+    render_with_progress(syncer, project, from_beats, seconds, |_| true)
+        .expect("a render that is never cancelled finishes")
+}
+
+/// How often (in rendered seconds) [`render_with_progress`] reports.
+pub const PROGRESS_EVERY_SECONDS: f64 = 0.5;
+
+/// [`render_with`] for long bounces and exports: calls `progress` with the fraction done (0.0
+/// to 1.0) every [`PROGRESS_EVERY_SECONDS`] of rendered audio and once at the end. Returns
+/// `None` as soon as `progress` returns `false` (the render was cancelled).
+pub fn render_with_progress(
+    syncer: &mut Syncer,
+    project: &Project,
+    from_beats: f64,
+    seconds: Option<f64>,
+    mut progress: impl FnMut(f32) -> bool,
+) -> Option<Stereo> {
+    let sample_rate = syncer.sample_rate() as u32;
+    let from_beats = if from_beats.is_finite() {
+        from_beats.max(0.0)
+    } else {
+        0.0
+    };
     let seconds = seconds.unwrap_or_else(|| {
-        (project.beats_to_seconds(project.length_beats() - from_beats)).max(0.0) + 2.0
+        (project.beats_to_seconds(project.length_beats()) - project.beats_to_seconds(from_beats))
+            .max(0.0)
+            + 2.0
     });
+    let seconds = if seconds.is_finite() {
+        seconds.clamp(0.0, MAX_RENDER_SECONDS)
+    } else {
+        0.0
+    };
     let total = (seconds * sample_rate as f64).round() as usize;
-    let mut r = Renderer::new(sample_rate as f32);
-    r.sync(project);
+    let mut r = Renderer::new(syncer.sample_rate());
+    drop(r.apply(syncer.prepare(project)));
+    r.set_threads(default_threads());
+    // Offline, nothing will be unmuted halfway: render only what can be heard.
+    r.skip_unheard(true);
     let mut out = Stereo {
         sample_rate,
         left: vec![0.0; total],
         right: vec![0.0; total],
     };
-    let beats_per_frame = project.tempo_bpm / 60.0 / sample_rate as f64;
-    let mut pos = 0;
+    let (mut pos, mut beats) = (0, from_beats);
+    let every = ((PROGRESS_EVERY_SECONDS * sample_rate as f64) as usize).max(1);
+    let mut next_report = every;
     while pos < total {
-        let n = BLOCK.min(total - pos);
-        let beats = from_beats + pos as f64 * beats_per_frame;
+        if pos >= next_report {
+            next_report += every;
+            if !progress(pos as f32 / total as f32) {
+                return None;
+            }
+        }
+        let (n, bpf) = tempo_span(project, beats, BLOCK.min(total - pos), sample_rate as f64);
         let (l, rr) = (&mut out.left[pos..pos + n], &mut out.right[pos..pos + n]);
-        r.render_block(project, beats, l, rr);
+        r.render_block(beats, l, rr);
+        if mute_if_non_finite(l, rr) {
+            // A device blew up: keep NaNs out of the file and let the devices start afresh.
+            r.panic();
+        }
         pos += n;
+        beats += n as f64 * bpf;
     }
-    out
+    progress(1.0).then_some(out)
+}
+
+/// Silences a block holding a NaN or an infinity; returns whether it did.
+fn mute_if_non_finite(left: &mut [f32], right: &mut [f32]) -> bool {
+    let finite = |x: &[f32]| x.iter().all(|v| v.is_finite());
+    if finite(left) && finite(right) {
+        return false;
+    }
+    left.fill(0.0);
+    right.fill(0.0);
+    true
+}
+
+/// Renders what freezing `track` stores: its instrument, clips and effects from beat 0 to the
+/// end of the arrangement plus a two-second tail, before its fader and pan and without the
+/// master chain, at the syncer's sample rate (its sample cache resolves audio clips). Write it to
+/// a WAV and send [`studio_core::Command::FreezeTrack`] with its path. `None` if there is no such
+/// track.
+pub fn render_freeze(
+    syncer: &mut Syncer,
+    project: &Project,
+    track: studio_core::Id,
+) -> Option<Stereo> {
+    project.track(track)?;
+    let mut solo = project.clone();
+    for t in &mut solo.tracks {
+        t.solo = false;
+        t.mute = t.id != track;
+        if t.id == track {
+            t.frozen = None;
+            t.bus.volume_db = 0.0;
+            t.bus.pan = 0.0;
+        }
+    }
+    solo.master.effects.clear();
+    solo.master.volume_db = 0.0;
+    Some(render_with(syncer, &solo, 0.0, None))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use studio_core::{Actor, Command, NoteSpec, Session, Source};
+
+    #[test]
+    fn a_render_reports_progress_and_can_be_cancelled() {
+        let p = Project::default();
+        let mut seen = Vec::new();
+        let out = render_with_progress(&mut Syncer::new(8_000.0), &p, 0.0, Some(2.0), |f| {
+            seen.push(f);
+            true
+        })
+        .unwrap();
+        assert_eq!(out.len(), 16_000);
+        // Every half second, then done.
+        assert_eq!(seen.len(), 4, "{seen:?}");
+        assert!(seen.windows(2).all(|w| w[0] < w[1]) && seen[0] > 0.2 && seen[3] == 1.0);
+        let mut calls = 0;
+        let cancelled = render_with_progress(&mut Syncer::new(8_000.0), &p, 0.0, Some(2.0), |_| {
+            calls += 1;
+            calls < 2
+        });
+        assert!(cancelled.is_none());
+        assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn a_non_finite_block_is_muted() {
+        let (mut l, mut r) = (vec![0.5f32; 8], vec![0.25f32; 8]);
+        assert!(!mute_if_non_finite(&mut l, &mut r));
+        assert_eq!((l[0], r[0]), (0.5, 0.25));
+        r[5] = f32::NEG_INFINITY;
+        assert!(mute_if_non_finite(&mut l, &mut r));
+        assert!(l.iter().chain(&r).all(|x| *x == 0.0));
+        l[2] = f32::NAN;
+        assert!(mute_if_non_finite(&mut l, &mut r));
+        assert_eq!(l[2], 0.0);
+    }
+    use studio_core::{Actor, Command, Id, NoteSpec, Session, Source, TrackKind};
+
+    #[test]
+    fn out_of_range_starts_and_lengths_stay_bounded() {
+        let p = Project::default();
+        // A start far before 0 used to ask for ~1e300 seconds (a capacity-overflow panic).
+        assert_eq!(render(&p, 1000, -1e300, None).len(), 2000);
+        assert_eq!(render(&p, 1000, f64::NAN, Some(0.5)).len(), 500);
+        assert_eq!(render(&p, 10, 0.0, Some(1e12)).len(), 36_000);
+        assert!(render(&p, 1000, 0.0, Some(f64::INFINITY)).is_empty());
+        assert!(render(&p, 1000, 0.0, Some(-3.0)).is_empty());
+    }
 
     #[test]
     fn renders_a_clip_and_silence_after_it() {
@@ -394,5 +345,559 @@ mod tests {
         // 120 bpm: the note ends at 0.5 s, release 0.3 s. The last second is silent.
         let tail = &audio.left[2 * 48_000..];
         assert!(tail.iter().all(|x| x.abs() < 1e-3));
+    }
+    #[test]
+    fn a_drum_machine_plays_its_pattern_with_no_clips() {
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let add = |s: &mut Session, c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+        let t = add(
+            &mut s,
+            Command::AddTrack {
+                name: "Beat".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        let d = add(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.drummachine".into(),
+                name: None,
+            },
+        )[0];
+        // A kick on every beat; at 120 bpm a step is 6000 frames, a beat 24000.
+        add(
+            &mut s,
+            Command::SetDeviceData {
+                device: d,
+                key: "pattern.A".into(),
+                value: "1:x...x...x...x...".into(),
+            },
+        );
+        let audio = render(s.project(), 48_000, 0.0, Some(2.0));
+        let onsets: Vec<usize> = (1..audio.left.len())
+            .filter(|&i| audio.left[i - 1] == 0.0 && audio.left[i].abs() > 1e-4)
+            .collect();
+        let starts: Vec<usize> = (0..4).map(|b| b * 24_000).collect();
+        for b in &starts {
+            let hit = &audio.left[*b..*b + 2_400];
+            assert!(hit.iter().any(|x| x.abs() > 0.05), "a kick at {b}");
+        }
+        // Silent just before each beat after the first: the kick of the beat before has died.
+        assert!(audio.left[24_000 - 10..24_000]
+            .iter()
+            .all(|x| x.abs() < 0.05));
+        assert!(onsets.iter().all(|i| *i < 4 * 24_000), "{onsets:?}");
+    }
+    #[test]
+    fn long_renders_keep_playing_to_the_end() {
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let add = |s: &mut Session, c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+        add(&mut s, Command::SetTempo { bpm: 150.0 });
+        let t = add(
+            &mut s,
+            Command::AddTrack {
+                name: "A".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        add(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        );
+        // 70 one-bar clips of quarter notes: 112 s at 150 bpm.
+        for bar in 0..70 {
+            let c = add(
+                &mut s,
+                Command::AddMidiClip {
+                    track: t,
+                    start: bar as f64 * 4.0,
+                    length: 4.0,
+                    name: None,
+                },
+            )[0];
+            let notes = (0..4)
+                .map(|i| NoteSpec {
+                    pitch: 60,
+                    start: i as f64,
+                    length: 1.0,
+                    velocity: 0.8,
+                })
+                .collect();
+            add(&mut s, Command::AddNotes { clip: c, notes });
+        }
+        let audio = render(s.project(), 48_000, 0.0, None);
+        let quiet: Vec<usize> = audio.left[..112 * 48_000]
+            .chunks(48_000)
+            .enumerate()
+            .filter(|(_, c)| c.iter().map(|x| x.abs()).fold(0.0, f32::max) < 1e-3)
+            .map(|(i, _)| i)
+            .collect();
+        assert!(quiet.is_empty(), "silent seconds: {quiet:?}");
+    }
+
+    #[test]
+    fn an_offline_render_sounds_the_same_without_the_muted_tracks() {
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let add = |s: &mut Session, c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+        let mut tracks = Vec::new();
+        for (i, name) in ["Kick", "Bass", "Pad"].into_iter().enumerate() {
+            let t = add(
+                &mut s,
+                Command::AddTrack {
+                    name: name.into(),
+                    kind: TrackKind::Instrument,
+                    color: None,
+                    index: None,
+                },
+            )[0];
+            add(
+                &mut s,
+                Command::SetInstrument {
+                    track: t,
+                    kind: "synth.basic".into(),
+                    name: None,
+                },
+            );
+            let c = add(
+                &mut s,
+                Command::AddMidiClip {
+                    track: t,
+                    start: 0.0,
+                    length: 4.0,
+                    name: None,
+                },
+            )[0];
+            add(
+                &mut s,
+                Command::AddNotes {
+                    clip: c,
+                    notes: (0..4)
+                        .map(|b| NoteSpec {
+                            pitch: 48 + 7 * i as u8,
+                            start: b as f64,
+                            length: 0.5,
+                            velocity: 0.8,
+                        })
+                        .collect(),
+                },
+            );
+            tracks.push(t);
+        }
+        // The bass ducks under the kick through a sidechain compressor.
+        let comp = add(
+            &mut s,
+            Command::AddEffect {
+                track: Some(tracks[1]),
+                kind: "fx.compressor".into(),
+                index: None,
+                name: None,
+            },
+        )[0];
+        s.execute(
+            &me,
+            Source::Api,
+            Command::SetSidechain {
+                device: comp,
+                source: Some(tracks[0]),
+            },
+        )
+        .unwrap();
+        // Kick and pad muted: the kick still keys the bass, the pad is left out.
+        for t in [tracks[0], tracks[2]] {
+            s.execute(
+                &me,
+                Source::Api,
+                Command::SetTrackMute {
+                    track: t,
+                    mute: true,
+                },
+            )
+            .unwrap();
+        }
+        let muted = render(s.project(), 48_000, 0.0, Some(1.0));
+        let mut live = Renderer::new(48_000.0);
+        let mut syncer = Syncer::new(48_000.0);
+        drop(live.apply(syncer.prepare(s.project())));
+        let (mut l, mut r) = (vec![0.0; 48_000], vec![0.0; 48_000]);
+        let mut pos = 0;
+        while pos < l.len() {
+            let n = BLOCK.min(l.len() - pos);
+            let beats = pos as f64 * s.project().tempo_bpm / 60.0 / 48_000.0;
+            live.render_block(beats, &mut l[pos..pos + n], &mut r[pos..pos + n]);
+            pos += n;
+        }
+        assert!(muted.left.iter().any(|x| x.abs() > 1e-3), "the bass plays");
+        let diff = muted
+            .left
+            .iter()
+            .zip(&l)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            diff < 1e-6,
+            "skipping the unheard pad changes nothing: {diff}"
+        );
+    }
+
+    #[test]
+    fn delay_compensation_lines_tracks_up_with_the_slowest_chain() {
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let add = |s: &mut Session, c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+        let mut tracks = Vec::new();
+        for name in ["Limited", "Dry"] {
+            let t = add(
+                &mut s,
+                Command::AddTrack {
+                    name: name.into(),
+                    kind: TrackKind::Instrument,
+                    color: None,
+                    index: None,
+                },
+            )[0];
+            add(
+                &mut s,
+                Command::SetInstrument {
+                    track: t,
+                    kind: "synth.basic".into(),
+                    name: None,
+                },
+            );
+            let c = add(
+                &mut s,
+                Command::AddMidiClip {
+                    track: t,
+                    start: 0.0,
+                    length: 2.0,
+                    name: None,
+                },
+            )[0];
+            add(
+                &mut s,
+                Command::AddNotes {
+                    clip: c,
+                    notes: vec![NoteSpec {
+                        pitch: 60,
+                        start: 0.5,
+                        length: 0.5,
+                        velocity: 0.5,
+                    }],
+                },
+            );
+            tracks.push(t);
+        }
+        // A lookahead limiter (1.5 ms default: 72 frames at 48 kHz) on the first track only.
+        add(
+            &mut s,
+            Command::AddEffect {
+                track: Some(tracks[0]),
+                kind: "fx.limiter".into(),
+                index: None,
+                name: None,
+            },
+        );
+        let onset_with_only = |s: &mut Session, t: Id| {
+            for &other in &tracks {
+                s.execute(
+                    &me,
+                    Source::Api,
+                    Command::SetTrackMute {
+                        track: other,
+                        mute: other != t,
+                    },
+                )
+                .unwrap();
+            }
+            let audio = render(s.project(), 48_000, 0.0, Some(1.0));
+            audio.left.iter().position(|x| x.abs() > 1e-4).unwrap()
+        };
+        let limited = onset_with_only(&mut s, tracks[0]);
+        let dry = onset_with_only(&mut s, tracks[1]);
+        // The note is at 0.25 s; both arrive 72 frames later.
+        assert_eq!(limited, dry);
+        assert!((12_000 + 70..12_000 + 80).contains(&dry), "{dry}");
+    }
+
+    #[test]
+    fn an_audio_clip_renders_its_sample_at_its_place() {
+        let dir = std::env::temp_dir().join(format!("studio-clip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tone = Stereo {
+            sample_rate: 44_100,
+            left: vec![0.5; 44_100],
+            right: vec![0.5; 44_100],
+        };
+        wav::write(&dir.join("hit.wav"), &tone).unwrap();
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let t = s
+            .execute(
+                &me,
+                Source::Api,
+                Command::AddTrack {
+                    name: "Audio".into(),
+                    kind: TrackKind::Audio,
+                    color: None,
+                    index: None,
+                },
+            )
+            .unwrap()
+            .created[0];
+        s.execute(
+            &me,
+            Source::Api,
+            Command::AddAudioClip {
+                track: t,
+                start: 2.0,
+                length: 1.0,
+                source: "hit.wav".into(),
+                name: None,
+            },
+        )
+        .unwrap();
+        let mut sy = Syncer::new(48_000.0);
+        sy.samples().set_base_dir(Some(dir.clone()));
+        let audio = render_with(&mut sy, s.project(), 0.0, Some(2.0));
+        // 120 bpm: beats 2..3 are 1.0..1.5 s. Constant-power pan at centre is unity gain.
+        assert!(audio.left[..48_000].iter().all(|x| *x == 0.0));
+        assert!(
+            (audio.left[60_000] - 0.5).abs() < 1e-3,
+            "{}",
+            audio.left[60_000]
+        );
+        assert!(audio.left[72_100..].iter().all(|x| *x == 0.0));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn tempo_changes_move_notes_in_time() {
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let add = |s: &mut Session, c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+        let t = add(
+            &mut s,
+            Command::AddTrack {
+                name: "A".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        add(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        );
+        let c = add(
+            &mut s,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 12.0,
+                name: None,
+            },
+        )[0];
+        let note = |start| NoteSpec {
+            pitch: 69,
+            start,
+            length: 0.25,
+            velocity: 1.0,
+        };
+        add(
+            &mut s,
+            Command::AddNotes {
+                clip: c,
+                notes: vec![note(8.0)],
+            },
+        );
+        // 120 bpm for 4 beats (2 s), then 60 bpm: beat 8 is at 6 s.
+        add(
+            &mut s,
+            Command::AddTempoChange {
+                beat: 4.0,
+                bpm: 60.0,
+            },
+        );
+        let sr = 1000;
+        let audio = render(s.project(), sr, 0.0, None);
+        // 12 beats = 2 s + 8 s, plus the 2 s tail.
+        assert_eq!(audio.len(), 12 * sr as usize);
+        let onset = audio.left.iter().position(|x| x.abs() > 1e-4).unwrap();
+        assert!((6000..6010).contains(&onset), "onset at frame {onset}");
+        // From beat 6 (4 s), the note is 2 s in.
+        let later = render(s.project(), sr, 6.0, Some(3.0));
+        let onset = later.left.iter().position(|x| x.abs() > 1e-4).unwrap();
+        assert!((2000..2010).contains(&onset), "onset at frame {onset}");
+    }
+
+    #[test]
+    fn a_new_effect_starts_at_its_parameters() {
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let add = |s: &mut Session, c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+        let t = add(
+            &mut s,
+            Command::AddTrack {
+                name: "A".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        add(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        );
+        let c = add(
+            &mut s,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 4.0,
+                name: None,
+            },
+        )[0];
+        let notes = vec![NoteSpec {
+            pitch: 60,
+            start: 0.0,
+            length: 4.0,
+            velocity: 1.0,
+        }];
+        add(&mut s, Command::AddNotes { clip: c, notes });
+        let peak = |a: &Stereo, from: usize, to: usize| {
+            a.left[from..to].iter().fold(0f32, |m, x| m.max(x.abs()))
+        };
+        let dry = render(s.project(), 48_000, 0.0, Some(1.0));
+        let fx = add(
+            &mut s,
+            Command::AddEffect {
+                track: None,
+                kind: "fx.utility".into(),
+                name: None,
+                index: None,
+            },
+        )[0];
+        add(
+            &mut s,
+            Command::SetParam {
+                device: fx,
+                param: "gain".into(),
+                value: -20.0,
+            },
+        );
+        let wet = render(s.project(), 48_000, 0.0, Some(1.0));
+        // The first 20 ms are already 20 dB down, as is the rest.
+        for (from, to) in [(0, 960), (24_000, 48_000)] {
+            let ratio = peak(&wet, from, to) / peak(&dry, from, to);
+            assert!((ratio - 0.1).abs() < 0.01, "{from}..{to}: {ratio}");
+        }
+    }
+
+    #[test]
+    fn a_frozen_track_plays_its_render_instead_of_its_devices() {
+        let dir = std::env::temp_dir().join(format!("studio-freeze-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let add = |s: &mut Session, c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+        let t = add(
+            &mut s,
+            Command::AddTrack {
+                name: "Synth".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        add(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        );
+        let c = add(
+            &mut s,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 2.0,
+                name: None,
+            },
+        )[0];
+        add(
+            &mut s,
+            Command::AddNotes {
+                clip: c,
+                notes: vec![NoteSpec {
+                    pitch: 60,
+                    start: 0.0,
+                    length: 1.0,
+                    velocity: 0.8,
+                }],
+            },
+        );
+        add(
+            &mut s,
+            Command::SetTrackVolume {
+                track: t,
+                volume_db: -6.0,
+            },
+        );
+        let sr = 48_000.0;
+        let live = render(s.project(), 48_000, 0.0, Some(2.0));
+        let mut sy = Syncer::new(sr);
+        sy.samples().set_base_dir(Some(dir.clone()));
+        let frozen = render_freeze(&mut sy, s.project(), t).unwrap();
+        wav::write(&dir.join("frozen.wav"), &frozen).unwrap();
+        add(
+            &mut s,
+            Command::FreezeTrack {
+                track: t,
+                source: "frozen.wav".into(),
+            },
+        );
+        // The frozen track's notes are gone: only the frozen audio can sound.
+        add(&mut s, Command::RemoveClip { clip: c });
+        let played = render_with(&mut sy, s.project(), 0.0, Some(2.0));
+        // Same sound, fader still applied.
+        let diff = live
+            .left
+            .iter()
+            .zip(&played.left)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max);
+        assert!(analysis::analyze(&live).peak_db > -40.0);
+        assert!(diff < 1e-4, "max difference {diff}");
+        // From the middle, it picks up in the file at the same place.
+        let mid = render_with(&mut sy, s.project(), 1.0, Some(0.5));
+        let live_mid = &live.left[24_000..48_000];
+        let d = live_mid
+            .iter()
+            .zip(&mid.left)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max);
+        assert!(d < 1e-4, "max difference {d}");
+        std::fs::remove_dir_all(dir).ok();
     }
 }

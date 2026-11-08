@@ -1,0 +1,143 @@
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../../api/client";
+import type { FileEntry } from "../../api/types";
+import { useStudio } from "../../store";
+import { DemoList } from "./DemoList";
+import { Icon } from "../../components/Icon";
+import { FolderBrowser } from "./FolderBrowser";
+import { inFolder, replaces } from "./saveTarget";
+
+const when = (at: number) => new Date(at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+/** Modal "Open project" (recent, autosaves, a path) and "Save as" (a name or path). */
+export function FileDialog() {
+  const dialog = useStudio((s) => s.dialog);
+  const setDialog = useStudio((s) => s.setDialog);
+  const projectName = useStudio((s) => s.project?.name ?? "Untitled");
+  const [recent, setRecent] = useState<FileEntry[]>([]);
+  const [autosaves, setAutosaves] = useState<FileEntry[]>([]);
+  const [dir, setDir] = useState("");
+  const [path, setPath] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  /** The folder the browser shows; relative names in Save as go there. */
+  const [folder, setFolder] = useState("");
+  const onFolder = useCallback((d: string) => setFolder(d), []);
+
+  useEffect(() => {
+    if (dialog !== "open" && dialog !== "saveAs") return;
+    setError(null);
+    setPath(dialog === "saveAs" ? projectName : "");
+    api.files.current().then((c) => setDir(c.projects_dir ?? ""), () => {});
+    // Save as reads the recents too: to ask before replacing another project's file.
+    api.files.recent().then(setRecent, () => setRecent([]));
+    if (dialog === "open") api.files.autosaves().then(setAutosaves, () => setAutosaves([]));
+  }, [dialog, projectName]);
+
+  if (dialog !== "open" && dialog !== "saveAs") return null;
+  const close = () => setDialog(null);
+
+  const go = async (typed: string) => {
+    if (!typed.trim()) return;
+    const target = dialog === "saveAs" ? inFolder(folder, typed) : typed;
+    setBusy(true);
+    setError(null);
+    try {
+      if (dialog === "open") {
+        await api.files.open(target);
+        useStudio.getState().note("project_open", { path: target });
+      } else {
+        const other = replaces(recent, dir, target, useStudio.getState().project?.file?.path ?? null);
+        if (other && !window.confirm(`"${other.name}" is already saved at ${other.path}. Replace it?`)) return;
+        await api.files.saveAs(target);
+      }
+      close();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const list = (title: string, entries: FileEntry[]) =>
+    entries.length > 0 && (
+      <section>
+        <h4>{title}</h4>
+        <div className="fd-list">
+          {entries.map((f) => (
+            <button
+              key={f.path}
+              className={`fd-item${path === f.path ? " is-selected" : ""}`}
+              onClick={() => setPath(f.path)}
+              onDoubleClick={() => void go(f.path)}
+              title={f.path}
+            >
+              <span className="fd-name">{f.name}</span>
+              <span className="fd-path">{f.path}</span>
+              <span className="fd-when">{when(f.at)}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+    );
+
+  return (
+    <div className="overlay" onPointerDown={close}>
+      <div
+        className="fd"
+        role="dialog"
+        onPointerDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") close();
+        }}
+      >
+        <div className="help-head">
+          {dialog === "open" ? "Open project" : "Save project as"}
+          <button className="icon-btn" title="Close (Esc)" aria-label="Close" onClick={close}>
+            <Icon name="close" size={12} />
+          </button>
+        </div>
+        <div className="fd-body">
+          {dialog === "open" && list("Recent", recent)}
+          {dialog === "open" && list("Autosaves", autosaves)}
+          {dialog === "open" && recent.length === 0 && autosaves.length === 0 && (
+            <div className="muted">No recent projects yet. Open a demo song, or type a path below.</div>
+          )}
+          {dialog === "open" && <DemoList onOpened={close} />}
+          <section>
+            <h4>{dialog === "open" ? "Browse" : "Save in"}</h4>
+            <FolderBrowser
+              dir={folder}
+              onDir={onFolder}
+              selected={path}
+              onPick={(p) => setPath(dialog === "saveAs" ? (p.split(/[\\/]/).pop() ?? p) : p)}
+              onOpen={(p) => void go(p)}
+              canMakeFolder={dialog === "saveAs"}
+            />
+          </section>
+          <label className="fd-path-row">
+            <span>{dialog === "open" ? "Path" : "Name or path"}</span>
+            <input
+              autoFocus
+              value={path}
+              placeholder={dialog === "open" ? "song.nervess or /full/path.nervess" : "My song"}
+              onChange={(e) => setPath(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void go(path);
+              }}
+            />
+          </label>
+          {dialog === "saveAs" && folder && <div className="fd-dir">A name goes in {folder}; “.nervess” is added when missing.</div>}
+          {dialog === "open" && dir && <div className="fd-dir">Relative paths open from {dir}.</div>}
+          {error && <div className="fd-error">{error}</div>}
+        </div>
+        <div className="fd-foot">
+          <button onClick={close}>Cancel</button>
+          <button className="on" disabled={busy || !path.trim()} onClick={() => void go(path)}>
+            {dialog === "open" ? "Open" : "Save"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

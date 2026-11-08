@@ -4,6 +4,8 @@
 //! Parameters are plain `f32`s in the units their [`ParamInfo`] gives (Hz, dB, ms, 0..1, or an
 //! index for a choice), so the UI and the MCP server can show and set them without device code.
 
+pub mod midi_out;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -126,6 +128,50 @@ pub trait Instrument: Send {
     fn presets(&self) -> &'static [Preset] {
         &[]
     }
+    /// Sets a string value from the project's `Device::data` (e.g. `"sample"` = a WAV path).
+    /// Called off the audio thread, so it may allocate and do I/O; an empty value means unset.
+    fn set_data(&mut self, _key: &str, _value: &str) {}
+    /// Data the device itself produced and wants kept in `Device::data`, e.g. a hosted plugin's
+    /// state after the user tweaked it in its own editor. Only keys whose value changed since
+    /// the project last set or read them. Called off the audio thread (before saving); may
+    /// allocate.
+    fn take_data(&mut self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    /// How many frames late the output is (a hosted plugin with lookahead), for delay
+    /// compensation as with [`Effect::latency`]. May change between blocks.
+    fn latency(&self) -> usize {
+        0
+    }
+    /// The pitch wheel's position, -1..1 (0 = centre). The instrument scales it by its own bend
+    /// range and applies it to sounding and new notes. Called on the audio thread: must not
+    /// allocate, lock or block.
+    fn pitch_bend(&mut self, _bend: f32) {}
+    /// The mod wheel's position, 0..1 (typically vibrato depth). Called on the audio thread:
+    /// must not allocate, lock or block.
+    fn mod_wheel(&mut self, _amount: f32) {}
+    /// Channel pressure (aftertouch), 0..1. Called on the audio thread: must not allocate, lock
+    /// or block.
+    fn aftertouch(&mut self, _amount: f32) {}
+    /// A MIDI control change, `value` 0..1 (CC1 arrives as [`Instrument::mod_wheel`] instead).
+    /// Called on the audio thread: must not allocate, lock or block.
+    fn control_change(&mut self, _number: u8, _value: f32) {}
+    /// The song's tempo at the block about to render, for tempo-synced arpeggiators and LFOs.
+    /// Called on the audio thread whenever it changes: must not allocate, lock or block.
+    fn set_tempo(&mut self, _bpm: f32) {}
+    /// Where the transport is, in beats, at the start of the block about to render: `Some`
+    /// before every block while the transport plays, `None` before every block while it is
+    /// stopped. For built-in step sequencers and beat-locked arpeggiators. The engine may split
+    /// a block into several `render` calls (at note events); the position is that of the first,
+    /// so the instrument advances its own count by the frames it renders, at the tempo from
+    /// [`Instrument::set_tempo`]. Called on the audio thread: must not allocate, lock or block.
+    fn set_position(&mut self, _beats: Option<f64>) {}
+    /// Whether it makes sound on its own while the transport plays, with no notes from clips (a
+    /// built-in pattern sequencer): the engine then never puts its track to sleep while playing.
+    /// Called on the audio thread: must not allocate, lock or block.
+    fn sequences(&self) -> bool {
+        false
+    }
 }
 
 pub trait Effect: Send {
@@ -133,14 +179,53 @@ pub trait Effect: Send {
     fn set_param(&mut self, id: &str, value: f32);
     /// Processes the block in place.
     fn process(&mut self, left: &mut [f32], right: &mut [f32]);
+    /// Whether this effect listens to an external key (sidechain) signal through
+    /// [`Effect::process_sidechain`]: compressors, gates, duckers.
+    fn accepts_sidechain(&self) -> bool {
+        false
+    }
+    /// Processes the block in place, detecting on `key_left`/`key_right` (another track's
+    /// signal, the same length as the block) instead of the input. Called instead of
+    /// [`Effect::process`] when the device has a sidechain source; effects that do not listen to
+    /// a key ignore it. Same rules as `process`: no allocation, locks or blocking.
+    fn process_sidechain(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        _key_left: &[f32],
+        _key_right: &[f32],
+    ) {
+        self.process(left, right);
+    }
     /// Clears delay lines and other state (on transport stop / seek).
     fn reset(&mut self);
     /// Samples of latency it adds, for delay compensation.
     fn latency(&self) -> usize {
         0
     }
+    /// The project tempo, for tempo-synced effects (delays, LFOs). Called by the engine before
+    /// processing whenever the tempo changes, and once after the effect is created. Must not
+    /// allocate (it may be called on the audio thread).
+    fn set_tempo(&mut self, _bpm: f32) {}
+    /// Where the transport is, in beats, at the start of the block about to be processed.
+    /// Called before every block while the transport plays (not while it is stopped), so
+    /// tempo-synced LFOs can lock their phase to the beat and stay on it after a seek or a loop.
+    /// Must not allocate, lock or block.
+    fn set_position(&mut self, _beats: f64) {}
     fn presets(&self) -> &'static [Preset] {
         &[]
+    }
+    /// How far it is turning the signal down right now, in dB (0 = not at all): what a
+    /// dynamics processor's gain-reduction meter shows. Read on the audio thread after each
+    /// block, so it must not allocate or lock.
+    fn gain_reduction_db(&self) -> f32 {
+        0.0
+    }
+    /// As [`Instrument::set_data`].
+    fn set_data(&mut self, _key: &str, _value: &str) {}
+    /// As [`Instrument::take_data`].
+    fn take_data(&mut self) -> Vec<(String, String)> {
+        Vec::new()
     }
 }
 

@@ -7,3 +7,6 @@ license.workspace = true
 [dependencies]
 studio-device.workspace = true
 studio-dsp.workspace = true
+hound = "3"
+claxon = "0.4"
+rtrb = "0.4.1"

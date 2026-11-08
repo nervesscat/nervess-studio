@@ -1,0 +1,57 @@
+import { addTrackFromUi, expect, expectProject, project, shot, test } from "./fixtures";
+
+test("saves a project, starts a new one and opens it again", async ({ studio: page, request }, testInfo) => {
+  const name = `e2e song ${Date.now()}`;
+  const track = await addTrackFromUi(page, request);
+  await page.locator(".br-row.br-device", { hasText: "Chip 2A03" }).dblclick();
+  await expectProject(request, (p) => p.tracks[0].instrument?.kind === "synth.chip");
+  await page.locator(`[data-testid="track-header"][data-track-id="${track.id}"]`).getByRole("button", { name: "M", exact: true }).click();
+  let p = await expectProject(request, (p) => p.tracks[0].mute && p.file?.dirty === true, "dirty and muted");
+  await expect(page).toHaveTitle(/^● /);
+
+  // Ctrl+S on a project without a file asks where to save it.
+  await page.locator(".panel.pl").focus();
+  await page.keyboard.press("Control+s");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Save project as");
+  await dialog.getByRole("textbox").fill(name);
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  p = await expectProject(request, (p) => p.file?.dirty === false && !!p.file.path, "saved");
+  const path = p.file!.path!;
+  expect(path).toMatch(new RegExp(`${name}\\.nervess$`));
+  const current = await (await request.get("/api/files/current")).json();
+  expect(current).toMatchObject({ path, dirty: false });
+  await expect(page).not.toHaveTitle(/^● /);
+  await shot(page, testInfo, "saved");
+
+  // An edit, then File → Save writes it to the same file.
+  await page.getByRole("button", { name: "+ Track" }).click();
+  await expectProject(request, (p) => p.tracks.length === 2 && p.file?.dirty === true);
+  await page.getByRole("menubar").getByRole("menuitem", { name: "File" }).click();
+  await page.locator(".cm-label", { hasText: /^Save project/ }).click();
+  await expectProject(request, (p) => p.file?.dirty === false && p.file.path === path, "saved again");
+
+  // File → New project: empty, no file.
+  await page.getByRole("menubar").getByRole("menuitem", { name: "File" }).click();
+  await page.locator(".cm-label", { hasText: /^New project$/ }).click();
+  p = await expectProject(request, (p) => p.tracks.length === 0 && p.file?.path === null, "new project");
+  await expect(page.locator('[data-testid="track-header"]')).toHaveCount(0);
+
+  // File → Open…: the recent list has it.
+  await page.getByRole("menubar").getByRole("menuitem", { name: "File" }).click();
+  await page.locator(".cm-label", { hasText: /^Open project…$/ }).click();
+  await expect(dialog).toContainText("Open project");
+  await dialog.locator(".fd-item", { hasText: name }).first().click();
+  await expect(dialog.getByRole("textbox")).toHaveValue(path);
+  await dialog.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  p = await expectProject(request, (p) => p.tracks.length === 2, "opened");
+  expect(p.file).toMatchObject({ path, dirty: false });
+  expect(p.tracks[0]).toMatchObject({ mute: true, instrument: { kind: "synth.chip" } });
+  expect(p.can_undo).toBe(false);
+  await expect(page.locator('[data-testid="track-header"]')).toHaveCount(2);
+  await expect(page.locator(`[data-testid="track-header"]`).first()).toContainText(/chip/i);
+  expect((await project(request)).name).toBeTruthy();
+  await shot(page, testInfo, "reopened");
+});

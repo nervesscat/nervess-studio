@@ -1,0 +1,29 @@
+[package]
+name = "studio-e2e"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Cross-cutting tests: the server end to end, command properties, every device rendering."
+
+[dependencies]
+
+[dev-dependencies]
+studio-core.workspace = true
+studio-device.workspace = true
+studio-synths.workspace = true
+studio-fx.workspace = true
+studio-engine.workspace = true
+studio-dsp.workspace = true
+studio-log.workspace = true
+studio-mcp.workspace = true
+studio-files.workspace = true
+studio-server = { path = "../studio-server" }
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "process", "io-util"] }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+tokio-tungstenite = "0.29"
+futures-util = "0.3"
+proptest = "1"

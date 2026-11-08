@@ -1,0 +1,226 @@
+import type { ReactNode } from "react";
+import type { Note } from "../../api/types";
+import { NumberDrag, Select, Toggle } from "../../components";
+import { NOTE_NAMES, pitchName, SCALES, SNAPS } from "./geometry";
+import { CHORD_NAMES, FUNCTIONS, type NoteFunction } from "./tools";
+
+export type Tool = "draw" | "select";
+
+export interface ToolbarProps {
+  clipName: string;
+  trackName: string;
+  color: string;
+  tool: Tool;
+  setTool: (t: Tool) => void;
+  snap: number;
+  setSnap: (s: number) => void;
+  root: number;
+  setRoot: (r: number) => void;
+  scale: string;
+  setScale: (s: string) => void;
+  /** Drawing, dragging and arrow keys stay on the scale. */
+  lock: boolean;
+  setLock: (on: boolean) => void;
+  /** The selection's chord name(s), when it spells any. */
+  chordName: string | null;
+  clipLength: number;
+  bar: number;
+  onLength: (beats: number) => void;
+  onQuantise: () => void;
+  onQuantiseDialog: () => void;
+  /** Quantise strength 0..1 and swing 0..0.75 (fractions of a grid step). */
+  qStrength: number;
+  setQStrength: (v: number) => void;
+  qSwing: number;
+  setQSwing: (v: number) => void;
+  selectedCount: number;
+  noteCount: number;
+  onZoom: (factor: number) => void;
+  chord: string;
+  setChord: (c: string) => void;
+  ghosts: boolean;
+  setGhosts: (on: boolean) => void;
+  /** Only the rows of the pitches the clip uses. */
+  fold: boolean;
+  setFold: (on: boolean) => void;
+  /** Drum map mode: GM drum names, the kit's rows, notes as hits. */
+  drums: boolean;
+  setDrums: (on: boolean) => void;
+  /** The hovered row's drum name, in drum map mode. */
+  rowName: string | null;
+  /** Where ghosts come from, and the choices (see ghosts.ts). */
+  ghostSource?: string;
+  ghostSources?: { value: string; label: string }[];
+  setGhostSource?: (s: string) => void;
+  chords?: boolean;
+  setChords?: (on: boolean) => void;
+  /** The arpeggiator's button (see ArpButton). */
+  arp?: ReactNode;
+  /** The strum settings' button (see StrumButton). */
+  strum?: ReactNode;
+  follow: boolean;
+  setFollow: (on: boolean) => void;
+  onFunction: (fn: NoteFunction) => void;
+  /** The selection's first note, or null. */
+  inspected: Note | null;
+  onInspect: (field: "pitch" | "start" | "length" | "velocity", value: number) => void;
+}
+
+const pct = (v: number) => `${v}%`;
+
+const fmtBeats = (bar: number) => (b: number) => {
+  const bars = Math.floor(b / bar + 1e-9);
+  const rest = Math.round((b - bars * bar) * 100) / 100;
+  return rest ? `${bars}:${rest}` : `${bars} bar${bars === 1 ? "" : "s"}`;
+};
+
+/** Tools, snap, scale, clip length and quantise; chord stamp, functions and the note inspector. */
+export function Toolbar(p: ToolbarProps) {
+  return (
+    <>
+      <MainBar {...p} />
+      <SubBar {...p} />
+    </>
+  );
+}
+
+function SubBar(p: ToolbarProps) {
+  const n = p.inspected;
+  const off = !n;
+  return (
+    <div className="pr-toolbar pr-subbar">
+      <label className="pr-field" title="What the draw tool stamps">
+        Chord
+        <Select value={p.chord} options={CHORD_NAMES.map((c) => ({ value: c, label: c }))} onChange={p.setChord} />
+      </label>
+      <select
+        className="w-select"
+        value=""
+        title="Apply to the selection (or every note)"
+        onChange={(e) => e.target.value && p.onFunction(e.target.value as NoteFunction)}
+        onKeyDown={(e) => e.stopPropagation()}
+      >
+        <option value="">Functions…</option>
+        {FUNCTIONS.map((f) => (
+          <option key={f} value={f}>
+            {f}
+          </option>
+        ))}
+      </select>
+      {p.arp}
+      {p.strum}
+      <Toggle on={p.ghosts} onChange={p.setGhosts} label="Ghosts" wide title="Show other clips' notes behind" />
+      {p.ghostSources && p.setGhostSource && (
+        <Select value={p.ghostSource ?? "track"} options={p.ghostSources} onChange={p.setGhostSource} title="Ghost notes from" />
+      )}
+      <Toggle on={p.fold || p.drums} onChange={p.setFold} label="Fold" wide disabled={p.drums} title="Show only the rows of the pitches the clip uses" />
+      <Toggle on={p.drums} onChange={p.setDrums} label="Drums" wide title="Drum map: General MIDI drum names, the kit's rows, notes as hits" />
+      {p.drums && (
+        <span className="pr-rowname" data-testid="pianoroll-row-name" aria-live="polite">
+          {p.rowName ?? ""}
+        </span>
+      )}
+      {p.setChords && <Toggle on={!!p.chords} onChange={p.setChords} label="Chords" wide title="Name the chords along the top of the grid" />}
+      <Toggle on={p.follow} onChange={p.setFollow} label="Follow" wide color="var(--accent-2)" title="Scroll with the playhead" />
+      <span className="pr-sep" />
+      <span className="pr-chord" title="The chord the selection spells" aria-live="polite">
+        {p.chordName ?? ""}
+      </span>
+      <div className={`pr-inspector${off ? " is-off" : ""}`} title={off ? "Select notes to edit them here" : "Selected notes"}>
+        <label className="pr-field">
+          Pitch
+          <NumberDrag value={n?.pitch ?? 60} min={0} max={127} step={1} format={pitchName} width={44} disabled={off} onCommit={(v) => p.onInspect("pitch", v)} />
+        </label>
+        <label className="pr-field">
+          Start
+          <NumberDrag value={n?.start ?? 0} min={0} step={0.25} pixelsPerStep={3} width={50} disabled={off} onCommit={(v) => p.onInspect("start", v)} />
+        </label>
+        <label className="pr-field">
+          Len
+          <NumberDrag value={n?.length ?? 1} min={1 / 64} step={0.125} pixelsPerStep={3} width={50} disabled={off} onCommit={(v) => p.onInspect("length", v)} />
+        </label>
+        <label className="pr-field">
+          Vel
+          <NumberDrag
+            value={Math.round((n?.velocity ?? 0.8) * 100)}
+            min={1}
+            max={100}
+            step={1}
+            pixelsPerStep={2}
+            format={(v) => `${v}%`}
+            parse={(t) => parseFloat(t)}
+            width={44}
+            disabled={off}
+            onCommit={(v) => p.onInspect("velocity", v / 100)}
+          />
+        </label>
+      </div>
+    </div>
+  );
+}
+
+function MainBar(p: ToolbarProps) {
+  return (
+    <div className="pr-toolbar">
+      <span className="pr-chip" style={{ background: p.color }} />
+      <span className="pr-clip" title={`${p.trackName} › ${p.clipName}`}>
+        {p.clipName}
+      </span>
+      <span className="pr-sep" />
+      <div className="pr-tools" role="radiogroup" aria-label="Tool">
+        <button className={`pr-tool${p.tool === "draw" ? " is-on" : ""}`} title="Draw (B): click to add, drag to set length" onClick={() => p.setTool("draw")}>
+          ✎
+        </button>
+        <button className={`pr-tool${p.tool === "select" ? " is-on" : ""}`} title="Select (V): click or drag a marquee" onClick={() => p.setTool("select")}>
+          ⬚
+        </button>
+      </div>
+      <label className="pr-field" title="Snap (hold Alt while dragging to bypass)">
+        Snap
+        <Select value={p.snap} options={SNAPS.map((s) => ({ value: s.beats, label: s.label }))} onChange={p.setSnap} />
+      </label>
+      <label className="pr-field" title="Scale highlight">
+        Scale
+        <Select value={p.root} options={NOTE_NAMES.map((n, i) => ({ value: i, label: n }))} onChange={p.setRoot} width={46} />
+        <Select value={p.scale} options={Object.keys(SCALES).map((s) => ({ value: s, label: s }))} onChange={p.setScale} />
+      </label>
+      <Toggle
+        on={p.lock && p.scale !== "Chromatic"}
+        onChange={p.setLock}
+        label="Lock"
+        wide
+        disabled={p.scale === "Chromatic"}
+        title="Keep drawn and moved notes on the scale; arrow keys move by scale steps"
+      />
+      <label className="pr-field" title="Clip length (drag the orange marker on the ruler too)">
+        Length
+        <NumberDrag value={p.clipLength} min={0.25} max={4096} step={0.25} pixelsPerStep={2} format={fmtBeats(p.bar)} width={64} onCommit={p.onLength} />
+      </label>
+      <button className="pr-btn" title="Quantise the selection, or every note, to the grid (Q; Shift+Q also ends)" onClick={p.onQuantise}>
+        Quantise
+      </button>
+      <button className="pr-btn" title="Quantise with grid, strength, swing, window and what moves (Alt+Q)" aria-label="Quantise…" onClick={p.onQuantiseDialog}>
+        …
+      </button>
+      <label className="pr-field" title="Quantise strength: how far notes move toward the grid">
+        Str
+        <NumberDrag value={Math.round(p.qStrength * 100)} min={0} max={100} step={1} pixelsPerStep={2} format={pct} parse={(t) => parseFloat(t)} width={40} onCommit={(v) => p.setQStrength(v / 100)} />
+      </label>
+      <label className="pr-field" title="Quantise swing: off-beat grid steps land this much of a step late">
+        Swing
+        <NumberDrag value={Math.round(p.qSwing * 100)} min={0} max={75} step={1} pixelsPerStep={2} format={pct} parse={(t) => parseFloat(t)} width={40} onCommit={(v) => p.setQSwing(v / 100)} />
+      </label>
+      <span className="pr-fill" />
+      <span className="pr-count">
+        {p.selectedCount ? `${p.selectedCount} / ` : ""}
+        {p.noteCount} notes
+      </span>
+      <button className="pr-btn" title="Zoom out (Ctrl+wheel)" onClick={() => p.onZoom(1 / 1.5)}>
+        −
+      </button>
+      <button className="pr-btn" title="Zoom in (Ctrl+wheel)" onClick={() => p.onZoom(1.5)}>
+        +
+      </button>
+    </div>
+  );
+}

@@ -23,6 +23,8 @@ jobs:
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
       ui: ${{ steps.filter.outputs.ui }}
+      docs: ${{ steps.filter.outputs.docs }}
+      host: ${{ steps.filter.outputs.host }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -36,6 +38,15 @@ jobs:
             ui:
               - 'ui/**'
               - '.github/workflows/**'
+            docs:
+              - 'crates/**'
+              - 'Cargo.*'
+              - 'docs/**'
+              - '.github/workflows/**'
+            host:
+              - 'crates/studio-host/**'
+              - 'crates/studio-device/**'
+              - '.github/workflows/**'
 
   rust:
     needs: changes
@@ -43,7 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev pkg-config
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev libjack-jackd2-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -51,6 +62,20 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D clippy::correctness -D clippy::suspicious
       - run: cargo test --workspace
+
+  # The studio server, its files and the plugin host on Windows: paths, data dir, audio output
+  # (WASAPI), plugin search paths and loading.
+  # Reported, not yet gating: a Windows-only break elsewhere must not hold up every merge.
+  windows:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || github.event_name != 'pull_request'
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p studio-files -p studio-server -p studio-host
 
   ui:
     needs: changes
@@ -74,15 +99,128 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
+  # The built UI against a real studio process, driven by Playwright in headless Chromium.
+  ui-e2e:
+    needs: changes
+    if: needs.changes.outputs.ui == 'true' || needs.changes.outputs.rust == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev libjack-jackd2-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ui-e2e
+      - run: cargo build -p studio-server
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: ui/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: ui
+      - run: pnpm build
+        working-directory: ui
+      - id: pw
+        working-directory: ui
+        run: echo "version=$(node -p "require('./package.json').devDependencies['@playwright/test']")" >> "$GITHUB_OUTPUT"
+      - id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps chromium
+        working-directory: ui
+      - if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps chromium
+        working-directory: ui
+      - run: pnpm e2e
+        working-directory: ui
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: |
+            ui/test-results/
+            ui/playwright-report/
+          retention-days: 7
+
+  # The device pages and the MCP reference under docs/manual/ are generated from the code
+  # (docs/tools/docgen). If this fails, regenerate them and commit:
+  #   cargo run --manifest-path docs/tools/docgen/Cargo.toml
+  docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: docs/tools/docgen
+      - run: cargo run --manifest-path docs/tools/docgen/Cargo.toml -- --check
+
+  # The plugin host against real plugins: nih-plug's gain and sine examples, built as CLAP and
+  # VST3 (pinned commit, cached), run through scan, load, process, parameters and state.
+  plugins:
+    needs: changes
+    if: needs.changes.outputs.host == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NIH_PLUG_REV: de421011f41a6d10fc8c7a6084e4f4dee0143683
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev libjack-jackd2-dev libx11-xcb-dev libxcursor-dev libgl-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: plugins
+      - id: plugins-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/test-plugins
+          key: nih-plug-${{ runner.os }}-${{ env.NIH_PLUG_REV }}
+      - if: steps.plugins-cache.outputs.cache-hit != 'true'
+        name: Build nih-plug example plugins
+        run: |
+          git init -q "$RUNNER_TEMP/nih-plug"
+          cd "$RUNNER_TEMP/nih-plug"
+          git remote add origin https://github.com/robbert-vdh/nih-plug
+          git fetch -q --depth 1 origin "$NIH_PLUG_REV"
+          git checkout -q FETCH_HEAD
+          cargo xtask bundle -p gain -p sine --release
+          mkdir -p ${{ runner.temp }}/test-plugins
+          cp -r target/bundled/*.clap target/bundled/*.vst3 ${{ runner.temp }}/test-plugins/
+      - run: ls -R ${{ runner.temp }}/test-plugins
+      - run: cargo test -p studio-host --test real_plugins -- --ignored --nocapture
+        env:
+          NERVESS_TEST_PLUGIN_DIR: ${{ runner.temp }}/test-plugins
+          NERVESS_TEST_EXPECT: clap:Gain,vst3:Gain,clap:Sine Test Tone,vst3:Sine Test Tone
+      # Editor windows (feature `editor`): real X11 windows under Xvfb, and the Win32 code must
+      # at least compile.
+      - run: sudo apt-get install -y -qq xvfb
+      - run: xvfb-run -a cargo test -p studio-host --features editor
+      - run: rustup target add x86_64-pc-windows-msvc
+      - run: cargo check -p studio-host --features editor --target x86_64-pc-windows-msvc
+
   # Ready PRs from this repo merge themselves once every check that ran is green.
   automerge:
-    needs: [changes, rust, ui]
+    needs: [changes, rust, ui, ui-e2e, plugins, docs]
     if: >-
       always() && github.event_name == 'pull_request' && !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       needs.changes.result == 'success' &&
       (needs.rust.result == 'success' || needs.rust.result == 'skipped') &&
-      (needs.ui.result == 'success' || needs.ui.result == 'skipped')
+      (needs.ui.result == 'success' || needs.ui.result == 'skipped') &&
+      (needs['ui-e2e'].result == 'success' || needs['ui-e2e'].result == 'skipped') &&
+      (needs.plugins.result == 'success' || needs.plugins.result == 'skipped') &&
+      (needs.docs.result == 'success' || needs.docs.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - run: gh pr merge "$PR" --squash --repo "$GITHUB_REPOSITORY"

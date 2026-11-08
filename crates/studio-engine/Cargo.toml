@@ -7,7 +7,23 @@ license.workspace = true
 [dependencies]
 studio-core.workspace = true
 studio-device.workspace = true
+studio-dsp.workspace = true
 studio-synths.workspace = true
 studio-fx.workspace = true
+studio-host.workspace = true
 hound = "3"
 serde.workspace = true
+rtrb = "0.4.1"
+cpal = { version = "0.18.2", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Realtime scheduling for the audio thread (`rt.rs`).
+libc = "0.2"
+
+[dev-dependencies]
+serde_json.workspace = true
+claxon = "0.4"
+
+[features]
+# Realtime output (cpal; needs ALSA headers on Linux). JACK is loaded at run time when present.
+realtime = ["dep:cpal", "cpal/jack"]

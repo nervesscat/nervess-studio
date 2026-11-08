@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.nervesscat.nervess-studio</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <name>nervess studio</name>
+  <summary>A DAW for humans and AI agents</summary>
+  <description>
+    <p>
+      nervess studio is a digital audio workstation with retro synths and effects, CLAP and VST3
+      plugin hosting, a dense professional interface, and an MCP server through which AI agents
+      compose, edit and mix the same project you are working on.
+    </p>
+    <p>
+      Every action, human or agent, is logged with undo and redo, so agents can learn your taste:
+      the devices, presets and mix habits you keep.
+    </p>
+  </description>
+  <launchable type="desktop-id">nervess-studio.desktop</launchable>
+  <developer id="com.nervesscat">
+    <name>nervesscat</name>
+  </developer>
+  <url type="homepage">https://github.com/nervesscat/nervess-studio</url>
+  <url type="bugtracker">https://github.com/nervesscat/nervess-studio/issues</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+    <category>Music</category>
+  </categories>
+  <keywords>
+    <keyword>DAW</keyword>
+    <keyword>synthesizer</keyword>
+    <keyword>MIDI</keyword>
+    <keyword>MCP</keyword>
+  </keywords>
+  <provides>
+    <mediatype>application/x-nervess-project</mediatype>
+    <binary>nervess-studio-desktop</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-11-06"/>
+  </releases>
+</component>

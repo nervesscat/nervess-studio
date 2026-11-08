@@ -1,0 +1,711 @@
+//! The studio process as a library: holds the open session and serves
+//! - the UI's HTTP API under `/api` and live updates on `/ws` ([`routes`], one module per area),
+//! - the MCP server over streamable HTTP at `/mcp`, or over stdio ([`run_stdio`]),
+//! - the built UI at `/` when `ui/dist` exists.
+//!
+//! The `nervess-studio` binary and the desktop shell both start it with [`start`]. Every route
+//! and message is listed in `PROTOCOL.md` next to this crate.
+
+pub mod autosave;
+pub mod config;
+pub mod console_events;
+pub mod io;
+pub mod logging;
+pub mod plugins;
+pub mod reconnect;
+pub mod routes;
+pub mod security;
+pub mod state;
+pub mod stdio;
+pub mod surface;
+pub mod transport;
+
+#[cfg(test)]
+mod controllers_tests;
+#[cfg(test)]
+mod history_tests;
+#[cfg(test)]
+mod io_tests;
+#[cfg(test)]
+mod tests;
+
+use serde_json::json;
+use state::{AppState, Studio};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+use studio_core::{Actor, Project, Session, Source};
+use studio_log::ActionLog;
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+
+#[derive(Debug, Clone)]
+pub struct Options {
+    /// 0 picks a free port (the desktop shell does).
+    pub port: u16,
+    pub data: PathBuf,
+    pub project: Option<PathBuf>,
+    pub ui: Option<PathBuf>,
+    pub stdio: bool,
+    /// `Silent` plays on a clock instead of the audio device (`--no-audio`).
+    pub audio: transport::AudioMode,
+    /// The address to listen on (`--bind`); 127.0.0.1 by default.
+    pub bind: IpAddr,
+    /// The output device by name (`--audio-device`); `None` is the system's default.
+    pub audio_device: Option<String>,
+    /// A fixed audio buffer size in frames (`--buffer-size`); `None` is the device's default.
+    pub buffer_size: Option<u32>,
+    /// Folders looked in for plugins before the standard ones (`--plugin-path`, repeatable).
+    pub plugin_paths: Vec<PathBuf>,
+    /// Seconds between autosaves of unsaved changes (`--autosave <secs>`); 0 turns it off.
+    pub autosave_secs: u64,
+    /// The token every HTTP, WebSocket and MCP request must carry (`--token`,
+    /// `NERVESS_STUDIO_TOKEN`); required to bind beyond localhost. See [`security`].
+    pub auth_token: Option<String>,
+    /// Browser origins allowed besides the studio's own and loopback ones (`--allow-origin`).
+    pub allowed_origins: Vec<String>,
+    /// The largest request body accepted, in MB (`--max-body-mb`).
+    pub max_body_mb: u64,
+    /// The server log's level (`--log-level`): error, warn, info, debug or trace.
+    pub log_level: String,
+    /// Where the rotating log files go (`--log-dir`); `None` is `logs` in the data dir.
+    pub log_dir: Option<PathBuf>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            port: 7340,
+            data: default_data_dir(),
+            project: None,
+            ui: None,
+            stdio: false,
+            audio: if std::env::var_os("NERVESS_STUDIO_NO_AUDIO").is_some_and(|v| !v.is_empty()) {
+                transport::AudioMode::Silent
+            } else {
+                transport::AudioMode::Auto
+            },
+            bind: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            audio_device: None,
+            buffer_size: None,
+            plugin_paths: Vec::new(),
+            autosave_secs: 60,
+            auth_token: std::env::var("NERVESS_STUDIO_TOKEN")
+                .ok()
+                .filter(|t| !t.is_empty()),
+            allowed_origins: Vec::new(),
+            max_body_mb: 64,
+            log_level: "info".into(),
+            log_dir: None,
+        }
+    }
+}
+
+impl Options {
+    /// The defaults, then the config file (`--config <file>`, else `NERVESS_STUDIO_CONFIG`,
+    /// else [`config::default_config_path`] when it exists), then the flags of
+    /// [`Options::from_args`] on top. A broken config file is an error.
+    pub fn load(args: impl IntoIterator<Item = String>) -> anyhow::Result<Self> {
+        let args: Vec<String> = args.into_iter().collect();
+        let named = args
+            .iter()
+            .position(|a| a == "--config")
+            .and_then(|i| args.get(i + 1))
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("NERVESS_STUDIO_CONFIG")
+                    .filter(|v| !v.is_empty())
+                    .map(PathBuf::from)
+            });
+        let cfg = match &named {
+            Some(p) => config::Config::load(p, true)?,
+            None => config::Config::load(&config::default_config_path(), false)?,
+        };
+        let mut o = Self::default();
+        o.apply_config(&cfg);
+        o.apply_args(args);
+        Ok(o)
+    }
+
+    /// Where the rotating log files go: `log_dir`, else `logs` in the data dir.
+    pub fn log_dir(&self) -> PathBuf {
+        self.log_dir
+            .clone()
+            .unwrap_or_else(|| logging::default_dir(&self.data))
+    }
+
+    /// Takes every key the config file sets.
+    pub fn apply_config(&mut self, c: &config::Config) {
+        if let Some(p) = c.port {
+            self.port = p;
+        }
+        if let Some(b) = c.bind {
+            self.bind = b;
+        }
+        if let Some(d) = &c.data_dir {
+            self.data = d.clone();
+        }
+        if c.audio.enabled == Some(false) {
+            self.audio = transport::AudioMode::Silent;
+        }
+        if c.audio.device.is_some() {
+            self.audio_device = c.audio.device.clone();
+        }
+        if c.audio.buffer_size.is_some() {
+            self.buffer_size = c.audio.buffer_size;
+        }
+        self.plugin_paths.extend(c.plugins.paths.iter().cloned());
+        if let Some(secs) = c.autosave.interval_secs {
+            self.autosave_secs = secs;
+        }
+        if c.autosave.enabled == Some(false) {
+            self.autosave_secs = 0;
+        }
+        if let Some(t) = c.auth_token.as_ref().filter(|t| !t.is_empty()) {
+            self.auth_token = Some(t.clone());
+        }
+        if let Some(o) = &c.allowed_origins {
+            self.allowed_origins.extend(o.iter().cloned());
+        }
+        if let Some(mb) = c.max_body_mb {
+            self.max_body_mb = mb;
+        }
+        if let Some(l) = &c.log.level {
+            self.log_level = l.clone();
+        }
+        if c.log.dir.is_some() {
+            self.log_dir = c.log.dir.clone();
+        }
+    }
+
+    /// `--port <n>`, `--bind <ip>`, `--data <dir>`, `--project <file>`, `--ui <dir>`,
+    /// `--stdio`, `--no-audio`, `--audio-device <name>`, `--buffer-size <frames>`,
+    /// `--plugin-path <dir>` (repeatable), `--autosave <secs>` (0: off), `--no-autosave`,
+    /// `--token <secret>`, `--allow-origin <origin>` (repeatable), `--max-body-mb <n>`,
+    /// `--log-level <level>`, `--log-dir <dir>`.
+    /// `--config <file>` is read by [`Options::load`]; here it is skipped. No config file.
+    pub fn from_args(args: impl IntoIterator<Item = String>) -> Self {
+        let mut a = Self::default();
+        a.apply_args(args);
+        a
+    }
+
+    fn apply_args(&mut self, args: impl IntoIterator<Item = String>) {
+        let a = self;
+        let mut it = args.into_iter();
+        while let Some(arg) = it.next() {
+            match arg.as_str() {
+                "--port" => a.port = it.next().and_then(|v| v.parse().ok()).unwrap_or(a.port),
+                "--data" => {
+                    if let Some(d) = it.next() {
+                        a.data = d.into();
+                    }
+                }
+                "--project" => a.project = it.next().map(PathBuf::from),
+                "--ui" => a.ui = it.next().map(PathBuf::from),
+                "--stdio" => a.stdio = true,
+                "--no-audio" => a.audio = transport::AudioMode::Silent,
+                "--bind" => a.bind = it.next().and_then(|v| v.parse().ok()).unwrap_or(a.bind),
+                "--audio-device" => a.audio_device = it.next(),
+                "--buffer-size" => {
+                    a.buffer_size = it.next().and_then(|v| v.parse().ok()).filter(|&n| n > 0)
+                }
+                "--plugin-path" => a.plugin_paths.extend(it.next().map(PathBuf::from)),
+                "--autosave" => {
+                    a.autosave_secs = it
+                        .next()
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(a.autosave_secs)
+                }
+                "--no-autosave" => a.autosave_secs = 0,
+                "--log-level" => {
+                    if let Some(l) = it.next() {
+                        a.log_level = l;
+                    }
+                }
+                "--log-dir" => a.log_dir = it.next().map(PathBuf::from),
+                "--token" => a.auth_token = it.next().filter(|t| !t.is_empty()),
+                "--allow-origin" => a.allowed_origins.extend(it.next()),
+                "--max-body-mb" => {
+                    a.max_body_mb = it
+                        .next()
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(a.max_body_mb)
+                }
+                "--config" => {
+                    it.next();
+                }
+                _ => eprintln!("unknown argument {arg}"),
+            }
+        }
+    }
+}
+
+/// `nervess-studio --help`.
+pub const USAGE: &str = "\
+nervess-studio: the studio (engine, HTTP API, UI and MCP server) on http://127.0.0.1:<port>
+
+Usage: nervess-studio [options]
+
+Options:
+  --port <n>        port on 127.0.0.1 (default 7340; 0 picks a free one)
+  --data <dir>      action log, autosaves, projects and samples (default: the platform's
+                    data dir, e.g. ~/.local/share/nervess-studio)
+  --project <file>  open this .nervess project
+  --ui <dir>        the built UI to serve (default: NERVESS_UI_DIR, ./ui/dist, else the UI
+                    built into the binary, if any)
+  --stdio           MCP on stdin/stdout for an agent, no HTTP
+  --no-audio        play on a silent clock (also NERVESS_STUDIO_NO_AUDIO=1)
+  -h, --help        this help
+  -V, --version     the version
+
+Agents: MCP over HTTP at http://127.0.0.1:<port>/mcp, or run with --stdio.
+";
+
+/// A port that is taken gets an error that says what to do about it.
+fn bind_error(port: u16, e: std::io::Error) -> anyhow::Error {
+    if e.kind() == std::io::ErrorKind::AddrInUse {
+        anyhow::anyhow!(
+            "port {port} on 127.0.0.1 is in use (is another nervess studio running?): \
+             pick another with --port <n>, or --port 0 for any free port"
+        )
+    } else {
+        anyhow::anyhow!("cannot listen on 127.0.0.1:{port}: {e}")
+    }
+}
+
+/// Where the action log, autosaves, samples and bounces live: `%APPDATA%\nervess-studio` on
+/// Windows, `~/Library/Application Support/nervess-studio` on macOS, else
+/// `$XDG_DATA_HOME/nervess-studio` or `~/.local/share/nervess-studio`.
+pub fn default_data_dir() -> PathBuf {
+    let var = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let dir = if cfg!(windows) {
+        var("APPDATA").or_else(|| var("USERPROFILE").map(|h| h.join("AppData").join("Roaming")))
+    } else if cfg!(target_os = "macos") {
+        var("HOME").map(|h| h.join("Library/Application Support"))
+    } else {
+        var("XDG_DATA_HOME").or_else(|| var("HOME").map(|h| h.join(".local/share")))
+    };
+    dir.map_or_else(
+        || PathBuf::from(".nervess-studio"),
+        |d| d.join("nervess-studio"),
+    )
+}
+
+/// Opens the data dir, the action log and the project (`--project`), and logs `session_start`
+/// with the full starting state, so the action log can be replayed from here.
+pub fn open_studio(opts: &Options) -> anyhow::Result<Studio> {
+    std::fs::create_dir_all(&opts.data)?;
+    let log = ActionLog::open(opts.data.join("actions.jsonl"))?;
+    let session = Session::new(Project::default()).with_sink(Box::new(log));
+    let mut studio = Studio::new(session, opts.data.clone());
+    if let Some(path) = &opts.project {
+        let project = studio_files::project::open(path)?;
+        let name = project.name.clone();
+        studio.load(project, Some(path.clone()), &Actor::human(), Source::Api);
+        if let Err(e) = studio_files::project::add_recent(&opts.data, path, &name) {
+            tracing::warn!("recent projects: {e}");
+        }
+    }
+    let detail = json!({
+        "project": studio.session.project(),
+        "path": studio.path,
+        "version": env!("CARGO_PKG_VERSION"),
+    });
+    studio
+        .session
+        .note_event(&Actor::human(), Source::Api, "session_start", detail);
+    Ok(studio)
+}
+
+/// MCP over stdin/stdout until stdin closes.
+pub async fn run_stdio(opts: &Options) -> anyhow::Result<()> {
+    stdio::run(open_studio(opts)?).await
+}
+
+/// A running studio server.
+pub struct Running {
+    /// Where it listens (with the real port when 0 was asked for).
+    pub addr: SocketAddr,
+    pub state: AppState,
+    stop: oneshot::Sender<()>,
+    task: JoinHandle<std::io::Result<()>>,
+    /// The transport ticker and the autosave loop, stopped with the server.
+    background: Vec<JoinHandle<()>>,
+}
+
+impl Running {
+    pub fn url(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+
+    /// Stops serving, autosaves unsaved changes and logs `session_end`.
+    pub async fn shutdown(self) -> anyhow::Result<()> {
+        let _ = self.stop.send(());
+        let served = self.task.await;
+        for t in &self.background {
+            t.abort();
+        }
+        let mut s = self.state.studio.lock().unwrap();
+        routes::files::autosave_if_dirty(&mut s);
+        s.session
+            .note_event(&Actor::human(), Source::Api, "session_end", json!({}));
+        studio_files::recovery::end_session(&s.data_dir);
+        served??;
+        Ok(())
+    }
+}
+
+/// Opens the studio and serves it on `opts.bind` (127.0.0.1 by default) in the background.
+pub async fn start(opts: &Options) -> anyhow::Result<Running> {
+    security::check_bind(opts.bind, opts.auth_token.as_deref())?;
+    // The port first: a studio that cannot serve should not log a session or open the device.
+    let listener = tokio::net::TcpListener::bind(SocketAddr::new(opts.bind, opts.port))
+        .await
+        .map_err(|e| bind_error(opts.port, e))?;
+    studio_host::scan::set_extra_paths(opts.plugin_paths.clone());
+    transport::set_output(opts.audio_device.clone(), opts.buffer_size);
+    let studio = open_studio(opts)?;
+    autosave::begin_session(&opts.data);
+    studio_files::recovery::set_default_settings(
+        &opts.data,
+        studio_files::recovery::Settings {
+            interval_secs: opts.autosave_secs.max(1),
+            ..Default::default()
+        },
+    );
+    let ui_dir = routes::ui::find_ui_dir(opts.ui.clone());
+    let audio = tokio::task::spawn_blocking({
+        let mode = opts.audio;
+        move || transport::Audio::open(mode)
+    })
+    .await?;
+    let output = audio.info().device.clone();
+    let state = AppState::new(studio, audio, ui_dir.clone());
+    let addr = listener.local_addr()?;
+    plugins::spawn(&state);
+    routes::browser::start(&state);
+    let mut background = vec![tokio::spawn(transport::run(state.clone()))];
+    if opts.autosave_secs > 0 {
+        background.push(tokio::spawn(autosave::run(state.clone())));
+    }
+    background.push(tokio::spawn(io::run(state.clone())));
+    let app = routes::app(state.clone()).layer(axum::middleware::from_fn(logging::log_requests));
+    let app = security::layer(
+        app,
+        security::Policy {
+            token: opts.auth_token.clone(),
+            allowed_origins: opts.allowed_origins.clone(),
+            max_body_bytes: usize::try_from(opts.max_body_mb.saturating_mul(1 << 20))
+                .unwrap_or(usize::MAX),
+        },
+    );
+    let (stop, stopped) = oneshot::channel::<()>();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(async {
+                let _ = stopped.await;
+            })
+            .await
+    });
+    tracing::info!(
+        "nervess-studio on http://{addr} (MCP at /mcp, data in {}, audio {}, UI {})",
+        opts.data.display(),
+        output.as_deref().unwrap_or("silent"),
+        match ui_dir {
+            Some(d) => d.display().to_string(),
+            None if routes::ui::embedded() => "embedded".into(),
+            None => "not built".into(),
+        },
+    );
+    if opts.auth_token.is_some() {
+        tracing::info!(
+            "auth token required: open http://{addr}/?token=<token> once in a browser, \
+             MCP clients send Authorization: Bearer <token>"
+        );
+    }
+    Ok(Running {
+        addr,
+        state,
+        stop,
+        task,
+        background,
+    })
+}
+
+/// Runs the studio in-process until `shutdown` resolves, then stops cleanly (autosave,
+/// `session_end`). `on_ready` gets the address it listens on (the real port when 0 was asked
+/// for) as soon as it serves: the desktop shell points its window there.
+///
+/// The binary is `run(&opts, |_| {}, shutdown_signal())`; with `opts.stdio` it serves MCP on
+/// stdin/stdout instead, until stdin closes.
+pub async fn run(
+    opts: &Options,
+    on_ready: impl FnOnce(SocketAddr),
+    shutdown: impl std::future::Future<Output = ()>,
+) -> anyhow::Result<()> {
+    if opts.stdio {
+        return run_stdio(opts).await;
+    }
+    let running = start(opts).await?;
+    on_ready(running.addr);
+    shutdown.await;
+    running.shutdown().await
+}
+
+/// Ctrl-C, or SIGTERM on Unix; on Windows also Ctrl-Break, closing the console, logoff and
+/// shutdown ([`console_events`]).
+pub async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let term = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut s) => {
+                s.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let term = console_events::ended();
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = term => {}
+    }
+}
+
+#[cfg(test)]
+mod lib_tests {
+    use super::*;
+
+    #[test]
+    fn reads_options() {
+        let args = [
+            "--port",
+            "0",
+            "--data",
+            "/tmp/d",
+            "--project",
+            "a.nervess",
+            "--stdio",
+            "--no-audio",
+        ];
+        let o = Options::from_args(args.map(String::from));
+        assert_eq!(o.port, 0);
+        assert_eq!(o.data, PathBuf::from("/tmp/d"));
+        assert_eq!(o.project, Some(PathBuf::from("a.nervess")));
+        assert!(o.stdio);
+        assert_eq!(o.audio, transport::AudioMode::Silent);
+        assert!(default_data_dir().ends_with("nervess-studio"));
+    }
+
+    #[test]
+    fn usage_lists_every_option() {
+        for flag in [
+            "--port",
+            "--data",
+            "--project",
+            "--ui",
+            "--stdio",
+            "--no-audio",
+        ] {
+            assert!(USAGE.contains(flag), "{flag} missing from --help");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_taken_port_says_so_and_logs_nothing() {
+        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let data = std::env::temp_dir().join(format!("studio-taken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let opts = Options {
+            port: taken.local_addr().unwrap().port(),
+            data: data.clone(),
+            audio: transport::AudioMode::Silent,
+            ..Default::default()
+        };
+        let err = start(&opts)
+            .await
+            .err()
+            .expect("the port is taken")
+            .to_string();
+        assert!(err.contains("in use") && err.contains("--port"), "{err}");
+        assert!(!data.join("actions.jsonl").exists());
+    }
+
+    #[test]
+    fn reads_server_flags() {
+        let args = [
+            "--bind",
+            "0.0.0.0",
+            "--audio-device",
+            "USB Audio",
+            "--buffer-size",
+            "128",
+            "--plugin-path",
+            "/a",
+            "--plugin-path",
+            "/b",
+            "--autosave",
+            "15",
+        ];
+        let o = Options::from_args(args.map(String::from));
+        assert_eq!(o.bind, IpAddr::from([0, 0, 0, 0]));
+        assert_eq!(o.audio_device.as_deref(), Some("USB Audio"));
+        assert_eq!(o.buffer_size, Some(128));
+        assert_eq!(o.plugin_paths, [PathBuf::from("/a"), PathBuf::from("/b")]);
+        assert_eq!(o.autosave_secs, 15);
+        assert_eq!(
+            Options::from_args(["--no-autosave".into()]).autosave_secs,
+            0
+        );
+        assert_eq!(Options::default().bind, IpAddr::from([127, 0, 0, 1]));
+    }
+
+    #[test]
+    fn flags_override_the_config_file() {
+        let dir = std::env::temp_dir().join(format!("studio-config-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("config.toml");
+        std::fs::write(
+            &file,
+            "port = 9000\ndata_dir = \"/srv/studio\"\n[audio]\nenabled = false\nbuffer_size = 512\n\
+             [plugins]\npaths = [\"/cfg\"]\n[autosave]\nenabled = false\n",
+        )
+        .unwrap();
+        let args = [
+            "--config",
+            file.to_str().unwrap(),
+            "--port",
+            "9100",
+            "--plugin-path",
+            "/cli",
+        ];
+        let o = Options::load(args.map(String::from)).unwrap();
+        assert_eq!(o.port, 9100, "the flag wins");
+        assert_eq!(
+            o.data,
+            PathBuf::from("/srv/studio"),
+            "the file fills the rest"
+        );
+        assert_eq!(o.audio, transport::AudioMode::Silent);
+        assert_eq!(o.buffer_size, Some(512));
+        assert_eq!(
+            o.plugin_paths,
+            [PathBuf::from("/cfg"), PathBuf::from("/cli")]
+        );
+        assert_eq!(o.autosave_secs, 0);
+        std::fs::write(&file, "prot = 1").unwrap();
+        assert!(Options::load(["--config".into(), file.display().to_string()]).is_err());
+        assert!(Options::load([
+            "--config".into(),
+            dir.join("none.toml").display().to_string()
+        ])
+        .is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn starts_on_a_free_port_and_shuts_down() {
+        let data = std::env::temp_dir().join(format!("studio-start-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let opts = Options {
+            port: 0,
+            data: data.clone(),
+            audio: transport::AudioMode::Silent,
+            ..Default::default()
+        };
+        let running = start(&opts).await.unwrap();
+        assert_ne!(running.addr.port(), 0);
+        running.shutdown().await.unwrap();
+        let log = studio_log::read_all(&data.join("actions.jsonl")).unwrap();
+        let events: Vec<_> = log
+            .iter()
+            .filter_map(|e| match &e.action {
+                studio_core::Action::Event { what, .. } => Some(what.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(events, ["session_start", "session_end"]);
+    }
+
+    #[tokio::test]
+    async fn runs_in_process_until_shutdown() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let data = std::env::temp_dir().join(format!("studio-run-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let opts = Options {
+            port: 0,
+            data,
+            audio: transport::AudioMode::Silent,
+            ..Default::default()
+        };
+        let (ready_tx, ready_rx) = oneshot::channel();
+        let (stop_tx, stop_rx) = oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            run(
+                &opts,
+                |addr| {
+                    let _ = ready_tx.send(addr);
+                },
+                async {
+                    let _ = stop_rx.await;
+                },
+            )
+            .await
+        });
+        let addr = ready_rx.await.unwrap();
+        let mut conn = tokio::net::TcpStream::connect(addr).await.unwrap();
+        conn.write_all(
+            b"GET /api/transport HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await
+        .unwrap();
+        let mut resp = String::new();
+        conn.read_to_string(&mut resp).await.unwrap();
+        assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
+        assert!(resp.contains(r#""playing":false"#), "{resp}");
+        stop_tx.send(()).unwrap();
+        server.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_token_guards_every_route_and_public_binds_need_one() {
+        let data = std::env::temp_dir().join(format!("studio-auth-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let open = Options {
+            port: 0,
+            data: data.clone(),
+            audio: transport::AudioMode::Silent,
+            bind: IpAddr::from([0, 0, 0, 0]),
+            auth_token: None,
+            ..Default::default()
+        };
+        let e = start(&open).await.err().expect("refused").to_string();
+        assert!(e.contains("auth token"), "{e}");
+        let opts = Options {
+            bind: IpAddr::from([127, 0, 0, 1]),
+            auth_token: Some("s3cret".into()),
+            ..open
+        };
+        let running = start(&opts).await.unwrap();
+        let url = format!("{}/api/transport", running.url());
+        let c = reqwest::Client::new();
+        assert_eq!(c.get(&url).send().await.unwrap().status(), 401);
+        let ok = c.get(&url).bearer_auth("s3cret").send().await.unwrap();
+        assert_eq!(ok.status(), 200);
+        let mcp = c
+            .post(format!("{}/mcp", running.url()))
+            .json(&serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(mcp.status(), 401);
+        running.shutdown().await.unwrap();
+    }
+}

@@ -1,12 +1,959 @@
-import { useStudio } from "../../store";
+import { noteMenu, type NoteActions } from "./menus";
+import { openContextMenu } from "../../overlays/ContextMenu";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Clip, Id, Note, NoteSpec } from "../../api/types";
+import { noteEventThrottled, onFrame } from "../../components";
+import { ghostSources, ghostsFrom, parseGhostSource } from "./ghosts";
+import { applyFunction, chordPitches, invertSelection, isReshape, reshape, selectPitch, velocityRamp, type NoteFunction } from "./tools";
+import { describeChords, snapToScale, transposeInScale } from "./harmony";
+import { useShortcuts, type Shortcut } from "../../shortcuts";
+import { currentBeat, useStudio } from "../../store";
+import { draw, readPalette, type Palette } from "./draw";
+import * as g from "./geometry";
+import { Toolbar, type Tool } from "./Toolbar";
+import { drumName, isDrumKind } from "./drummap";
+import { drumRows, foldRows, pitchAtRow, rowOf, sameRows, shiftRows, type RowMap } from "./rows";
+import { ArpButton } from "./ArpButton";
+import { StrumButton } from "./StrumButton";
+import { AutomationLane } from "./AutomationLane";
+import { transformArgs, type Transform } from "./transforms";
+import { api } from "../../api/client";
+import { chordTrack, chordTrackText } from "./chordTrack";
+import { HumanizeDialog, QuantizeDialog, type NoteDialogKind } from "./NoteDialogs";
+import "./pianoroll.css";
+import { AudioClipEditor } from "../AudioClip";
+import { EmptyState, type EmptyStateProps } from "../../components/EmptyState";
 
-/** PianoRoll panel. Placeholder: build it out in this folder. */
+/** Editor settings that outlive switching clips. */
+interface Prefs {
+  tool: Tool;
+  snap: number;
+  root: number;
+  scale: string;
+  /** Chord the draw tool stamps ("Note" = single notes). */
+  chord: string;
+  ghosts: boolean;
+  /** Show only the rows of the pitches the clip uses. */
+  fold: boolean;
+  /** Drum map mode (GM names, kit rows, hits); null follows the track's instrument. */
+  drums: boolean | null;
+  /** Where ghosts come from: "track", "all" or a track id (see ghosts.ts). */
+  ghostSource: string;
+  /** Name the chords along the top of the grid. */
+  chords: boolean;
+  /** Scroll with the playhead while playing. */
+  follow: boolean;
+  /** Keep drawn and moved notes on the scale. */
+  lock: boolean;
+  /** Quantise strength, 0..1 (1 = plain quantise). */
+  qStrength: number;
+  /** Quantise swing, 0..0.75 of a grid step on the off-beats. */
+  qSwing: number;
+}
+
+/** The piano roll for the selected MIDI clip. */
 export function PianoRoll() {
   const project = useStudio((s) => s.project);
+  const selectedClip = useStudio((s) => s.selectedClip);
+  const [prefs, setPrefs] = useState<Prefs>({
+    tool: "draw",
+    snap: 0.25,
+    root: 0,
+    scale: "Chromatic",
+    chord: "Note",
+    ghosts: true,
+    fold: false,
+    drums: null,
+    ghostSource: "track",
+    chords: true,
+    follow: true,
+    lock: false,
+    qStrength: 1,
+    qSwing: 0,
+  });
+
+  if (!project) return <Hint loading title="Connecting to the studio…" />;
+  const clip = project.clips.find((c) => c.id === selectedClip);
+  if (!clip) return <Hint glyph="♪" title="No clip open" hint="Double-click a clip in the playlist to edit its notes or audio here." />;
+  if (clip.content.type !== "midi") return <AudioClipEditor key={clip.id} clip={clip} />;
+  return <Editor key={clip.id} clip={clip} prefs={prefs} setPrefs={(p) => setPrefs((x) => ({ ...x, ...p }))} />;
+}
+
+function Hint(props: EmptyStateProps) {
   return (
-    <div className="panel">
-      <div className="panel-title">PianoRoll</div>
-      {!project && <div className="muted">Connecting to the studio…</div>}
+    <div className="panel pianoroll">
+      <EmptyState {...props} />
+    </div>
+  );
+}
+
+type DragKind = "move" | "copy" | "resize" | "draw" | "marquee" | "velocity" | "ramp" | "clipEnd" | "cursor" | "key" | "pan";
+
+interface Drag {
+  kind: DragKind;
+  x: number;
+  y: number;
+  moved: boolean;
+  anchor: Note | null;
+  originals: Note[];
+  /** The latest preview of the gesture (what pointer-up commits). */
+  preview: Note[];
+  base: Set<Id>;
+  scroll: { beat: number; top: number };
+  lastPitch: number;
+}
+
+/** Copied notes, starts relative to the earliest one. Shared by every clip. */
+let clipboard: NoteSpec[] = [];
+
+const tidy = (b: number) => Math.round(b * 1e6) / 1e6;
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const spec = (n: Note): NoteSpec => ({ pitch: n.pitch, start: n.start, length: n.length, velocity: n.velocity });
+/** A drawn or copied note's id until the studio gives it one (copies count down from it). */
+const DRAFT = -1;
+
+function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void }) {
+  const project = useStudio((s) => s.project)!;
+  const run = useStudio((s) => s.run);
+  const playing = useStudio((s) => s.transport.playing);
+  const position = useStudio((s) => s.transport.position_beats);
+  const notes = clip.content.type === "midi" ? clip.content.notes : [];
+  const track = project.tracks.find((t) => t.id === clip.track);
+  const color = track?.color ?? "#4ea1d3";
+  const ts = project.time_signature;
+  const bar = g.barBeats(ts);
+  const grid = g.gridOf(prefs.snap, ts);
+
+  const root = useRef<HTMLDivElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const palette = useRef<Palette | null>(null);
+  const drag = useRef<Drag | null>(null);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const lastLength = useRef(1);
+  const lastVelocity = useRef(0.8);
+  const centred = useRef(false);
+
+  const [view, setView] = useState<g.View>({ beatPx: 64, keyH: 12, scrollBeat: 0, topPitch: 84, width: 0, height: 0 });
+  const [selected, setSelected] = useState<Set<Id>>(() => new Set());
+  /** Notes being dragged or just committed, by id, shown over the clip's own. */
+  const [overlay, setOverlay] = useState<Map<Id, Note> | null>(null);
+  const [marquee, setMarquee] = useState<g.Rect | null>(null);
+  /** The velocity lane's ramp line while drawing it. */
+  const [rampLine, setRampLine] = useState<g.Rect | null>(null);
+  const [cursor, setCursor] = useState(0);
+  const [lengthPreview, setLengthPreview] = useState<number | null>(null);
+  const [pressedKey, setPressedKey] = useState<number | null>(null);
+  const [hoverPitch, setHoverPitch] = useState<number | null>(null);
+  /** The open Quantise / Humanise dialog and the notes it edits. */
+  const [dialog, setDialog] = useState<{ kind: NoteDialogKind; targets: Note[] } | null>(null);
+
+  const shown = useMemo(() => {
+    if (!overlay) return notes;
+    const out = notes.map((n) => overlay.get(n.id) ?? n);
+    for (const n of overlay.values()) if (n.id < 0) out.push(n);
+    return out;
+  }, [notes, overlay]);
+  /**
+   * `shown` for drawing, split into the notes the overlay leaves alone and the overlay's own (see
+   * `Scene.layers`). The first part is reused while the overlay keeps the same ids, i.e. a drag.
+   */
+  const still = useRef<{ notes: readonly Note[]; ids: Set<Id>; present: Set<Id>; notesLeft: Note[] } | null>(null);
+  const layers = useMemo(() => {
+    if (!overlay) return null;
+    const prev = still.current;
+    if (!prev || prev.notes !== notes || prev.ids.size !== overlay.size || [...overlay.keys()].some((id) => !prev.ids.has(id))) {
+      const ids = new Set(overlay.keys());
+      still.current = {
+        notes,
+        ids,
+        present: new Set(notes.filter((n) => ids.has(n.id)).map((n) => n.id)),
+        notesLeft: notes.filter((n) => !ids.has(n.id)),
+      };
+    }
+    const { present, notesLeft } = still.current!;
+    return { still: notesLeft, moving: [...overlay.values()].filter((n) => n.id < 0 || present.has(n.id)) };
+  }, [notes, overlay]);
+  const clipLength = lengthPreview ?? clip.length;
+  const ghosts = useMemo(
+    () => (prefs.ghosts ? ghostsFrom(project, clip, parseGhostSource(prefs.ghostSource, project)) : []),
+    [prefs.ghosts, prefs.ghostSource, project, clip],
+  );
+  const chordSpans = useMemo(() => (prefs.chords ? chordTrack(notes, clip.length) : null), [prefs.chords, notes, clip.length]);
+
+  // ---- Folded rows (fold and drum map): the clip's pitches, plus the ones being drawn or moved ----
+  const drumsAuto = isDrumKind(track?.instrument?.kind);
+  const drums = prefs.drums ?? drumsAuto;
+  const lastRows = useRef<RowMap | null>(null);
+  const rows = useMemo(() => {
+    if (!prefs.fold && !drums) return (lastRows.current = null);
+    const pitches = [...notes.map((n) => n.pitch), ...shown.map((n) => n.pitch)];
+    const next = drums ? drumRows(pitches) : foldRows(pitches);
+    return (lastRows.current = sameRows(lastRows.current, next) ? lastRows.current : next);
+  }, [prefs.fold, drums, notes, shown]);
+  // Fold on: the top row at the top. Rows changing: the row at the top stays there. Off: back to pitches.
+  useLayoutEffect(() => {
+    setView((v) => {
+      if (v.rows === rows && !!v.drums === drums) return v;
+      const frac = v.topPitch - Math.floor(v.topPitch);
+      let topPitch = v.topPitch;
+      if (rows && v.rows) {
+        const r = rowOf(rows, pitchAtRow(v.rows, Math.floor(v.topPitch)));
+        topPitch = Number.isNaN(r) ? rows.pitches.length - 1 : r + frac;
+      } else if (rows) topPitch = rows.pitches.length - 1;
+      else if (v.rows) topPitch = pitchAtRow(v.rows, Math.floor(v.topPitch)) + frac;
+      return g.clampView({ ...v, rows, drums, topPitch });
+    });
+  }, [rows, drums]);
+
+  // The studio's new notes replace the held preview once they include it (a project for an
+  // earlier edit can arrive after the preview of the next); vanished notes leave the selection.
+  useEffect(() => {
+    if (!drag.current) setOverlay((o) => (o && !g.overlayCaughtUp(o, notes) ? o : null));
+    setSelected((s) => {
+      const ids = new Set(notes.map((n) => n.id));
+      return [...s].every((id) => ids.has(id)) ? s : new Set([...s].filter((id) => ids.has(id)));
+    });
+  }, [notes]);
+  useEffect(() => setLengthPreview(null), [clip.length]);
+  useEffect(() => () => clearTimeout(holdTimer.current), []);
+
+  /** Keeps the committed preview up until the studio answers (or a moment passes). */
+  const hold = () => {
+    clearTimeout(holdTimer.current);
+    holdTimer.current = setTimeout(() => setOverlay(null), 1500);
+  };
+
+  const audition = (pitch: number, velocity = 0.8) =>
+    noteEventThrottled(`audition:${pitch}`, 100, "audition", {
+      device: track?.instrument?.id ?? null,
+      kind: track?.instrument?.kind ?? null,
+      pitch,
+      velocity,
+    });
+
+  // ---- Size, first centring ----
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const width = el.clientWidth;
+      const height = el.clientHeight;
+      setView((v) => {
+        let next = { ...v, width, height };
+        if (!centred.current && width > 0 && height > 0) {
+          centred.current = true;
+          const rows = (g.gridBottom(next) - g.RULER_H) / next.keyH;
+          const pitches = notes.map((n) => n.pitch);
+          const centre = pitches.length ? (Math.min(...pitches) + Math.max(...pitches)) / 2 : 60;
+          const beatPx = clamp((width - g.KEYS_W - 16) / Math.max(clip.length, bar), 12, 240);
+          // Folded: from the top row down.
+          next = { ...next, beatPx, topPitch: next.rows ? g.topRow(next) : centre + rows / 2 };
+        }
+        return g.clampView(next);
+      });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+    // Mount only: later sizes keep the user's scroll and zoom.
+  }, []);
+
+  // ---- Paint ----
+  const paint = () => {
+    const cv = canvas.current;
+    if (!cv || view.width === 0 || view.height === 0) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.round(view.width * dpr);
+    const h = Math.round(view.height * dpr);
+    if (cv.width !== w || cv.height !== h) {
+      cv.width = w;
+      cv.height = h;
+    }
+    const ctx = cv.getContext("2d");
+    if (!ctx) return;
+    palette.current ??= readPalette(cv);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const beat = (playing ? currentBeat() : position) - clip.start;
+    draw(
+      ctx,
+      {
+        view,
+        notes: shown,
+        ghosts,
+        chords: chordSpans,
+        selected,
+        color,
+        clipLength,
+        grid,
+        bar,
+        scaleRoot: prefs.root,
+        scale: prefs.scale,
+        marquee,
+        rampLine,
+        cursor,
+        pressedKey,
+        hoverPitch,
+        playhead: beat >= 0 && beat <= clipLength ? beat : null,
+        layers,
+      },
+      palette.current,
+    );
+  };
+  const paintRef = useRef(paint);
+  paintRef.current = paint;
+  useLayoutEffect(() => paint());
+  // Page along with the playhead while playing.
+  const follow = () => {
+    if (!prefs.follow || view.width === 0) return;
+    const x = g.beatToX(currentBeat() - clip.start, view);
+    if (x > view.width - 24 || x < g.KEYS_W) {
+      const beat = currentBeat() - clip.start;
+      setView((v) => g.clampView({ ...v, scrollBeat: beat - 16 / v.beatPx }));
+    }
+  };
+  const followRef = useRef(follow);
+  followRef.current = follow;
+  useEffect(
+    () =>
+      playing
+        ? onFrame(() => {
+            followRef.current();
+            paintRef.current();
+          })
+        : undefined,
+    [playing],
+  );
+
+  // ---- Wheel: scroll, Shift horizontal, Ctrl zoom time, Alt zoom pitch ----
+  useEffect(() => {
+    const cv = canvas.current;
+    if (!cv) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = cv.getBoundingClientRect();
+      const x = e.clientX - r.left;
+      const y = e.clientY - r.top;
+      const unit = e.deltaMode === 1 ? 16 : 1;
+      const dy = e.deltaY * unit;
+      const dx = e.deltaX * unit;
+      setView((v) => {
+        if (e.ctrlKey || e.metaKey) {
+          const beat = g.xToBeat(Math.max(x, g.KEYS_W), v);
+          const beatPx = clamp(v.beatPx * Math.exp(-dy * 0.0015), 6, 960);
+          return g.clampView({ ...v, beatPx, scrollBeat: beat - (Math.max(x, g.KEYS_W) - g.KEYS_W) / beatPx });
+        }
+        if (e.altKey) {
+          const pitchAt = v.topPitch - (y - g.RULER_H) / v.keyH;
+          const keyH = clamp(v.keyH * Math.exp(-dy * 0.0015), 5, 36);
+          return g.clampView({ ...v, keyH, topPitch: pitchAt + (y - g.RULER_H) / keyH });
+        }
+        if (e.shiftKey) return g.clampView({ ...v, scrollBeat: v.scrollBeat + (dy || dx) / v.beatPx });
+        return g.clampView({ ...v, scrollBeat: v.scrollBeat + dx / v.beatPx, topPitch: v.topPitch - dy / v.keyH });
+      });
+    };
+    cv.addEventListener("wheel", onWheel, { passive: false });
+    return () => cv.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // ---- Edits (each one run call = one undo step) ----
+  const selectedNotes = () => shown.filter((n) => selected.has(n.id));
+  /** The selection's first note (earliest, lowest): what the inspector shows. */
+  const inspected = shown
+    .filter((n) => selected.has(n.id))
+    .sort((a, b) => a.start - b.start || a.pitch - b.pitch)[0];
+  const chordName = describeChords(shown.filter((n) => selected.has(n.id)));
+
+  const addNotes = async (specs: NoteSpec[]) => {
+    if (!specs.length) return;
+    const before = selected;
+    const created = await run({ type: "add_notes", clip: clip.id, notes: specs });
+    // The new notes become the selection, unless the selection changed while the reply was on
+    // its way (Ctrl+A right after Ctrl+D): a late reply must not undo what was chosen since.
+    if (created[0]?.length) setSelected((s) => (s === before ? new Set(created[0]) : s));
+  };
+
+  const updateNotes = (before: Note[], after: Note[]) => {
+    const cmds = g.noteUpdates(clip.id, before, after);
+    if (!cmds.length) {
+      setOverlay(null);
+      return;
+    }
+    setOverlay(new Map(after.map((n) => [n.id, n])));
+    hold();
+    void run(...cmds);
+  };
+
+  const removeNotes = (ids: Id[]) => {
+    if (!ids.length) return;
+    void run({ type: "remove_notes", clip: clip.id, notes: ids });
+    setSelected((s) => new Set([...s].filter((id) => !ids.includes(id))));
+  };
+
+  const locked = prefs.lock && prefs.scale !== "Chromatic";
+  const onScale = (p: number) => (locked ? snapToScale(p, prefs.root, prefs.scale) : p);
+
+  /** Arrow keys: semitones, or scale steps when locked (octaves stay octaves). */
+  const step = (delta: number) => {
+    if (view.rows) return stepRows(delta);
+    if (!locked || Math.abs(delta) === 12) return transpose(delta);
+    const sel = selectedNotes();
+    const after = transposeInScale(sel, delta, prefs.root, prefs.scale);
+    if (!after || !sel.length) return;
+    updateNotes(sel, after);
+    if (sel.length === 1) audition(after[0].pitch, sel[0].velocity);
+  };
+
+  /** Folded: arrow keys move the selection between shown rows. */
+  const stepRows = (delta: number) => {
+    const sel = selectedNotes();
+    if (!sel.length || !view.rows) return;
+    const after = shiftRows(sel, delta, view.rows);
+    updateNotes(sel, after);
+    if (sel.length === 1 && after[0].pitch !== sel[0].pitch) audition(after[0].pitch, sel[0].velocity);
+  };
+
+  const transpose = (delta: number) => {
+    const sel = selectedNotes();
+    const dp = g.clampTranspose(sel, delta);
+    if (!dp) return;
+    updateNotes(sel, sel.map((n) => ({ ...n, pitch: n.pitch + dp })));
+    if (sel.length === 1) audition(sel[0].pitch + dp, sel[0].velocity);
+  };
+
+  const nudge = (dir: number) => {
+    const sel = selectedNotes();
+    const dt = g.clampShift(sel, dir * (grid || 0.25));
+    if (dt) updateNotes(sel, sel.map((n) => ({ ...n, start: tidy(n.start + dt) })));
+  };
+
+  const doQuantise = (ends: boolean) => {
+    const targets = selected.size ? selectedNotes() : shown;
+    const q = g.quantise(targets, grid || 0.25, ends, { strength: prefs.qStrength, swing: prefs.qSwing });
+    if (q.length) updateNotes(targets.filter((n) => q.some((x) => x.id === n.id)), q);
+  };
+
+  const openDialog = (kind: NoteDialogKind) => {
+    const targets = selected.size ? selectedNotes() : shown;
+    if (targets.length) setDialog({ kind, targets });
+  };
+  const closeDialog = () => {
+    setDialog(null);
+    root.current?.focus({ preventScroll: true });
+  };
+  const dialogProps = dialog && {
+    targets: dialog.targets,
+    onPreview: (after: Note[] | null) => setOverlay(after?.length ? new Map(after.map((n) => [n.id, n])) : null),
+    onApply: (after: Note[]) => {
+      updateNotes(dialog.targets, after);
+      closeDialog();
+    },
+    onClose: closeDialog,
+  };
+
+  const runFunction = (fn: NoteFunction) => {
+    const targets = selected.size ? selectedNotes() : shown;
+    if (!targets.length) return;
+    if (isReshape(fn)) return void runReshape(targets, fn);
+    updateNotes(targets, applyFunction(fn, targets, { root: prefs.root, scale: prefs.scale, grid }));
+  };
+
+  /** Glue / Chop: updates, removals and additions in one run call (one undo step). */
+  const runReshape = async (targets: Note[], fn: "Glue" | "Chop") => {
+    const edit = reshape(fn, targets, grid);
+    const cmds = g.noteUpdates(clip.id, targets, edit.update);
+    if (edit.remove.length) cmds.push({ type: "remove_notes", clip: clip.id, notes: edit.remove });
+    if (edit.add.length) cmds.push({ type: "add_notes", clip: clip.id, notes: edit.add });
+    if (!cmds.length) return;
+    const before = selected;
+    const created = await run(...cmds);
+    // Keep the edited notes selected (the glued-away ones are gone, the new pieces join).
+    const keep = targets.map((n) => n.id).filter((id) => !edit.remove.includes(id));
+    const added = edit.add.length ? (created[created.length - 1] ?? []) : [];
+    if (before.size) setSelected((s) => (s === before ? new Set([...keep, ...added]) : s));
+  };
+
+  /** The inspector edits the selection: pitch and start move it, length and velocity set it. */
+  const inspect = (field: "pitch" | "start" | "length" | "velocity", value: number) => {
+    const sel = selectedNotes();
+    const first = inspected;
+    if (!sel.length || !first) return;
+    if (field === "pitch") return transpose(value - first.pitch);
+    if (field === "start") {
+      const dt = g.clampShift(sel, value - first.start);
+      return updateNotes(sel, sel.map((n) => ({ ...n, start: tidy(n.start + dt) })));
+    }
+    updateNotes(sel, sel.map((n) => ({ ...n, [field]: value })));
+  };
+
+  const copy = () => {
+    const sel = selectedNotes();
+    if (!sel.length) return false;
+    const s0 = g.startOf(sel);
+    clipboard = sel.map((n) => ({ ...spec(n), start: tidy(n.start - s0) }));
+    return true;
+  };
+
+  const paste = () => {
+    if (!clipboard.length) return;
+    const span = clipboard.reduce((e, n) => Math.max(e, n.start + n.length), 0);
+    void addNotes(clipboard.map((n) => ({ ...n, start: tidy(cursor + n.start) })));
+    setCursor(tidy(cursor + span));
+  };
+
+  const duplicate = () => {
+    const sel = selectedNotes();
+    if (!sel.length) return;
+    const span = g.endOf(sel) - g.startOf(sel);
+    const step = grid > 0 ? Math.max(grid, Math.ceil(span / grid - 1e-9) * grid) : span;
+    void addNotes(sel.map((n) => ({ ...spec(n), start: tidy(n.start + step) })));
+  };
+
+  /** A music tool over the whole clip, in the highlighted key (one undo step in the studio). */
+  const runTransform = async (t: Transform) => {
+    try {
+      await api.music(t.tool, transformArgs(t, clip.id, prefs.root, prefs.scale));
+      useStudio.getState().setError(null);
+    } catch (e) {
+      useStudio.getState().setError(`${t.label}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  // The note menu calls the latest actions, so they see the selection it made.
+  const menuActions = useRef<NoteActions>(null!);
+  menuActions.current = {
+    remove: () => removeNotes([...selected]),
+    duplicate,
+    copy: () => void copy(),
+    cut: () => copy() && removeNotes([...selected]),
+    paste,
+    selectAll: () => setSelected(new Set(notes.map((n) => n.id))),
+    transpose,
+    quantise: doQuantise,
+    dialog: openDialog,
+    apply: runFunction,
+    velocity: (v) => inspect("velocity", v),
+    transform: (t) => void runTransform(t),
+  };
+
+  const zoom = (f: number) =>
+    setView((v) => {
+      const half = (v.width - g.KEYS_W) / 2;
+      const mid = v.scrollBeat + half / v.beatPx;
+      const beatPx = clamp(v.beatPx * f, 6, 960);
+      return g.clampView({ ...v, beatPx, scrollBeat: mid - half / beatPx });
+    });
+
+  const shortcuts: Shortcut[] = (
+    [
+      { keys: ["Delete", "Backspace"], label: "Delete notes", run: () => removeNotes([...selected]) },
+      { keys: "Ctrl+A", label: "Select all notes", run: () => setSelected(new Set(notes.map((n) => n.id))) },
+      { keys: "Ctrl+I", label: "Invert note selection", run: () => setSelected(invertSelection(notes, selected)) },
+      { keys: "Ctrl+C", label: "Copy notes", run: () => void copy() },
+      { keys: "Ctrl+X", label: "Cut notes", run: () => copy() && removeNotes([...selected]) },
+      { keys: "Ctrl+V", label: "Paste at the cursor", run: paste },
+      { keys: "Ctrl+D", label: "Duplicate after the selection", run: duplicate },
+      { keys: "Q", label: "Quantise starts", run: () => doQuantise(false) },
+      { keys: "Shift+Q", label: "Quantise starts and ends", run: () => doQuantise(true) },
+      { keys: "Alt+Q", label: "Quantise…", run: () => openDialog("quantize") },
+      { keys: "Alt+H", label: "Humanise…", run: () => openDialog("humanize") },
+      { keys: "G", label: "Glue touching notes of the same pitch", run: () => runFunction("Glue") },
+      { keys: "Ctrl+E", label: "Chop notes into grid-length pieces", run: () => runFunction("Chop") },
+      { keys: "ArrowUp", label: "Transpose up (a scale step when locked)", repeat: true, run: () => step(1) },
+      { keys: "ArrowDown", label: "Transpose down (a scale step when locked)", repeat: true, run: () => step(-1) },
+      { keys: "Shift+ArrowUp", label: "Octave up", repeat: true, run: () => transpose(12) },
+      { keys: "Shift+ArrowDown", label: "Octave down", repeat: true, run: () => transpose(-12) },
+      { keys: "ArrowLeft", label: "Nudge earlier", repeat: true, run: () => nudge(-1) },
+      { keys: "ArrowRight", label: "Nudge later", repeat: true, run: () => nudge(1) },
+      { keys: "Escape", label: "Deselect notes", run: () => setSelected(new Set()) },
+      { keys: "B", label: "Draw tool", run: () => setPrefs({ tool: "draw" }) },
+      { keys: "V", label: "Select tool", run: () => setPrefs({ tool: "select" }) },
+    ] as Shortcut[]
+  ).map((s) => ({ ...s, group: "Piano roll" }));
+  useShortcuts("pianoroll", shortcuts);
+
+  // ---- Pointer ----
+  const at = (e: { clientX: number; clientY: number }): [number, number] => {
+    const r = canvas.current!.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  };
+
+  const begin = (e: React.PointerEvent, d: Partial<Drag> & { kind: DragKind }, x: number, y: number) => {
+    drag.current = {
+      x,
+      y,
+      moved: false,
+      anchor: null,
+      originals: [],
+      preview: [],
+      base: new Set(),
+      scroll: { beat: view.scrollBeat, top: view.topPitch },
+      lastPitch: d.anchor?.pitch ?? g.yToPitch(y, view),
+      ...d,
+    };
+    canvas.current?.setPointerCapture(e.pointerId);
+  };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    root.current?.focus({ preventScroll: true });
+    const [x, y] = at(e);
+    const region = g.regionAt(x, y, view);
+    if (e.button === 1) {
+      e.preventDefault();
+      return begin(e, { kind: "pan" }, x, y);
+    }
+    if (region === "keys" && e.button === 0) {
+      const p = g.clampPitch(g.yToPitch(y, view));
+      setPressedKey(p);
+      audition(p);
+      return begin(e, { kind: "key" }, x, y);
+    }
+    if (region === "ruler" && e.button === 0) {
+      if (Math.abs(x - g.beatToX(clipLength, view)) <= 7) return begin(e, { kind: "clipEnd" }, x, y);
+      setCursor(Math.max(0, g.snapRound(g.xToBeat(x, view), e.altKey ? 0 : grid)));
+      return begin(e, { kind: "cursor" }, x, y);
+    }
+    // Alt- or right-drag in the velocity lane: a straight line ramps the crossed (selected) notes.
+    if (region === "velocity" && (e.button === 2 || (e.button === 0 && e.altKey))) {
+      setRampLine({ x0: x, y0: y, x1: x, y1: y });
+      return begin(e, { kind: "ramp", base: new Set(selected) }, x, y);
+    }
+    if (region === "velocity" && e.button === 0) {
+      const hit = g.hitVelocity(shown, x, view, selected);
+      if (!hit) return;
+      const targets = selected.has(hit.id) ? selectedNotes() : [hit];
+      if (!selected.has(hit.id)) setSelected(new Set([hit.id]));
+      return begin(e, { kind: "velocity", anchor: hit, originals: targets }, x, y);
+    }
+    if (region !== "grid") return;
+
+    const hit = g.hitNote(shown, x, y, view);
+    if (e.button === 2) {
+      // Shift+right-click: the note menu (on the note's selection, or the empty grid's menu).
+      if (e.shiftKey) {
+        const inSel = !!hit && selected.has(hit.note.id);
+        if (hit && !inSel) setSelected(new Set([hit.note.id]));
+        const count = !hit ? 0 : inSel ? selected.size : 1;
+        return openContextMenu(e.clientX, e.clientY, noteMenu(count, clipboard.length > 0, () => menuActions.current));
+      }
+      if (hit) removeNotes(selected.has(hit.note.id) ? [...selected] : [hit.note.id]);
+      return;
+    }
+    if (e.button !== 0) return;
+    if (hit) {
+      let sel = selected;
+      if (e.shiftKey) {
+        sel = new Set(selected);
+        if (sel.has(hit.note.id)) sel.delete(hit.note.id);
+        else sel.add(hit.note.id);
+        setSelected(sel);
+        if (!sel.has(hit.note.id)) return;
+      } else if (!selected.has(hit.note.id)) {
+        sel = new Set([hit.note.id]);
+        setSelected(sel);
+      }
+      lastLength.current = hit.note.length;
+      lastVelocity.current = hit.note.velocity;
+      audition(hit.note.pitch, hit.note.velocity);
+      const kind: DragKind = hit.zone === "end" ? "resize" : e.ctrlKey || e.metaKey ? "copy" : "move";
+      return begin(e, { kind, anchor: hit.note, originals: shown.filter((n) => sel.has(n.id)) }, x, y);
+    }
+    if (prefs.tool === "draw" && !e.shiftKey) {
+      const pitch = view.rows ? g.yToPitch(y, view) : onScale(g.clampPitch(g.yToPitch(y, view)));
+      const start = Math.max(0, g.snapFloor(g.xToBeat(x, view), e.altKey ? 0 : grid));
+      // Drum hits are single notes; fold keeps chords (their pitches get rows).
+      const pitches = drums ? [pitch] : chordPitches(pitch, prefs.chord, { root: prefs.root, scale: prefs.scale });
+      const drafts: Note[] = pitches.map((p, i) => ({
+        id: DRAFT - i,
+        pitch: p,
+        start,
+        length: lastLength.current,
+        velocity: lastVelocity.current,
+      }));
+      setOverlay(new Map(drafts.map((n) => [n.id, n])));
+      setSelected(new Set());
+      drafts.forEach((n) => audition(n.pitch, n.velocity));
+      return begin(e, { kind: "draw", anchor: drafts[0], originals: drafts, preview: drafts }, x, y);
+    }
+    if (!e.shiftKey) setSelected(new Set());
+    setCursor(Math.max(0, g.snapRound(g.xToBeat(x, view), e.altKey ? 0 : grid)));
+    begin(e, { kind: "marquee", base: e.shiftKey ? new Set(selected) : new Set() }, x, y);
+  };
+
+  const hover = (x: number, y: number) => {
+    const cv = canvas.current!;
+    const region = g.regionAt(x, y, view);
+    let cur = "default";
+    if (region === "grid") {
+      const hit = g.hitNote(shown, x, y, view);
+      cur = hit ? (hit.zone === "end" ? "ew-resize" : "move") : prefs.tool === "draw" ? "crosshair" : "default";
+    } else if (region === "ruler") cur = Math.abs(x - g.beatToX(clipLength, view)) <= 7 ? "ew-resize" : "text";
+    else if (region === "velocity") cur = g.hitVelocity(shown, x, view, selected) ? "ns-resize" : "crosshair";
+    else if (region === "keys") cur = "pointer";
+    cv.style.cursor = cur;
+    const p = region === "grid" || region === "keys" ? g.yToPitch(y, view) : null;
+    if (p !== hoverPitch) setHoverPitch(p);
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    const [x, y] = at(e);
+    const d = drag.current;
+    if (!d) return hover(x, y);
+    if (!d.moved && Math.abs(x - d.x) + Math.abs(y - d.y) < 3) return;
+    d.moved = true;
+    const gr = e.altKey ? 0 : grid;
+    const show = (ns: Note[]) => {
+      d.preview = ns;
+      setOverlay(new Map(ns.map((n) => [n.id, n])));
+    };
+    switch (d.kind) {
+      case "pan":
+        setView((v) => g.clampView({ ...v, scrollBeat: d.scroll.beat - (x - d.x) / v.beatPx, topPitch: d.scroll.top + (y - d.y) / v.keyH }));
+        return;
+      case "key": {
+        const p = g.clampPitch(g.yToPitch(y, view));
+        if (p !== pressedKey) {
+          setPressedKey(p);
+          audition(p);
+        }
+        return;
+      }
+      case "cursor":
+        setCursor(Math.max(0, g.snapRound(g.xToBeat(x, view), gr)));
+        return;
+      case "clipEnd":
+        setLengthPreview(Math.max(gr || 0.25, g.snapRound(g.xToBeat(x, view), gr)));
+        return;
+      case "marquee": {
+        const r = { x0: d.x, y0: d.y, x1: x, y1: y };
+        setMarquee(r);
+        setSelected(new Set([...d.base, ...g.notesInRect(shown, r, view)]));
+        return;
+      }
+      case "move":
+      case "copy": {
+        const a = d.anchor!;
+        const raw = a.start + (x - d.x) / view.beatPx;
+        const dt = g.clampShift(d.originals, (gr > 0 ? g.snapRound(raw, gr) : raw) - a.start);
+        const copying = d.kind === "copy";
+        const ai = d.originals.indexOf(a);
+        // Folded: the notes step between the shown rows.
+        const moved = view.rows
+          ? shiftRows(d.originals, g.yToRow(y, view) - g.yToRow(d.y, view), view.rows)
+          : (() => {
+              const rawDp = g.yToPitch(y, view) - g.yToPitch(d.y, view);
+              // Locked: the dragged note lands on the scale, the others move with it.
+              const dp = g.clampTranspose(d.originals, locked ? onScale(a.pitch + rawDp) - a.pitch : rawDp);
+              return d.originals.map((n) => ({ ...n, pitch: n.pitch + dp }));
+            })();
+        const landed = moved[ai]?.pitch ?? a.pitch;
+        if (landed !== d.lastPitch) {
+          d.lastPitch = landed;
+          audition(d.lastPitch, a.velocity);
+        }
+        show(moved.map((n, i) => ({ ...n, id: copying ? DRAFT - i : n.id, start: tidy(n.start + dt) })));
+        return;
+      }
+      case "resize": {
+        const a = d.anchor!;
+        const end = a.start + a.length + (x - d.x) / view.beatPx;
+        const delta = (gr > 0 ? g.snapRound(end, gr) : end) - (a.start + a.length);
+        show(d.originals.map((n) => ({ ...n, length: tidy(Math.max(gr > 0 ? Math.min(gr, n.length) : g.MIN_LENGTH, n.length + delta)) })));
+        return;
+      }
+      case "draw": {
+        const a = d.anchor!;
+        const end = g.xToBeat(x, view);
+        const length = Math.max(gr > 0 ? gr : g.MIN_LENGTH, (gr > 0 ? g.snapRound(end, gr) : end) - a.start);
+        show(d.originals.map((n) => ({ ...n, length: tidy(length) })));
+        return;
+      }
+      case "ramp": {
+        setRampLine({ x0: d.x, y0: d.y, x1: x, y1: clamp(y, g.gridBottom(view), view.height) });
+        const b = (px: number) => g.xToBeat(px, view) - 2 / view.beatPx;
+        const ramped = velocityRamp(notes, b(d.x), g.yToVelocity(d.y, view), b(x), g.yToVelocity(y, view), d.base);
+        d.preview = ramped;
+        setOverlay(ramped.length ? new Map(ramped.map((n) => [n.id, n])) : null);
+        return;
+      }
+      case "velocity": {
+        const a = d.anchor!;
+        const delta = g.yToVelocity(y, view) - a.velocity;
+        show(d.originals.map((n) => ({ ...n, velocity: Math.round(clamp(n.velocity + delta, 0.01, 1) * 100) / 100 })));
+        return;
+      }
+    }
+  };
+
+  const onPointerUp = (e: React.PointerEvent) => {
+    const d = drag.current;
+    drag.current = null;
+    if (canvas.current?.hasPointerCapture(e.pointerId)) canvas.current.releasePointerCapture(e.pointerId);
+    if (!d) return;
+    switch (d.kind) {
+      case "key":
+        setPressedKey(null);
+        return;
+      case "clipEnd":
+        if (lengthPreview !== null && Math.abs(lengthPreview - clip.length) > 1e-9) {
+          void run({ type: "resize_clip", clip: clip.id, length: lengthPreview });
+          setTimeout(() => setLengthPreview(null), 1500);
+        } else setLengthPreview(null);
+        return;
+      case "marquee":
+        setMarquee(null);
+        return;
+      case "ramp":
+        setRampLine(null);
+        // All the ramped notes in one run call: one undo step.
+        if (d.moved && d.preview.length) updateNotes(notes, d.preview);
+        else setOverlay(null);
+        return;
+      case "draw": {
+        const drawn = d.preview.length ? d.preview : d.originals;
+        if (drawn[0]) lastLength.current = drawn[0].length;
+        hold();
+        void addNotes(drawn.map(spec));
+        return;
+      }
+      case "copy":
+        if (d.moved && d.preview.length) {
+          hold();
+          void addNotes(d.preview.map(spec));
+        } else setOverlay(null);
+        return;
+      case "move":
+      case "resize":
+      case "velocity":
+        if (!d.moved) {
+          // A click (no drag) on a note of a bigger selection selects just it.
+          if (d.kind === "move" && !e.shiftKey && d.anchor) setSelected(new Set([d.anchor.id]));
+          setOverlay(null);
+          return;
+        }
+        if (d.kind === "resize" && d.preview.length === 1) lastLength.current = d.preview[0].length;
+        if (d.kind === "velocity" && d.preview.length) lastVelocity.current = d.preview[0].velocity;
+        updateNotes(d.originals, d.preview);
+        return;
+      default:
+        return;
+    }
+  };
+
+  const onDoubleClick = (e: React.MouseEvent) => {
+    const [x, y] = at(e);
+    // Double-click a key: select every note of that pitch (Shift adds to the selection).
+    if (g.regionAt(x, y, view) === "keys") {
+      const p = g.clampPitch(g.yToPitch(y, view));
+      setSelected(selectPitch(notes, p, e.shiftKey ? selected : new Set()));
+      return;
+    }
+    if (prefs.tool !== "select") return;
+    if (g.regionAt(x, y, view) !== "grid") return;
+    const hit = g.hitNote(notes, x, y, view);
+    if (hit) removeNotes([hit.note.id]);
+    else {
+      const start = Math.max(0, g.snapFloor(g.xToBeat(x, view), grid));
+      void addNotes([{ pitch: g.clampPitch(g.yToPitch(y, view)), start, length: lastLength.current, velocity: lastVelocity.current }]);
+    }
+  };
+
+  return (
+    <div className="panel pianoroll" ref={root} tabIndex={0}>
+      <Toolbar
+        clipName={clip.name}
+        trackName={track?.name ?? ""}
+        color={color}
+        tool={prefs.tool}
+        setTool={(tool) => setPrefs({ tool })}
+        snap={prefs.snap}
+        setSnap={(snap) => setPrefs({ snap })}
+        root={prefs.root}
+        setRoot={(r) => setPrefs({ root: r })}
+        scale={prefs.scale}
+        setScale={(scale) => setPrefs({ scale })}
+        clipLength={clipLength}
+        bar={bar}
+        onLength={(length) => void run({ type: "resize_clip", clip: clip.id, length })}
+        onQuantise={() => doQuantise(false)}
+        onQuantiseDialog={() => openDialog("quantize")}
+        qStrength={prefs.qStrength}
+        setQStrength={(qStrength) => setPrefs({ qStrength })}
+        qSwing={prefs.qSwing}
+        setQSwing={(qSwing) => setPrefs({ qSwing })}
+        selectedCount={selected.size}
+        noteCount={notes.length}
+        onZoom={zoom}
+        chord={prefs.chord}
+        setChord={(chord) => setPrefs({ chord })}
+        ghosts={prefs.ghosts}
+        setGhosts={(ghosts) => setPrefs({ ghosts })}
+        fold={prefs.fold}
+        setFold={(fold) => setPrefs({ fold })}
+        drums={drums}
+        // Back to following the instrument when the choice matches it.
+        setDrums={(on) => setPrefs({ drums: on === drumsAuto ? null : on })}
+        rowName={drums && hoverPitch !== null ? (drumName(hoverPitch) ?? g.pitchName(hoverPitch)) : null}
+        ghostSource={String(parseGhostSource(prefs.ghostSource, project))}
+        ghostSources={ghostSources(project, clip)}
+        setGhostSource={(ghostSource) => setPrefs({ ghostSource, ghosts: true })}
+        chords={prefs.chords}
+        setChords={(chords) => setPrefs({ chords })}
+        arp={
+          <ArpButton
+            clip={clip.id}
+            notes={selected.size ? notes.filter((n) => selected.has(n.id)) : notes}
+            run={run}
+            onDone={(ids) => setSelected(new Set(ids))}
+          />
+        }
+        strum={<StrumButton notes={selected.size ? notes.filter((n) => selected.has(n.id)) : notes} apply={updateNotes} />}
+        follow={prefs.follow}
+        setFollow={(follow) => setPrefs({ follow })}
+        lock={prefs.lock}
+        setLock={(lock) => setPrefs({ lock })}
+        chordName={chordName}
+        onFunction={runFunction}
+        inspected={inspected ?? null}
+        onInspect={inspect}
+      />
+      <div className="pr-canvas-wrap" ref={wrap}>
+        <canvas
+          ref={canvas}
+          style={{ width: view.width, height: view.height }}
+          // The view, for tests that click at beat / pitch coordinates (see geometry.ts).
+          data-testid="pianoroll-grid"
+          data-beat-px={view.beatPx}
+          data-key-h={view.keyH}
+          data-scroll-beat={view.scrollBeat}
+          data-top-pitch={view.topPitch}
+          // Folded: the shown pitches from the top row down (data-top-pitch is then a row number).
+          data-rows={view.rows ? [...view.rows.pitches].reverse().join(",") : undefined}
+          data-drums={view.drums ? "true" : undefined}
+          data-note-count={notes.length}
+          data-ghost-count={ghosts.length}
+          data-chords={chordSpans ? chordTrackText(chordSpans) : ""}
+          data-selected-count={selected.size}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onPointerLeave={() => !drag.current && hoverPitch !== null && setHoverPitch(null)}
+          onDoubleClick={onDoubleClick}
+          onContextMenu={(e) => e.preventDefault()}
+        />
+      </div>
+      <AutomationLane clip={clip} track={track} view={view} grid={grid} />
+      {dialogProps && dialog.kind === "quantize" && (
+        <QuantizeDialog
+          {...dialogProps}
+          snap={prefs.snap}
+          strength={prefs.qStrength}
+          swing={prefs.qSwing}
+          timeSignature={ts}
+          onSettings={(qStrength, qSwing) => setPrefs({ qStrength, qSwing })}
+        />
+      )}
+      {dialogProps && dialog.kind === "humanize" && <HumanizeDialog {...dialogProps} bpm={project.tempo_bpm} />}
     </div>
   );
 }

@@ -1,0 +1,140 @@
+import { describe as suite, expect, it } from "vitest";
+import type { ActionEntry, DeviceInfo, Project } from "../../api/types";
+import { describe, describeCommand, rows, stats, targetOf, type Filter } from "./describe";
+
+const project = {
+  time_signature: [4, 4],
+  tracks: [
+    {
+      id: 1,
+      name: "Bass",
+      instrument: { id: 7, kind: "synth.mono", name: "Mono", params: {}, data: {}, bypass: false },
+      bus: { volume_db: 0, pan: 0, effects: [] },
+    },
+  ],
+  clips: [{ id: 3, track: 1, name: "Riff", start: 0, length: 4, content: { type: "midi", notes: [] } }],
+  master: { volume_db: 0, pan: 0, effects: [] },
+} as unknown as Project;
+
+const devices = [
+  {
+    kind: "synth.mono",
+    name: "Mono",
+    role: "instrument",
+    category: "Synth",
+    description: "",
+    params: [{ id: "cutoff", name: "Cutoff", min: 20, max: 20000, default: 1000, unit: "hz", choices: [], group: "Filter" }],
+  },
+] as DeviceInfo[];
+const ctx = { project, devices };
+
+const entry = (seq: number, e: Partial<ActionEntry>): ActionEntry => ({
+  seq,
+  at_ms: 0,
+  actor: { kind: "human", name: "human" },
+  source: "ui",
+  action: "command",
+  project: "p",
+  tempo_bpm: 120,
+  ...e,
+});
+
+suite("action log descriptions", () => {
+  it("names tracks, clips, devices and params with units", () => {
+    expect(describeCommand({ type: "set_track_volume", track: 1, volume_db: -6 }, ctx)).toBe("Bass volume → -6.0 dB");
+    expect(describeCommand({ type: "set_param", device: 7, param: "cutoff", value: 2400 }, ctx)).toBe("Mono Cutoff → 2.4 kHz");
+    expect(describeCommand({ type: "add_notes", clip: 3, notes: [{ pitch: 60 }, { pitch: 64 }] }, ctx)).toBe("Added 2 notes to “Riff” (C4 E4)");
+    expect(describeCommand({ type: "move_clip", clip: 3, start: 8, track: null }, ctx)).toBe("Moved “Riff” to bar 3");
+    expect(describeCommand({ type: "add_effect", track: null, kind: "fx.unknown" }, ctx)).toBe("Added fx.unknown to Master");
+    expect(describeCommand({ type: "remove_track", track: 99 }, ctx)).toBe("Removed track #99");
+    expect(describeCommand({ type: "brand_new_thing" }, ctx)).toBe("Brand new thing");
+  });
+
+  it("describes clip and time edits in words", () => {
+    expect(describeCommand({ type: "transform_notes", clip: 3, notes: [], transform: { op: "transpose", semitones: 12 } }, ctx)).toBe(
+      "Transposed the notes of “Riff” by 12 semitones",
+    );
+    expect(describeCommand({ type: "join_clips", clips: [3, 4] }, ctx)).toBe("Joined 2 clips");
+    expect(describeCommand({ type: "clear_range", start: 0, end: 4, tracks: [1, 2] }, ctx)).toMatch(/^Cleared .* on 2 tracks$/);
+    expect(describeCommand({ type: "remove_range", start: 0, end: 4, tracks: [1] }, ctx)).toMatch(/^Ripple-deleted .* on 1 track$/);
+    expect(describeCommand({ type: "copy_range", start: 0, end: 4, tracks: [1], to: 8 }, ctx)).toMatch(/^Copied .* of 1 track to /);
+    expect(describeCommand({ type: "link_clips", clips: [3, 4, 5] }, ctx)).toBe("Linked 3 clips");
+    expect(describeCommand({ type: "make_clip_unique", clip: 3 }, ctx)).toBe("Made “Riff” unique");
+    expect(describeCommand({ type: "split_clip", clip: 3, at: 2 }, ctx)).toMatch(/^Split “Riff” at /);
+  });
+  it("describes undo, events and rejections", () => {
+    expect(describe(entry(1, { action: "undo" }), ctx)).toBe("Undo");
+    expect(describe(entry(2, { action: "event", what: "play", detail: { from_beats: 4 } }), ctx)).toBe("Played from bar 2");
+    const looped = { position_beats: 4, loop_region: [4, 12] };
+    expect(describe(entry(4, { action: "event", what: "play", detail: looped }), ctx)).toBe("Played from bar 2, looping bar 2 to bar 4");
+    expect(describe(entry(5, { action: "event", what: "play", detail: { position_beats: 0, loop_region: null } }), ctx)).toBe("Played from bar 1");
+    expect(describe(entry(6, { action: "event", what: "metronome", detail: { enabled: false } }), ctx)).toBe("Metronome off");
+    const macro = (detail: unknown) => describe(entry(7, { action: "event", what: "macro", detail }), ctx);
+    expect(macro({ device: 7, kind: "synth.mono", adjective: "brighter", amount: 1 })).toBe("Made Mono brighter");
+    expect(macro({ device: 7, adjective: "more_space", amount: 0.5 })).toBe("Made Mono more space (half a step)");
+    expect(macro({ track: 1, adjective: "a bit warmer and wider", amount: 1 })).toMatch(/^Made .*Bass.* a bit warmer and wider$/);
+    expect(macro({ device: 7, adjective: "brighter", to: 0.7 })).toBe("Set Mono to 70% brighter");
+    expect(macro({ adjective: "dirtier", phrase: "much dirtier", amount: 2, kinds: ["synth.mono"] })).toBe("Made Mono much dirtier");
+    expect(describe(entry(3, { action: "rejected", command: { type: "remove_clip", clip: 3 }, error: "no such clip" }), ctx)).toBe(
+      "Rejected: Removed “Riff” (no such clip)",
+    );
+  });
+
+  it("folds repeats, newest first, and filters by actor", () => {
+    const tweak = (seq: number, value: number, name = "human") =>
+      entry(seq, {
+        actor: { kind: name === "human" ? "human" : "agent", name },
+        command: { type: "set_param", device: 7, param: "cutoff", value },
+      });
+    const all: Filter = { actor: "all", kinds: new Set(["edit", "history", "event", "rejected"]), text: "" };
+    const log = [tweak(1, 100), tweak(2, 200), tweak(3, 300), tweak(4, 400, "claude")];
+    const r = rows(log, ctx, all);
+    expect(r.map((x) => [x.entry.seq, x.count])).toEqual([
+      [4, 1],
+      [3, 3],
+    ]);
+    expect(rows(log, ctx, { ...all, actor: "agent" }).map((x) => x.entry.seq)).toEqual([4]);
+    expect(rows(log, ctx, { ...all, text: "300" }).map((x) => x.entry.seq)).toEqual([3]);
+    // Different effects added to one track are different actions, not one repeated.
+    const add = (seq: number, kind: string) => entry(seq, { command: { type: "add_effect", track: 1, kind, name: null, index: null } });
+    expect(rows([add(5, "fx.chorus"), add(6, "fx.delay"), add(7, "fx.delay")], ctx, all).map((x) => x.count)).toEqual([2, 1]);
+  });
+
+  it("points at what an entry touched", () => {
+    expect(targetOf(entry(1, { command: { type: "set_param", device: 7, param: "cutoff", value: 1 } }), project)).toEqual({ device: 7, track: 1 });
+    expect(targetOf(entry(2, { command: { type: "resize_clip", clip: 3, length: 8 } }), project)).toEqual({ clip: 3, track: 1 });
+  });
+});
+
+suite("taste signals", () => {
+  it("counts edits by actor and agent edits the human undid", () => {
+    const cmd = (seq: number, name: string): ActionEntry =>
+      entry(seq, { actor: { kind: name === "human" ? "human" : "agent", name }, command: { type: "set_tempo", bpm: 120 } });
+    const log = [cmd(1, "human"), cmd(2, "claude"), entry(3, { action: "undo" }), cmd(4, "claude"), cmd(5, "human"), entry(6, { action: "undo" })];
+    expect(stats(log)).toEqual({ edits: { human: 2, claude: 2 }, undoneAgent: 1, events: 0 });
+    // A batch (same ms) undoes as one step, counted once however often it is undone and redone.
+    const batch = (seq: number): ActionEntry => ({ ...cmd(seq, "claude"), at_ms: 500 });
+    const log2 = [cmd(1, "human"), batch(2), batch(3), entry(4, { action: "undo" }), entry(5, { action: "redo" }), entry(6, { action: "undo" }), entry(7, { action: "undo" })];
+    expect(stats(log2)).toEqual({ edits: { human: 1, claude: 2 }, undoneAgent: 1, events: 0 });
+    expect(describe(entry(7, { action: "event", what: "play", detail: { position_beats: 8 } }), ctx)).toBe("Played from bar 3");
+  });
+});
+
+suite("log privacy events", () => {
+  const ev = (what: string, detail: unknown = null) => describe(entry(1, { action: "event", what, detail }), ctx);
+  it("reads pausing, resuming and forgetting, ignoring the project snapshot", () => {
+    expect(ev("logging_paused")).toBe("Paused logging");
+    expect(ev("logging_resumed")).toBe("Resumed logging");
+    expect(ev("log_forgotten", { entries: 12, since_ms: 0, until_ms: 5, project: { tracks: [] } })).toBe("Forgot 12 actions");
+    expect(ev("log_forgotten", { entries: 1 })).toBe("Forgot 1 action");
+  });
+});
+
+suite("agent verdicts", () => {
+  const ev = (what: string, detail: unknown = null) => describe(entry(1, { action: "event", what, detail }), ctx);
+  it("reads the agent panel's accept and reject", () => {
+    expect(ev("agent_accepted", { agent: "claude", edits: 3 })).toBe("Accepted claude's 3 edits");
+    expect(ev("agent_rejected", { agent: "claude", edits: 1 })).toBe("Rejected claude's 1 edit");
+    expect(ev("agent_rejected")).toBe("Rejected an agent's edits");
+  });
+});

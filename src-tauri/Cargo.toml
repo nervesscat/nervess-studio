@@ -1,0 +1,51 @@
+[package]
+name = "nervess-studio-desktop"
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+description = "nervess studio: the desktop app (Tauri shell around the studio server)"
+default-run = "nervess-studio-desktop"
+
+# Not a member of the root workspace, so ordinary `cargo build` / `cargo test` stay light and
+# need no WebKit/GTK. Build it from here: `cargo tauri build` (see docs/BUILDING.md).
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+studio-server = { path = "../crates/studio-server" }
+studio-files = { path = "../crates/studio-files" }
+studio-core = { path = "../crates/studio-core" }
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-window-state = "2"
+serde_json = "1"
+anyhow = "1"
+base64 = "0.22"
+axum = "0.8"
+tokio = { version = "1", features = ["sync", "signal"] }
+tower = { version = "0.5", features = ["util"] }
+
+# Media keys through MPRIS on the session bus (src/mpris.rs); the single-instance plugin
+# already brings zbus in.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"
+# The desktop's recent files (src/recent.rs); Tauri already links GTK 3.
+gtk = "0.18"
+
+[profile.dev]
+debug = 0
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

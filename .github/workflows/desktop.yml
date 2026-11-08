@@ -1,0 +1,155 @@
+name: Desktop
+
+# The desktop app (src-tauri): Linux AppImage + .deb, Windows .msi + NSIS installer, and the
+# studio crates built and tested on Windows. Heavy, so it stays off the ordinary PR path: it runs
+# on pushes to main, on PRs that touch the shell or this workflow, by hand, and from release.yml.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src-tauri/**'
+      - 'crates/**'
+      - 'ui/**'
+      - 'Cargo.*'
+      - '.github/workflows/desktop.yml'
+  pull_request:
+    paths:
+      - 'src-tauri/**'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: 'App version for the bundles (e.g. 0.2.0); defaults to tauri.conf.json'
+        type: string
+        default: ''
+
+concurrency:
+  group: desktop-${{ github.workflow }}-${{ github.ref }}-${{ inputs.version }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_call' && github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    # 22.04: the AppImage and .deb then run on distributions with an older glibc too.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libasound2-dev libjack-jackd2-dev pkg-config libwebkit2gtk-4.1-dev \
+            libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libssl-dev \
+            file patchelf xdg-utils xvfb imagemagick
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri -> target
+            . -> target
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: ui/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+      - name: Build the UI
+        working-directory: ui
+        run: pnpm install --frozen-lockfile && pnpm build
+      - name: Check the shell
+        working-directory: src-tauri
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D clippy::correctness -D clippy::suspicious
+          cargo test
+      - name: Bundle (AppImage, deb)
+        working-directory: src-tauri
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          config=()
+          VERSION="${VERSION#v}"
+          if [ -n "$VERSION" ]; then config=(--config "{\"version\":\"$VERSION\"}"); fi
+          npx --yes @tauri-apps/cli@2 build --bundles appimage,deb "${config[@]}"
+      - name: The studio server binary, with the UI inside
+        run: cargo build --release -p studio-server --features embed-ui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nervess-studio-linux
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/deb/*.deb
+            target/release/nervess-studio
+      - name: Smoke-test the AppImage and the installed .deb (headless)
+        run: |
+          SMOKE_DIR=smoke/appimage scripts/smoke-desktop.sh src-tauri/target/release/bundle/appimage/*.AppImage
+          sudo apt-get install -y ./src-tauri/target/release/bundle/deb/*.deb
+          SMOKE_DIR=smoke/deb scripts/smoke-desktop.sh /usr/bin/nervess-studio-desktop
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-smoke-linux
+          path: smoke/*/[as]*.*
+          if-no-files-found: ignore
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri -> target
+            . -> target
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: ui/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+      - name: Build the studio crates
+        run: |
+          cargo build --workspace --all-targets
+          # Realtime output is a feature the default build leaves out: build cpal's WASAPI host.
+          cargo build -p studio-engine --features realtime --all-targets
+      - name: Build the UI
+        working-directory: ui
+        run: pnpm install --frozen-lockfile && pnpm build
+      - name: Test the shell
+        working-directory: src-tauri
+        run: cargo test
+      - name: Bundle (MSI, NSIS)
+        working-directory: src-tauri
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          config=()
+          VERSION="${VERSION#v}"
+          # MSI versions must be numeric: a pre-release (0.2.0-rc.1) gets the .msi of 0.2.0.
+          if [ -n "$VERSION" ]; then
+            config=(--config "{\"version\":\"$VERSION\",\"bundle\":{\"windows\":{\"wix\":{\"version\":\"${VERSION%%-*}\"}}}}")
+          fi
+          npx --yes @tauri-apps/cli@2 build --bundles msi,nsis "${config[@]}"
+      - name: The studio server binary, with the UI inside
+        run: cargo build --release -p studio-server --features embed-ui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nervess-studio-windows
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/nsis/*.exe
+            target/release/nervess-studio.exe
+      - name: Test the studio crates
+        run: cargo test --workspace

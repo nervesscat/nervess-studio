@@ -277,6 +277,15 @@ impl studio_mcp::Host for Host<'_> {
                 self.st.broadcast(&io.status_msg());
                 Ok(json!({ "clock_in": io.live.status().clock_in }))
             }
+            "timecode_in" => {
+                let follow = args.get("follow").and_then(Value::as_bool).unwrap_or(false);
+                if follow && io.live.status().clock_in.is_none() {
+                    return Err("choose a clock input (set_midi_clock_in with a port) first".into());
+                }
+                io.live.set_timecode_follow(follow);
+                self.st.broadcast(&io.status_msg());
+                Ok(json!({ "clock_in": io.live.status().clock_in }))
+            }
             "input_route" => {
                 let id = args
                     .get("id")

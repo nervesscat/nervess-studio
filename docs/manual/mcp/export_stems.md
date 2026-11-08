@@ -11,8 +11,9 @@ Export one file per track into a folder (`NN <track>.<ext>`), each the track sol
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `bit_depth` | string: "16", "24", "32f" |  | Default 24 (FLAC: 16 or 24) |
+| `bitrate_kbps` | integer |  | Lossy formats only: mp3 128..320 (default 320), ogg 96..320 (default 192), opus 64..256 (default 160) |
 | `dither` | string: "none", "tpdf", "shaped" |  | When reducing to 16/24 bits; default tpdf. shaped: noise-shaped TPDF, quieter where the ear is most sensitive |
-| `format` | string: "wav", "flac" |  | Default from the path's extension, else wav |
+| `format` | string: "wav", "flac", "mp3", "ogg", "opus" |  | Default from the path's extension, else the preset's, else wav. mp3, ogg and opus are lossy: bit_depth is ignored and opus is always 48 kHz |
 | `from` | number or string |  | Selection start: beats or "bar.beat" |
 | `limit` | boolean |  | With lufs: limit peaks that would pass the ceiling (default true); false stops the gain at the ceiling instead |
 | `lufs` | number |  | Gain to this integrated loudness (e.g. -14 streaming, -16 Apple/podcast, -23 broadcast) |
@@ -22,6 +23,7 @@ Export one file per track into a folder (`NN <track>.<ext>`), each the track sol
 | `mono` | boolean |  | Mix down to one channel, default false |
 | `normalize_peak_db` | number |  | Scale so the sample peak is at this dBFS |
 | `path` | string |  | The folder; default <data>/bounces/<project name> stems |
+| `preset` | string: "streaming", "apple", "cd", "archive", "mastering", "mp3", "web", "broadcast", "stems", "loop", "mono_reference" |  | Start from an export preset (streaming, CD, archive, MP3, stems, loop...); the other arguments override it |
 | `range` | string: "song", "loop", "selection" |  | song (default): start to the end of the last clip; loop: the loop region; selection: `from` to `to` |
 | `render_rate` | integer |  | Render at this rate, then convert (high-quality sinc) to sample_rate; default the same as sample_rate |
 | `same_gain_as_mix` | boolean |  | With normalisation: the mix's gain on every stem (default true), else each levelled alone |
@@ -30,6 +32,7 @@ Export one file per track into a folder (`NN <track>.<ext>`), each the track sol
 | `to` | number or string |  | Selection end: beats or "bar.beat" |
 | `tracks` | array of integer or string |  | Track ids or names |
 | `true_peak_db` | number |  | With lufs: the true-peak ceiling, default -1 dBTP |
+| `wrap_tail` | boolean |  | Fold the rendered tail back onto the start, so an exported loop repeats without a gap; the file is exactly the range long. Default false |
 
 <details><summary>Input schema</summary>
 
@@ -45,6 +48,10 @@ Export one file per track into a folder (`NN <track>.<ext>`), each the track sol
       ],
       "type": "string"
     },
+    "bitrate_kbps": {
+      "description": "Lossy formats only: mp3 128..320 (default 320), ogg 96..320 (default 192), opus 64..256 (default 160)",
+      "type": "integer"
+    },
     "dither": {
       "description": "When reducing to 16/24 bits; default tpdf. shaped: noise-shaped TPDF, quieter where the ear is most sensitive",
       "enum": [
@@ -55,10 +62,13 @@ Export one file per track into a folder (`NN <track>.<ext>`), each the track sol
       "type": "string"
     },
     "format": {
-      "description": "Default from the path's extension, else wav",
+      "description": "Default from the path's extension, else the preset's, else wav. mp3, ogg and opus are lossy: bit_depth is ignored and opus is always 48 kHz",
       "enum": [
         "wav",
-        "flac"
+        "flac",
+        "mp3",
+        "ogg",
+        "opus"
       ],
       "type": "string"
     },
@@ -99,6 +109,23 @@ Export one file per track into a folder (`NN <track>.<ext>`), each the track sol
     },
     "path": {
       "description": "The folder; default <data>/bounces/<project name> stems",
+      "type": "string"
+    },
+    "preset": {
+      "description": "Start from an export preset (streaming, CD, archive, MP3, stems, loop...); the other arguments override it",
+      "enum": [
+        "streaming",
+        "apple",
+        "cd",
+        "archive",
+        "mastering",
+        "mp3",
+        "web",
+        "broadcast",
+        "stems",
+        "loop",
+        "mono_reference"
+      ],
       "type": "string"
     },
     "range": {
@@ -146,6 +173,10 @@ Export one file per track into a folder (`NN <track>.<ext>`), each the track sol
     "true_peak_db": {
       "description": "With lufs: the true-peak ceiling, default -1 dBTP",
       "type": "number"
+    },
+    "wrap_tail": {
+      "description": "Fold the rendered tail back onto the start, so an exported loop repeats without a gap; the file is exactly the range long. Default false",
+      "type": "boolean"
     }
   },
   "type": "object"

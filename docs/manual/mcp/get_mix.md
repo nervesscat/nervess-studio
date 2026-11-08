@@ -52,6 +52,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   "tracks": [
     {
       "audible": true,
+      "delay_ms": 0.0,
       "effects": [],
       "id": 1,
       "mute": false,
@@ -70,6 +71,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     },
     {
       "audible": true,
+      "delay_ms": 0.0,
       "effects": [],
       "id": 65,
       "mute": false,
@@ -88,13 +90,11 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     },
     {
       "audible": true,
+      "delay_ms": 0.0,
       "effects": [
         {
           "bypass": true,
           "id": 300,
-          "kind": "fx.chorus",
-          "name": "BBD Chorus"
-        }
-… (54 more lines)
+… (59 more lines)
 ```
 

@@ -5,10 +5,13 @@
 //!
 //! - `GET /api/export/formats`: what can be written (`{formats:[{id, name, ext, bit_depths,
 //!   lossy, bitrates_kbps}]}`).
-//! - `POST /api/export {kind:"mix"|"stems", path?, stems?, ...ExportOptions}` (see
+//! - `GET /api/export/presets`: the export presets (`{presets:[{id, name, description, kind,
+//!   options, stems?}]}`) for the Export dialog to start from.
+//! - `POST /api/export {kind:"mix"|"stems"|"sections", path?, stems?, ...ExportOptions}` (see
 //!   `studio_export::ExportOptions` and `StemOptions`). A mix goes to `path` (a file or a folder),
-//!   stems into the folder `path`; relative paths resolve in `<data>/projects`, and without one
-//!   they go to `<data>/bounces/<project>.<ext>` or `<data>/bounces/<project> stems/`.
+//!   stems into the folder `path`, one file per marker section into the folder `path`; relative
+//!   paths resolve in `<data>/projects`, and without one they go to `<data>/bounces/<project>.<ext>`,
+//!   `<data>/bounces/<project> stems/` or `<data>/bounces/<project> sections/`.
 //! - `POST /api/export/{job}/cancel`; `GET /api/export/jobs` (the latest state of each job).
 //!
 //! The project is copied when the job starts, so editing during an export does not change it.
@@ -34,6 +37,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/export", post(start))
         .route("/api/export/formats", get(formats))
+        .route("/api/export/presets", get(presets))
         .route("/api/export/jobs", get(jobs))
         .route("/api/export/{job}/cancel", post(cancel))
 }
@@ -56,6 +60,8 @@ enum Kind {
     #[default]
     Mix,
     Stems,
+    /// One file per marker section.
+    Sections,
 }
 
 #[derive(Deserialize, Default)]
@@ -71,6 +77,10 @@ struct Body {
 
 async fn formats() -> Json<Value> {
     Json(json!({ "formats": studio_export::formats() }))
+}
+
+async fn presets() -> Json<Value> {
+    Json(json!({ "presets": studio_export::presets::presets() }))
 }
 
 async fn jobs() -> Json<Value> {
@@ -133,6 +143,7 @@ async fn start(State(st): State<AppState>, body: Option<Json<Body>>) -> Response
     let path = match body.kind {
         Kind::Mix => given.unwrap_or_else(|| bounces.join(format!("{stem}.{}", opts.format.ext()))),
         Kind::Stems => given.unwrap_or_else(|| bounces.join(format!("{stem} stems"))),
+        Kind::Sections => given.unwrap_or_else(|| bounces.join(format!("{stem} sections"))),
     };
 
     let job = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -159,7 +170,11 @@ async fn start(State(st): State<AppState>, body: Option<Json<Body>>) -> Response
         );
     }
     let detail = json!({
-        "kind": if body.kind == Kind::Stems { "export_stems" } else { "export_mix" },
+        "kind": match body.kind {
+            Kind::Mix => "export_mix",
+            Kind::Stems => "export_stems",
+            Kind::Sections => "export_sections",
+        },
         "path": path,
         "format": opts.format,
         "bit_depth": opts.bit_depth,
@@ -193,6 +208,13 @@ async fn start(State(st): State<AppState>, body: Option<Json<Body>>) -> Response
                 &path,
                 &opts,
                 &stems,
+                Some(sample_dir),
+                &mut progress,
+            ),
+            Kind::Sections => studio_export::export_sections(
+                &project,
+                &path,
+                &opts,
                 Some(sample_dir),
                 &mut progress,
             ),
@@ -411,6 +433,61 @@ mod tests {
         assert_eq!(s, StatusCode::OK);
         let (done, _) = finish(&mut rx, job).await;
         assert_eq!(done["state"], "cancelled", "{done}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn presets_and_one_file_per_marker_section() {
+        let (app, st, dir) = app("sections");
+        let (s, p) = call(&app, "GET", "/api/export/presets", None).await;
+        assert_eq!(s, StatusCode::OK);
+        let ids: Vec<&str> = p["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["id"].as_str().unwrap())
+            .collect();
+        assert!(ids.contains(&"cd"), "{ids:?}");
+
+        let mut rx = st.live.subscribe();
+        // Without markers a sections export fails as a job, not as a refused request.
+        let (s, v) = call(
+            &app,
+            "POST",
+            "/api/export",
+            Some(json!({ "kind": "sections" })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+        let (done, _) = finish(&mut rx, v["job"].as_u64().unwrap()).await;
+        assert_eq!(done["state"], "failed", "{done}");
+
+        {
+            let mut studio = st.studio.lock().unwrap();
+            for (beat, name) in [(0.0, "Intro"), (4.0, "Drop")] {
+                studio
+                    .session
+                    .execute(
+                        &Actor::human(),
+                        Source::Ui,
+                        studio_core::Command::AddMarker {
+                            beat,
+                            name: Some(name.into()),
+                            color: None,
+                        },
+                    )
+                    .unwrap();
+            }
+        }
+        let out = dir.join("sections");
+        let body = json!({ "kind": "sections", "path": out, "format": "flac", "bit_depth": "16" });
+        let (s, v) = call(&app, "POST", "/api/export", Some(body)).await;
+        assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+        let (done, _) = finish(&mut rx, v["job"].as_u64().unwrap()).await;
+        assert_eq!(done["state"], "done", "{done}");
+        assert!(out.join("01 Intro.flac").is_file());
+        assert!(out.join("02 Drop.flac").is_file());
+        assert_eq!(done["files"].as_array().unwrap().len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

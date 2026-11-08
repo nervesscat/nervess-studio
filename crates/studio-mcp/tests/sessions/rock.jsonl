@@ -1,0 +1,13 @@
+# Rock, 120 BPM in E major: a straight kit, pumping eighth-note bass, driven organ chords and a solo lead, with a bridge.
+{"name":"set_song","arguments":{"name":"Open Road","tempo":120}}
+{"name":"write_drums","arguments":{"genre":"rock","bars":4}}
+{"name":"write_bassline","arguments":{"track":"Bass","instrument":"mono","preset":"Classic Moog Bass","key":"E major","progression":"I V vi IV","style":"pulse"}}
+{"name":"write_chords","arguments":{"track":"Organ","instrument":"organ","preset":"Rock Drive","key":"E major","progression":"I V vi IV","rhythm":"eighths"}}
+{"name":"write_melody","arguments":{"track":"Solo","instrument":"mono","preset":"Solo Lead","key":"E major","progression":"I V vi IV","bars":4,"seed":2,"density":0.6}}
+{"name":"write_chords","arguments":{"track":"Organ","key":"E major","progression":"vi IV I V","rhythm":"sustain","start":"5.1","name":"Bridge chords"}}
+{"name":"arrange","arguments":{"source_bars":4,"sections":[{"name":"Intro","bars":4,"tracks":["Organ"]},{"name":"Verse","bars":8,"tracks":["Drums","Bass","Organ"]},{"name":"Chorus","bars":8,"tracks":"all"},{"name":"Chorus 2","bars":8,"tracks":"all"},{"name":"Outro","bars":4,"tracks":["Drums","Organ"]}]}}
+{"expect":{"ends":"33.1"}}
+{"name":"place_in_stereo","arguments":{"width":0.5}}
+{"name":"master_chain","arguments":{"style":"loud"}}
+{"name":"analyze_mix","arguments":{"tracks":false}}
+{"expect":{"master.clipped_samples":0,"master.loudness_lufs":[-16,-5]}}

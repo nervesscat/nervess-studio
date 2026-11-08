@@ -46,6 +46,8 @@ import type {
   BounceOptions,
   BounceResult,
   MidiImportOptions,
+  DawProjectImportOptions,
+  DawProjectImportResult,
   AudioImportOptions,
   SampleEntry,
   SampleInfo,
@@ -217,6 +219,16 @@ export const api = {
       body: file,
     }).then((r) => json<MidiImportResult>(r));
   },
+  /** Adds a DAWproject file's tracks, devices, mixer and clips (one undo step). */
+  importDawProject: (file: Blob, opts: DawProjectImportOptions = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(opts)) if (v !== undefined && v !== null) q.set(k, String(v));
+    return fetch(`/api/import/dawproject?${q}`, {
+      method: "POST",
+      headers: { "content-type": "application/zip" },
+      body: file,
+    }).then((r) => json<DawProjectImportResult>(r));
+  },
   /**
    * Stores a WAV sample; with `track` (an audio track) or `add_track` it is also placed as an
    * audio clip at `start` beats (one undo step).
@@ -247,6 +259,12 @@ export const api = {
   /** The project (or some tracks) as a MIDI file. */
   exportMidi: async (tracks?: number[]): Promise<Blob> => {
     const r = await post("/api/export/midi", tracks ? { tracks } : {});
+    if (!r.ok) await json(r);
+    return r.blob();
+  },
+  /** The project as a DAWproject file (for Bitwig, Studio One, Cubase, ...), audio included. */
+  exportDawProject: async (): Promise<Blob> => {
+    const r = await post("/api/export/dawproject", {});
     if (!r.ok) await json(r);
     return r.blob();
   },

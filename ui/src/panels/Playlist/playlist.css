@@ -88,3 +88,18 @@
 .pl-take-name.is-playing::before { content: "▸ "; }
 .pl-take-close { flex: none; height: 100%; padding: 0 5px; border: 0; background: none; font-size: var(--fs-tiny); color: var(--dim); cursor: pointer; }
 .pl-take-close:hover { color: var(--text-bright); }
+
+/* Automation lanes */
+.pl-auto-toggle { width: 20px; height: 18px; padding: 0; font: 600 10px var(--font); color: var(--muted); background: var(--panel-2); position: relative; }
+.pl-auto-toggle.has-lanes { color: var(--accent-2); }
+.pl-auto-toggle.on { background: var(--accent-2); border-color: var(--accent-2); color: var(--on-accent, #111); }
+.pl-auto-toggle sup { font-size: 8px; position: absolute; top: -1px; right: 1px; }
+.pl-auto { background: var(--bg); cursor: default; gap: 4px; }
+.pl-track.pl-auto:nth-child(even) { background: var(--bg); }
+.pl-auto.is-off .pl-auto-name { color: var(--dim); text-decoration: line-through; }
+.pl-auto-bar { flex: none; width: 2px; align-self: stretch; opacity: .6; }
+.pl-auto-name { font-size: var(--fs-small); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-auto-meta { font-size: var(--fs-tiny); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-auto-btn { height: 18px; padding: 0 5px; font-size: var(--fs-tiny); }
+.pl-auto-add select { height: 20px; max-width: 150px; font-size: var(--fs-small); }
+.pl-auto-add .pl-auto-meta { flex: 1; min-width: 0; }

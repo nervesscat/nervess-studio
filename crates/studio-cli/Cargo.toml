@@ -15,6 +15,7 @@ studio-device.workspace = true
 studio-dsp.workspace = true
 studio-engine.workspace = true
 studio-files.workspace = true
+studio-export.workspace = true
 studio-log.workspace = true
 studio-mcp.workspace = true
 studio-host.workspace = true
@@ -33,6 +34,8 @@ tokio = { version = "1", features = ["rt-multi-thread"] }
 default = ["audio"]
 # `nervess play`, and `nervess mcp` like the studio server, play on the audio device.
 audio = ["studio-server/audio", "studio-engine/realtime"]
+# ASIO on Windows for `nervess play` and `nervess mcp` (needs the ASIO SDK; docs/BUILDING.md).
+asio = ["audio", "studio-server/asio"]
 
 [dev-dependencies]
 assert_cmd = "2"

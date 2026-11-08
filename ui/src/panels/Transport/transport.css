@@ -50,19 +50,6 @@
 .fd-error { color: var(--danger); }
 .fd-foot { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--line); }
 
-/* Export dialog */
-.ex { width: min(680px, 94vw); }
-.ex-grid { display: grid; grid-template-columns: 70px 1fr; gap: 8px 10px; align-items: center; }
-.ex-label { color: var(--muted); font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; }
-.ex-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.ex-radio, .ex-inline { display: inline-flex; align-items: center; gap: 4px; }
-.ex-radio.disabled { opacity: .45; }
-.ex-radio input, .ex-inline input[type="checkbox"] { height: auto; margin: 0; }
-.ex-inline input[type="number"] { width: 52px; }
-.ex-path { flex: 1; }
-.ex-result { border-top: 1px solid var(--line); padding: 6px 12px; max-height: 180px; overflow: auto; }
-.ex-file { display: grid; grid-template-columns: 110px 1fr auto auto auto auto; gap: 10px; align-items: center; height: 22px; font-size: var(--fs-small); }
-.ex-clip { color: var(--danger); font-weight: 600; }
 .tp-cpu { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px; background: var(--panel); font-family: var(--mono); }
 .tp-cpu-bar { position: relative; width: 36px; height: 6px; background: var(--lcd-bg); border: 1px solid var(--line-2); border-radius: 2px; overflow: hidden; }
 /* Scaled, not resized: a transform eases on the compositor, a width lays out every frame. */
@@ -103,5 +90,30 @@
 /* Project info */
 .pi-row { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 8px; }
 .pi-notes { display: flex; flex-direction: column; gap: 4px; }
-.pi-notes textarea { width: 100%; resize: vertical; font: inherit; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px; box-sizing: border-box; }
+.pi-notes textarea { width: 100%; resize: vertical; font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px; box-sizing: border-box; }
 .pi-meta { font-size: var(--fs-tiny); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Folder browser (Open and Save) */
+.fb { display: grid; grid-template-columns: 120px 1fr; gap: 8px; }
+.fb-places { display: flex; flex-direction: column; gap: 2px; }
+.fb-place { text-align: left; border: 0; background: transparent; height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-place.on { background: var(--sel); }
+.fb-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fb-bar { display: flex; gap: 6px; align-items: center; }
+.fb-dir { flex: 1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.fb-list { max-height: 220px; }
+.fb-item { grid-template-columns: 16px 1fr auto; }
+.fb-icon { color: var(--dim); }
+.fb-empty { padding: 6px; }
+/* Audio files */
+.md { width: min(760px, 94vw); }
+.md-list { max-height: 360px; }
+.md-item { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.md-item.is-missing .fd-name { color: var(--danger); }
+.md-fix { grid-column: 1 / -1; display: flex; gap: 6px; }
+.md-fix select, .md-fix input { flex: 1; min-width: 0; }
+.md-folders { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: var(--fs-tiny); }
+.md-folders textarea { font: inherit; font-size: var(--fs-small, 12px); background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px; }
+.md-pool h4 { margin: 0 0 4px; font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
+.md-actions { display: flex; gap: 6px; }
+.md-plan { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.md-plan span { flex: 1; }

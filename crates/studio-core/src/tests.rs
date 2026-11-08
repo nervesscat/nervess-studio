@@ -2426,6 +2426,10 @@ fn old_projects_open_with_a_neutral_strip() {
         group: None,
         frozen: None,
         sends: Vec::new(),
+        solo_safe: false,
+        link: None,
+        vca: None,
+        icon: None,
     });
     let json = serde_json::to_string(&p).unwrap();
     // Defaults are left out, so a project saved before the strip had them reads the same.
@@ -2616,4 +2620,388 @@ fn project_info_sets_given_fields_and_undoes() {
     // An empty info is left out of the saved project, and old projects load without it.
     let v = serde_json::to_value(s.project()).unwrap();
     assert!(v.get("info").is_none());
+}
+
+/// Duplicating a group copies the tracks inside it, nested groups too, into the copy and after
+/// the group's last track; it used to make an empty group wedged between the original group
+/// and its first track. One undo takes it all back.
+#[test]
+fn duplicating_a_group_copies_the_tracks_inside_it() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let b = add_synth_track(&mut s);
+    let after = add_synth_track(&mut s);
+    let inner = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::GroupTracks {
+                tracks: vec![b],
+                name: Some("Inner".into()),
+            },
+        )
+        .unwrap()
+        .created[0];
+    let outer = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::GroupTracks {
+                tracks: vec![a, inner],
+                name: Some("Outer".into()),
+            },
+        )
+        .unwrap()
+        .created[0];
+    let before = s.project().clone();
+    let order = |p: &Project| p.tracks.iter().map(|t| t.id).collect::<Vec<_>>();
+    assert_eq!(order(&before), vec![outer, a, inner, b, after]);
+
+    let out = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateTrack {
+                track: outer,
+                name: None,
+            },
+        )
+        .unwrap();
+    let p = s.project();
+    assert_eq!(p.tracks.len(), 9);
+    let copies = &p.tracks[5..8];
+    let outer2 = &p.tracks[4];
+    assert_eq!(outer2.id, out.created[0]);
+    assert_eq!(
+        (outer2.name.as_str(), outer2.kind),
+        ("Outer 2", TrackKind::Group)
+    );
+    assert_eq!(
+        p.tracks[8].id, after,
+        "the copies come before the next track"
+    );
+    // Each copy is in the copy of its own group.
+    assert_eq!(copies[0].group, Some(outer2.id));
+    assert_eq!(
+        (copies[1].kind, copies[1].group),
+        (TrackKind::Group, Some(outer2.id))
+    );
+    assert_eq!(copies[2].group, Some(copies[1].id));
+    // The originals are untouched.
+    assert_eq!(&p.tracks[..4], &before.tracks[..4]);
+
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
+fn relink_audio_repoints_every_clip_of_a_file_in_one_undo_step() {
+    let mut s = Session::new(Project::default());
+    let h = Actor::human();
+    let t = s
+        .execute(
+            &h,
+            Source::Ui,
+            Command::AddTrack {
+                name: "Loops".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    for (start, source) in [
+        (0.0, "/old/break.wav"),
+        (4.0, "/old/break.wav"),
+        (8.0, "pad.wav"),
+    ] {
+        s.execute(
+            &h,
+            Source::Ui,
+            Command::AddAudioClip {
+                track: t,
+                start,
+                length: 4.0,
+                source: source.into(),
+                name: None,
+            },
+        )
+        .unwrap();
+    }
+    let relink = |from: &str, to: &str| Command::RelinkAudio {
+        from: from.into(),
+        to: to.into(),
+    };
+    s.execute(
+        &h,
+        Source::Ui,
+        relink("/old/break.wav", "samples/break.wav"),
+    )
+    .unwrap();
+    let sources: Vec<String> = s
+        .project()
+        .clips
+        .iter()
+        .filter_map(|c| match &c.content {
+            ClipContent::Audio { source, .. } => Some(source.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        sources,
+        ["samples/break.wav", "samples/break.wav", "pad.wav"]
+    );
+    assert!(s
+        .execute(&h, Source::Ui, relink("missing.wav", "x.wav"))
+        .is_err());
+    assert!(s.execute(&h, Source::Ui, relink("pad.wav", " ")).is_err());
+    s.undo(&h, Source::Ui);
+    assert!(s.project().clips.iter().take(2).all(|c| matches!(
+        &c.content,
+        ClipContent::Audio { source, .. } if source == "/old/break.wav"
+    )));
+}
+
+#[test]
+fn solo_safe_and_link_groups_set_and_undo() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let before = s.project().clone();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackSoloSafe {
+            track: t,
+            safe: true,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackLink {
+            track: t,
+            link: Some(2),
+        },
+    )
+    .unwrap();
+    let tr = s.project().track(t).unwrap();
+    assert!(tr.solo_safe);
+    assert_eq!(tr.link, Some(2));
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::SetTrackLink {
+                track: t,
+                link: Some(26)
+            }
+        )
+        .is_err());
+    assert!(s.undo(&me, Source::Ui) && s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
+fn removing_a_sliver_of_time_never_moves_a_clip_before_zero() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddMidiClip {
+            track: t,
+            start: 0.0,
+            length: 4.0,
+            name: None,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::RemoveTime {
+            start: -0.0,
+            end: 1e-120,
+        },
+    )
+    .unwrap();
+    assert!(s.project().clips.iter().all(|c| c.start >= 0.0));
+}
+
+#[test]
+fn vcas_assign_level_mute_and_go_without_moving_faders() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let b = add_synth_track(&mut s);
+    let before = s.project().clone();
+    let vca = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddVca {
+                name: None,
+                tracks: vec![a, b],
+            },
+        )
+        .unwrap()
+        .created[0];
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetVcaVolume {
+            vca,
+            volume_db: -6.0,
+        },
+    )
+    .unwrap();
+    s.execute(&me, Source::Ui, Command::SetVcaMute { vca, mute: true })
+        .unwrap();
+    let p = s.project();
+    assert_eq!(p.vca(vca).unwrap().name, "VCA 1");
+    assert_eq!(p.vca_gain(p.track(a).unwrap()), (-6.0, true));
+    assert_eq!(p.track(b).unwrap().bus.volume_db, 0.0);
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackVca {
+            track: b,
+            vca: None,
+        },
+    )
+    .unwrap();
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::SetTrackVca {
+                track: b,
+                vca: Some(9999)
+            }
+        )
+        .is_err());
+    s.execute(&me, Source::Ui, Command::RemoveVca { vca })
+        .unwrap();
+    assert!(s.project().tracks.iter().all(|t| t.vca.is_none()));
+    for _ in 0..5 {
+        assert!(s.undo(&me, Source::Ui));
+    }
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
+fn a_mixer_scene_recalls_the_console_in_one_undo_step() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let ret = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddTrack {
+                name: "Verb".into(),
+                kind: TrackKind::Return,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let send = |level_db| Command::SetSend {
+        track: t,
+        target: ret,
+        level_db,
+        pre_fader: false,
+    };
+    s.execute(&me, Source::Ui, send(-10.0)).unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackVolume {
+            track: t,
+            volume_db: -3.0,
+        },
+    )
+    .unwrap();
+    let scene = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::SaveMixerScene {
+                name: None,
+                scene: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let saved = s.project().clone();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackVolume {
+            track: t,
+            volume_db: -20.0,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackMute {
+            track: t,
+            mute: true,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::RemoveSend {
+            track: t,
+            target: ret,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetMasterVolume { volume_db: -6.0 },
+    )
+    .unwrap();
+    let changed = s.project().clone();
+    s.execute(&me, Source::Ui, Command::RecallMixerScene { scene })
+        .unwrap();
+    assert_eq!(s.project().tracks, saved.tracks);
+    assert_eq!(s.project().master, saved.master);
+    assert_eq!(s.project().scenes[0].name, "Scene 1");
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &changed);
+    assert!(s
+        .execute(&me, Source::Ui, Command::RecallMixerScene { scene: 4242 })
+        .is_err());
+}
+
+#[test]
+fn track_icons_set_clear_and_stay_short() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let icon = |icon: Option<&str>| Command::SetTrackIcon {
+        track: t,
+        icon: icon.map(str::to_string),
+    };
+    s.execute(&me, Source::Ui, icon(Some(" kick "))).unwrap();
+    assert_eq!(s.project().track(t).unwrap().icon.as_deref(), Some("kick"));
+    s.execute(&me, Source::Ui, icon(Some(""))).unwrap();
+    assert_eq!(s.project().track(t).unwrap().icon, None);
+    assert!(s
+        .execute(&me, Source::Ui, icon(Some(&"x".repeat(33))))
+        .is_err());
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project().track(t).unwrap().icon.as_deref(), Some("kick"));
 }

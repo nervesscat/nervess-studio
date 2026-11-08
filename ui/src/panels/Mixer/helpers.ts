@@ -1,7 +1,8 @@
 // Pure helpers for the mixer: meter frames, solo/mute logic as commands.
 
 import type { Command, Device, DeviceInfo, Id, MeterFrame, Project, StereoLevel, Track } from "../../api/types";
-import { meterNorm } from "../../components/scale";
+import { FADER_MAX_DB, MIN_DB, meterNorm, SILENT_DB } from "../../components/scale";
+import { descendants } from "../Playlist/groups";
 
 /** A frame older than this reads as silence (the stream stops when the transport does). */
 export const STALE_MS = 300;
@@ -192,6 +193,25 @@ export function insertDropCommands(project: Project, device: Id, track: Id | nul
   return out;
 }
 
+/** A track's share of the audio deadline from the latest meter frame; 0 when stale or absent. */
+export function dspShare(frame: MeterFrame | null, at: number, now: number, track: Id): number {
+  if (!frame?.dsp || now - at > STALE_MS) return 0;
+  const v = frame.dsp[String(track)];
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0;
+}
+
+/** "12%", "<1%", or "" (nothing to show). */
+export function dspText(share: number): string {
+  if (!(share > 0)) return "";
+  if (share < 0.01) return "<1%";
+  return `${Math.min(999, Math.round(share * 100))}%`;
+}
+
+/** How much of the deadline: "low" under 10%, "mid" under 25%, "high" above. */
+export function dspBand(share: number): "low" | "mid" | "high" {
+  return share < 0.1 ? "low" : share < 0.25 ? "mid" : "high";
+}
+
 /**
  * The strip's monitor switch: hidden unless the track is an armed audio track and the studio
  * has live input; disabled without an audio input; else on or off as the studio monitors.
@@ -203,4 +223,67 @@ export function monitorState(
   if (track.kind !== "audio" || !track.armed || !io) return "hidden";
   if (!io.audio_input) return "no-input";
   return io.monitoring ? "on" : "off";
+}
+
+/**
+ * Where a track's output can go: the master (not listed, it is always there) or a group track
+ * that is neither the track itself nor inside it (a group never feeds its own descendants, so
+ * routing cannot loop). Returns always go to the master: they get no targets.
+ */
+export function outputTargets(tracks: readonly Track[], track: Id): Track[] {
+  const t = tracks.find((x) => x.id === track);
+  if (!t || t.kind === "return") return [];
+  const inside = new Set(t.kind === "group" ? descendants(tracks, track) : []);
+  return tracks.filter((g) => g.kind === "group" && g.id !== track && !inside.has(g.id));
+}
+
+/** The group a track's output goes to, or null for the master (also when its group is gone). */
+export function outputOf(tracks: readonly Track[], track: Id): Id | null {
+  const g = tracks.find((x) => x.id === track)?.group;
+  return g != null && outputTargets(tracks, track).some((x) => x.id === g) ? g : null;
+}
+
+/** Routes a track to a group (or the master, null); null when that is not allowed or no change. */
+export function outputCommand(tracks: readonly Track[], track: Id, group: Id | null): Command | null {
+  const t = tracks.find((x) => x.id === track);
+  if (!t || (t.group ?? null) === group) return null;
+  if (group !== null && !outputTargets(tracks, track).some((x) => x.id === group)) return null;
+  if (group === null && t.kind === "return") return null;
+  return { type: "set_track_group", track, group };
+}
+
+/** A fader nudge by `by` dB from `db`: within the fader's range, to 0.1 dB; null when it stays put. */
+export function nudgeDb(db: number, by: number): number | null {
+  // From silence (or below the scale) a nudge up starts at the bottom of the scale.
+  const from = !Number.isFinite(db) || db <= MIN_DB ? (by > 0 ? MIN_DB : SILENT_DB) : db;
+  let next = Math.round((from + by) * 10) / 10;
+  if (next > FADER_MAX_DB) next = FADER_MAX_DB;
+  if (next <= MIN_DB) next = SILENT_DB;
+  return next === db ? null : next;
+}
+
+/** The selected track's fader nudged by `by` dB, as one command (one undo step per press). */
+export function volumeNudgeCommand(project: Project, track: Id, by: number): Command | null {
+  const t = project.tracks.find((x) => x.id === track);
+  const next = t ? nudgeDb(t.bus.volume_db, by) : null;
+  return next === null ? null : { type: "set_track_volume", track, volume_db: next };
+}
+
+/** The track's fader back to unity (0 dB); null when it is there already. */
+export function unityCommand(project: Project, track: Id): Command | null {
+  const t = project.tracks.find((x) => x.id === track);
+  return !t || t.bus.volume_db === 0 ? null : { type: "set_track_volume", track, volume_db: 0 };
+}
+
+/** Arm toggled on the track; returns have no arm. */
+export function armToggleCommand(project: Project, track: Id): Command | null {
+  const t = project.tracks.find((x) => x.id === track);
+  return !t || t.kind === "return" ? null : { type: "set_track_armed", track, armed: !t.armed };
+}
+
+/** Every solo (or mute) cleared, as commands for the tracks that have one. */
+export function clearCommands(project: Project, what: "solo" | "mute"): Command[] {
+  return what === "solo"
+    ? setAll(project, (x) => x.solo, false, (track, solo) => ({ type: "set_track_solo", track, solo }))
+    : setAll(project, (x) => x.mute, false, (track, mute) => ({ type: "set_track_mute", track, mute }));
 }

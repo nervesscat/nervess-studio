@@ -10,7 +10,7 @@ import { beatsPerBar, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../
 import { useShortcuts } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
 import { drawLanes, drawRuler, LOOP_STRIP, takeBadge, type ClipDraw, type OverviewBar } from "./draw";
-import { takeEntries, takeMenu, type LanesToggle } from "./takes";
+import { takeEntries, takeMenu, toggleSelectedLanes, type LanesToggle } from "./takes";
 import { laneTakes } from "./comp";
 import { lanesHeight, TakeLaneNames, TakeLanes } from "./TakeLanes";
 import {
@@ -621,7 +621,11 @@ export function Playlist() {
         copy: () => copySelected(targets),
         cut: () => cutSelected(targets),
         remove: (ids: Id[]) => removeClips(ids),
+        nextId: project?.next_id,
+        allClips: clips,
+        selectClips: (ids: Id[]) => select({ selectedClips: ids, selectedClip: ids[0] }),
         audioTool: ((tool, args) => void runAudioTool(tool, args)) as RunAudioTool,
+        bpm,
       };
       const menu = clipMenu(hit.clip, targets, currentBeat(), bar, deps);
       return openContextMenu(
@@ -1023,6 +1027,12 @@ export function Playlist() {
     { keys: "F", label: "Follow playhead on / off", group: "Playlist", run: () => setFollow((f) => !f) },
     { keys: "Alt+R", label: "Ripple editing on / off", group: "Playlist", run: () => setRipple(!ripple) },
     {
+      keys: "Shift+T",
+      label: "Take lanes of the selected clips: show / hide",
+      group: "Playlist",
+      run: () => setLaneClips((open) => toggleSelectedLanes(open, clips, selectedClips)),
+    },
+    {
       keys: "Ctrl+L",
       label: "Loop the selected clips (else loop on / off)",
       group: "Playlist",
@@ -1142,10 +1152,7 @@ export function Playlist() {
           {hoverBeat !== null ? formatPositionIn(meterRuns(sig, meters), hoverBeat) : ""}
         </span>
         <span className="tabbar-fill" />
-        <span className="pl-hint">
-          {selectedClips.length > 0 ? `${selectedClips.length} selected · ` : ""}
-          dbl-click lane: new clip · ctrl-drag: copy · right-click: delete · shift+right-click: menu
-        </span>
+        {selectedClips.length > 0 && <span className="pl-hint">{selectedClips.length} selected</span>}
       </div>
       <div className="pl-body" ref={bodyRef} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
         <div className="pl-headers" style={{ width: HEADER_W }}>
@@ -1242,7 +1249,11 @@ export function Playlist() {
             width={size.w}
             run={run}
           />
-          <div className="pl-lanes" ref={wrapRef}>
+          <div
+            className="pl-lanes"
+            ref={wrapRef}
+            data-hint="Double-click a lane: new clip · Drag: move · Ctrl-drag: copy · Right-click: delete · Shift+right-click: menu"
+          >
             <canvas
               ref={lanesRef}
               style={{ width: size.w, height: size.h }}

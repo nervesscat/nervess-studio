@@ -1,0 +1,2 @@
+# Byte for byte: the Windows-saved project keeps its CRLF line endings on every checkout.
+*.nervess -text

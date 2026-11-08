@@ -53,6 +53,18 @@ export function moveCommand(secs: readonly Section[], i: number, k: number): Com
 export const duplicateCommand = (s: Section): Command | null =>
   s.editable ? { type: "duplicate_time", start: s.start, end: s.end } : null;
 
+/**
+ * An empty section as long as `s`, before or after it, with its own marker: time is opened there
+ * (everything later moves on) and the marker added at the gap's start. One batch.
+ */
+export function insertCommands(s: Section, where: "before" | "after", name: string): Command[] {
+  const at = where === "before" ? s.start : s.end;
+  return [
+    { type: "insert_time", at, length: s.end - s.start },
+    { type: "add_marker", beat: at, name, color: null },
+  ];
+}
+
 export const deleteCommand = (s: Section): Command | null =>
   s.editable ? { type: "remove_time", start: s.start, end: s.end } : null;
 

@@ -3,7 +3,8 @@ import { openContextMenu } from "../../overlays/ContextMenu";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Clip, Id, Note, NoteSpec } from "../../api/types";
 import { noteEventThrottled, onFrame } from "../../components";
-import { applyFunction, chordPitches, ghostNotes, invertSelection, isReshape, reshape, selectPitch, velocityRamp, type NoteFunction } from "./tools";
+import { ghostSources, ghostsFrom, parseGhostSource } from "./ghosts";
+import { applyFunction, chordPitches, invertSelection, isReshape, reshape, selectPitch, velocityRamp, type NoteFunction } from "./tools";
 import { describeChords, snapToScale, transposeInScale } from "./harmony";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
@@ -12,9 +13,17 @@ import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
 import { drumName, isDrumKind } from "./drummap";
 import { drumRows, foldRows, pitchAtRow, rowOf, sameRows, shiftRows, type RowMap } from "./rows";
+import { ArpButton } from "./ArpButton";
+import { StrumButton } from "./StrumButton";
 import { AutomationLane } from "./AutomationLane";
+import { transformArgs, type Transform } from "./transforms";
+import { api } from "../../api/client";
+import { chordTrack, chordTrackText } from "./chordTrack";
+import { HumanizeDialog, QuantizeDialog, type NoteDialogKind } from "./NoteDialogs";
+import { StepInput } from "./StepInput";
 import "./pianoroll.css";
 import { AudioClipEditor } from "../AudioClip";
+import { EmptyState, type EmptyStateProps } from "../../components/EmptyState";
 
 /** Editor settings that outlive switching clips. */
 interface Prefs {
@@ -29,6 +38,10 @@ interface Prefs {
   fold: boolean;
   /** Drum map mode (GM names, kit rows, hits); null follows the track's instrument. */
   drums: boolean | null;
+  /** Where ghosts come from: "track", "all" or a track id (see ghosts.ts). */
+  ghostSource: string;
+  /** Name the chords along the top of the grid. */
+  chords: boolean;
   /** Scroll with the playhead while playing. */
   follow: boolean;
   /** Keep drawn and moved notes on the scale. */
@@ -52,23 +65,25 @@ export function PianoRoll() {
     ghosts: true,
     fold: false,
     drums: null,
+    ghostSource: "track",
+    chords: true,
     follow: true,
     lock: false,
     qStrength: 1,
     qSwing: 0,
   });
 
-  if (!project) return <Hint text="Connecting to the studio…" />;
+  if (!project) return <Hint loading title="Connecting to the studio…" />;
   const clip = project.clips.find((c) => c.id === selectedClip);
-  if (!clip) return <Hint text="Select a clip (double-click one in the playlist) to edit its notes or audio." />;
+  if (!clip) return <Hint glyph="♪" title="No clip open" hint="Double-click a clip in the playlist to edit its notes or audio here." />;
   if (clip.content.type !== "midi") return <AudioClipEditor key={clip.id} clip={clip} />;
   return <Editor key={clip.id} clip={clip} prefs={prefs} setPrefs={(p) => setPrefs((x) => ({ ...x, ...p }))} />;
 }
 
-function Hint({ text }: { text: string }) {
+function Hint(props: EmptyStateProps) {
   return (
     <div className="panel pianoroll">
-      <div className="pr-empty">{text}</div>
+      <EmptyState {...props} />
     </div>
   );
 }
@@ -131,6 +146,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   const [lengthPreview, setLengthPreview] = useState<number | null>(null);
   const [pressedKey, setPressedKey] = useState<number | null>(null);
   const [hoverPitch, setHoverPitch] = useState<number | null>(null);
+  /** The open Quantise / Humanise dialog and the notes it edits. */
+  const [dialog, setDialog] = useState<{ kind: NoteDialogKind; targets: Note[] } | null>(null);
 
   const shown = useMemo(() => {
     if (!overlay) return notes;
@@ -159,7 +176,11 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     return { still: notesLeft, moving: [...overlay.values()].filter((n) => n.id < 0 || present.has(n.id)) };
   }, [notes, overlay]);
   const clipLength = lengthPreview ?? clip.length;
-  const ghosts = useMemo(() => (prefs.ghosts ? ghostNotes(project, clip) : []), [prefs.ghosts, project, clip]);
+  const ghosts = useMemo(
+    () => (prefs.ghosts ? ghostsFrom(project, clip, parseGhostSource(prefs.ghostSource, project)) : []),
+    [prefs.ghosts, prefs.ghostSource, project, clip],
+  );
+  const chordSpans = useMemo(() => (prefs.chords ? chordTrack(notes, clip.length) : null), [prefs.chords, notes, clip.length]);
 
   // ---- Folded rows (fold and drum map): the clip's pitches, plus the ones being drawn or moved ----
   const drumsAuto = isDrumKind(track?.instrument?.kind);
@@ -260,6 +281,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         view,
         notes: shown,
         ghosts,
+        chords: chordSpans,
         selected,
         color,
         clipLength,
@@ -411,6 +433,24 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     if (q.length) updateNotes(targets.filter((n) => q.some((x) => x.id === n.id)), q);
   };
 
+  const openDialog = (kind: NoteDialogKind) => {
+    const targets = selected.size ? selectedNotes() : shown;
+    if (targets.length) setDialog({ kind, targets });
+  };
+  const closeDialog = () => {
+    setDialog(null);
+    root.current?.focus({ preventScroll: true });
+  };
+  const dialogProps = dialog && {
+    targets: dialog.targets,
+    onPreview: (after: Note[] | null) => setOverlay(after?.length ? new Map(after.map((n) => [n.id, n])) : null),
+    onApply: (after: Note[]) => {
+      updateNotes(dialog.targets, after);
+      closeDialog();
+    },
+    onClose: closeDialog,
+  };
+
   const runFunction = (fn: NoteFunction) => {
     const targets = selected.size ? selectedNotes() : shown;
     if (!targets.length) return;
@@ -469,6 +509,16 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     void addNotes(sel.map((n) => ({ ...spec(n), start: tidy(n.start + step) })));
   };
 
+  /** A music tool over the whole clip, in the highlighted key (one undo step in the studio). */
+  const runTransform = async (t: Transform) => {
+    try {
+      await api.music(t.tool, transformArgs(t, clip.id, prefs.root, prefs.scale));
+      useStudio.getState().setError(null);
+    } catch (e) {
+      useStudio.getState().setError(`${t.label}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
   // The note menu calls the latest actions, so they see the selection it made.
   const menuActions = useRef<NoteActions>(null!);
   menuActions.current = {
@@ -480,8 +530,10 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     selectAll: () => setSelected(new Set(notes.map((n) => n.id))),
     transpose,
     quantise: doQuantise,
+    dialog: openDialog,
     apply: runFunction,
     velocity: (v) => inspect("velocity", v),
+    transform: (t) => void runTransform(t),
   };
 
   const zoom = (f: number) =>
@@ -503,6 +555,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       { keys: "Ctrl+D", label: "Duplicate after the selection", run: duplicate },
       { keys: "Q", label: "Quantise starts", run: () => doQuantise(false) },
       { keys: "Shift+Q", label: "Quantise starts and ends", run: () => doQuantise(true) },
+      { keys: "Alt+Q", label: "Quantise…", run: () => openDialog("quantize") },
+      { keys: "Alt+H", label: "Humanise…", run: () => openDialog("humanize") },
       { keys: "G", label: "Glue touching notes of the same pitch", run: () => runFunction("Glue") },
       { keys: "Ctrl+E", label: "Chop notes into grid-length pieces", run: () => runFunction("Chop") },
       { keys: "ArrowUp", label: "Transpose up (a scale step when locked)", repeat: true, run: () => step(1) },
@@ -822,6 +876,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         bar={bar}
         onLength={(length) => void run({ type: "resize_clip", clip: clip.id, length })}
         onQuantise={() => doQuantise(false)}
+        onQuantiseDialog={() => openDialog("quantize")}
         qStrength={prefs.qStrength}
         setQStrength={(qStrength) => setPrefs({ qStrength })}
         qSwing={prefs.qSwing}
@@ -839,6 +894,20 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         // Back to following the instrument when the choice matches it.
         setDrums={(on) => setPrefs({ drums: on === drumsAuto ? null : on })}
         rowName={drums && hoverPitch !== null ? (drumName(hoverPitch) ?? g.pitchName(hoverPitch)) : null}
+        ghostSource={String(parseGhostSource(prefs.ghostSource, project))}
+        ghostSources={ghostSources(project, clip)}
+        setGhostSource={(ghostSource) => setPrefs({ ghostSource, ghosts: true })}
+        chords={prefs.chords}
+        setChords={(chords) => setPrefs({ chords })}
+        arp={
+          <ArpButton
+            clip={clip.id}
+            notes={selected.size ? notes.filter((n) => selected.has(n.id)) : notes}
+            run={run}
+            onDone={(ids) => setSelected(new Set(ids))}
+          />
+        }
+        strum={<StrumButton notes={selected.size ? notes.filter((n) => selected.has(n.id)) : notes} apply={updateNotes} />}
         follow={prefs.follow}
         setFollow={(follow) => setPrefs({ follow })}
         lock={prefs.lock}
@@ -847,6 +916,17 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         onFunction={runFunction}
         inspected={inspected ?? null}
         onInspect={inspect}
+        extra={
+          <StepInput
+            clip={clip}
+            bar={bar}
+            grid={grid}
+            cursor={cursor}
+            setCursor={setCursor}
+            run={run}
+            onAdded={(ids) => setSelected(new Set(ids))}
+          />
+        }
       />
       <div className="pr-canvas-wrap" ref={wrap}>
         <canvas
@@ -862,6 +942,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
           data-rows={view.rows ? [...view.rows.pitches].reverse().join(",") : undefined}
           data-drums={view.drums ? "true" : undefined}
           data-note-count={notes.length}
+          data-ghost-count={ghosts.length}
+          data-chords={chordSpans ? chordTrackText(chordSpans) : ""}
           data-selected-count={selected.size}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -873,6 +955,17 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         />
       </div>
       <AutomationLane clip={clip} track={track} view={view} grid={grid} />
+      {dialogProps && dialog.kind === "quantize" && (
+        <QuantizeDialog
+          {...dialogProps}
+          snap={prefs.snap}
+          strength={prefs.qStrength}
+          swing={prefs.qSwing}
+          timeSignature={ts}
+          onSettings={(qStrength, qSwing) => setPrefs({ qStrength, qSwing })}
+        />
+      )}
+      {dialogProps && dialog.kind === "humanize" && <HumanizeDialog {...dialogProps} bpm={project.tempo_bpm} />}
     </div>
   );
 }

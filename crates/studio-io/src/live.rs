@@ -158,6 +158,8 @@ pub struct IoStatus {
     pub clock_out: Option<String>,
     /// The MIDI input the studio follows as clock master, and what it hears from it.
     pub clock_in: Option<ClockInStatus>,
+    /// The latency audio recordings compensate.
+    pub latency: RecordLatency,
 }
 
 /// One connected controller.
@@ -207,7 +209,6 @@ struct OpenInput {
     choice: AudioInputChoice,
     input: Input,
     /// Kept open while selected; dropped outside the lock.
-    #[allow(dead_code)]
     stream: Box<dyn AudioStream>,
 }
 
@@ -266,6 +267,17 @@ struct Inner {
     routes: BTreeMap<String, InputRoute>,
     /// The thru lanes of inputs that echo to an output port.
     thru: BTreeMap<String, studio_device::midi_out::MidiOut>,
+    /// The output engine's monitor and sample rate, for its latency.
+    output: Option<(studio_engine::Monitor, u32)>,
+}
+
+/// The latency audio recordings compensate, as the devices report it (`None`: not reported).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct RecordLatency {
+    pub input_ms: Option<f64>,
+    pub output_ms: Option<f64>,
+    /// What a recording is moved earlier by: input plus output.
+    pub compensation_ms: f64,
 }
 
 /// The studio's live input. Cheap to clone; every clone is the same input.
@@ -332,6 +344,7 @@ impl Live {
             monitor: MidiMonitor::new(),
             routes: BTreeMap::new(),
             thru: BTreeMap::new(),
+            output: None,
         })));
         let _ = live.rescan();
         (live, rx)
@@ -867,7 +880,7 @@ impl Live {
                 if seq > 0 || path.exists() {
                     path = i.recordings_dir.join(format!("{name}-{stamp}-{seq}.wav"));
                 }
-                let rec = AudioRecording::start(
+                let mut rec = AudioRecording::start(
                     &open.input,
                     audio_tracks[0],
                     &path,
@@ -877,6 +890,8 @@ impl Live {
                     settings,
                     loop_region,
                 )?;
+                let ms = i.latency().compensation_ms;
+                rec.set_latency((ms * open.input.sample_rate as f64 / 1000.0).round() as u64);
                 audio = Some((rec, audio_tracks));
             }
         }
@@ -1128,7 +1143,13 @@ impl Live {
                 bpm: i.follower.bpm_display(),
                 beat: i.follower.beat(),
             }),
+            latency: i.latency(),
         }
+    }
+
+    /// The output engine whose latency recordings add to the input's (again after it reopens).
+    pub fn set_output(&self, monitor: studio_engine::Monitor, sample_rate: u32) {
+        self.lock().output = Some((monitor, sample_rate.max(1)));
     }
 }
 
@@ -1169,6 +1190,23 @@ impl Inner {
         if on != self.monitoring {
             self.monitoring = on;
             let _ = self.tx.send(LiveEvent::Status);
+        }
+    }
+
+    fn latency(&self) -> RecordLatency {
+        let input_ms = self.input.as_ref().and_then(|o| {
+            o.stream
+                .latency_frames()
+                .map(|f| f as f64 * 1000.0 / o.input.sample_rate.max(1) as f64)
+        });
+        let output_ms = self
+            .output
+            .as_ref()
+            .and_then(|(m, rate)| m.output_latency_ms(*rate));
+        RecordLatency {
+            input_ms,
+            output_ms,
+            compensation_ms: input_ms.unwrap_or(0.0) + output_ms.unwrap_or(0.0),
         }
     }
 

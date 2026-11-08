@@ -20,3 +20,17 @@
 .ca-code { flex: 1; min-width: 0; margin: 0; padding: 4px 6px; font: var(--fs-small) var(--mono); color: var(--text-bright); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); white-space: pre; overflow-x: auto; user-select: text; }
 .ca-copy { flex: none; }
 .ca-note { padding: 0; margin: 0; font-size: var(--fs-tiny); }
+
+/* Preferences */
+.pf-sheet { width: min(600px, 94vw); }
+.pf-body { display: flex; flex-direction: column; gap: 14px; padding: 12px; }
+.pf-section { display: flex; flex-direction: column; gap: 6px; }
+.pf-label { font-size: var(--fs-tiny); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+.pf-themes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.pf-theme { height: auto; padding: 6px 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
+.pf-theme.is-on { border-color: var(--accent); background: var(--accent-dim); }
+.pf-theme-name { font-weight: 600; color: var(--text-bright); }
+.pf-theme-desc { font-size: var(--fs-tiny); color: var(--muted); }
+.pf-theme.is-on .pf-theme-desc { color: var(--text); }
+.pf-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.pf-hint { padding: 0; font-size: var(--fs-tiny); }

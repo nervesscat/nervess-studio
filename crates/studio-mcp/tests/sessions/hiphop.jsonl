@@ -1,0 +1,13 @@
+# Boom-bap hip-hop, 90 BPM in C minor: swung drums, an 808 line, Rhodes-style keys and a sparse lead, in song form.
+{"name":"set_song","arguments":{"name":"Corner Store","tempo":90}}
+{"name":"write_drums","arguments":{"genre":"hiphop","bars":4,"preset":"Boom Bap 808","humanize":0.3}}
+{"name":"write_bassline","arguments":{"track":"Sub","instrument":"mono","preset":"Sub Bass","key":"C minor","progression":"i7 iv7 bVImaj7 bVII7","style":"808"}}
+{"name":"write_chords","arguments":{"track":"Keys","instrument":"fm4","preset":"Tine Piano","key":"C minor","progression":"i7 iv7 bVImaj7 bVII7","voicing":"open","rhythm":"syncopated","humanize":0.4}}
+{"name":"write_melody","arguments":{"track":"Lead","instrument":"mono","preset":"Mellow Triangle Lead","key":"C minor","progression":"i7 iv7 bVImaj7 bVII7","density":0.35,"seed":11}}
+{"name":"arrange","arguments":{"sections":[{"name":"Intro","bars":4,"tracks":["Keys"]},{"name":"Verse","bars":8,"tracks":["Drums","Sub","Keys"]},{"name":"Hook","bars":8,"tracks":"all"},{"name":"Verse 2","bars":8,"tracks":["Drums","Sub",{"track":"Keys","velocity":0.8}]},{"name":"Hook 2","bars":8,"tracks":"all"},{"name":"Outro","bars":4,"tracks":["Keys","Lead"]}]}}
+{"expect":{"ends":"41.1"}}
+{"name":"mix","arguments":{"tracks":[{"track":"Drums","volume_db":-3},{"track":"Sub","volume_db":-4},{"track":"Keys","volume_db":-9},{"track":"Lead","volume_db":-6,"pan":0.1}]}}
+{"name":"master_chain","arguments":{"style":"warm"}}
+{"name":"analyze_mix","arguments":{"tracks":false}}
+{"expect":{"master.clipped_samples":0,"master.loudness_lufs":[-24,-6]}}
+{"name":"export_midi","arguments":{}}

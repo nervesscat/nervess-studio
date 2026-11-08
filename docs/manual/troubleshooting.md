@@ -152,6 +152,8 @@ the worker threads it waits on, itself: directly when the user may (root, `CAP_S
 `RLIMIT_RTPRIO` above 0), else by asking RealtimeKit (rtkit, the service PipeWire uses) through
 `busctl`. Under JACK or PipeWire's JACK the sound server's thread is realtime already
 (`via already`). `NERVESS_NO_REALTIME=1` turns the promotion off (`via off`).
+On Windows the audio thread is raised to time-critical priority (`policy time_critical`,
+`via direct`), since WASAPI does not register its thread with MMCSS.
 
 To make it possible:
 

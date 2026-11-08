@@ -14,7 +14,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "warp_clip",
-            description: "Make an audio clip follow the project's tempo, and/or set its pitch, in one undoable step. `warp` true/false turns tempo-following on or off. `original_bpm` is the tempo the sample was played at; `detect: true` estimates it from the audio instead (between `min_bpm` and `max_bpm`, default 70..180). `mode`: \"tonal\" (phase vocoder: pads, vocals, mixes), \"beats\" (keeps drum attacks tight) or \"repitch\" (varispeed: pitch follows speed). `transpose` in semitones (-48..48), `cents` (-100..100) and `preserve_formants` change pitch without changing speed. Fields left out stay. Answers the clip's warp as get_warp does. Example: {\"clip\": \"Break\", \"warp\": true, \"detect\": true, \"mode\": \"beats\"}.",
+            description: "Make an audio clip follow the project's tempo, and/or set its pitch, in one undoable step. `warp` true/false turns tempo-following on or off. `original_bpm` is the tempo the sample was played at; `detect: true` estimates it from the audio instead (between `min_bpm` and `max_bpm`, default 70..180). `mode`: \"tonal\" (phase vocoder: pads, vocals, mixes), \"beats\" (keeps drum attacks tight) or \"repitch\" (varispeed: pitch follows speed). `transpose` in semitones (-48..48), `cents` (-100..100) and `preserve_formants` change pitch without changing speed. `fit: true` resizes the clip so it ends where its sample does, at the warped speed (a 2-bar loop then spans 2 bars). `song_tempo: true` sets the project's tempo to the clip's original tempo instead of stretching the clip to the project's. Fields left out stay. Answers the clip's warp as get_warp does. Example: {\"clip\": \"Break\", \"warp\": true, \"detect\": true, \"mode\": \"beats\"}.",
             input_schema: || json!({ "type": "object", "properties": {
                 "clip": { "type": ["integer", "string"], "description": "Audio clip id or name" },
                 "warp": { "type": "boolean", "description": "Follow the project's tempo" },
@@ -26,6 +26,8 @@ pub fn tools() -> Vec<Tool> {
                 "transpose": { "type": "number", "description": "Semitones, -48..48" },
                 "cents": { "type": "number", "description": "-100..100" },
                 "preserve_formants": { "type": "boolean" },
+                "fit": { "type": "boolean", "description": "Resize the clip to end where its sample ends (after the warp)" },
+                "song_tempo": { "type": "boolean", "description": "Set the project's tempo to the clip's original tempo" },
             }, "required": ["clip"] }),
             call: warp_clip,
         },
@@ -69,7 +71,7 @@ pub fn tools() -> Vec<Tool> {
     ]
 }
 
-fn audio_clip(p: &Project, a: &Value) -> Result<Id, String> {
+pub(crate) fn audio_clip(p: &Project, a: &Value) -> Result<Id, String> {
     let id = resolve::clip_arg(p, a, "clip")?;
     match p.clip(id).map(|c| &c.content) {
         Some(ClipContent::Audio { .. }) => Ok(id),
@@ -78,7 +80,7 @@ fn audio_clip(p: &Project, a: &Value) -> Result<Id, String> {
 }
 
 /// The clip's sample, offset and warp.
-fn audio_of(p: &Project, clip: Id) -> (Beats, &str, f64, &Warp) {
+pub(crate) fn audio_of(p: &Project, clip: Id) -> (Beats, &str, f64, &Warp) {
     let c = p.clip(clip).expect("an audio clip");
     match &c.content {
         ClipContent::Audio {
@@ -134,6 +136,56 @@ pub fn describe(p: &Project, clip: Id) -> Value {
         "start_bpm": round(map.beats_per_second_at(0.0) * 60.0, 2),
         "markers": markers,
     })
+}
+
+/// A clip's warp and pitch as list_clips and get_audio_clip give it, `None` for a plain clip.
+pub fn brief(w: &Warp) -> Option<Value> {
+    (!w.is_plain()).then(|| {
+        json!({
+            "enabled": w.enabled,
+            "original_bpm": w.original_bpm,
+            "mode": w.mode.name(),
+            "markers": w.markers.len(),
+            "transpose": w.transpose,
+            "cents": w.cents,
+            "preserve_formants": w.preserve_formants,
+        })
+    })
+}
+
+/// A clip's warp and pitch in a few words ("warped from 96 bpm (beats), 4 markers, +3 st"),
+/// `None` for a plain clip.
+pub fn summary(w: &Warp) -> Option<String> {
+    let mut parts = Vec::new();
+    if w.enabled {
+        let from = w
+            .original_bpm
+            .map_or(String::new(), |b| format!(" from {} bpm", round(b, 2)));
+        parts.push(format!("warped{from} ({})", w.mode.name()));
+        match w.markers.len() {
+            0 => {}
+            1 => parts.push("1 marker".into()),
+            n => parts.push(format!("{n} markers")),
+        }
+    }
+    let semis = w.transpose as f64;
+    if semis != 0.0 || w.cents != 0.0 {
+        let mut p = String::new();
+        if semis != 0.0 {
+            p.push_str(&format!("{semis:+} st"));
+        }
+        if w.cents != 0.0 {
+            if !p.is_empty() {
+                p.push(' ');
+            }
+            p.push_str(&format!("{:+} ct", w.cents));
+        }
+        if w.preserve_formants {
+            p.push_str(", formants kept");
+        }
+        parts.push(p);
+    }
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 fn mode_arg(a: &Value) -> Result<Option<WarpMode>, String> {
@@ -206,9 +258,20 @@ fn warp_clip(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             preserve_formants,
         })?;
     }
+    if args::bool_or(a, "song_tempo", false)? {
+        let (_, _, _, w) = audio_of(plan.project(), clip);
+        let bpm = w
+            .original_bpm
+            .ok_or("`song_tempo` needs the clip's original tempo: give original_bpm or detect")?;
+        plan.push(Command::SetTempo { bpm })?;
+    }
+    if args::bool_or(a, "fit", false)? {
+        let length = fitted_length(ctx, plan.project(), clip)?;
+        plan.push(Command::ResizeClip { clip, length })?;
+    }
     if plan.is_empty() {
         return Err(
-            "nothing to change: give warp, original_bpm, detect, mode, transpose, cents or preserve_formants"
+            "nothing to change: give warp, original_bpm, detect, mode, transpose, cents, preserve_formants, fit or song_tempo"
                 .into(),
         );
     }
@@ -218,6 +281,28 @@ fn warp_clip(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         out["detected_bpm"] = json!(bpm);
     }
     Ok(reply(ctx, out))
+}
+
+/// The length (beats) at which a warped clip ends where its sample ends.
+fn fitted_length(ctx: &Ctx, p: &Project, clip: Id) -> Result<Beats, String> {
+    let (_, source, offset, w) = audio_of(p, clip);
+    if !w.enabled {
+        return Err("`fit` needs warp on: give `warp: true` with it".into());
+    }
+    let path = Path::new(source.trim());
+    let path = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        ctx.data_dir.join(path)
+    };
+    let audio = studio_engine::wav::read(&path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let end = w.map(offset, p.tempo_bpm).beat_at(audio.seconds());
+    if !(end.is_finite() && end > 1e-3) {
+        return Err("the sample ends before the clip starts: nothing to fit".into());
+    }
+    // To a thousandth of a beat, so a loop fits exactly and reads back cleanly.
+    Ok((end * 1000.0).round() / 1000.0)
 }
 
 fn set_warp_markers(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
@@ -372,6 +457,70 @@ mod tests {
         assert!(s.call("warp_clip", json!({ "clip": c })).is_err());
         s.ok("undo", json!({}));
         assert_eq!(s.ok("get_warp", json!({ "clip": c }))["warp"], false);
+    }
+
+    #[test]
+    fn fit_resizes_a_warped_loop_to_its_bars() {
+        let (mut s, c) = studio_with_loop();
+        std::fs::create_dir_all(&s.data_dir).unwrap();
+        // 7.5 s of audio: 12 beats at 96 bpm, so 3 bars once warped (the clip is 2).
+        let tone = studio_engine::Stereo {
+            sample_rate: 48_000,
+            left: vec![0.1; 360_000],
+            right: vec![0.1; 360_000],
+        };
+        studio_engine::wav::write(&s.data_dir.join("break.wav"), &tone).unwrap();
+        assert!(s
+            .call("warp_clip", json!({ "clip": c, "fit": true }))
+            .unwrap_err()
+            .contains("needs warp on"));
+        s.ok(
+            "warp_clip",
+            json!({ "clip": c, "warp": true, "original_bpm": 96, "fit": true }),
+        );
+        assert_eq!(s.project().clip(c).unwrap().length, 12.0);
+        // One step: undo takes the warp and the resize back together.
+        s.ok("undo", json!({}));
+        assert_eq!(s.project().clip(c).unwrap().length, 8.0);
+        assert_eq!(s.ok("get_warp", json!({ "clip": c }))["warp"], false);
+        std::fs::remove_dir_all(&s.data_dir).ok();
+    }
+
+    #[test]
+    fn song_tempo_takes_the_clips_original_tempo() {
+        let (mut s, c) = studio_with_loop();
+        assert!(s
+            .call("warp_clip", json!({ "clip": c, "song_tempo": true }))
+            .unwrap_err()
+            .contains("original tempo"));
+        s.ok(
+            "warp_clip",
+            json!({ "clip": c, "original_bpm": 96, "song_tempo": true }),
+        );
+        assert_eq!(s.project().tempo_bpm, 96.0);
+        s.ok("undo", json!({}));
+        assert_eq!(s.project().tempo_bpm, 120.0);
+    }
+
+    fn agents_see_a_clips_warp_in_describe_and_list_clips() {
+        let (mut s, c) = studio_with_loop();
+        s.ok(
+            "warp_clip",
+            json!({ "clip": c, "warp": true, "original_bpm": 96, "mode": "beats", "transpose": 3 }),
+        );
+        let d = s.ok("describe_project", json!({ "detail": "full" }));
+        let text = d.to_string();
+        assert!(text.contains("warped from 96 bpm (beats), +3 st"), "{text}");
+        let l = s.ok("list_clips", json!({}));
+        assert_eq!(l["clips"][0]["warp"]["original_bpm"], 96.0);
+        assert_eq!(l["clips"][0]["warp"]["transpose"], 3.0);
+        let g = s.ok("get_audio_clip", json!({ "clip": c }));
+        assert_eq!(g["warp"]["mode"], "beats");
+        assert_eq!(
+            super::summary(&studio_core::Warp::default()),
+            None,
+            "a plain clip says nothing"
+        );
     }
 
     #[test]

@@ -4,12 +4,13 @@
 
 [MCP reference](README.md) › Mixer · `crates/studio-mcp/src/tools/mixer.rs`
 
-Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo, sends}; `sends` is a list of {to (a return track's id or name), level_db (-144..24; null removes the send), pre_fader (default false)}, and a return track is made with create_track kind "return"; `master_volume_db` sets the master fader (after the master effects, so a limiter there does not catch a boost); `unsolo_all: true` clears every solo first.
+Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo, sends}; `sends` is a list of {to (a return track's id or name), level_db (-144..24; null removes the send), pre_fader (default false)}, and a return track is made with create_track kind "return"; `master_volume_db` sets the master fader (after the master effects, so a limiter there does not catch a boost); `unsolo_all: true` clears every solo first. Each track entry also takes the channel strip's own stages: `trim_db` (-24..24, input gain before the effects), `phase_invert` (flip polarity before the effects), `width` (0 mono .. 1 as is .. 2, after the effects) and `mono` (sum to mono after the width); `master: {mono}` puts the whole mix in mono, a mono compatibility check.
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
+| `master` | object |  |  |
 | `master_volume_db` | number |  |  |
 | `tracks` | array of object |  |  |
 | `unsolo_all` | boolean |  |  |
@@ -19,17 +20,32 @@ Set several channel strips in one undoable step: `tracks` is a list of {track (i
 ```json
 {
   "properties": {
+    "master": {
+      "properties": {
+        "mono": {
+          "description": "The whole mix in mono",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "master_volume_db": {
       "type": "number"
     },
     "tracks": {
       "items": {
         "properties": {
+          "mono": {
+            "type": "boolean"
+          },
           "mute": {
             "type": "boolean"
           },
           "pan": {
             "type": "number"
+          },
+          "phase_invert": {
+            "type": "boolean"
           },
           "sends": {
             "items": {
@@ -69,7 +85,15 @@ Set several channel strips in one undoable step: `tracks` is a list of {track (i
               "string"
             ]
           },
+          "trim_db": {
+            "description": "Input gain before the effects, -24..24",
+            "type": "number"
+          },
           "volume_db": {
+            "type": "number"
+          },
+          "width": {
+            "description": "0 (mono) .. 1 (as is) .. 2",
             "type": "number"
           }
         },
@@ -129,6 +153,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
           "name": "Limiter"
         }
       ],
+      "mono": false,
       "volume_db": -1.0
     },
     "revision": 27,
@@ -143,6 +168,12 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         "return": false,
         "sends": [],
         "solo": false,
+        "strip": {
+          "mono": false,
+          "phase_invert": false,
+          "trim_db": 0.0,
+          "width": 1.0
+        },
         "volume_db": -2.0
       },
       {
@@ -155,6 +186,12 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         "return": false,
         "sends": [],
         "solo": false,
+        "strip": {
+          "mono": false,
+          "phase_invert": false,
+          "trim_db": 0.0,
+          "width": 1.0
+        },
         "volume_db": -4.0
       },
       {
@@ -164,19 +201,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
             "bypass": true,
             "id": 300,
             "kind": "fx.chorus",
-            "name": "BBD Chorus"
-          }
-        ],
-        "id": 73,
-        "mute": false,
-        "name": "Pads",
-        "pan": 0.0,
-        "return": false,
-        "sends": [],
-        "solo": false,
-        "volume_db": 0.0
-      },
-      {
-… (27 more lines)
+… (58 more lines)
 ```
 

@@ -79,6 +79,22 @@ const actions: MenuActions = {
       fail(e);
     }
   },
+  exportDawProject: async () => {
+    try {
+      download(await api.exportDawProject(), `${fileSafe(st().project?.name ?? "")}.dawproject`);
+      st().note("dawproject_export", null);
+    } catch (e) {
+      fail(e);
+    }
+  },
+  exportScore: async () => {
+    try {
+      download(await api.exportMusicXml(), `${fileSafe(st().project?.name ?? "")}.musicxml`);
+      st().note("musicxml_export", null);
+    } catch (e) {
+      fail(e);
+    }
+  },
 };
 
 /**
@@ -141,9 +157,50 @@ export function MenuBar() {
 
   const openRef = useRef(open);
   openRef.current = open;
+  // Alt pressed and released on its own focuses the bar (and again leaves it), as on desktop
+  // apps; Escape goes back to where focus was.
+  const before = useRef<HTMLElement | null>(null);
   useEffect(() => {
+    let altAlone = false;
+    const titleList = () => Object.values(titles.current).filter((b): b is HTMLButtonElement => !!b);
+    const inBar = () => document.activeElement instanceof HTMLElement && document.activeElement.classList.contains("menubar-title");
+    const leave = () => {
+      const b = before.current;
+      before.current = null;
+      if (b?.isConnected) b.focus({ preventScroll: true });
+      else (document.activeElement as HTMLElement | null)?.blur();
+    };
+    const onUp = (e: KeyboardEvent) => {
+      if (e.key !== "Alt" || !altAlone) return;
+      altAlone = false;
+      if (openRef.current) return;
+      e.preventDefault();
+      if (inBar()) return leave();
+      before.current = document.activeElement as HTMLElement | null;
+      titleList()[0]?.focus();
+    };
+    const onDown = () => (altAlone = false);
+    window.addEventListener("keyup", onUp, true);
+    window.addEventListener("pointerdown", onDown, true);
     const onKey = (e: KeyboardEvent) => {
+      altAlone = e.key === "Alt" && !e.repeat;
       const cur = openRef.current;
+      // Focus on a title, no menu open: the arrows move along the bar, Escape leaves it.
+      if (!cur && inBar()) {
+        const list = titleList();
+        const i = list.indexOf(document.activeElement as HTMLButtonElement);
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          list[(i + (e.key === "ArrowRight" ? 1 : -1) + list.length) % list.length]?.focus();
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return leave();
+        }
+      }
       // Along the bar while a menu is open. Capture phase, registered before the menu's own
       // listener, so this runs first; the bar's menus have no submenus for the arrows to enter.
       if (cur && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
@@ -166,7 +223,11 @@ export function MenuBar() {
       }
     };
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("keyup", onUp, true);
+      window.removeEventListener("pointerdown", onDown, true);
+    };
   }, []);
 
   return (

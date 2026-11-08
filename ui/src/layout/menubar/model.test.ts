@@ -25,6 +25,8 @@ const actions: MenuActions = {
   openDocs: vi.fn(),
   openRecent: vi.fn(),
   exportMidi: vi.fn(),
+  exportDawProject: vi.fn(),
+  exportScore: vi.fn(),
   saveTemplate: vi.fn(),
   unsavedWork: vi.fn(),
   audioFiles: vi.fn(),

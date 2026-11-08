@@ -43,6 +43,10 @@ export interface MenuActions {
   openDocs: () => void;
   openRecent: (path: string) => void;
   exportMidi: () => void;
+  /** Downloads the project as a .dawproject (Bitwig, Studio One, Cubase). */
+  exportDawProject: () => void;
+  /** Downloads the MIDI clips as a MusicXML score. */
+  exportScore: () => void;
   /** File's sheets with no key: save as template, unsaved work and autosave. */
   saveTemplate: () => void;
   unsavedWork: () => void;
@@ -118,9 +122,11 @@ export function buildMenus(
         { label: "Unsaved work and autosave…", run: actions.unsavedWork },
         { label: "Start page…", run: actions.startPage },
         SEPARATOR,
-        "Import MIDI or audio…",
+        "Import MIDI, audio or a project (DAWproject, FL Studio)…",
         "Export audio (WAV)…",
         { label: "Export MIDI", disabled: noProject, run: actions.exportMidi },
+        { label: "Export DAWproject (Bitwig, Studio One, Cubase)", disabled: noProject, run: actions.exportDawProject },
+        { label: "Export score (MusicXML)", disabled: noProject, run: actions.exportScore },
         SEPARATOR,
         "Preferences…",
       ]),

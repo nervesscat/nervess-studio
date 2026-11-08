@@ -17,6 +17,7 @@ pub mod drums;
 pub mod edit_ops;
 pub mod fades;
 pub mod files;
+pub mod freeze;
 pub mod gainstage;
 pub mod groups;
 pub mod hints;
@@ -71,6 +72,8 @@ pub mod stereomap;
 pub mod strip_silence;
 pub mod sysex;
 pub mod taste;
+pub mod taste_apply;
+pub mod taste_brief;
 pub mod tempo;
 pub mod tempo_map;
 pub mod track_presets;
@@ -128,6 +131,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(sidechain::tools());
     v.extend(routing::tools());
     v.extend(render::tools());
+    v.extend(freeze::tools());
     v.extend(files::tools());
     v.extend(copy::tools());
     v.extend(recovery::tools());
@@ -159,6 +163,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(tempo::tools());
     v.extend(log::tools());
     v.extend(taste::tools());
+    v.extend(taste_brief::tools());
     v.extend(mastering::tools());
     v.extend(inbox::tools());
     v

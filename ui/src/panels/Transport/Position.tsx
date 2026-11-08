@@ -1,30 +1,43 @@
 import { useEffect, useRef, useState } from "react";
 import { onFrame } from "../../components";
-import { formatClock, formatPosition, parsePosition, type TimeSig } from "../../lib/time";
+import type { MeterChange, TempoChange } from "../../api/types";
+import { formatPositionIn, meterRuns, parsePositionIn } from "../../lib/meter";
+import type { TimeSig } from "../../lib/time";
 import { currentBeat, useStudio } from "../../store";
+import { formatClockAt, parseClock, secondsToBeats } from "./clock";
 
-/** The bars:beats:ticks display with clock time; click to type a position and seek there. */
+const NO_CHANGES: TempoChange[] = [];
+const NO_METERS: MeterChange[] = [];
+
+/**
+ * The bars:beats:ticks display with clock time (through the tempo map); click to type a position
+ * ("5:3:120") or a clock time ("1:23.5s", "83s", "1m23s") and seek there.
+ */
 export function Position({ sig, bpm }: { sig: TimeSig; bpm: number }) {
+  const changes = useStudio((s) => s.project?.tempo_changes ?? NO_CHANGES);
+  const meters = useStudio((s) => s.project?.meter_changes ?? NO_METERS);
+  const runs = meterRuns(sig, meters);
   const main = useRef<HTMLSpanElement>(null);
   const clock = useRef<HTMLSpanElement>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const sigRef = useRef({ sig, bpm });
-  sigRef.current = { sig, bpm };
+  const sigRef = useRef({ runs, bpm, changes });
+  sigRef.current = { runs, bpm, changes };
 
   useEffect(
     () =>
       onFrame(() => {
         const b = currentBeat();
-        const { sig, bpm } = sigRef.current;
-        if (main.current) main.current.textContent = formatPosition(b, sig);
-        if (clock.current) clock.current.textContent = formatClock(b, bpm);
+        const { runs, bpm, changes } = sigRef.current;
+        if (main.current) main.current.textContent = formatPositionIn(runs, b);
+        if (clock.current) clock.current.textContent = formatClockAt(b, bpm, changes);
       }),
     [editing === null],
   );
 
   if (editing !== null) {
     const done = (ok: boolean) => {
-      const b = ok ? parsePosition(editing, sig) : null;
+      const secs = ok ? parseClock(editing) : null;
+      const b = !ok ? null : secs !== null ? Math.max(0, secondsToBeats(secs, bpm, changes)) : parsePositionIn(runs, editing);
       if (b !== null) void useStudio.getState().seek(b);
       setEditing(null);
     };
@@ -48,8 +61,8 @@ export function Position({ sig, bpm }: { sig: TimeSig; bpm: number }) {
   return (
     <div
       className="tp-lcd"
-      title="Position (bars:beats:ticks). Click to type one."
-      onClick={() => setEditing(formatPosition(currentBeat(), sig))}
+      title="Position (bars:beats:ticks) and clock time. Click to type a position (5:3:120) or a time (1:23.5s)."
+      onClick={() => setEditing(formatPositionIn(runs, currentBeat()))}
     >
       <span className="tp-lcd-main" ref={main}>
         1:1:000

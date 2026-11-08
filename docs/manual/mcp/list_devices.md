@@ -62,7 +62,23 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "description": "Simple polyphonic subtractive synth: one oscillator, resonant low-pass, ADSR.",
     "kind": "synth.basic",
     "name": "Basic",
+    "presets": 16,
+    "role": "instrument"
+  },
+  {
+    "category": "External",
+    "description": "Plays a hardware synth over MIDI: notes, wheels, program and bank on a port and channel, with a delay to line it up. Makes no sound itself; record or monitor the synth through an audio input.",
+    "kind": "synth.external",
+    "name": "External Instrument",
     "presets": 0,
+    "role": "instrument"
+  },
+  {
+    "category": "Analog",
+    "description": "Mono/Poly-style four-VCO synth: Mono (four VCOs stacked), Poly (each VCO a voice), Unison/Share; Sync and X-Mod effects with an envelope sweep, 24 dB filter. Fat leads, sync sweeps, x-mod bells, four-voice pads, arps.",
+    "kind": "synth.monopoly",
+    "name": "MonoPoly",
+    "presets": 12,
     "role": "instrument"
   },
   {
@@ -75,47 +91,31 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   },
   {
     "category": "Analog",
+    "description": "Pro-One-style monosynth: two VCOs with sync, a low-freq Osc B, noise, 24 dB filter, two ADSRs and the Pro-One mod panel (filter env, Osc B and LFO, direct or by wheel, into osc pitch, PW and filter), glide, arpeggiator.",
+    "kind": "synth.proone",
+    "name": "Pro-One",
+    "presets": 10,
+    "role": "instrument"
+  },
+  {
+    "category": "Analog",
     "description": "Minimoog-style monosynth: 3 oscillators, noise, overdriven mixer into the Moog ladder, filter/loudness contours, glide and legato. Fat basses and leads.",
     "kind": "synth.mono",
     "name": "Mono",
-    "presets": 13,
-    "role": "instrument"
-  },
-  {
-    "category": "Organ",
-    "description": "Tonewheel drawbar organ (B-3 style) with percussion, vibrato/chorus scanner, key click, overdrive and a rotary speaker, with an optional pedal-bass split (16'/8' pedal drawbars below a split key). Jazz, gospel, rock, soul.",
-    "kind": "synth.organ",
-    "name": "Organ",
-    "presets": 14,
+    "presets": 17,
     "role": "instrument"
   },
   {
     "category": "Analog",
-    "description": "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush BBD chorus I/II.",
-    "kind": "synth.poly",
-    "name": "Poly",
-    "presets": 16,
+    "description": "TB-303-style acid bass: saw or square VCO, squelchy resonant low-pass, env mod and decay, accent with a building accent sweep, slide, overdrive. Play hard (velocity over the threshold) for accents, overlap notes to slide.",
+    "kind": "synth.acid",
+    "name": "Acid",
+    "presets": 10,
     "role": "instrument"
   },
   {
     "category": "Analog",
-    "description": "Prophet-5-style 10-voice poly: two VCOs with sync, Poly-Mod (filter env and osc B into osc A and the filter), 4-pole filter, unison. Brass, sync leads, bells, pads.",
-    "kind": "synth.prophet",
-    "name": "Prophet",
-    "presets": 12,
-    "role": "instrument"
-  },
-  {
-    "category": "Drums",
-    "description": "Synthesised 808/909-style drum kit on General MIDI drum notes: kick 36, rim 37, snare 38/40, clap 39, hats 42/44/46, toms 41-50, crash 49/57, cowbell 56. With Accent up, notes at velocity 100 and over are louder and punchier, like the machines' accent step. Per-sound tune, decay, level, pan and choke group (a pad cuts the others sounding in its group; the hats share group 1).",
-    "kind": "synth.drums",
-    "name": "Drum Machine",
-    "presets": 18,
-    "role": "instrument"
-  },
-  {
-    "category": "FM",
-    "description": "DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO, poly/mono/legato with portamento. Tine pianos, rubber basses, brass, bells, glassy 80s pads.",
-… (94 more lines)
+    "description": "ARP Odyssey-style duophonic synth: VCO-1 takes the low key and VCO-2 the high one, hard sync, ring mod, noise, sample & hold, high-pass into a choice of Rev 1/2/3 low-pass, ADSR and AR. Sync leads, duo lines, bells, S/H bubbles.",
+… (254 more lines)
 ```
 

@@ -99,7 +99,7 @@ pub fn all() -> Vec<Resource> {
         Resource {
             uri: "studio://guide/theory",
             name: "theory reference",
-            description: "Every scale, chord symbol, named progression, chord rhythm, bass style, arpeggio mode and drum genre the music tools know.",
+            description: "Every scale, chord symbol, named progression, chord rhythm, bass style, arpeggio mode, drum genre, euclidean pattern, melody contour and groove the music tools know.",
             mime_type: "text/markdown",
             read: |_| Ok(theory_reference()),
         },
@@ -183,6 +183,16 @@ fn theory_reference() -> String {
                 .join(", ")
         ));
     }
+    out.push_str("\n# Euclidean patterns (write_euclid `pattern`)\n");
+    for (name, k, n, r, about) in studio_music::euclid::NAMED {
+        let grid = studio_music::euclid::grid(&studio_music::euclid::pattern(*k, *n, *r));
+        out.push_str(&format!("- {name}: E({k},{n}) {grid} ({about})\n"));
+    }
+    out.push_str(&format!(
+        "\n# Melody contours (write_melody `contour`)\n{}\n\n# Grooves (apply_groove `groove`)\n{}\n",
+        studio_music::melody::CONTOURS.join(", "),
+        studio_music::groove::NAMED.join(", ")
+    ));
     out
 }
 
@@ -231,6 +241,10 @@ mod tests {
         let theory = s.rpc("resources/read", json!({ "uri": "studio://guide/theory" }));
         let text = theory["result"]["contents"][0]["text"].as_str().unwrap();
         assert!(text.contains("dorian") && text.contains("house"), "{text}");
+        assert!(
+            text.contains("tresillo: E(3,8) x..x..x.") && text.contains("mpc_66"),
+            "{text}"
+        );
     }
 
     #[test]

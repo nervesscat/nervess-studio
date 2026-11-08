@@ -13,7 +13,7 @@ use studio_core::{Project, Session};
 use studio_log::ActionLog;
 use tower::ServiceExt;
 
-fn studio(tag: &str) -> (Router, PathBuf) {
+pub(crate) fn studio(tag: &str) -> (Router, PathBuf) {
     let dir = std::env::temp_dir().join(format!("studio-http-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let log = ActionLog::open(dir.join("actions.jsonl")).unwrap();
@@ -26,7 +26,12 @@ fn studio(tag: &str) -> (Router, PathBuf) {
     (routes::app(state), dir)
 }
 
-async fn call(app: &Router, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+pub(crate) async fn call(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
     let req = Request::builder().method(method).uri(uri);
     let req = match body {
         Some(b) => req
@@ -710,4 +715,146 @@ async fn templates_list_save_and_start_a_project() {
     let (_, p) = call(&app, "GET", "/api/project", None).await;
     assert_eq!(p["tracks"][0]["instrument"]["kind"], "synth.poly");
     assert!(logged_events(&dir).contains(&"template_new".to_string()));
+}
+
+#[tokio::test]
+async fn plugin_editor_routes_take_plugin_devices_only() {
+    let (app, dir) = studio("plugin-editor");
+    let add = json!({ "commands": [
+        { "type": "add_track", "name": "Keys", "kind": "instrument", "color": null, "index": null },
+    ] });
+    call(&app, "POST", "/api/commands", Some(add)).await;
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    let track = p["tracks"][0]["id"].as_u64().unwrap();
+    let set = json!({ "commands": [
+        { "type": "set_instrument", "track": track, "kind": "synth.basic", "name": null },
+    ] });
+    let (s, _) = call(&app, "POST", "/api/commands", Some(set)).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    let device = p["tracks"][0]["instrument"]["id"].as_u64().unwrap();
+
+    let open = |device: u64| json!({ "device": device, "open": true });
+    let (s, e) = call(&app, "POST", "/api/plugins/editor", Some(open(device))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    let (s, _) = call(&app, "POST", "/api/plugins/editor", Some(open(987_654))).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, v) = call(&app, "GET", "/api/plugins/running", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(v["running"].is_array());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn recent_projects_can_be_forgotten() {
+    let (app, _) = studio("forget-recent");
+    for name in ["one", "two"] {
+        call(
+            &app,
+            "POST",
+            "/api/files/save-as",
+            Some(json!({ "path": name })),
+        )
+        .await;
+    }
+    let (_, r) = call(&app, "GET", "/api/files/recent", None).await;
+    assert_eq!(r.as_array().unwrap().len(), 2, "{r}");
+    let forget = json!({ "path": "one.nervess" });
+    let (s, r) = call(&app, "POST", "/api/files/recent/forget", Some(forget)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(r.as_array().unwrap().len(), 1, "{r}");
+    assert!(r[0]["path"].as_str().unwrap().ends_with("two.nervess"));
+    let (_, r) = call(&app, "POST", "/api/files/recent/forget", Some(json!({}))).await;
+    assert_eq!(r, json!([]));
+}
+
+#[tokio::test]
+async fn mcp_file_tools_move_the_studio_open_file() {
+    let (app, _dir) = studio("mcp-files");
+    let tool = |id: u64, name: &str, args: Value| {
+        json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": { "name": name, "arguments": args } })
+    };
+    let ok = |r: &Value| r["result"]["isError"] != json!(true);
+    let add = json!({ "commands": [{ "type": "set_tempo", "bpm": 99.0 }] });
+    let (_, r) = call(&app, "POST", "/mcp", Some(tool(1, "execute", add))).await;
+    assert!(ok(&r), "{r}");
+    let (_, cur) = call(&app, "GET", "/api/files/current", None).await;
+    assert_eq!(
+        (cur["path"].clone(), cur["dirty"].clone()),
+        (Value::Null, json!(true))
+    );
+
+    let save = tool(2, "save_project", json!({ "path": "mine" }));
+    let (_, r) = call(&app, "POST", "/mcp", Some(save)).await;
+    assert!(ok(&r), "{r}");
+    let saved = r["result"]["structuredContent"]["path"].clone();
+    let (_, cur) = call(&app, "GET", "/api/files/current", None).await;
+    assert_eq!(
+        (cur["path"].clone(), cur["dirty"].clone()),
+        (saved.clone(), json!(false))
+    );
+
+    // The UI's Save now writes the file the agent saved.
+    let (s, _) = call(&app, "POST", "/api/files/save", Some(json!({}))).await;
+    assert_eq!(s, StatusCode::OK);
+
+    let (_, r) = call(
+        &app,
+        "POST",
+        "/mcp",
+        Some(tool(3, "new_project", json!({}))),
+    )
+    .await;
+    assert!(ok(&r), "{r}");
+    let (_, cur) = call(&app, "GET", "/api/files/current", None).await;
+    assert_eq!(cur["path"], Value::Null);
+    let open = tool(4, "open_project", json!({ "path": "mine" }));
+    let (_, r) = call(&app, "POST", "/mcp", Some(open)).await;
+    assert!(ok(&r), "{r}");
+    let (_, cur) = call(&app, "GET", "/api/files/current", None).await;
+    assert_eq!(
+        (cur["path"].clone(), cur["dirty"].clone()),
+        (saved, json!(false))
+    );
+    let (_, t) = call(&app, "GET", "/api/transport", None).await;
+    assert_eq!(
+        (t["playing"].clone(), t["position_beats"].clone()),
+        (json!(false), json!(0.0))
+    );
+}
+
+/// Saving an "Untitled" project as "My Song" names it "My Song" (the title bar and the
+/// export's file name follow); a project with a name of its own keeps it.
+#[tokio::test]
+async fn save_as_names_an_untitled_project_after_its_file() {
+    let (app, _dir) = studio("save-as-name");
+    let (s, saved) = call(
+        &app,
+        "POST",
+        "/api/files/save-as",
+        Some(json!({ "path": "My Song" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(saved["name"], json!("My Song"));
+    assert_eq!(saved["dirty"], json!(false), "the rename is saved with it");
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(p["name"], json!("My Song"));
+
+    // Named on purpose: a later Save as keeps the name.
+    call(
+        &app,
+        "POST",
+        "/api/files/save-as",
+        Some(json!({ "path": "copy.nervess" })),
+    )
+    .await;
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(p["name"], json!("My Song"));
+
+    // The rename is one undo step.
+    call(&app, "POST", "/api/undo", None).await;
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(p["name"], json!("Untitled"));
 }

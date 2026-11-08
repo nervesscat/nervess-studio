@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import type { BounceOptions, BounceResult } from "../../api/types";
 import { fileSafe } from "../../lib/files";
 import { useStudio } from "../../store";
+import { Icon } from "../../components/Icon";
 
 type Range = "song" | "loop";
 type What = "mix" | "stems" | "both";
@@ -83,8 +84,8 @@ export function ExportDialog() {
       >
         <div className="help-head">
           Export audio
-          <button className="icon-btn" onClick={close} disabled={busy}>
-            ×
+          <button className="icon-btn" title="Close (Esc)" aria-label="Close" onClick={close} disabled={busy}>
+            <Icon name="close" size={12} />
           </button>
         </div>
         <div className="fd-body ex-grid">

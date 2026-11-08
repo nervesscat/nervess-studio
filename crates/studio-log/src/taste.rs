@@ -443,9 +443,59 @@ pub struct TasteBuilder {
     learner: Learner,
     /// (seq, at_ms) of every entry fed, in order: how a rewritten log is told apart.
     fed: Vec<(u64, u64)>,
+    /// Which entries are learnt from; the others are only replayed.
+    scope: Scope,
+    /// Whether the last entry fed was in scope.
+    inside: bool,
+}
+
+/// Which entries of the log a profile learns from: one project or a few (a genre is the
+/// projects tagged with it), and only what came after a reset. Entries outside it are still
+/// replayed, so the project state stays right, but teach nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Scope {
+    /// Only entries logged in these projects (by name); empty: every project.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<String>,
+    /// Only entries logged at or after this (Unix ms).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since_ms: Option<u64>,
+}
+
+impl Scope {
+    /// Every entry.
+    pub fn all() -> Scope {
+        Scope::default()
+    }
+
+    pub fn is_all(&self) -> bool {
+        self.projects.is_empty() && self.since_ms.is_none()
+    }
+
+    /// Whether `e` is learnt from.
+    pub fn admits(&self, e: &Entry) -> bool {
+        self.since_ms.is_none_or(|t| e.at_ms >= t)
+            && (self.projects.is_empty() || self.projects.iter().any(|p| *p == e.project))
+    }
+
+    fn keeps_project(&self, name: &str) -> bool {
+        self.projects.is_empty() || self.projects.iter().any(|p| p == name)
+    }
 }
 
 impl TasteBuilder {
+    /// A builder that learns only from the entries `scope` admits.
+    pub fn scoped(scope: Scope) -> TasteBuilder {
+        TasteBuilder {
+            scope,
+            ..Default::default()
+        }
+    }
+
+    pub fn scope(&self) -> &Scope {
+        &self.scope
+    }
+
     /// Entries learnt from so far.
     pub fn fed(&self) -> usize {
         self.fed.len()
@@ -454,7 +504,14 @@ impl TasteBuilder {
     /// Learns from one more entry, the next in the log.
     pub fn feed(&mut self, e: &Entry) {
         let v = self.replay.feed(e);
-        self.learner.visit(&v);
+        let admit = self.scope.admits(e);
+        if admit {
+            self.learner.visit(&v);
+        } else if self.inside {
+            // Leaving the scope is a project boundary: what was there was kept as it was.
+            self.learner.leave(v.before);
+        }
+        self.inside = admit;
         self.fed.push((e.seq, e.at_ms));
     }
 
@@ -472,7 +529,7 @@ impl TasteBuilder {
                 })
             });
         if !same_start {
-            *self = TasteBuilder::default();
+            *self = TasteBuilder::scoped(std::mem::take(&mut self.scope));
         }
         for e in &entries[self.fed.len()..] {
             self.feed(e);
@@ -481,9 +538,11 @@ impl TasteBuilder {
 
     /// The profile as of the entries fed so far.
     pub fn profile(&self) -> TasteProfile {
-        self.learner
-            .clone()
-            .finish(self.replay.project(), self.replay.drift())
+        let mut l = self.learner.clone();
+        // A project loaded into the scope ended one outside it: that one is not learnt from.
+        l.finals.retain(|name, _| self.scope.keeps_project(name));
+        let last = self.inside.then(|| self.replay.project());
+        l.finish(last, self.replay.drift())
     }
 
     /// What became of every agent step fed so far, oldest first.
@@ -576,6 +635,8 @@ impl Learner {
         let e = v.entry;
         self.entries += 1;
         let prev_ms = self.last_ms.unwrap_or(e.at_ms);
+        // Nothing was learnt before the first entry (of a scope): nothing to keep at its start.
+        let first = self.last_ms.is_none();
         match self.last_ms {
             None => {
                 self.first_ms = e.at_ms;
@@ -602,14 +663,19 @@ impl Learner {
             VisitKind::Applied { .. } => v.after.next_id < v.before.next_id,
             _ => false,
         };
-        if replaced {
+        if replaced && !first {
             self.keep_final(v.before, prev_ms);
             self.end_all_lives(v.before, prev_ms);
             self.close_fates();
         }
 
         match (&e.action, v.kind) {
-            (Action::Command { command, outcome }, VisitKind::Applied { step, .. }) => {
+            (
+                Action::Command {
+                    command, outcome, ..
+                },
+                VisitKind::Applied { step, .. },
+            ) => {
                 let ctype = command_type(command);
                 if human {
                     *self.human_commands.entry(ctype.clone()).or_default() += 1;
@@ -848,10 +914,22 @@ impl Learner {
         self.fates.sort_by_key(|f| f.seq);
     }
 
-    fn finish(mut self, last: &Project, drift: usize) -> TasteProfile {
+    /// The log leaves the scope: ends the scoped project's lives and agent steps as `project`
+    /// has them.
+    fn leave(&mut self, project: &Project) {
+        let at = self.last_ms.unwrap_or(0);
+        self.keep_final(project, at);
+        self.end_all_lives(project, at);
+        self.close_fates();
+    }
+
+    /// The profile; `last` is the project as it is now, when the log ends inside the scope.
+    fn finish(mut self, last: Option<&Project>, drift: usize) -> TasteProfile {
         let now = self.last_ms.unwrap_or(0);
-        self.keep_final(last, now);
-        self.end_all_lives(last, now);
+        if let Some(last) = last {
+            self.keep_final(last, now);
+            self.end_all_lives(last, now);
+        }
         self.close_fates();
         let r = Recency::new(now);
         let finals: Vec<(&Project, f64)> = self
@@ -1280,10 +1358,11 @@ fn note_taste(finals: &[(&Project, f64)]) -> NoteTaste {
                 }
             }
         }
-        if let Some(k) = detect_key_with_bass(&pc, first.map(|(_, p)| p % 12)) {
-            if let Some(sc) = detect_scale(&pc, k.tonic) {
+        let bass = first.map(|(_, p)| p % 12);
+        if let Some(k) = detect_key_with_bass(&pc, bass) {
+            if let Some((tonic, sc)) = scale_centre(&pc, k.tonic, bass) {
                 *scales
-                    .entry(format!("{} {}", NOTE_NAMES[k.tonic as usize], sc.name))
+                    .entry(format!("{} {}", NOTE_NAMES[tonic as usize], sc.name))
                     .or_default() += 1;
             }
             *keys.entry(k.name).or_default() += 1;
@@ -1525,6 +1604,23 @@ pub fn detect_scale(pc: &[f64; 12], tonic: u8) -> Option<ScaleFit> {
         .filter(|f| f.coverage >= best - SCALE_SLACK)
         // The fewest notes that explain the tune; list order breaks ties (major, minor first).
         .min_by_key(|f| size(f))
+}
+
+/// The tonal centre and scale of a tune in `key_tonic`: the key's tonic, unless the first bass
+/// note (a pitch class) is a mode of the same notes that fits as well and weighs more than the
+/// key's tonic. D dorian has C major's notes; a tune that starts on D and dwells there reads as
+/// D dorian, not C major.
+pub fn scale_centre(pc: &[f64; 12], key_tonic: u8, bass: Option<u8>) -> Option<(u8, ScaleFit)> {
+    let at_key = detect_scale(pc, key_tonic);
+    let Some(b) = bass.filter(|b| *b != key_tonic && pc[*b as usize] > pc[key_tonic as usize])
+    else {
+        return at_key.map(|f| (key_tonic, f));
+    };
+    match (detect_scale(pc, b), &at_key) {
+        (Some(m), Some(k)) if m.coverage >= k.coverage - SCALE_SLACK => Some((b, m)),
+        (Some(m), None) => Some((b, m)),
+        _ => at_key.map(|f| (key_tonic, f)),
+    }
 }
 
 /// Scores within this of each other are too close to call between a key and its relative.
@@ -2104,6 +2200,35 @@ mod tests {
     }
 
     #[test]
+    fn a_tune_that_dwells_on_its_bass_note_reads_in_that_mode() {
+        // D dorian: C major's notes, with D (and A) weighing most.
+        let mut pc = [0.0; 12];
+        for s in MAJOR_SCALE {
+            pc[s] = 1.0;
+        }
+        pc[2] = 6.0;
+        pc[9] = 3.0;
+        let key = detect_key_with_bass(&pc, Some(2)).unwrap();
+        let (tonic, sc) = scale_centre(&pc, key.tonic, Some(2)).unwrap();
+        assert_eq!((NOTE_NAMES[tonic as usize], sc.name), ("D", "dorian"));
+        // Even when the key reads as the relative major.
+        let (tonic, sc) = scale_centre(&pc, 0, Some(2)).unwrap();
+        assert_eq!((tonic, sc.name), (2, "dorian"));
+        assert_eq!(detect_scale(&pc, 0).unwrap().name, "major");
+        // A plain C major tune that happens to start on its G stays in C.
+        let mut c = [0.0; 12];
+        for s in MAJOR_SCALE {
+            c[s] = 1.0;
+        }
+        c[0] = 6.0;
+        c[7] = 3.0;
+        let (tonic, sc) = scale_centre(&c, 0, Some(7)).unwrap();
+        assert_eq!((tonic, sc.name), (0, "major"));
+        // No bass note: the key's tonic.
+        assert_eq!(scale_centre(&c, 0, None).unwrap().0, 0);
+    }
+
+    #[test]
     fn a_project_in_a_minor_reads_as_a_minor() {
         let mut r = Rig::new();
         let t = r.track();
@@ -2171,5 +2296,79 @@ mod tests {
         assert_eq!(b.fed(), forgotten.len());
         assert_eq!(b.profile(), TasteProfile::build(&forgotten));
         let _ = fx;
+    }
+
+    /// Two projects: a techno one at 130 with a delay, then an ambient one at 70 with a reverb
+    /// (loaded from disk a session later).
+    fn two_projects() -> (Vec<Entry>, u64) {
+        let mut r = Rig::new();
+        r.human(Command::SetProjectName {
+            name: "Techno".into(),
+        });
+        r.human(Command::SetTempo { bpm: 130.0 });
+        let t = r.track();
+        let d = r.human(add_fx(t, "fx.delay"))[0];
+        r.human(set_param(d, "mix", 0.2));
+        r.clock
+            .fetch_add(DEFAULT_SESSION_GAP_MS + 1, Ordering::Relaxed);
+        let switch = r.clock.load(Ordering::Relaxed);
+        let ambient = Project {
+            name: "Ambient".into(),
+            ..Default::default()
+        };
+        r.s.load(ambient.clone());
+        r.event("project_loaded", serde_json::json!({ "project": ambient }));
+        r.human(Command::SetTempo { bpm: 70.0 });
+        let t = r.track();
+        let v = r.human(add_fx(t, "fx.reverb"))[0];
+        r.human(set_param(v, "mix", 0.6));
+        (r.entries(), switch)
+    }
+
+    #[test]
+    fn a_scope_learns_from_its_projects_only() {
+        let (entries, switch) = two_projects();
+        let all = TasteProfile::build(&entries);
+        assert_eq!(all.tempo.as_ref().unwrap().count, 2);
+        assert!(all.device("fx.delay").is_some() && all.device("fx.reverb").is_some());
+
+        let only = |scope: Scope| {
+            let mut b = TasteBuilder::scoped(scope);
+            b.catch_up(&entries);
+            b.profile()
+        };
+        let techno = only(Scope {
+            projects: vec!["Techno".into()],
+            ..Default::default()
+        });
+        let tempo = techno.tempo.clone().unwrap();
+        assert_eq!((tempo.count, tempo.median), (1, 130.0));
+        let delay = techno.device("fx.delay").unwrap();
+        assert_eq!(delay.kept, 1, "kept as the project was left");
+        assert_eq!(
+            delay.params["mix"].settled.as_ref().unwrap().median,
+            0.2f32 as f64
+        );
+        assert!(techno.device("fx.reverb").is_none());
+
+        let ambient = only(Scope {
+            projects: vec!["Ambient".into()],
+            ..Default::default()
+        });
+        assert_eq!(ambient.tempo.as_ref().unwrap().median, 70.0);
+        assert!(ambient.device("fx.delay").is_none());
+        assert_eq!(ambient.device("fx.reverb").unwrap().kept, 1);
+
+        // A reset at the switch forgets the techno habits without touching the log.
+        let since = only(Scope {
+            since_ms: Some(switch),
+            ..Default::default()
+        });
+        assert_eq!(since.tempo.as_ref().unwrap().median, 70.0);
+        assert!(since.device("fx.delay").is_none());
+        assert_eq!(since.span.sessions, 1);
+
+        // The everything scope is the plain profile.
+        assert_eq!(only(Scope::all()), all);
     }
 }

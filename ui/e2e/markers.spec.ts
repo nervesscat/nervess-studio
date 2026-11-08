@@ -25,10 +25,14 @@ test("adds markers, jumps between them and loops a section", async ({ studio: pa
   // [ and ] step the playhead between markers (the playlist has focus again after the prompt).
   await page.locator(".panel.pl").focus();
   const position = async () => (await (await request.get("/api/transport")).json()).position_beats as number;
-  await page.keyboard.press("[");
-  await expect.poll(position).toBe(8);
-  await page.keyboard.press("]");
-  await expect.poll(position).toBe(16);
+  // The keys read the UI's copy of the markers, which arrives over the socket: press until it
+  // has them (another press at the first or last marker does nothing).
+  const step = (key: string) => async () => {
+    await page.keyboard.press(key);
+    return position();
+  };
+  await expect.poll(step("[")).toBe(8);
+  await expect.poll(step("]")).toBe(16);
 
   // A click on an empty part of the strip seeks there.
   await page.mouse.click(strip(4).x, strip(4).y);

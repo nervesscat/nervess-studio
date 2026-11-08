@@ -8,11 +8,13 @@ license.workspace = true
 studio-core.workspace = true
 studio-device.workspace = true
 studio-engine.workspace = true
+studio-files.workspace = true
+studio-library.workspace = true
+studio-dsp.workspace = true
 studio-synths.workspace = true
 studio-fx.workspace = true
 studio-log.workspace = true
-studio-files.workspace = true
-studio-host.workspace = true
+studio-host = { workspace = true, features = ["editor"] }
 studio-music.workspace = true
 studio-semantic.workspace = true
 serde.workspace = true

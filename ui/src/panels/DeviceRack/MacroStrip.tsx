@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { AdjectiveInfo, Device, DeviceInfo } from "../../api/types";
 import { noteEvent } from "../../components";
-import { MACROS, describeChanges, formatAmount, macroAmount, macroTitle } from "./macros";
+import { MACROS, clickPosition, describeChanges, formatAmount, macroAmount, macroTitle, soundWords } from "./macros";
 import { useMacroDrag } from "./useMacroDrag";
 import "./macros.css";
 
@@ -38,6 +38,14 @@ export function MacroStrip({ device, info }: { device: Device; info: DeviceInfo 
         if (!dryRun) noteEvent("macro", { device: device.id, kind: device.kind, adjective: id, amount });
       })
       .catch((err: unknown) => setStatus(String(err)));
+  const runTo = (id: string, to: number) =>
+    api
+      .adjectiveTo({ device: device.id }, id, to)
+      .then((r) => {
+        setStatus(`${label(id)} → ${Math.round(to * 100)}%: ${describeChanges(r.changes, info?.params)}`);
+        noteEvent("macro", { device: device.id, kind: device.kind, adjective: id, to });
+      })
+      .catch((err: unknown) => setStatus(String(err)));
   const { drag, handlers } = useMacroDrag(
     (id, amount) => void run(id, amount),
     (id, amount) => void run(id, amount, true),
@@ -62,6 +70,12 @@ export function MacroStrip({ device, info }: { device: Device; info: DeviceInfo 
             onPointerUp={h.onPointerUp}
             onPointerCancel={h.onPointerCancel}
             onClick={(e) => {
+              if (e.ctrlKey || e.metaKey) {
+                const r = e.currentTarget.getBoundingClientRect();
+                const to = clickPosition(e.clientX, r.left, r.width);
+                h.click(() => void runTo(m.id, to));
+                return;
+              }
               const amount = macroAmount(e);
               h.click(() => void run(m.id, amount));
             }}
@@ -71,6 +85,11 @@ export function MacroStrip({ device, info }: { device: Device; info: DeviceInfo 
           </button>
         );
       })}
+      {!status && soundWords(adjectives).length > 0 && (
+        <span className="rack-macro-words-now" title="Where this device sits along the macros now">
+          {soundWords(adjectives).join(" · ")}
+        </span>
+      )}
       {status && (
         <span className="rack-macro-status" title={status}>
           {status}

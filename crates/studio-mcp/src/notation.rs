@@ -239,6 +239,98 @@ pub fn drum_pitch(name: &str) -> Option<u8> {
     })
 }
 
+/// The name a grid row uses for a GM drum note (the first of [`drum_pitch`]'s names).
+pub fn drum_name(pitch: u8) -> Option<&'static str> {
+    Some(match pitch {
+        36 => "kick",
+        37 => "rim",
+        38 => "snare",
+        39 => "clap",
+        41 => "low_tom",
+        42 => "hat",
+        44 => "pedal_hat",
+        45 => "mid_tom",
+        46 => "open_hat",
+        48 => "high_tom",
+        49 => "crash",
+        51 => "ride",
+        54 => "tambourine",
+        56 => "cowbell",
+        70 => "shaker",
+        _ => return None,
+    })
+}
+
+/// The grid character for a hit at `velocity`: `x` (0.8), `X` (full), `o` (0.5), else 1-9.
+fn grid_char(velocity: f32) -> char {
+    let near = |v: f32| (velocity - v).abs() < 0.03;
+    if near(DEFAULT_VELOCITY) {
+        'x'
+    } else if velocity >= 0.97 {
+        'X'
+    } else if near(0.5) {
+        'o'
+    } else {
+        let d = (velocity * 9.0).round().clamp(1.0, 9.0) as u32;
+        char::from_digit(d, 10).unwrap_or('x')
+    }
+}
+
+/// Notes as step-grid rows, the form [`parse_grid`] reads: one row per pitch (keyed by drum
+/// name or note name), `steps` steps of `step` beats, a `|` every bar. Notes longer than a step
+/// hold with `-`. Returns the rows (lowest pitch first) and how many notes start off the grid
+/// (they are placed on the nearest step).
+pub fn format_grid(
+    notes: &[NoteSpec],
+    length: Beats,
+    step: Beats,
+    bpb: f64,
+    drums: bool,
+) -> (Vec<(String, String)>, usize) {
+    let steps = ((length / step) - EPS).ceil().max(1.0) as usize;
+    let per_bar = ((bpb / step).round() as usize).max(1);
+    let mut pitches: Vec<u8> = notes.iter().map(|n| n.pitch).collect();
+    pitches.sort_unstable();
+    pitches.dedup();
+    let mut off = 0;
+    let mut rows = Vec::new();
+    for pitch in pitches {
+        let mut cells = vec!['.'; steps];
+        let mut mine: Vec<&NoteSpec> = notes.iter().filter(|n| n.pitch == pitch).collect();
+        mine.sort_by(|a, b| a.start.total_cmp(&b.start));
+        for n in mine {
+            let at = n.start / step;
+            if (at - at.round()).abs() > 1e-6 {
+                off += 1;
+            }
+            let i = at.round().max(0.0) as usize;
+            if i >= steps {
+                continue;
+            }
+            cells[i] = grid_char(n.velocity);
+            let held = ((n.length / step) - EPS).ceil().max(1.0) as usize;
+            for c in cells.iter_mut().take((i + held).min(steps)).skip(i + 1) {
+                if *c == '.' {
+                    *c = '-';
+                }
+            }
+        }
+        let mut row = String::with_capacity(steps + steps / per_bar);
+        for (i, c) in cells.iter().enumerate() {
+            if i > 0 && i % per_bar == 0 {
+                row.push('|');
+            }
+            row.push(*c);
+        }
+        let key = match drum_name(pitch).filter(|_| drums) {
+            Some(d) => d.to_string(),
+            None => pitch::name(pitch),
+        };
+        rows.push((key, row));
+    }
+    (rows, off)
+}
+
 /// A pitch from a note name, a MIDI number or a drum name.
 pub fn parse_pitch(s: &str) -> Result<u8, String> {
     drum_pitch(s).map(Ok).unwrap_or_else(|| pitch::parse(s))

@@ -4,6 +4,7 @@
 import type { ActionEntry, Command, Device, DeviceInfo, Id, Project } from "../../api/types";
 import { formatDb, formatPan, formatValue } from "../../components/scale";
 import { haystack, matchesQuery } from "./search";
+import { sameStep } from "../../overlays/UndoHistory/history";
 
 export interface Context {
   project: Project | null;
@@ -130,6 +131,10 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Tempo → ${trimNum(num(f.bpm) ?? 0)} BPM`;
     case "set_time_signature":
       return `Time signature → ${f.numerator}/${f.denominator}`;
+    case "add_meter_change":
+      return `Time signature → ${f.numerator}/${f.denominator} at ${where(num(f.beat) ?? 0, ctx)}`;
+    case "remove_meter_change":
+      return `Removed the meter change at ${where(num(f.beat) ?? 0, ctx)}`;
     case "set_loop_region": {
       const r = f.region as [number, number] | null;
       return r ? `Loop ${where(r[0], ctx)} → ${where(r[1], ctx)}` : "Loop off";
@@ -156,6 +161,14 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `${onOff(f.armed, "Armed", "Disarmed")} ${track()}`;
     case "set_master_volume":
       return `Master volume → ${formatDb(num(f.volume_db) ?? 0)}`;
+    case "set_track_trim":
+      return `${track()} trim → ${formatDb(num(f.trim_db) ?? 0)}`;
+    case "set_track_phase":
+      return `${onOff(f.invert, "Flipped the polarity of", "Restored the polarity of")} ${track()}`;
+    case "set_track_width":
+      return `${track()} width → ${Math.round((num(f.width) ?? 1) * 100)}%`;
+    case "set_pan_law":
+      return `Pan law → ${str(f.law) ?? "?"}`;
     case "set_instrument":
       return `${track()} instrument → ${kindName(f.kind, ctx)}`;
     case "add_effect":
@@ -211,7 +224,7 @@ export function describeCommand(c: Command, ctx: Context): string {
     case "record_midi": {
       const takes = (f.takes ?? []) as unknown[][];
       const notes = takes.length ? takes[takes.length - 1].length : 0;
-      const how = f.mode === "replace" ? "Recorded (replace)" : "Recorded";
+      const how = f.mode === "replace" ? "Recorded (replace)" : f.mode === "takes" ? "Recorded a take" : "Recorded";
       const passes = takes.length > 1 ? `, ${plural(takes.length, "take")}` : "";
       return `${how} ${plural(notes, "note")} on ${track()} at ${where(num(f.start) ?? 0, ctx)}${passes}`;
     }
@@ -223,6 +236,8 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Picked a take of ${clip()}`;
     case "remove_take":
       return `Removed a take of ${clip()}`;
+    case "comp_takes":
+      return `Comped ${clip()} from ${plural(((f.segments ?? []) as unknown[]).length, "part")}`;
     case "add_midi_mapping":
       return `Mapped CC ${num(f.cc) ?? "?"} to ${mappingTarget(f.target, ctx)}`;
     case "remove_midi_mapping":
@@ -235,6 +250,10 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Split ${clip()} at ${where(num(f.at) ?? 0, ctx)}`;
     case "join_clips":
       return `Joined ${plural(((f.clips ?? []) as unknown[]).length, "clip")}`;
+    case "link_clips":
+      return `Linked ${plural(((f.clips ?? []) as unknown[]).length, "clip")}`;
+    case "make_clip_unique":
+      return `Made ${clip()} unique`;
     case "transform_notes": {
       const t = (f.transform ?? {}) as Record<string, unknown>;
       const n = ((f.notes ?? []) as unknown[]).length;
@@ -249,6 +268,12 @@ export function describeCommand(c: Command, ctx: Context): string {
       };
       return what[str(t.op) ?? ""] ?? `Transformed ${which} of ${clip()}`;
     }
+    case "clear_range":
+      return `Cleared ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)} on ${plural(((f.tracks ?? []) as unknown[]).length, "track")}`;
+    case "remove_range":
+      return `Ripple-deleted ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)} on ${plural(((f.tracks ?? []) as unknown[]).length, "track")}`;
+    case "copy_range":
+      return `Copied ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)} of ${plural(((f.tracks ?? []) as unknown[]).length, "track")} to ${where(num(f.to) ?? 0, ctx)}`;
     case "insert_time":
       return `Inserted ${span(num(f.length) ?? 0, ctx)} at ${where(num(f.at) ?? 0, ctx)}`;
     case "remove_time":
@@ -260,6 +285,26 @@ export function describeCommand(c: Command, ctx: Context): string {
     default:
       return humanise(c.type);
   }
+}
+
+/** A sound macro: "Made Mono brighter", "Made Bass a bit warmer and wider", "Set Plate to 70% more space". */
+function describeMacro(d: Record<string, unknown>, ctx: Context): string {
+  const word = (str(d.phrase) ?? str(d.adjective) ?? "different").replace(/_/g, " ");
+  const target =
+    d.device !== undefined
+      ? deviceName(d.device, ctx)
+      : d.track !== undefined
+        ? trackName(d.track, ctx)
+        : d.master
+          ? "the master"
+          : Array.isArray(d.kinds) && d.kinds.length
+            ? d.kinds.map((k) => kindName(k, ctx)).join(", ")
+            : "the sound";
+  const to = num(d.to);
+  if (to !== undefined) return `Set ${target} to ${Math.round(to * 100)}% ${word}`;
+  const amount = num(d.amount) ?? 1;
+  const how = amount === 1 || str(d.phrase) ? "" : amount === 0.5 ? " (half a step)" : amount < 0 ? ` (the other way, ×${trimNum(-amount)})` : ` (×${trimNum(amount)})`;
+  return `Made ${target} ${word}${how}`;
 }
 
 function describeEvent(what: string, detail: unknown, ctx: Context): string {
@@ -284,6 +329,8 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
       return num(d.pitch) !== undefined ? `Auditioned ${pitchName(num(d.pitch)!)}` : "Auditioned a note";
     case "preset_load":
       return `Loaded preset ${quote(str(d.preset) ?? "?")}${d.device !== undefined ? ` on ${deviceName(d.device, ctx)}` : ""}`;
+    case "macro":
+      return describeMacro(d, ctx);
     case "preset_browse":
       return `Browsed presets of ${kindName(d.kind, ctx)}`;
     case "solo_listen":
@@ -302,6 +349,12 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
       // The detail also carries a project snapshot; only the count is worth a line.
       const n = num(d.entries);
       return n !== undefined ? `Forgot ${plural(n, "action")}` : "Forgot some actions";
+    }
+    case "agent_accepted":
+    case "agent_rejected": {
+      const n = num(d.edits);
+      const whose = str(d.agent) ? `${str(d.agent)}'s` : "an agent's";
+      return `${what === "agent_accepted" ? "Accepted" : "Rejected"} ${whose} ${n !== undefined ? plural(n, "edit") : "edits"}`;
     }
     case "session_start":
       return "Session started";
@@ -454,7 +507,7 @@ export function stats(entries: readonly ActionEntry[]): Stats {
   for (const e of entries) {
     if (e.action === "command") {
       out.edits[e.actor.name] = (out.edits[e.actor.name] ?? 0) + 1;
-      const continues = last && last.actor.name === e.actor.name && last.actor.kind === e.actor.kind && last.source === e.source && last.at_ms === e.at_ms;
+      const continues = last !== null && sameStep(last, e);
       if (!continues) {
         undo.push(e);
         redo.length = 0;

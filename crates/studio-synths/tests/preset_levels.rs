@@ -4,13 +4,29 @@
 use studio_device::Instrument;
 
 const KINDS: &[&str] = &[
+    "synth.proone",
     "synth.fm4",
+    "synth.monopoly",
     "synth.dx",
+    "synth.taurus",
     "synth.poly",
+    "synth.alphajuno",
     "synth.prophet",
+    "synth.cs80",
+    "synth.obx",
+    "synth.sem",
+    "synth.jupiter",
+    "synth.polysix",
     "synth.mono",
+    "synth.acid",
+    "synth.ms20",
     "synth.strings",
+    "synth.sh101",
+    "synth.jx8p",
     "synth.organ",
+    "synth.matrix",
+    "synth.memorymoog",
+    "synth.odyssey",
 ];
 const SR: f32 = 48_000.0;
 

@@ -632,6 +632,17 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     void run({ type: "set_loop_region", region });
   };
 
+  /** Escape during a drag: drop its preview, so letting go commits nothing. */
+  const cancelGesture = () => {
+    drag.current = null;
+    setOverlay(null);
+    setMarquee(null);
+    setRampLine(null);
+    setLengthPreview(null);
+    setPressedKey(null);
+    keys.release();
+  };
+
   const shortcuts: Shortcut[] = (
     [
       { keys: ["Delete", "Backspace"], label: "Delete notes", run: () => removeNotes([...selected]) },
@@ -662,7 +673,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       { keys: "Alt+ArrowDown", label: "Velocity down 5%", repeat: true, run: () => louder(-0.05) },
       { keys: "]", label: "Select the next note", repeat: true, run: () => walk(1) },
       { keys: "[", label: "Select the previous note", repeat: true, run: () => walk(-1) },
-      { keys: "Escape", label: "Deselect notes", run: () => setSelected(new Set()) },
+      { keys: "Escape", label: "Cancel the gesture in progress, else deselect notes", run: () => (drag.current ? cancelGesture() : setSelected(new Set())) },
       { keys: "F", label: "Zoom to fit the selection (or the notes)", run: () => zoomToFit() },
       { keys: "B", label: "Draw tool", run: () => setPrefs({ tool: "draw" }) },
       { keys: "V", label: "Select tool", run: () => setPrefs({ tool: "select" }) },

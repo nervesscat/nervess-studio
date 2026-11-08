@@ -529,6 +529,28 @@ async fn io_mtc_out_takes_a_frame_rate_or_none() {
 }
 
 #[tokio::test]
+async fn io_follows_timecode_only_from_a_chosen_clock_input() {
+    let (app, _st, _midi, _mic, _dir) = studio_with_ports("io-timecode-in");
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/io/midi/timecode-in",
+        Some(json!({ "follow": true })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/io/midi/timecode-in",
+        Some(json!({ "follow": false })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["clock_in"], Value::Null);
+}
+
+#[tokio::test]
 async fn io_sets_an_input_route_and_refuses_a_bad_one() {
     let (app, _st, _midi, _mic, _dir) = studio_with_ports("io-route");
     let (s, v) = call(

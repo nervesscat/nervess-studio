@@ -5,6 +5,7 @@
 //!   external instrument (`synth.external`, its `port` data) can play, and those in use.
 //! - `POST /api/io/midi/clock-in {port|null}`: follow the clock, Start / Stop and Song
 //!   Position of a MIDI input (an external master), or stop following.
+//! - `POST /api/io/midi/timecode-in {follow}`: follow the clock master's MIDI Time Code instead of its clock
 //! - `POST /api/io/midi/mtc-out {rate|null}`: send MIDI Time Code with the clock at 24, 25, 29.97 or 30
 //! - `POST /api/io/midi/clock-out {port|null}`: send MIDI clock, Start / Stop / Song Position
 //!   to an output port (the studio as clock master), or stop sending.
@@ -51,6 +52,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/io/midi/outputs", get(midi_outputs))
         .route("/api/io/midi/clock-out", post(clock_out))
         .route("/api/io/midi/mtc-out", post(mtc_out))
+        .route("/api/io/midi/timecode-in", post(timecode_in))
         .route("/api/io/midi/clock-in", post(clock_in))
         .route("/api/io/midi/connect", post(connect))
         .route("/api/io/midi/route", post(midi_route))
@@ -106,6 +108,23 @@ async fn clock_in(State(st): State<AppState>, Json(b): Json<ClockOutBody>) -> Re
         }
     }
     st.io.live.set_clock_in(port);
+    Json(st.io.live.status()).into_response()
+}
+
+#[derive(Deserialize)]
+struct TimecodeInBody {
+    /// Follow the clock master's MIDI Time Code (its clock input must be chosen first).
+    follow: bool,
+}
+
+async fn timecode_in(State(st): State<AppState>, Json(b): Json<TimecodeInBody>) -> Response {
+    if b.follow && st.io.live.status().clock_in.is_none() {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "choose a clock input (clock-in) before following its timecode",
+        );
+    }
+    st.io.live.set_timecode_follow(b.follow);
     Json(st.io.live.status()).into_response()
 }
 

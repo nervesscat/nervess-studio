@@ -12,6 +12,7 @@ import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
 import { insertSpace, removeSpace, repeatToFill } from "./timeOps";
+import { loopSpan, toggleLoop } from "./loopRange";
 import { selectBy } from "./selectBy";
 import { stepLength, stepVelocity, walkSelection } from "./keyEdit";
 import { drumName, isDrumKind } from "./drummap";
@@ -300,6 +301,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         hoverPitch,
         playhead: beat >= 0 && beat <= clipLength ? beat : null,
         layers,
+        loop: project.loop_region ? [project.loop_region[0] - clip.start, project.loop_region[1] - clip.start] : null,
       },
       palette.current,
     );
@@ -578,6 +580,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     apply: runFunction,
     velocity: (v) => inspect("velocity", v),
     time: (op) => void runTime(op),
+    loop: () => loopSelection(),
     transform: (t) => void runTransform(t),
   };
 
@@ -589,6 +592,14 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       return g.clampView({ ...v, beatPx, scrollBeat: mid - half / beatPx });
     });
 
+  /** The transport loops the selection's span (the clip without one); again turns it off. */
+  const loopSelection = () => {
+    const span = loopSpan(selectedNotes(), clip.start, clipLength, grid);
+    const region = toggleLoop(project.loop_region, span);
+    useStudio.getState().note("loop", { enabled: region !== null, region: region ?? span, from: "piano roll" });
+    void run({ type: "set_loop_region", region });
+  };
+
   const shortcuts: Shortcut[] = (
     [
       { keys: ["Delete", "Backspace"], label: "Delete notes", run: () => removeNotes([...selected]) },
@@ -598,6 +609,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       { keys: "Ctrl+X", label: "Cut notes", run: () => copy() && removeNotes([...selected]) },
       { keys: "Ctrl+V", label: "Paste at the cursor", run: paste },
       { keys: "Ctrl+D", label: "Duplicate after the selection", run: duplicate },
+      { keys: "Ctrl+L", label: "Loop the selected notes (or the clip)", run: loopSelection },
       { keys: "Q", label: "Quantise starts", run: () => doQuantise(false) },
       { keys: "Shift+Q", label: "Quantise starts and ends", run: () => doQuantise(true) },
       { keys: "Alt+Q", label: "Quantise…", run: () => openDialog("quantize") },
@@ -1000,6 +1012,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
           data-rows={view.rows ? [...view.rows.pitches].reverse().join(",") : undefined}
           data-drums={view.drums ? "true" : undefined}
           data-note-count={notes.length}
+          data-loop={project.loop_region ? project.loop_region.join(",") : ""}
           data-ghost-count={ghosts.length}
           data-chords={chordSpans ? chordTrackText(chordSpans) : ""}
           data-selected-count={selected.size}

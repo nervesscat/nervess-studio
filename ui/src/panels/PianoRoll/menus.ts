@@ -22,6 +22,8 @@ export interface NoteActions {
   velocity: (v: number) => void;
   /** The Time submenu: repeat to fill, insert or remove a grid step (or a bar) at the cursor. */
   time?: (op: TimeOp) => void;
+  /** Loops the transport over the selection (or the clip). */
+  loop?: () => void;
   /** Selects by a rule (the Select submenu). */
   selectBy?: (entry: SelectEntry) => void;
   /** Runs a music tool on the whole clip (the Transform submenu). */
@@ -62,6 +64,7 @@ export function noteMenu(count: number, canPaste: boolean, act: () => NoteAction
         { label: "Remove a bar at the cursor", run: () => act().time?.("removeBar") },
       ],
     },
+    { label: none ? "Loop the clip" : "Loop the selection", keys: "Ctrl+L", run: () => act().loop?.() },
     { label: "Quantise…", keys: "Alt+Q", run: () => act().dialog("quantize") },
     { label: "Humanise…", keys: "Alt+H", run: () => act().dialog("humanize") },
     { label: "Functions", items: FUNCTIONS.map((fn) => ({ label: fn, run: () => act().apply(fn) })) },

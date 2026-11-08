@@ -860,6 +860,54 @@ async fn mcp_file_tools_move_the_studio_open_file() {
     );
 }
 
+#[tokio::test]
+async fn freeze_renders_a_wav_and_unfreeze_undoes() {
+    let (app, dir) = studio("freeze");
+    let (track, _) = poly_track(&app).await;
+    let frozen = |p: &Value| p["tracks"][0]["frozen"].clone();
+
+    let (s, out) = call(
+        &app,
+        "POST",
+        "/api/tracks/freeze",
+        Some(json!({ "track": track })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{out}");
+    let source = out["source"].as_str().unwrap().to_string();
+    // An unsaved project: the file goes to `<data>/projects/frozen`, stored absolute.
+    let file = PathBuf::from(&source);
+    assert!(file.starts_with(std::path::absolute(dir.join("projects/frozen")).unwrap()));
+    let wav = studio_engine::wav::read(&file).unwrap();
+    assert!(wav.len() > 48_000, "the arrangement plus a tail");
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(frozen(&p), json!(source));
+
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/tracks/unfreeze",
+        Some(json!({ "track": track })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert!(frozen(&p).is_null());
+    assert!(file.exists(), "unfreezing leaves the file");
+    call(&app, "POST", "/api/undo", None).await;
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(frozen(&p), json!(source));
+
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/tracks/freeze",
+        Some(json!({ "track": 9999 })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
 /// Saving an "Untitled" project as "My Song" names it "My Song" (the title bar and the
 /// export's file name follow); a project with a name of its own keeps it.
 #[tokio::test]

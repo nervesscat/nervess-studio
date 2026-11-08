@@ -6,6 +6,7 @@
 
 use crate::live;
 use crate::model::*;
+use crate::warp::{Warp, WarpMode};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -15,6 +16,20 @@ pub enum Command {
     // Project and transport settings
     SetProjectName {
         name: String,
+    },
+    /// Changes the song's credits and notes: each field given replaces that field (trimmed;
+    /// `tags` replaces the list, blanks and repeats dropped); fields left out stay.
+    SetProjectInfo {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        artist: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        genre: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        notes: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tags: Option<Vec<String>>,
     },
     SetTempo {
         bpm: f64,
@@ -84,7 +99,9 @@ pub enum Command {
     },
     /// Copies a track right below itself: its instrument and effects (settings and all), its
     /// clips and notes, its mixer settings and sends, under "<name> 2" (or the name given).
-    /// Creates the new track's id first, then its devices' and clips' ids.
+    /// A group copies with the tracks inside it (nested groups too), after its last track.
+    /// Creates the new track's id first, then its devices' and clips' ids (then the next
+    /// copied track's, and so on).
     DuplicateTrack {
         track: Id,
         name: Option<String>,
@@ -150,6 +167,12 @@ pub enum Command {
     SetTrackWidth {
         track: Id,
         width: f32,
+    },
+    /// Sums a channel to mono, after its width and before its pan (`track: None` is the
+    /// master: the whole mix in mono, a mono compatibility check).
+    SetChannelMono {
+        track: Option<Id>,
+        mono: bool,
     },
     /// The mixer's pan law, for every pan knob.
     SetPanLaw {
@@ -323,6 +346,35 @@ pub enum Command {
         start: Beats,
         end: Beats,
     },
+    /// Range (razor) edits: `start..end` on the tracks listed only. A range holds the parts of
+    /// the tracks' clips inside it (clips are cut at its edges) and their automation (volume,
+    /// pan and the params of their devices); markers, tempo and other tracks stay as they are.
+    /// Clears the range: what it holds goes, nothing moves; automation keeps its values at the
+    /// edges.
+    ClearRange {
+        start: Beats,
+        end: Beats,
+        tracks: Vec<Id>,
+    },
+    /// Ripple delete: clears the range, then what follows on those tracks moves earlier to
+    /// close the gap.
+    RemoveRange {
+        start: Beats,
+        end: Beats,
+        tracks: Vec<Id>,
+    },
+    /// Copies the range so it starts at `to`, replacing what was there for as long: onto the
+    /// same tracks, or one for one onto `to_tracks` (each of its source's kind). Device
+    /// automation follows to the device in the same place when it is the same kind of device.
+    /// Copy-and-clear is a cut and paste; a copy right after the range duplicates it.
+    CopyRange {
+        start: Beats,
+        end: Beats,
+        tracks: Vec<Id>,
+        to: Beats,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        to_tracks: Vec<Id>,
+    },
     /// Moves `start..end` (a section: "swap the verse and the chorus") so it begins where `to`
     /// is in the song as it stands; `to` lies outside the stretch. The gap it leaves closes, the
     /// song opens up where it lands, and its clips and markers go with it. Tempo changes stay
@@ -394,6 +446,52 @@ pub enum Command {
         clip: Id,
         points: Vec<crate::audio_clip::GainPoint>,
     },
+    /// Points every audio clip that plays `from` at `to` instead (a moved or collected file,
+    /// or a missing one found again), as one undo step.
+    RelinkAudio {
+        from: String,
+        to: String,
+    },
+    /// Warping of an audio clip (see [`crate::warp`]): whether it follows the project's tempo,
+    /// the tempo its sample was played at, and how it is stretched. Fields left out stay as they
+    /// are. Turning warp on without an original tempo takes the project's tempo at the clip, so
+    /// nothing moves until the tempo changes.
+    SetAudioWarp {
+        clip: Id,
+        enabled: Option<bool>,
+        original_bpm: Option<f64>,
+        mode: Option<WarpMode>,
+    },
+    /// An audio clip's pitch, independent of its speed: semitones (-48..48), cents (-100..100),
+    /// and whether formants are kept. Fields left out stay as they are.
+    SetAudioPitch {
+        clip: Id,
+        transpose: Option<f32>,
+        cents: Option<f32>,
+        preserve_formants: Option<bool>,
+    },
+    /// Pins the moment `sample_seconds` into an audio clip's sample to `beat` (beats from the
+    /// clip's start; by default the beat it plays on now). `snap` rounds it so it lands on that
+    /// grid of the arrangement. It is kept between its neighbours. Creates the marker's id.
+    AddWarpMarker {
+        clip: Id,
+        sample_seconds: f64,
+        beat: Option<Beats>,
+        snap: Option<Beats>,
+    },
+    /// Moves a warp marker to `beat` (stretching the audio around it), and its sample point to
+    /// `sample_seconds` if given; `snap` as for [`Command::AddWarpMarker`].
+    MoveWarpMarker {
+        clip: Id,
+        marker: Id,
+        beat: Beats,
+        sample_seconds: Option<f64>,
+        snap: Option<Beats>,
+    },
+    RemoveWarpMarker {
+        clip: Id,
+        marker: Id,
+    },
     // Live input and recording (see `live.rs`)
     /// A MIDI recording on `track`, as one undo step. It lands in the MIDI clip under `start`
     /// (extended to fit) or in a new clip spanning `start..start + length`. Notes start relative
@@ -437,6 +535,16 @@ pub enum Command {
     CompTakes {
         clip: Id,
         segments: Vec<CompSegment>,
+    },
+    /// Renames one of a clip's takes.
+    RenameTake {
+        clip: Id,
+        take: Id,
+        name: String,
+    },
+    /// Commits what plays: the clip keeps its content and drops all its takes.
+    FlattenTakes {
+        clip: Id,
     },
     /// Maps a controller CC to a target (MIDI learn). A mapping for the same CC and channel is
     /// replaced. `min`/`max`: the part of the target's range swept, 0..1 (default 0 and 1).
@@ -575,8 +683,72 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
 fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
     use Command::*;
     let mut out = Outcome::default();
+    // A routing change may not close a loop (one already in an opened project is let be).
+    let reroutes = matches!(
+        cmd,
+        SetTrackGroup { .. }
+            | GroupTracks { .. }
+            | SetSend { .. }
+            | SetSidechain { .. }
+            | MoveEffectToTrack { .. }
+    );
+    let looped_before = reroutes && crate::routing::feedback(p).is_some();
     match cmd {
         SetProjectName { name } => p.name = name.clone(),
+        SetProjectInfo {
+            artist,
+            genre,
+            key,
+            notes,
+            tags,
+        } => {
+            let field = |v: &str, what: &str| -> Result<String, CommandError> {
+                let v = v.trim();
+                if v.chars().count() > ProjectInfo::MAX_FIELD {
+                    return Err(CommandError::Invalid(format!(
+                        "{what} is longer than {} characters",
+                        ProjectInfo::MAX_FIELD
+                    )));
+                }
+                Ok(v.to_string())
+            };
+            let mut info = p.info.clone();
+            if let Some(v) = artist {
+                info.artist = field(v, "artist")?;
+            }
+            if let Some(v) = genre {
+                info.genre = field(v, "genre")?;
+            }
+            if let Some(v) = key {
+                info.key = field(v, "key")?;
+            }
+            if let Some(v) = notes {
+                if v.len() > ProjectInfo::MAX_NOTES {
+                    return Err(CommandError::Invalid(format!(
+                        "notes are longer than {} KB",
+                        ProjectInfo::MAX_NOTES / 1024
+                    )));
+                }
+                info.notes = v.trim_end().to_string();
+            }
+            if let Some(list) = tags {
+                let mut kept: Vec<String> = Vec::new();
+                for t in list {
+                    let t = field(t, "a tag")?;
+                    if !t.is_empty() && !kept.iter().any(|k| k.eq_ignore_ascii_case(&t)) {
+                        kept.push(t);
+                    }
+                }
+                if kept.len() > ProjectInfo::MAX_TAGS {
+                    return Err(CommandError::Invalid(format!(
+                        "more than {} tags",
+                        ProjectInfo::MAX_TAGS
+                    )));
+                }
+                info.tags = kept;
+            }
+            p.info = info;
+        }
         SetTempo { bpm } => {
             if !(20.0..=999.0).contains(bpm) {
                 return Err(CommandError::Invalid(format!(
@@ -748,79 +920,35 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         }
         DuplicateTrack { track, name } => {
             let i = track_index(p, *track)?;
-            let mut copy = p.tracks[i].clone();
-            copy.id = p.alloc_id();
-            out.created.push(copy.id);
-            copy.name = name.clone().unwrap_or_else(|| copy_name(p, &copy.name));
-            // A return's sends are none, and a track never sends to itself, so sends copy as is.
-            copy.solo = false;
-            copy.armed = false;
-            // Old device id -> its copy's, so the track's automation follows its devices.
-            let mut devices: Vec<(Id, Id)> = Vec::new();
-            if let Some(d) = &mut copy.instrument {
-                let old = d.id;
-                d.id = p.alloc_id();
-                devices.push((old, d.id));
-                out.created.push(d.id);
-            }
-            for d in &mut copy.bus.effects {
-                let old = d.id;
-                d.id = p.alloc_id();
-                devices.push((old, d.id));
-                out.created.push(d.id);
-            }
-            let clips: Vec<Clip> = p
-                .clips
-                .iter()
-                .filter(|c| c.track == *track)
-                .cloned()
-                .collect();
-            for mut c in clips {
-                c.id = p.alloc_id();
-                c.track = copy.id;
-                if let ClipContent::Midi { notes } = &mut c.content {
-                    for n in notes.iter_mut() {
-                        n.id = p.alloc_id();
-                    }
+            let copy = duplicate_one(p, *track, name.clone(), &mut out)?;
+            // A group copies with every track inside it (nested groups too), each into the copy
+            // of its own group, all after the group's last track.
+            let mut copies = vec![copy];
+            let mut groups: Vec<(Id, Id)> = vec![(*track, copies[0].id)];
+            let mut last = i;
+            if p.tracks[i].kind == TrackKind::Group {
+                let inside: Vec<(usize, Id)> = p
+                    .tracks
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| within_group(p, t.id, *track))
+                    .map(|(j, t)| (j, t.id))
+                    .collect();
+                for (j, member) in inside {
+                    let parent = p.tracks[j].group;
+                    let mut c = duplicate_one(p, member, None, &mut out)?;
+                    c.group = groups
+                        .iter()
+                        .find(|(old, _)| Some(*old) == parent)
+                        .map(|(_, new)| *new);
+                    groups.push((member, c.id));
+                    copies.push(c);
+                    last = last.max(j);
                 }
-                live::fresh_take_ids(p, &mut c);
-                out.created.push(c.id);
-                p.clips.push(c);
             }
-            // The track's lanes (volume, pan, its devices' params) are copied onto the copy.
-            let new_track = copy.id;
-            let lanes: Vec<AutomationLane> = p
-                .automation
-                .iter()
-                .filter_map(|l| {
-                    let target = match &l.target {
-                        AutomationTarget::TrackVolume { track: t } if t == track => {
-                            AutomationTarget::TrackVolume { track: new_track }
-                        }
-                        AutomationTarget::TrackPan { track: t } if t == track => {
-                            AutomationTarget::TrackPan { track: new_track }
-                        }
-                        AutomationTarget::DeviceParam { device, param } => {
-                            let (_, new) = devices.iter().find(|(old, _)| old == device)?;
-                            AutomationTarget::DeviceParam {
-                                device: *new,
-                                param: param.clone(),
-                            }
-                        }
-                        _ => return None,
-                    };
-                    Some(AutomationLane {
-                        target,
-                        ..l.clone()
-                    })
-                })
-                .collect();
-            for mut l in lanes {
-                l.id = p.alloc_id();
-                out.created.push(l.id);
-                p.automation.push(l);
+            for (k, c) in copies.into_iter().enumerate() {
+                p.tracks.insert(last + 1 + k, c);
             }
-            p.tracks.insert(i + 1, copy);
         }
         RenameTrack { track, name } => track_mut(p, *track)?.name = name.clone(),
         SetTrackColor { track, color } => track_mut(p, *track)?.color = color.clone(),
@@ -934,6 +1062,10 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             check_finite(*width)?;
             track_mut(p, *track)?.bus.width = width.clamp(0.0, 2.0)
         }
+        SetChannelMono { track, mono } => match track {
+            Some(t) => track_mut(p, *t)?.bus.mono = *mono,
+            None => p.master.mono = *mono,
+        },
         SetPanLaw { law } => p.pan_law = *law,
         SetSend {
             track,
@@ -1149,6 +1281,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     fade_in_beats: 0.0,
                     fade_out_beats: 0.0,
                     props: Default::default(),
+                    warp: Default::default(),
                 },
                 takes: Vec::new(),
                 active_take: None,
@@ -1175,15 +1308,31 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let c = p.clip(*clip).ok_or(CommandError::NoClip(*clip))?.clone();
             let end = c.start + c.length;
             let mut start = *start;
-            if let ClipContent::Audio { offset_seconds, .. } = &c.content {
-                // Not before the first sample of the file (through the tempo map).
-                let first = p.seconds_to_beats(p.beats_to_seconds(c.start) - offset_seconds);
+            if let ClipContent::Audio {
+                offset_seconds,
+                warp,
+                ..
+            } = &c.content
+            {
+                // Not before the first sample of the file (through the tempo map or the warp).
+                let first = if warp.enabled {
+                    c.start + warp.map(*offset_seconds, p.tempo_bpm).beat_at(0.0)
+                } else {
+                    p.seconds_to_beats(p.beats_to_seconds(c.start) - offset_seconds)
+                };
                 start = start.max(first);
             }
             check_span(start, end - start)?;
             let d = start - c.start;
             // The sound at the new start, in seconds into the sample.
-            let shift = p.beats_to_seconds(start) - p.beats_to_seconds(c.start);
+            let at = match &c.content {
+                ClipContent::Audio {
+                    offset_seconds,
+                    warp,
+                    ..
+                } => crate::warp::seconds_into_sample(p, c.start, *offset_seconds, warp, d),
+                ClipContent::Midi { .. } => 0.0,
+            };
             let c = clip_mut(p, *clip)?;
             match &mut c.content {
                 ClipContent::Midi { notes } => {
@@ -1192,8 +1341,13 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                         n.start = (n.start - d).max(0.0);
                     }
                 }
-                ClipContent::Audio { offset_seconds, .. } => {
-                    *offset_seconds = (*offset_seconds + shift).max(0.0);
+                ClipContent::Audio {
+                    offset_seconds,
+                    warp,
+                    ..
+                } => {
+                    *offset_seconds = at.max(0.0);
+                    crate::warp::shift_markers(warp, d);
                 }
             }
             c.controllers = if d > 0.0 {
@@ -1416,6 +1570,19 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             }
             sort_markers(p);
         }
+        ClearRange { start, end, tracks } => {
+            crate::range::clear(p, *start, *end, tracks, &mut out.created)?
+        }
+        RemoveRange { start, end, tracks } => {
+            crate::range::remove(p, *start, *end, tracks, &mut out.created)?
+        }
+        CopyRange {
+            start,
+            end,
+            tracks,
+            to,
+            to_tracks,
+        } => crate::range::copy(p, *start, *end, tracks, *to, to_tracks, &mut out.created)?,
         MoveTime { start, end, to } => {
             check_time(*start, end - start)?;
             check_time(*to, end - start)?;
@@ -1576,6 +1743,25 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             transform_notes(&mut changed, &chosen, transform)?;
             *midi_notes(p, *clip)? = changed;
         }
+        RelinkAudio { from, to } => {
+            if to.trim().is_empty() {
+                return Err(CommandError::Invalid("relink to an empty path".into()));
+            }
+            let mut found = false;
+            for c in &mut p.clips {
+                if let ClipContent::Audio { source, .. } = &mut c.content {
+                    if source == from {
+                        source.clone_from(to);
+                        found = true;
+                    }
+                }
+            }
+            if !found {
+                return Err(CommandError::Invalid(format!(
+                    "no audio clip plays {from:?}"
+                )));
+            }
+        }
         SetAudioClip {
             clip,
             offset_seconds,
@@ -1622,6 +1808,35 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         SetClipGainEnvelope { clip, points } => {
             crate::audio_clip::set_gain_envelope(p, *clip, points)?
         }
+        SetAudioWarp {
+            clip,
+            enabled,
+            original_bpm,
+            mode,
+        } => crate::warp::set_warp(p, *clip, *enabled, *original_bpm, *mode)?,
+        SetAudioPitch {
+            clip,
+            transpose,
+            cents,
+            preserve_formants,
+        } => crate::warp::set_pitch(p, *clip, *transpose, *cents, *preserve_formants)?,
+        AddWarpMarker {
+            clip,
+            sample_seconds,
+            beat,
+            snap,
+        } => {
+            let id = crate::warp::add_marker(p, *clip, *sample_seconds, *beat, *snap)?;
+            out.created.push(id);
+        }
+        MoveWarpMarker {
+            clip,
+            marker,
+            beat,
+            sample_seconds,
+            snap,
+        } => crate::warp::move_marker(p, *clip, *marker, *beat, *sample_seconds, *snap)?,
+        RemoveWarpMarker { clip, marker } => crate::warp::remove_marker(p, *clip, *marker)?,
         RecordMidi {
             track,
             start,
@@ -1660,6 +1875,8 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         CompTakes { clip, segments } => {
             crate::comp::comp_takes(p, *clip, segments, &mut out.created)?
         }
+        RenameTake { clip, take, name } => crate::comp::rename_take(p, *clip, *take, name)?,
+        FlattenTakes { clip } => crate::comp::flatten_takes(p, *clip)?,
         AddMidiMapping {
             channel,
             cc,
@@ -1736,10 +1953,124 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
     ) {
         live::prune_mappings(p);
     }
+    if reroutes && !looped_before {
+        if let Some(cycle) = crate::routing::feedback(p) {
+            return Err(CommandError::Invalid(format!(
+                "that would feed a signal back into itself: {}",
+                crate::routing::describe_loop(p, &cycle)
+            )));
+        }
+    }
     Ok(out)
 }
 
 /// "Bass" → "Bass 2", "Bass 2" → "Bass 3", skipping names already taken.
+/// One track's copy for [`Command::DuplicateTrack`]: its devices, clips and notes, mixer, sends
+/// and automation get fresh ids (pushed to `out.created`); the copy itself is returned, not yet
+/// in the track list.
+fn duplicate_one(
+    p: &mut Project,
+    track: Id,
+    name: Option<String>,
+    out: &mut Outcome,
+) -> Result<Track, CommandError> {
+    let i = track_index(p, track)?;
+    let mut copy = p.tracks[i].clone();
+    copy.id = p.alloc_id();
+    out.created.push(copy.id);
+    copy.name = name.unwrap_or_else(|| copy_name(p, &copy.name));
+    // A return's sends are none, and a track never sends to itself, so sends copy as is.
+    copy.solo = false;
+    copy.armed = false;
+    // Old device id -> its copy's, so the track's automation follows its devices.
+    let mut devices: Vec<(Id, Id)> = Vec::new();
+    if let Some(d) = &mut copy.instrument {
+        let old = d.id;
+        d.id = p.alloc_id();
+        devices.push((old, d.id));
+        out.created.push(d.id);
+    }
+    for d in &mut copy.bus.effects {
+        let old = d.id;
+        d.id = p.alloc_id();
+        devices.push((old, d.id));
+        out.created.push(d.id);
+    }
+    let clips: Vec<Clip> = p
+        .clips
+        .iter()
+        .filter(|c| c.track == track)
+        .cloned()
+        .collect();
+    for mut c in clips {
+        c.id = p.alloc_id();
+        c.track = copy.id;
+        if let ClipContent::Midi { notes } = &mut c.content {
+            for n in notes.iter_mut() {
+                n.id = p.alloc_id();
+            }
+        }
+        live::fresh_take_ids(p, &mut c);
+        out.created.push(c.id);
+        p.clips.push(c);
+    }
+    // The track's lanes (volume, pan, its devices' params) are copied onto the copy.
+    let new_track = copy.id;
+    let lanes: Vec<AutomationLane> = p
+        .automation
+        .iter()
+        .filter_map(|l| {
+            let target = match &l.target {
+                AutomationTarget::TrackVolume { track: t } if *t == track => {
+                    AutomationTarget::TrackVolume { track: new_track }
+                }
+                AutomationTarget::TrackPan { track: t } if *t == track => {
+                    AutomationTarget::TrackPan { track: new_track }
+                }
+                AutomationTarget::DeviceParam { device, param } => {
+                    let (_, new) = devices.iter().find(|(old, _)| old == device)?;
+                    AutomationTarget::DeviceParam {
+                        device: *new,
+                        param: param.clone(),
+                    }
+                }
+                _ => return None,
+            };
+            Some(AutomationLane {
+                target,
+                ..l.clone()
+            })
+        })
+        .collect();
+    for mut l in lanes {
+        l.id = p.alloc_id();
+        out.created.push(l.id);
+        p.automation.push(l);
+    }
+    Ok(copy)
+}
+
+/// Whether `track` sits inside `group`, directly or through groups within it.
+fn within_group(p: &Project, track: Id, group: Id) -> bool {
+    let mut at = p
+        .tracks
+        .iter()
+        .find(|t| t.id == track)
+        .and_then(|t| t.group);
+    let mut hops = 0;
+    while let Some(g) = at {
+        if g == group {
+            return true;
+        }
+        hops += 1;
+        if hops > p.tracks.len() {
+            return false;
+        }
+        at = p.tracks.iter().find(|t| t.id == g).and_then(|t| t.group);
+    }
+    false
+}
+
 fn copy_name(p: &Project, name: &str) -> String {
     let base = match name.rsplit_once(' ') {
         Some((b, n)) if !b.is_empty() && n.parse::<u32>().is_ok() => b,
@@ -1857,11 +2188,15 @@ fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> 
         gain_db,
         fade_in_beats,
         props,
+        warp,
         ..
     } = &parts[0].content
     else {
         unreachable!()
     };
+    if warp.enabled {
+        return join_warped(parts);
+    }
     let t0 = p.beats_to_seconds(parts[0].start) - offset_seconds;
     for c in parts {
         let ClipContent::Audio {
@@ -1869,6 +2204,7 @@ fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> 
             offset_seconds: o,
             gain_db: g,
             props: pr,
+            warp: w,
             ..
         } = &c.content
         else {
@@ -1882,7 +2218,7 @@ fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> 
             ..pr.clone()
         } == *props;
         let lined_up = (p.beats_to_seconds(c.start) - o - t0).abs() < 1e-6;
-        if s != source || g != gain_db || !lined_up || !same_props {
+        if s != source || g != gain_db || !lined_up || !same_props || w != warp {
             return Err(CommandError::Invalid(
                 "audio clips join only when they are pieces of one take".into(),
             ));
@@ -1906,6 +2242,7 @@ fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> 
             fade_out_curve: last.fade_out_curve,
             ..props.clone()
         },
+        warp: warp.clone(),
     })
 }
 
@@ -1957,6 +2294,102 @@ fn prune_automation(p: &mut Project) {
             AutomationTarget::DeviceParam { device, .. } => p.device(*device).is_some(),
         })
         .collect();
+}
+
+/// [`join_audio`] for warped clips: they line up when each one's markers are the first's
+/// shifted by where it starts (as a cut leaves them), with the same settings otherwise.
+fn join_warped(parts: &[Clip]) -> Result<ClipContent, CommandError> {
+    let first = &parts[0];
+    let ClipContent::Audio { warp: w0, .. } = &first.content else {
+        unreachable!()
+    };
+    let mut joined = first.content.clone();
+    for c in &parts[1..] {
+        let ClipContent::Audio {
+            source,
+            gain_db,
+            warp,
+            ..
+        } = &c.content
+        else {
+            return Err(CommandError::Invalid(
+                "MIDI and audio clips do not join".into(),
+            ));
+        };
+        let ClipContent::Audio {
+            source: s0,
+            gain_db: g0,
+            props: pr0,
+            ..
+        } = &first.content
+        else {
+            unreachable!()
+        };
+        let ClipContent::Audio { props: pr, .. } = &c.content else {
+            unreachable!()
+        };
+        // As for unwarped clips: the same props, the fade curves apart.
+        let same_props = AudioClipProps {
+            fade_in_curve: pr0.fade_in_curve,
+            fade_out_curve: pr0.fade_out_curve,
+            ..pr.clone()
+        } == *pr0;
+        let d = c.start - first.start;
+        let same = Warp {
+            markers: Vec::new(),
+            ..warp.clone()
+        } == Warp {
+            markers: Vec::new(),
+            ..w0.clone()
+        };
+        let markers_line_up = warp.markers.len() == w0.markers.len()
+            && warp.markers.iter().zip(&w0.markers).all(|(a, b)| {
+                (a.sample_seconds - b.sample_seconds).abs() < 1e-9
+                    && (a.beat + d - b.beat).abs() < 1e-6
+            });
+        // Without markers, the offset must be where the first clip's map puts that start.
+        let offsets_line_up = !w0.markers.is_empty() || {
+            let ClipContent::Audio {
+                offset_seconds: o0, ..
+            } = &first.content
+            else {
+                unreachable!()
+            };
+            let ClipContent::Audio { offset_seconds, .. } = &c.content else {
+                unreachable!()
+            };
+            (w0.map(*o0, 120.0).seconds_at(d) - offset_seconds).abs() < 1e-6
+        };
+        if source != s0
+            || gain_db != g0
+            || !same_props
+            || !same
+            || !markers_line_up
+            || !offsets_line_up
+        {
+            return Err(CommandError::Invalid(
+                "audio clips join only when they are pieces of one take".into(),
+            ));
+        }
+    }
+    let ClipContent::Audio {
+        fade_out_beats,
+        props: last,
+        ..
+    } = &parts[parts.len() - 1].content
+    else {
+        unreachable!()
+    };
+    if let ClipContent::Audio {
+        fade_out_beats: f,
+        props,
+        ..
+    } = &mut joined
+    {
+        *f = *fade_out_beats;
+        props.fade_out_curve = last.fade_out_curve;
+    }
+    Ok(joined)
 }
 
 fn new_device(id: Id, kind: &str, name: &Option<String>) -> Device {
@@ -2041,12 +2474,12 @@ fn sort_markers(p: &mut Project) {
 }
 
 /// Clips closer than this to a cut are not cut (no sliver clips from rounding).
-const CUT_EPS: Beats = 1e-6;
+pub(crate) const CUT_EPS: Beats = 1e-6;
 
 /// The part of `c` between song beats `from` and `to` as a clip of its own (the same id if
 /// given, else a new one): MIDI keeps the notes starting inside, shortened to the end; audio
 /// starts that much later in its sample.
-fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> Clip {
+pub(crate) fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> Clip {
     let id = id.unwrap_or_else(|| p.alloc_id());
     let cut = from - c.start;
     let length = to - from;
@@ -2074,10 +2507,27 @@ fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> C
             fade_in_beats,
             fade_out_beats,
             props,
+            warp,
         } => ClipContent::Audio {
             props: props.clone(),
             source: source.clone(),
-            offset_seconds: offset_seconds + p.beats_to_seconds(from) - p.beats_to_seconds(c.start),
+            offset_seconds: crate::warp::seconds_into_sample(
+                p,
+                c.start,
+                *offset_seconds,
+                warp,
+                cut,
+            )
+            .max(0.0),
+            warp: {
+                // The markers stay on their sounds, with ids of their own in each part.
+                let mut w = warp.clone();
+                crate::warp::shift_markers(&mut w, cut);
+                for m in &mut w.markers {
+                    m.id = p.alloc_id();
+                }
+                w
+            },
             gain_db: *gain_db,
             // A fade stays with the part that keeps the clip's edge it belongs to.
             fade_in_beats: if cut <= CUT_EPS {
@@ -2265,8 +2715,9 @@ fn remove_time(p: &mut Project, a: Beats, b: Beats) {
         if end <= a + CUT_EPS {
             p.clips.push(c);
         } else if c.start >= b - CUT_EPS {
+            // Within CUT_EPS of `b` it may start a hair before it: never before `a`.
             p.clips.push(Clip {
-                start: c.start - d,
+                start: (c.start - d).max(a),
                 ..c
             });
         } else {
@@ -2333,7 +2784,7 @@ fn tempo_from(p: &mut Project, beat: Beats, bpm: f64) {
 /// moving by it keeps every beat distinct in f64.
 const MAX_SONG_BEATS: Beats = 1e7;
 
-fn check_time(start: Beats, length: Beats) -> Result<(), CommandError> {
+pub(crate) fn check_time(start: Beats, length: Beats) -> Result<(), CommandError> {
     check_span(start, length)?;
     if start + length > MAX_SONG_BEATS {
         return Err(CommandError::Invalid(format!(

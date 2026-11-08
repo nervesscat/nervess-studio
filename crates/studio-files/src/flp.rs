@@ -1,7 +1,7 @@
-//! FL Studio project (`.flp`) import, read-only: the channel rack's channels become tracks, the
-//! patterns placed on the playlist become MIDI clips (one per channel the pattern plays), audio
-//! clips become audio tracks and clips, and the tempo, time signature, title and playlist time
-//! markers come along. FL's own plugins are not hosted: their channels get a built-in
+//! FL Studio project (`.flp`) import, read-only: the channel rack's channels become tracks (in
+//! their colours), the patterns placed on the playlist become MIDI clips (one per channel the
+//! pattern plays), audio clips become audio tracks and clips, and the tempo, time signature,
+//! title and playlist time markers come along. FL's own plugins are not hosted: their channels get a built-in
 //! instrument (a sampler channel with its sample, when `synth.sampler` exists), and the plugin
 //! names are reported. Mixer inserts, automation clips and per-note pitch/pan are warnings.
 //!
@@ -34,6 +34,7 @@ const TEMPO_COARSE: u8 = WORD + 2; // u16 BPM (old files)
 const TEMPO_FINE: u8 = WORD + 29; // u16 thousandths (old files)
 const ARRANGEMENT_NEW: u8 = WORD + 35; // u16
 const ARRANGEMENT_CURRENT: u8 = WORD + 36; // u16
+const CHANNEL_COLOR: u8 = DWORD; // u32: 0x00BBGGRR
 const CHANNEL_TYPE: u8 = 21; // u8: 0 sampler, 2 native, 3 layer, 4 instrument/audio, 5 automation
 const TIME_SIG_NUM: u8 = 17;
 const TIME_SIG_BEAT: u8 = 18;
@@ -98,6 +99,8 @@ struct Channel {
     name: Option<String>,
     plugin: Option<String>,
     sample: Option<String>,
+    /// `#rrggbb`.
+    color: Option<String>,
 }
 
 #[derive(Default, Debug)]
@@ -293,6 +296,11 @@ fn parse(bytes: &[u8]) -> Result<Flp> {
                         PLUGIN_NAME => c.name = Some(text(v, unicode)).filter(|t| !t.is_empty()),
                         _ => c.sample = Some(text(v, unicode)).filter(|t| !t.is_empty()),
                     }
+                }
+            }
+            CHANNEL_COLOR if !in_arrangement && !in_mixer => {
+                if let Some(c) = channel.and_then(|c| flp.channels.get_mut(&c)) {
+                    c.color = Some(format!("#{:02x}{:02x}{:02x}", v[0], v[1], v[2]));
                 }
             }
             PLUGIN_INTERNAL_NAME if in_mixer => {
@@ -548,7 +556,7 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
             Command::AddTrack {
                 name: channel_name(*ch),
                 kind: TrackKind::Instrument,
-                color: None,
+                color: flp.channels.get(ch).and_then(|c| c.color.clone()),
                 index: None,
             },
         )?[0];
@@ -602,7 +610,7 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
             Command::AddTrack {
                 name: channel_name(*ch),
                 kind: TrackKind::Audio,
-                color: None,
+                color: flp.channels.get(ch).and_then(|c| c.color.clone()),
                 index: None,
             },
         )?[0];

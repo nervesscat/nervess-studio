@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { Analysis, ChainPreset, FavKey, ListedUserPreset, Template } from "../../api/types";
 import { Segmented } from "../../components";
@@ -24,6 +24,7 @@ import {
   type PresetFilter,
 } from "./model";
 import "./presets.css";
+import { EmptyState } from "../../components/EmptyState";
 
 export type PresetTab = "devices" | "chains" | "templates";
 const TABS: PresetTab[] = ["devices", "chains", "templates"];
@@ -55,6 +56,8 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
 
   const [tab, setTab] = useState<PresetTab>(initialTab);
   const [filter, setFilter] = useState<PresetFilter>(NO_FILTER);
+  /** The user presets, chains and templates have been asked for once. */
+  const [loaded, setLoaded] = useState(false);
   const [user, setUser] = useState<ListedUserPreset[]>([]);
   const [chains, setChains] = useState<ChainPreset[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -66,6 +69,7 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
 
   const reload = useCallback(async () => {
     const [p, c, t] = await Promise.allSettled([api.presets.list(), api.chains.list(), api.templates.list()]);
+    setLoaded(true);
     if (p.status === "fulfilled") {
       setUser(p.value.presets ?? []);
       setFavourites(new Set(p.value.favourites ?? []));
@@ -326,14 +330,23 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
     </span>
   );
 
-  const deviceRows = shownPresets.map((e) => (
+  // Thousands of factory presets: the rows are built again only when the list, the cursor or the
+  // device they would apply to changes, not on every edit of the project. Their handlers read
+  // the latest closures through `live`, so a kept row never acts on an old project.
+  const live = useRef({ setCursor, applyPreset, star, renameDialog, remove, tags, userTools });
+  live.current = { setCursor, applyPreset, star, renameDialog, remove, tags, userTools };
+  const targetKind = target?.kind ?? null;
+  const deviceRows = useMemo(() => {
+    const { star, tags, userTools } = live.current;
+    const h = () => live.current;
+    return shownPresets.map((e) => (
     <div
       key={`${e.source}:${e.key}`}
       role="option"
       aria-selected={cursor === e.key}
-      className={`ps-row${cursor === e.key ? " is-cursor" : ""}${canApply(e) ? " applies" : ""}`}
-      onClick={() => setCursor(e.key)}
-      onDoubleClick={() => void applyPreset(e)}
+      className={`ps-row${cursor === e.key ? " is-cursor" : ""}${targetKind === e.kind ? " applies" : ""}`}
+      onClick={() => h().setCursor(e.key)}
+      onDoubleClick={() => void h().applyPreset(e)}
     >
       {star(e.key, e.favourite)}
       <span className="ps-name">{e.name}</span>
@@ -343,11 +356,12 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
       {tags(e.tags)}
       {e.source === "user" &&
         userTools(
-          () => renameDialog("preset", e.name, (to) => api.presets.rename(e.kind, e.name, to)),
-          () => remove("preset", e.name, () => api.presets.delete(e.kind, e.name)),
+          () => h().renameDialog("preset", e.name, (to: string) => api.presets.rename(e.kind, e.name, to)),
+          () => h().remove("preset", e.name, () => api.presets.delete(e.kind, e.name)),
         )}
     </div>
-  ));
+    ));
+  }, [shownPresets, cursor, targetKind]);
 
   const chainRows = shownChains.map((c) => {
     const key = chainKey(c.name);
@@ -454,7 +468,17 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
       {offline && <div className="ps-offline">{offline}</div>}
 
       <div className="ps-list" role="listbox" aria-label={TAB_LABELS[TABS.indexOf(tab)]}>
-        {rows.length ? rows : <div className="muted">Nothing matches.</div>}
+        {rows.length ? (
+          rows
+        ) : !loaded && tab !== "devices" ? (
+          <EmptyState loading title="Loading…" />
+        ) : JSON.stringify(filter) !== JSON.stringify(NO_FILTER) ? (
+          <EmptyState title="Nothing matches" hint="Nothing here fits the search and filters." actions={<button onClick={() => setFilter(NO_FILTER)}>Clear filters</button>} />
+        ) : tab === "chains" ? (
+          <EmptyState glyph="⧉" title="No chains yet" hint="Select a track and use Save track chain… below to keep its effects as a chain for other tracks." />
+        ) : (
+          <EmptyState title="Nothing here yet" />
+        )}
       </div>
 
       {audition && (

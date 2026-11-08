@@ -161,6 +161,8 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `${onOff(f.armed, "Armed", "Disarmed")} ${track()}`;
     case "set_master_volume":
       return `Master volume → ${formatDb(num(f.volume_db) ?? 0)}`;
+    case "set_channel_mono":
+      return `${f.track == null ? "Master" : track()} ${onOff(f.mono, "in mono", "in stereo")}`;
     case "set_track_trim":
       return `${track()} trim → ${formatDb(num(f.trim_db) ?? 0)}`;
     case "set_track_phase":
@@ -224,7 +226,7 @@ export function describeCommand(c: Command, ctx: Context): string {
     case "record_midi": {
       const takes = (f.takes ?? []) as unknown[][];
       const notes = takes.length ? takes[takes.length - 1].length : 0;
-      const how = f.mode === "replace" ? "Recorded (replace)" : "Recorded";
+      const how = f.mode === "replace" ? "Recorded (replace)" : f.mode === "takes" ? "Recorded a take" : "Recorded";
       const passes = takes.length > 1 ? `, ${plural(takes.length, "take")}` : "";
       return `${how} ${plural(notes, "note")} on ${track()} at ${where(num(f.start) ?? 0, ctx)}${passes}`;
     }
@@ -236,6 +238,10 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Picked a take of ${clip()}`;
     case "remove_take":
       return `Removed a take of ${clip()}`;
+    case "rename_take":
+      return `Renamed a take of ${clip()} to "${String(f.name ?? "")}"`;
+    case "flatten_takes":
+      return `Flattened the takes of ${clip()}`;
     case "comp_takes":
       return `Comped ${clip()} from ${plural(((f.segments ?? []) as unknown[]).length, "part")}`;
     case "add_midi_mapping":
@@ -268,6 +274,12 @@ export function describeCommand(c: Command, ctx: Context): string {
       };
       return what[str(t.op) ?? ""] ?? `Transformed ${which} of ${clip()}`;
     }
+    case "clear_range":
+      return `Cleared ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)} on ${plural(((f.tracks ?? []) as unknown[]).length, "track")}`;
+    case "remove_range":
+      return `Ripple-deleted ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)} on ${plural(((f.tracks ?? []) as unknown[]).length, "track")}`;
+    case "copy_range":
+      return `Copied ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)} of ${plural(((f.tracks ?? []) as unknown[]).length, "track")} to ${where(num(f.to) ?? 0, ctx)}`;
     case "insert_time":
       return `Inserted ${span(num(f.length) ?? 0, ctx)} at ${where(num(f.at) ?? 0, ctx)}`;
     case "remove_time":

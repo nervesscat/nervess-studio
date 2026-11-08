@@ -1,12 +1,15 @@
 import { useRef, useState } from "react";
 import { meters } from "../../api/client";
-import type { Bus, Device, DeviceInfo, Id, Send } from "../../api/types";
-import { Fader, Learnable, Meter, PanKnob, Toggle } from "../../components";
+import type { Bus, Device, DeviceInfo, Id, Send, Track } from "../../api/types";
+import { Fader, Learnable, Meter, PanKnob, Toggle, memoLatest } from "../../components";
+import { Dsp } from "./Dsp";
 import { useStudio } from "../../store";
 import { clickMode, insertDropCommands, levelFrom, meterTicks, slotName, tickLabel, type ClickMode } from "./helpers";
 import { Clip } from "./Clip";
+import { Monitor } from "./Monitor";
 import { Peak } from "./Peak";
 import { Sends } from "./Sends";
+import { Stereo } from "./Stereo";
 import { Words } from "./Words";
 
 export interface StripProps {
@@ -36,6 +39,8 @@ export interface StripProps {
   peakReset: number;
   onMute?: (mode: ClickMode) => void;
   onSolo?: (mode: ClickMode) => void;
+  /** The track, for its input monitor switch (shown on armed audio tracks). */
+  monitorTrack?: Track;
   /** Strip drag-and-drop: `after` = dropped on the right half. */
   onDropStrip?: (dragged: Id, after: boolean) => void;
 }
@@ -44,7 +49,10 @@ const STRIP_TYPE = "application/x-nervess-strip";
 const INSERT_TYPE = "application/x-nervess-insert";
 
 /** One channel strip: name, inserts, pan, mute/solo/arm, peak, fader and meter. */
-export function Strip(p: StripProps) {
+/** Re-renders only when its data changes (memoLatest): an edit on another track skips it. */
+export const Strip = memoLatest(StripView, "Strip");
+
+function StripView(p: StripProps) {
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
   const setUi = useStudio((s) => s.setUi);
@@ -221,6 +229,8 @@ export function Strip(p: StripProps) {
         )}
       </div>
 
+      <Stereo track={p.track} name={p.name} bus={p.bus} />
+
       {p.track !== null && p.returns && p.returns.length > 0 ? (
         <Sends track={p.track} trackName={p.name} sends={p.sends ?? []} returns={p.returns} />
       ) : (
@@ -247,6 +257,7 @@ export function Strip(p: StripProps) {
                 />
               </Learnable>
             )}
+            {p.monitorTrack && <Monitor track={p.monitorTrack} />}
           </>
         )}
       </div>
@@ -254,6 +265,7 @@ export function Strip(p: StripProps) {
       <div className="mx-readouts">
         <Peak meterKey={key} resetToken={p.peakReset} />
         {isMaster && <Clip resetToken={p.peakReset} />}
+        {p.track !== null && <Dsp track={p.track} />}
       </div>
       <div className="mx-fader">
         <Learnable target={p.track === null ? { type: "master_volume" } : { type: "track_volume", track: p.track }}>

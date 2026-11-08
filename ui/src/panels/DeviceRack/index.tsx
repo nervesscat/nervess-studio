@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import type { DeviceInfo, Id } from "../../api/types";
-import { DevicePicker, noteEvent } from "../../components";
+import { DevicePicker, noteEvent, Toggle } from "../../components";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
+import { useAutomationWrite } from "../../automation/live";
 import { useStudio } from "../../store";
 import { ChainMacros } from "./ChainMacros";
 import { DeviceCard } from "./DeviceCard";
 import { chainOf, ownerOf } from "./helpers";
 import { bypassCommand, moveCommand, neighbour, presetStep, selectedIn } from "./keys";
 import "./rack.css";
+import { Connecting, EmptyState } from "../../components/EmptyState";
 
 /** The selected track's (or master's) instrument and effect chain, as a rack of device cards. */
 export function DeviceRack() {
@@ -67,7 +69,7 @@ export function DeviceRack() {
     return (
       <div className="panel rack">
         <div className="panel-title">Device rack</div>
-        <div className="muted">Connecting to the studio…</div>
+        <Connecting />
       </div>
     );
   }
@@ -121,9 +123,11 @@ export function DeviceRack() {
         </select>
         {chain && <span className="rack-chip" style={{ background: chain.color }} />}
         {chain && (master || selectedTrack !== null) && <ChainMacros track={chain.track} />}
+        <span className="rack-spacer" />
+        <WriteToggle />
       </div>
       {!chain ? (
-        <div className="muted">Select a track (or Master) to see its devices.</div>
+        <EmptyState glyph="⧉" title="No track selected" hint="Select a track (or Master) to see its instrument and effects." />
       ) : (
         <div className="rack-chain">
           {chain.canHoldInstrument &&
@@ -178,5 +182,25 @@ function AddSlot({ label, devices, role, onPick }: { label: string; devices: Dev
         onPick={onPick}
       />
     </div>
+  );
+}
+
+/** Arms automation "write": knob moves during playback record into lanes. */
+function WriteToggle() {
+  const armed = useAutomationWrite((s) => s.armed);
+  const setArmed = useAutomationWrite((s) => s.setArmed);
+  return (
+    <Toggle
+      on={armed}
+      label="Write"
+      wide
+      color="var(--arm)"
+      title={
+        armed
+          ? "Automation write armed: knob moves while playing are recorded into their lanes (one undo step per move). Click to disarm."
+          : "Automation write: when armed, moving a knob while playing records it into its automation lane instead of setting the device"
+      }
+      onChange={setArmed}
+    />
   );
 }

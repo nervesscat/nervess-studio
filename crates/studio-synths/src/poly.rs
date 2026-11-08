@@ -11,8 +11,8 @@ use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
 use studio_dsp::{
-    Adsr, DcBlocker, Glide, JunoChorus, JunoChorusMode, Lfo, LfoShape, OnePole, OtaLowpass,
-    PolyBlepOsc, Waveform,
+    Adsr, Blep, DcBlocker, Glide, JunoChorus, JunoChorusMode, Lfo, LfoShape, OnePole, OtaLowpass,
+    Oversampler, Vco, BLEP_LATENCY,
 };
 
 pub static INFO: DeviceInfo = DeviceInfo {
@@ -78,6 +78,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
 const VOICES: usize = 8;
 /// Pitch, PWM and filter modulation are updated every this many samples.
 const CONTROL: usize = 16;
+/// Room for the VCA delay ([`BLEP_LATENCY`] plus the 2x oversampler's latency).
+const VCA_DELAY_MAX: usize = 32;
 /// Scales the DCO mix so one full note peaks around 0.3.
 const MIX: f32 = 0.35;
 /// Most voices one note can stack in unison.
@@ -86,6 +88,45 @@ const MAX_UNISON: usize = 4;
 const VEL_FILTER_OCT: f32 = 3.0;
 /// Keys the Mono and Legato modes remember, for returning to an earlier held key.
 const MAX_KEYS: usize = 16;
+
+/// The voices sounding in one control block, in voice order, with their gains: what the
+/// audio-rate loop runs side by side.
+struct Lanes {
+    n: usize,
+    voice: [usize; VOICES],
+    mid: [f32; VOICES],
+    side: [f32; VOICES],
+    /// The envelope's last value, written back to the voice after the block.
+    env: [f32; VOICES],
+    /// The voice's VCA delay length.
+    latency: [usize; VOICES],
+}
+
+impl Default for Lanes {
+    fn default() -> Self {
+        Self {
+            n: 0,
+            voice: [0; VOICES],
+            mid: [0.0; VOICES],
+            side: [0.0; VOICES],
+            env: [0.0; VOICES],
+            latency: [1; VOICES],
+        }
+    }
+}
+
+impl Lanes {
+    fn push(&mut self, voice: usize, mid: f32, side: f32, env: f32, latency: usize) {
+        if self.n < VOICES {
+            self.voice[self.n] = voice;
+            self.mid[self.n] = mid;
+            self.side[self.n] = side;
+            self.env[self.n] = env;
+            self.latency[self.n] = latency;
+            self.n += 1;
+        }
+    }
+}
 
 struct Voice {
     pitch: u8,
@@ -98,11 +139,20 @@ struct Voice {
     uni_pos: f32,
     /// 1/sqrt(n) for a note of n stacked voices.
     uni_gain: f32,
-    saw: PolyBlepOsc,
-    pulse: PolyBlepOsc,
-    sub: PolyBlepOsc,
+    /// The DCO: saw and pulse off one band-limited core.
+    dco: Vco,
+    /// The sub-octave square, a flip-flop toggled by the DCO's wrap (low when set), with a
+    /// band-limited edge in time with the DCO's outputs.
+    sub_low: bool,
+    sub: Blep,
     noise: u32,
     filter: OtaLowpass,
+    /// The filter's saturating input runs 2x oversampled so its harmonics do not fold back.
+    os: Oversampler,
+    /// The VCA gain, delayed by the DCO's and the oversampler's latency so the envelope meets
+    /// the sound it was meant for (a fast attack on the filter's first overshoot otherwise).
+    vca_delay: [f32; VCA_DELAY_MAX],
+    vca_pos: usize,
     env: Adsr,
     gate: Adsr,
     env_value: f32,
@@ -112,8 +162,6 @@ struct Voice {
 
 impl Voice {
     fn new(seed: u32) -> Self {
-        let mut sub = PolyBlepOsc::new(Waveform::Square);
-        sub.pulse_width = 0.5;
         Self {
             pitch: 0,
             velocity: 0.0,
@@ -122,11 +170,14 @@ impl Voice {
             drift: 0.0,
             uni_pos: 0.0,
             uni_gain: 1.0,
-            saw: PolyBlepOsc::new(Waveform::Saw),
-            pulse: PolyBlepOsc::new(Waveform::Square),
-            sub,
+            dco: Vco::default(),
+            sub_low: false,
+            sub: Blep::default(),
             noise: seed,
             filter: OtaLowpass::default(),
+            os: Oversampler::new(2),
+            vca_delay: [0.0; VCA_DELAY_MAX],
+            vca_pos: 0,
             env: Adsr::default(),
             gate: Adsr::default(),
             env_value: 0.0,
@@ -357,9 +408,11 @@ impl Poly {
             };
             v.uni_gain = 1.0 / (n as f32).sqrt();
             if let Some(phase) = phase {
-                v.saw.reset(phase);
-                v.pulse.reset(phase);
-                v.sub.reset(phase * 0.5);
+                v.dco.set_phase(phase);
+                if v.sub_low {
+                    v.sub_low = false;
+                    v.sub.step(0.0, 2.0);
+                }
             }
             v.env.gate_on();
             v.gate.gate_on();
@@ -594,7 +647,11 @@ impl Instrument for Poly {
             let mut side = [0.0f32; CONTROL];
             let env_sign = if self.env_neg { -1.0 } else { 1.0 };
             let vca_gate = self.vca_gate;
-            for v in self.voices.iter_mut() {
+            // Control rate first, per voice; then the audio-rate loop runs every sounding
+            // voice side by side, one sample at a time (see `Lanes`).
+            let mut lanes = Lanes::default();
+            for (vi, v) in self.voices.iter_mut().enumerate() {
+                let latency = (BLEP_LATENCY + v.os.latency()).min(VCA_DELAY_MAX);
                 let active = if vca_gate {
                     v.gate.is_active()
                 } else {
@@ -610,22 +667,21 @@ impl Instrument for Poly {
                 let hz = midi_to_hz(
                     pitch + self.range + v.drift + unison_semis + lfo_semis + wheel_semis,
                 );
-                v.saw.set_freq(hz, self.sr);
-                v.pulse.set_freq(hz, self.sr);
-                v.sub.set_freq(hz * 0.5, self.sr);
+                v.dco.set_freq(hz, self.sr);
                 let pwm_mod = match self.pwm_src {
                     0 => 0.5 + 0.5 * lfo,
                     2 => v.env_value,
                     _ => 1.0,
                 };
-                v.pulse.pulse_width = (0.5 - 0.45 * self.pwm * pwm_mod).clamp(0.05, 0.5);
+                v.dco.pw = (0.5 - 0.45 * self.pwm * pwm_mod).clamp(0.05, 0.5);
                 let octaves = env_sign * self.env_amt * v.env_value * 7.0
                     + self.vcf_lfo * lfo * 2.5
                     + self.key_follow * (pitch - 60.0) / 12.0
                     - self.vel_filter * VEL_FILTER_OCT * (1.0 - v.velocity)
                     + wheel_open;
-                v.filter
-                    .set(self.cutoff * octaves.exp2(), self.resonance, self.sr);
+                // At the oversampled rate, with the cutoff capped as at the base rate.
+                let fc = (self.cutoff * octaves.exp2()).min(self.sr * 0.45);
+                v.filter.set(fc, self.resonance, 2.0 * self.sr);
                 let amp = (1.0 - self.vel_sens * (1.0 - v.velocity)) * self.level * MIX;
                 // Equal-power pan, unity on both sides at the centre.
                 let (gl, gr) = if v.uni_pos == 0.0 {
@@ -641,28 +697,49 @@ impl Instrument for Poly {
                 let amp = amp * v.uni_gain;
                 let (mid_amp, side_amp) = (amp * 0.5 * (gl + gr), amp * 0.5 * (gl - gr));
 
-                let mut e = v.env_value;
-                for (out, out_side) in buf.iter_mut().zip(side.iter_mut()).take(len) {
-                    e = v.env.next();
+                lanes.push(vi, mid_amp, side_amp, v.env_value, latency);
+            }
+            // Each voice's oversampled filter is a long chain of dependent steps; running the
+            // voices side by side lets the CPU overlap them. Per voice the arithmetic is
+            // unchanged, and each sample still sums the voices in voice order, so the output is
+            // the same.
+            let (sub_level, use_saw, use_pulse, noise) =
+                (self.sub, self.saw, self.pulse, self.noise);
+            for (out, out_side) in buf.iter_mut().zip(side.iter_mut()).take(len) {
+                for k in 0..lanes.n {
+                    let v = &mut self.voices[lanes.voice[k]];
+                    let latency = lanes.latency[k];
+                    let e = v.env.next();
+                    lanes.env[k] = e;
                     let g = if vca_gate { v.gate.next() } else { e };
-                    let saw = v.saw.next();
-                    let pulse = v.pulse.next();
-                    let sub = v.sub.next();
-                    let mut x = sub * self.sub;
-                    if self.saw {
-                        x += saw;
+                    let o = v.dco.next();
+                    let sub = v.sub.push(if v.sub_low { -1.0 } else { 1.0 });
+                    if let Some(past) = o.wrapped {
+                        v.sub_low = !v.sub_low;
+                        v.sub.step(past, if v.sub_low { -2.0 } else { 2.0 });
                     }
-                    if self.pulse {
-                        x += pulse;
+                    let mut x = sub * sub_level;
+                    if use_saw {
+                        x += o.saw;
                     }
-                    if self.noise > 0.0 {
-                        x += v.white() * self.noise;
+                    if use_pulse {
+                        x += o.pulse;
                     }
-                    let y = v.filter.process(x) * g;
-                    *out += y * mid_amp;
-                    *out_side += y * side_amp;
+                    if noise > 0.0 {
+                        x += v.white() * noise;
+                    }
+                    let filter = &mut v.filter;
+                    let y = v.os.process(x, |x| filter.process(x));
+                    // The gain from `latency` samples ago, in time with `y`.
+                    v.vca_delay[v.vca_pos] = g;
+                    v.vca_pos = (v.vca_pos + 1) % latency;
+                    let y = y * v.vca_delay[v.vca_pos];
+                    *out += y * lanes.mid[k];
+                    *out_side += y * lanes.side[k];
                 }
-                v.env_value = e;
+            }
+            for k in 0..lanes.n {
+                self.voices[lanes.voice[k]].env_value = lanes.env[k];
             }
 
             // The chorus mixes its dry signal at 0.6 beside the wet; the side matches its power.
@@ -896,7 +973,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 0.0),
             ("release", 0.2),
             ("chorus", 2.0),
-            ("gain", 7.0),
+            ("gain", 5.5),
         ],
     },
     Preset {

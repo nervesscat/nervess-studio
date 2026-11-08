@@ -2,7 +2,7 @@
 
 # `transport_status`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Transport · `crates/studio-mcp/src/tools/transport.rs`
 
 Whether the studio is playing and where the playhead is: `playing`, `position_beats` (from the song start) and `position` ("bar.beat", 1-based), plus the loop region if one is set. Only available when the MCP server runs inside the studio.
 
@@ -23,4 +23,27 @@ None.
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {},
+  "name": "transport_status"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "loop": {
+    "bars": 4.0,
+    "from": "1.1",
+    "to": "5.1"
+  },
+  "playing": false,
+  "position": "1.1",
+  "position_beats": 0.0
+}
+```
+

@@ -41,9 +41,11 @@ test("an agent's edits over MCP show live, and the human's Ctrl+Z undoes them st
 
   // The human undoes from the keyboard: the agent's steps, one at a time, newest first.
   // Every command is logged under the agent's own name (create_track is one step of four).
-  type Logged = { actor?: { name?: string }; action?: string; command?: { type: string } };
+  // (Only what happened since this test's project was loaded: the log outlives projects.)
+  type Logged = { actor?: { name?: string }; action?: string; what?: string; command?: { type: string } };
   const actions = (await (await request.get("/api/actions?limit=50")).json()) as Logged[];
-  const logged = actions.filter((a) => a.action === "command").map((a) => [a.actor?.name, a.command?.type]);
+  const since = actions.slice(actions.map((a) => a.what).lastIndexOf("project_loaded") + 1);
+  const logged = since.filter((a) => a.action === "command").map((a) => [a.actor?.name, a.command?.type]);
   expect(logged).toEqual(
     ["add_track", "set_instrument", "add_midi_clip", "add_notes", "add_effect", "set_track_volume"].map((t) => ["live-agent", t]),
   );

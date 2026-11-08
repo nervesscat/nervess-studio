@@ -19,8 +19,15 @@ pub fn router() -> Router<AppState> {
     Router::new().route("/ws", get(ws))
 }
 
+/// The largest message a client may send. The socket is server-to-client (clients only ping
+/// and close), so anything bigger is a client misbehaving, not a reason to buffer megabytes.
+pub const MAX_CLIENT_MESSAGE: usize = 64 * 1024;
+
 async fn ws(State(st): State<AppState>, upgrade: WebSocketUpgrade) -> Response {
-    upgrade.on_upgrade(move |socket| session(st, socket))
+    upgrade
+        .max_message_size(MAX_CLIENT_MESSAGE)
+        .max_frame_size(MAX_CLIENT_MESSAGE)
+        .on_upgrade(move |socket| session(st, socket))
 }
 
 async fn send(socket: &mut WebSocket, text: String) -> bool {
@@ -30,6 +37,9 @@ async fn send(socket: &mut WebSocket, text: String) -> bool {
 fn project_msg(st: &AppState) -> String {
     json!({ "type": "project", "project": st.studio.lock().unwrap().project_json() }).to_string()
 }
+
+/// `{type:"shutdown"}`: sent to every socket when the studio stops, before it closes them.
+pub const SHUTDOWN_MSG: &str = r#"{"type":"shutdown"}"#;
 
 async fn session(st: AppState, mut socket: WebSocket) {
     let mut changes = st.changes.subscribe();
@@ -55,6 +65,12 @@ async fn session(st: AppState, mut socket: WebSocket) {
                 Err(RecvError::Closed) => return,
             },
             r = live.recv() => match r {
+                // The studio is stopping: say so, then close.
+                Ok(msg) if &*msg == SHUTDOWN_MSG => {
+                    send(&mut socket, msg.to_string()).await;
+                    let _ = socket.send(Message::Close(None)).await;
+                    return;
+                }
                 Ok(msg) => msg.to_string(),
                 // Dropped live messages are stale anyway; the next one is coming.
                 Err(RecvError::Lagged(_)) => continue,

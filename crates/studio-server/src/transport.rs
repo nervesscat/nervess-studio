@@ -7,7 +7,7 @@
 //! and meters behave exactly as with a device.
 //!
 //! [`run`] pushes `{type:"transport"}` (~30/s) while playing and `{type:"meters"}` (~20/s)
-//! while anything sounds to every socket.
+//! while anything sounds (stopped: while the UI's meters would show something) to every socket.
 
 use crate::state::AppState;
 use serde::Serialize;
@@ -18,6 +18,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use studio_core::{Beats, Id, Project};
 use studio_engine::realtime::{channel, Controller, Monitor, Processor};
+use studio_engine::MeterFrame;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct TransportStatus {
@@ -49,21 +50,86 @@ pub fn set_output(device: Option<String>, buffer_frames: Option<u32>) {
     *OUTPUT.write().unwrap_or_else(|e| e.into_inner()) = (device, buffer_frames);
 }
 
+/// The output device and buffer size asked for (`None`: the defaults).
+pub fn output_choice() -> (Option<String>, Option<u32>) {
+    OUTPUT.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The audio API (`alsa`, `jack`, ...) and sample rate the next device open asks for
+/// (`--audio-host`, `--sample-rate`, `[audio]` in the config file); `None`: the defaults.
+static BACKEND: std::sync::RwLock<(Option<String>, Option<u32>)> =
+    std::sync::RwLock::new((None, None));
+
+/// Sets the audio API (by name; `None` is the platform's default) and the sample rate (`None`
+/// is the device's default) that opening the output asks for from now on.
+pub fn set_backend(host: Option<String>, sample_rate: Option<u32>) {
+    *BACKEND.write().unwrap_or_else(|e| e.into_inner()) = (host, sample_rate);
+}
+
+/// The audio API and sample rate asked for (`None`: the defaults).
+pub fn backend_choice() -> (Option<String>, Option<u32>) {
+    BACKEND.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The audio APIs this build has, `{id, available, default}` (none without audio output).
+pub fn output_hosts() -> Vec<Value> {
+    #[cfg(feature = "audio")]
+    return studio_engine::output::hosts()
+        .into_iter()
+        .map(|h| serde_json::to_value(h).unwrap_or(Value::Null))
+        .collect();
+    #[cfg(not(feature = "audio"))]
+    Vec::new()
+}
+
+/// The output devices on `host` (`None`: the one asked for) with the rates and buffer range
+/// each offers, `{name, default, sample_rates, default_sample_rate, buffer_range}`.
+pub fn output_devices_detail(host: Option<&str>) -> Vec<Value> {
+    #[cfg(feature = "audio")]
+    {
+        let asked = backend_choice().0;
+        return studio_engine::output::output_devices_detail(host.or(asked.as_deref()))
+            .into_iter()
+            .map(|d| serde_json::to_value(d).unwrap_or(Value::Null))
+            .collect();
+    }
+    #[cfg(not(feature = "audio"))]
+    {
+        let _ = host;
+        Vec::new()
+    }
+}
+
+/// The names of the output devices there are now (none when built without audio output).
+pub fn output_devices() -> Vec<String> {
+    #[cfg(feature = "audio")]
+    return studio_engine::output::output_device_names_on(backend_choice().0.as_deref());
+    #[cfg(not(feature = "audio"))]
+    Vec::new()
+}
+
 /// What the studio plays on: `GET /api/audio`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AudioInfo {
+    /// The audio API it plays through (`alsa`, `jack`, ...), or `None` on the silent clock.
+    pub host: Option<String>,
     /// The device name, or `None` on the silent clock.
     pub device: Option<String>,
     pub sample_rate: u32,
     pub channels: u16,
     /// Why there is no device, when there is none.
     pub fallback: Option<String>,
+    /// How the audio thread is scheduled (realtime or not, and how); `None` on the silent clock.
+    pub realtime: Option<studio_engine::rt::RealtimeStatus>,
 }
 
 /// Sample rate of the silent clock.
 const CLOCK_RATE: u32 = 48_000;
 /// Frames the clock renders per callback.
 const CLOCK_FRAMES: usize = 256;
+/// How long the transport shows a seek the engine has not reached yet. The monitor lags the
+/// engine by a block or two, and a seek issued right after a play can read the old position.
+const SEEK_SHOWN: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// The silent output: a thread calling [`Processor::process`] at real-time pace.
 struct Clock {
@@ -130,8 +196,9 @@ pub struct Audio {
     monitor: Monitor,
     /// What was last asked for; the engine catches up within a block.
     playing: bool,
-    /// A seek the engine has not applied yet: (target, the position it reported before).
-    seek: Option<(Beats, Beats)>,
+    /// A seek the engine has not shown yet: its target, and when it was asked for. Shown until
+    /// the engine reaches it, has played past it, or [`SEEK_SHOWN`] has passed.
+    seek: Option<(Beats, Instant)>,
     mode: AudioMode,
     /// The engine's position when it last moved, and when: a playing engine that stops moving
     /// has lost its device.
@@ -158,7 +225,7 @@ impl Audio {
             AudioMode::Auto => match Self::device() {
                 Ok(a) => return a,
                 Err(e) => {
-                    eprintln!("no audio output ({e}); playing on a silent clock");
+                    tracing::warn!("no audio output ({e}); playing on a silent clock");
                     e
                 }
             },
@@ -169,21 +236,32 @@ impl Audio {
     #[cfg(feature = "audio")]
     fn device() -> Result<Self, String> {
         let (device, buffer_frames) = OUTPUT.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let (host, sample_rate) = backend_choice();
         let config = studio_engine::output::OutputConfig {
+            host,
             device,
             buffer_frames,
+            sample_rate,
         };
         let engine = studio_engine::output::AudioEngine::start_with(&config).map_err(|e| e.0)?;
         let i = engine.info().clone();
+        if i.realtime.via == "none" {
+            eprintln!(
+                "audio output: the audio thread runs at {} (see nervess doctor)",
+                i.realtime.describe()
+            );
+        }
         let monitor = engine.monitor();
         Ok(Self::with(
             Output::Device(engine),
             monitor,
             AudioInfo {
+                host: Some(i.host),
                 device: Some(i.device),
                 sample_rate: i.sample_rate,
                 channels: i.channels,
                 fallback: None,
+                realtime: Some(i.realtime),
             },
         ))
     }
@@ -200,10 +278,12 @@ impl Audio {
             Output::Clock(clock),
             monitor,
             AudioInfo {
+                host: None,
                 device: None,
                 sample_rate: CLOCK_RATE,
                 channels: 2,
                 fallback: Some(fallback),
+                realtime: None,
             },
         )
     }
@@ -238,6 +318,17 @@ impl Audio {
         if was.playing {
             self.play();
         }
+    }
+
+    /// The output said its device went away: it will not call back again.
+    pub fn device_lost(&self) -> bool {
+        self.monitor.device_lost()
+    }
+
+    /// On the silent clock because the device did not open (not because silence was asked
+    /// for): worth trying the device again now and then.
+    pub fn waiting_for_device(&self) -> bool {
+        self.mode == AudioMode::Auto && self.info.device.is_none()
     }
 
     /// Whether the engine should be playing but has not moved for a while: its device stopped
@@ -302,7 +393,13 @@ impl Audio {
         }
         let reported = engine.position_beats;
         let position_beats = match self.seek {
-            Some((target, before)) if reported == before => target,
+            Some((target, asked))
+                if reported != target
+                    && asked.elapsed() < SEEK_SHOWN
+                    && !(self.playing && reported > target) =>
+            {
+                target
+            }
             _ => {
                 self.seek = None;
                 reported
@@ -365,7 +462,7 @@ impl Audio {
     pub fn seek(&mut self, beats: Beats) -> TransportStatus {
         let beats = beats.max(0.0);
         let before = self.monitor.transport().position_beats;
-        self.seek = (before != beats).then_some((beats, before));
+        self.seek = Some((beats, Instant::now()));
         self.ctl().seek(beats);
         self.moved = (before, Instant::now());
         self.status()
@@ -427,6 +524,13 @@ pub fn transport_msg(s: TransportStatus) -> Value {
 
 /// Below this (-80 dBFS) a meter shows nothing.
 const SILENT: f32 = 1e-4;
+/// A few pixels above the bottom of the UI's meter scale (-60 dBFS): -54 dBFS. While stopped,
+/// meter frames are streamed only when something reaches it: a tape machine's hiss on the
+/// master (-62 dBFS, peaks to -59) would otherwise keep every client drawing frames for ever
+/// for a meter that hardly moves. A tail that falls under it falls on in the UI's meters.
+const SHOWN: f32 = 2e-3;
+/// Gain reduction (dB) a dynamics view shows (it reads to 0.1 dB).
+const SHOWN_REDUCTION_DB: f32 = 0.05;
 
 /// `{type:"meters", tracks:{id:[l,r]}, master:[l,r]}` (linear peaks, plus `reduction:{id:dB}`
 /// while effects reduce gain), and whether any is lit.
@@ -455,10 +559,41 @@ pub fn live_meters(monitor: &Monitor) -> studio_mcp::LiveMeters {
     }
 }
 
-/// `{type:"meters", tracks:{id:[l,r]}, master:[l,r], master_rms:[l,r], master_analysis:{..}}`
-/// (linear peaks and RMS; correlation, balance, width and band levels of the master), and
-/// whether any is lit.
-pub fn meters_msg(monitor: &Monitor) -> (Value, bool) {
+/// The engine's CPU meters as the MCP's `get_cpu` reads them.
+pub fn live_cpu(monitor: &Monitor) -> studio_mcp::LiveCpu {
+    let cpu = monitor.meters().cpu();
+    let t = monitor.transport();
+    let list = |m: &std::collections::BTreeMap<studio_core::Id, f32>| {
+        m.iter().map(|(id, x)| (*id, f64::from(*x))).collect()
+    };
+    studio_mcp::LiveCpu {
+        playing: t.playing,
+        engine: f64::from(t.cpu_load),
+        devices: list(&cpu.devices),
+        tracks: list(&cpu.tracks),
+        master: f64::from(cpu.master),
+    }
+}
+
+/// Whether a meter frame is worth streaming: anything above silence while playing; while
+/// `stopped`, only what the UI's meters can show (a peak on their scale, gain reduction a
+/// dynamics view reads), so a hissing master does not stream for ever.
+pub fn lit_frame(frame: &MeterFrame, stopped: bool) -> bool {
+    let (floor, reduction) = if stopped {
+        (SHOWN, SHOWN_REDUCTION_DB)
+    } else {
+        (SILENT, f32::MIN_POSITIVE)
+    };
+    let lit = |p: &[f32; 2]| p[0].max(p[1]) >= floor;
+    lit(&frame.master)
+        || frame.tracks.values().any(lit)
+        || frame.reduction.values().any(|db| *db >= reduction)
+}
+
+/// `{type:"meters", tracks:{id:[l,r]}, track_rms:{id:[l,r]}, master:[l,r], master_rms:[l,r], master_analysis:{..}}`
+/// (linear peaks and RMS; correlation, balance, width and band levels of the master), plus
+/// `cpu:{devices,tracks,master}` (see [`cpu_json`]), and whether any is lit (see [`lit_frame`]).
+pub fn meters_msg(monitor: &Monitor, stopped: bool) -> (Value, bool) {
     let frame = monitor.meters().frame();
     let lit = |p: &[f32; 2]| p[0].max(p[1]) >= SILENT;
     let quiet = |p: &[f32; 2]| if lit(p) { *p } else { [0.0; 2] };
@@ -467,8 +602,20 @@ pub fn meters_msg(monitor: &Monitor) -> (Value, bool) {
         .iter()
         .map(|(id, p)| (id.to_string(), json!(quiet(p))))
         .collect();
-    let any = lit(&frame.master) || frame.tracks.values().any(lit) || !frame.reduction.is_empty();
+    let any = lit_frame(&frame, stopped);
     let mut msg = json!({ "type": "meters", "tracks": tracks, "master": quiet(&frame.master) });
+    if !frame.track_rms.is_empty() {
+        // RMS per track, silenced with its peak, for the mixer's RMS and K-scale meters.
+        let rms: serde_json::Map<String, Value> = frame
+            .track_rms
+            .iter()
+            .map(|(id, r)| {
+                let lit = frame.tracks.get(id).is_some_and(lit);
+                (id.to_string(), json!(if lit { *r } else { [0.0; 2] }))
+            })
+            .collect();
+        msg["track_rms"] = Value::Object(rms);
+    }
     let master_lit = lit(&frame.master);
     msg["master_rms"] = json!(if master_lit {
         frame.master_rms
@@ -480,6 +627,11 @@ pub fn meters_msg(monitor: &Monitor) -> (Value, bool) {
     } else {
         Default::default()
     });
+    // The master's live loudness (LUFS, dBTP, LU): sent while there is any to show.
+    let loudness = monitor.loudness().read();
+    if loudness != Default::default() {
+        msg["loudness"] = json!(loudness);
+    }
     if !frame.reduction.is_empty() {
         // Gain reduction (dB) by device id, for the dynamics views' meters.
         let reduction: serde_json::Map<String, Value> = frame
@@ -489,7 +641,32 @@ pub fn meters_msg(monitor: &Monitor) -> (Value, bool) {
             .collect();
         msg["reduction"] = Value::Object(reduction);
     }
+    if let Some(cpu) = cpu_json(&frame.cpu) {
+        msg["cpu"] = cpu;
+    }
     (msg, any)
+}
+
+/// Below this share of the block budget (0.05%) a device or track is left out of `cpu`.
+const CPU_FLOOR: f32 = 5e-4;
+
+/// `{devices:{id:share}, tracks:{id:share}, master:share}`: what each device and track costs
+/// the audio thread (share of the block's deadline, 4 decimals), the lightest left out; `None`
+/// when nothing costs anything.
+fn cpu_json(cpu: &studio_engine::meters::CpuFrame) -> Option<Value> {
+    let share = |x: f32| json!((f64::from(x) * 1e4).round() / 1e4);
+    let map =
+        |m: &std::collections::BTreeMap<studio_core::Id, f32>| -> serde_json::Map<String, Value> {
+            m.iter()
+                .filter(|(_, x)| **x >= CPU_FLOOR)
+                .map(|(id, x)| (id.to_string(), share(*x)))
+                .collect()
+        };
+    let (devices, tracks) = (map(&cpu.devices), map(&cpu.tracks));
+    if devices.is_empty() && tracks.is_empty() && (cpu.master.is_nan() || cpu.master < CPU_FLOOR) {
+        return None;
+    }
+    Some(json!({ "devices": devices, "tracks": tracks, "master": share(cpu.master.max(0.0)) }))
 }
 
 /// Pushes transport and meter messages to the sockets: the position while playing, the meters
@@ -500,29 +677,48 @@ pub async fn run(st: AppState) {
     transport_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     meter_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut was_lit = false;
-    let mut last_reopen: Option<Instant> = None;
+    let mut reconnect = crate::reconnect::Reconnect::new();
     loop {
         tokio::select! {
             _ = transport_tick.tick() => {
-                let (s, stalled) = {
+                let (status, why) = {
                     let mut a = st.audio.lock().unwrap();
                     a.poll();
-                    if !a.is_playing() {
-                        continue;
-                    }
-                    (a.status(), a.stalled())
+                    let playing = a.is_playing();
+                    let stalled = playing && a.stalled();
+                    let why = reconnect.check(
+                        Instant::now(),
+                        a.device_lost(),
+                        stalled,
+                        a.waiting_for_device(),
+                    );
+                    (playing.then(|| a.status()), why)
                 };
-                st.broadcast(&transport_msg(s));
-                if stalled && last_reopen.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
-                    eprintln!("audio output stalled; reopening it");
-                    last_reopen = Some(Instant::now());
-                    let st = st.clone();
-                    let _ = tokio::task::spawn_blocking(move || reopen(&st, None)).await;
+                if let Some(s) = status {
+                    st.broadcast(&transport_msg(s));
+                }
+                if let Some(why) = why {
+                    if why != crate::reconnect::Why::Retry {
+                        tracing::warn!("{}", why.describe());
+                    }
+                    let st2 = st.clone();
+                    let _ = tokio::task::spawn_blocking(move || reopen(&st2, None)).await;
+                    let a = st.audio.lock().unwrap();
+                    let on_device = a.info().device.is_some();
+                    if why == crate::reconnect::Why::Retry && on_device {
+                        tracing::info!("audio output: {} is back", a.info().device.as_deref().unwrap_or("?"));
+                    }
+                    reconnect.opened(on_device);
                 }
             }
             _ = meter_tick.tick() => {
-                let monitor = st.audio.lock().unwrap().monitor();
-                let (msg, lit) = meters_msg(&monitor);
+                let (monitor, playing) = {
+                    let a = st.audio.lock().unwrap();
+                    (a.monitor(), a.is_playing())
+                };
+                // Playing: every frame down to silence (the mixer's peak readouts go below the
+                // meters' scale). Stopped: only what the meters can show (tails, auditions).
+                let (msg, lit) = meters_msg(&monitor, !playing);
                 if lit || was_lit {
                     st.broadcast(&msg);
                 }
@@ -536,6 +732,37 @@ pub async fn run(st: AppState) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_hissing_master_streams_while_playing_but_not_while_stopped() {
+        // Tape hiss on the master, about -62 dBFS, every track silent.
+        let hiss = MeterFrame {
+            master: [8e-4, 7e-4],
+            tracks: [(1, [0.0, 0.0])].into(),
+            ..Default::default()
+        };
+        assert!(lit_frame(&hiss, false));
+        assert!(!lit_frame(&hiss, true));
+        // A reverb tail on a track that the meters show still streams after stop.
+        let tail = MeterFrame {
+            tracks: [(1, [0.0, 0.02])].into(),
+            ..hiss.clone()
+        };
+        assert!(lit_frame(&tail, true));
+        // A compressor still letting go streams; one at rest (a few thousandths of a dB) does not.
+        let letting_go = MeterFrame {
+            reduction: [(4, 1.5)].into(),
+            ..Default::default()
+        };
+        assert!(lit_frame(&letting_go, true));
+        let at_rest = MeterFrame {
+            reduction: [(4, 0.004)].into(),
+            ..Default::default()
+        };
+        assert!(!lit_frame(&at_rest, true));
+        assert!(lit_frame(&at_rest, false));
+        assert!(!lit_frame(&MeterFrame::default(), false));
+    }
+
     fn wait_until(mut f: impl FnMut() -> bool) -> bool {
         let t0 = Instant::now();
         while t0.elapsed() < Duration::from_secs(5) {
@@ -545,6 +772,22 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         false
+    }
+
+    #[test]
+    fn a_stopped_seek_shows_its_target_before_the_engine_reaches_it() {
+        let mut a = Audio::open(AudioMode::Silent);
+        a.set_project(&Project::default());
+        a.seek(4.0);
+        assert!(wait_until(|| a.status().position_beats == 4.0));
+        a.play();
+        assert!(wait_until(|| a.status().position_beats > 4.1));
+        a.stop();
+        // A new project starts at the top: the status says so at once, not after the engine
+        // has caught up with the stop and the seek.
+        a.seek(0.0);
+        assert_eq!(a.status().position_beats, 0.0);
+        assert!(wait_until(|| a.status().position_beats == 0.0));
     }
 
     #[test]
@@ -623,6 +866,13 @@ mod tests {
     }
 
     #[test]
+    fn silence_asked_for_is_not_retried_and_the_clock_never_loses_its_device() {
+        let a = Audio::open(AudioMode::Silent);
+        assert!(!a.waiting_for_device());
+        assert!(!a.device_lost());
+    }
+
+    #[test]
     fn the_silent_clock_wraps_in_the_loop() {
         let mut a = Audio::open(AudioMode::Silent);
         let p = Project {
@@ -640,5 +890,20 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(max > 1.0 && max <= 2.0, "{max}");
+    }
+
+    #[test]
+    fn cpu_goes_out_rounded_with_the_lightest_left_out() {
+        use studio_engine::meters::CpuFrame;
+        assert_eq!(cpu_json(&CpuFrame::default()), None);
+        let cpu = CpuFrame {
+            devices: [(11, 0.031_234), (12, 0.000_1)].into(),
+            tracks: [(1, 0.040_06)].into(),
+            master: 0.002,
+        };
+        let v = cpu_json(&cpu).unwrap();
+        assert_eq!(v["devices"], serde_json::json!({ "11": 0.0312 }));
+        assert_eq!(v["tracks"]["1"], serde_json::json!(0.0401));
+        assert_eq!(v["master"], serde_json::json!(0.002));
     }
 }

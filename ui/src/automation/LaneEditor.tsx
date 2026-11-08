@@ -1,0 +1,264 @@
+import { useEffect, useRef, useState } from "react";
+import type { AutomationLane, AutomationPoint, Beats, Command } from "../api/types";
+import { onFrame } from "../components";
+import { currentBeat } from "../store";
+import { snapTo } from "../lib/time";
+import { addPoint, copyRange, curveFromDrag, movePoint, pastePoints, removePoint, removeRange, segmentAt, setCurve, valueAt, type LaneTarget } from "./model";
+
+/** Points copied from any lane, beats relative to the copied range's start. */
+let clipboard: AutomationPoint[] = [];
+export const automationClipboard = () => clipboard;
+
+const PAD = 5;
+
+export interface LaneEditorProps {
+  lane: AutomationLane | null;
+  target: LaneTarget;
+  width: number;
+  height: number;
+  pxPerBeat: number;
+  /** Scroll in px from beat 0. */
+  scrollX: number;
+  /** The snap step for a gesture (0: off); Alt asks for free placement. */
+  step: (alt: boolean) => number;
+  run: (...c: Command[]) => unknown;
+  /** Told when the selected range changes (null: none). */
+  onRange?: (range: { from: Beats; to: Beats } | null) => void;
+}
+
+type Drag =
+  | { kind: "point"; index: number; beat: Beats; value: number; moved: boolean; x0: number; y0: number }
+  | { kind: "curve"; index: number; y0: number; start: number; curve: number; moved: boolean }
+  | { kind: "range"; from: Beats; to: Beats };
+
+/**
+ * One automation lane in arrangement time. Click adds a breakpoint (snapped; Alt free), drag
+ * moves one (Shift keeps its beat), right-click or double-click removes it, Ctrl-drag between
+ * two points bends the curve (Ctrl-click straightens it), Shift-drag selects a range that
+ * Delete clears and Ctrl+C / Ctrl+X / Ctrl+V copy, cut and paste. Each gesture is one command.
+ */
+export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, step, run, onRange }: LaneEditorProps) {
+  const svg = useRef<SVGSVGElement>(null);
+  const head = useRef<SVGLineElement>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [range, setRange] = useState<{ from: Beats; to: Beats } | null>(null);
+  const [hover, setHover] = useState<Beats | null>(null);
+  const onRangeRef = useRef(onRange);
+  onRangeRef.current = onRange;
+  useEffect(() => onRangeRef.current?.(range), [range]);
+
+  const h = height;
+  const yOf = (v: number) => PAD + (1 - target.toNorm(v)) * (h - 2 * PAD);
+  const vOf = (y: number) => target.fromNorm(1 - (Math.max(PAD, Math.min(h - PAD, y)) - PAD) / (h - 2 * PAD));
+  const xOf = (b: Beats) => b * pxPerBeat - scrollX;
+  const bOf = (x: number) => (x + scrollX) / pxPerBeat;
+  const at = (e: { clientX: number; clientY: number }) => {
+    const r = svg.current!.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top] as const;
+  };
+  const snap = (b: Beats, alt: boolean) => {
+    const s = step(alt);
+    return Math.max(0, s > 0 ? snapTo(b, s) : b);
+  };
+
+  // The playhead, moved every frame without a render.
+  useEffect(
+    () =>
+      onFrame(() => {
+        const el = head.current;
+        if (!el) return;
+        const x = currentBeat() * pxPerBeat - scrollX;
+        el.setAttribute("transform", `translate(${Math.round(x)},0)`);
+        el.style.visibility = x < 0 || x > width ? "hidden" : "visible";
+      }),
+    [pxPerBeat, scrollX, width],
+  );
+
+  // Points as drawn, with a drag applied.
+  const points: AutomationPoint[] = (lane?.points ?? []).map((p, i) => {
+    if (drag?.kind === "point" && drag.index === i) return { ...p, beat: drag.beat, value: drag.value };
+    if (drag?.kind === "curve" && drag.index === i) return { ...p, curve: drag.curve };
+    return p;
+  });
+  const order = points.map((p, i) => ({ p, i })).sort((a, b) => a.p.beat - b.p.beat);
+  const drawn = order.map((o) => o.p);
+  const from = Math.max(0, bOf(0));
+  const to = bOf(width);
+  const steps = Math.max(2, Math.min(600, Math.ceil(width / 3)));
+  const line =
+    to > from
+      ? Array.from({ length: steps + 1 }, (_, i) => {
+          const b = from + ((to - from) * i) / steps;
+          return `${xOf(b).toFixed(1)},${yOf(valueAt(drawn, b, target.current)).toFixed(1)}`;
+        }).join(" ")
+      : "";
+
+  const commit = (c: Command | null) => {
+    if (c) void run(c);
+  };
+  const shownRange = drag?.kind === "range" ? drag : range;
+
+  const onDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.button !== 0) return;
+    svg.current?.focus();
+    const [x, y] = at(e);
+    const beat = bOf(x);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (e.shiftKey) {
+      const b = snap(beat, e.altKey);
+      setDrag({ kind: "range", from: b, to: b });
+      return;
+    }
+    setRange(null);
+    if ((e.ctrlKey || e.metaKey) && lane) {
+      const i = segmentAt(lane.points, beat);
+      if (i >= 0) setDrag({ kind: "curve", index: i, y0: y, start: lane.points[i].curve ?? 0, curve: lane.points[i].curve ?? 0, moved: false });
+      return;
+    }
+    commit(addPoint(lane, target.target, { beat: snap(beat, e.altKey), value: vOf(y) }));
+  };
+
+  const onPointDown = (e: React.PointerEvent, index: number) => {
+    e.stopPropagation();
+    if (!lane) return;
+    if (e.button === 2) return commit(removePoint(lane, index));
+    if (e.button !== 0) return;
+    svg.current?.focus();
+    const [x, y] = at(e);
+    svg.current?.setPointerCapture(e.pointerId);
+    const p = lane.points[index];
+    setDrag({ kind: "point", index, beat: p.beat, value: p.value, moved: false, x0: x, y0: y });
+  };
+
+  const onMove = (e: React.PointerEvent) => {
+    const [x, y] = at(e);
+    setHover(bOf(x));
+    if (drag?.kind === "range") return setDrag({ ...drag, to: snap(bOf(x), e.altKey) });
+    if (!drag || !lane) return;
+    if (drag.kind === "point") {
+      if (!drag.moved && Math.hypot(x - drag.x0, y - drag.y0) < 3) return;
+      const p = lane.points[drag.index];
+      setDrag({ ...drag, beat: e.shiftKey ? p.beat : snap(bOf(x), e.altKey), value: vOf(y), moved: true });
+    } else if (drag.kind === "curve") {
+      const a = lane.points[drag.index];
+      const b = lane.points[drag.index + 1];
+      const rising = target.toNorm(b.value) > target.toNorm(a.value);
+      setDrag({ ...drag, curve: curveFromDrag(drag.start, y - drag.y0, rising), moved: true });
+    }
+  };
+
+  const onUp = () => {
+    if (drag && lane) {
+      if (drag.kind === "point" && drag.moved) {
+        commit(movePoint(lane, drag.index, { beat: drag.beat, value: drag.value, curve: lane.points[drag.index]?.curve ?? 0 }));
+      } else if (drag.kind === "curve") {
+        commit(setCurve(lane, drag.index, drag.moved ? drag.curve : 0));
+      }
+    }
+    if (drag?.kind === "range") setRange(Math.abs(drag.to - drag.from) > 1e-9 ? { from: Math.min(drag.from, drag.to), to: Math.max(drag.from, drag.to) } : null);
+    setDrag(null);
+  };
+
+  const onKey = (e: React.KeyboardEvent) => {
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    if (range && (e.key === "Delete" || e.key === "Backspace")) {
+      if (lane) commit(removeRange(lane, range.from, range.to));
+    } else if (mod && (k === "c" || k === "x") && range) {
+      clipboard = copyRange(lane, range.from, range.to);
+      if (k === "x" && lane) commit(removeRange(lane, range.from, range.to));
+    } else if (mod && k === "v") {
+      const where = range?.from ?? snap(hover ?? currentBeat(), false);
+      commit(pastePoints(lane, target.target, clipboard, where));
+    } else if (e.key === "Escape" && range) {
+      setRange(null);
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const onPointKey = (e: React.KeyboardEvent, index: number) => {
+    if (!lane) return;
+    const p = lane.points[index];
+    const coarse = e.shiftKey ? 0.1 : 0.02;
+    let next: { beat: Beats; value: number } | null = null;
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      const n = Math.max(0, Math.min(1, target.toNorm(p.value) + (e.key === "ArrowUp" ? coarse : -coarse)));
+      next = { beat: p.beat, value: target.fromNorm(n) };
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const d = (step(false) || 0.25) * (e.key === "ArrowRight" ? 1 : -1);
+      next = { beat: Math.max(0, p.beat + d), value: p.value };
+    } else if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      e.stopPropagation();
+      return commit(removePoint(lane, index));
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+    commit(movePoint(lane, index, { ...next, curve: p.curve ?? 0 }));
+  };
+
+  const readout = drag?.kind === "point" ? { x: xOf(drag.beat), y: yOf(drag.value), text: target.format(drag.value) } : null;
+  const fmtBeat = (b: Beats) => +(b + 1).toFixed(3);
+  return (
+    <svg
+      ref={svg}
+      className={`auto-lane${lane && !lane.enabled ? " is-off" : ""}`}
+      width={width}
+      height={h}
+      tabIndex={0}
+      role="group"
+      aria-label={`Automation of ${target.label}`}
+      data-testid="automation-editor"
+      data-target={target.key}
+      data-px-per-beat={pxPerBeat}
+      data-scroll-x={scrollX}
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={() => setDrag(null)}
+      onPointerLeave={() => setHover(null)}
+      onKeyDown={onKey}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {shownRange && (
+        <rect className="auto-range" x={xOf(Math.min(shownRange.from, shownRange.to))} y={0} width={Math.abs(shownRange.to - shownRange.from) * pxPerBeat} height={h} />
+      )}
+      {line && <polyline className={`auto-line${lane ? "" : " is-unset"}`} points={line} />}
+      {lane &&
+        order.map(({ p, i }) => {
+          const x = xOf(p.beat);
+          if (x < -6 || x > width + 6) return null;
+          const dragging = drag?.kind === "point" && drag.index === i;
+          return (
+            <circle
+              key={i}
+              className={`auto-point${dragging ? " is-drag" : ""}`}
+              cx={x}
+              cy={yOf(p.value)}
+              r={3.5}
+              tabIndex={0}
+              role="slider"
+              aria-label={`Point at beat ${fmtBeat(p.beat)}`}
+              aria-valuetext={target.format(p.value)}
+              aria-valuenow={p.value}
+              onPointerDown={(e) => onPointDown(e, i)}
+              onKeyDown={(e) => onPointKey(e, i)}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                commit(removePoint(lane, i));
+              }}
+            >
+              <title>{`${target.format(p.value)} at beat ${fmtBeat(p.beat)} (drag to move, right-click to remove)`}</title>
+            </circle>
+          );
+        })}
+      {readout && (
+        <text className="auto-readout" x={Math.min(width - 60, readout.x + 8)} y={Math.max(10, readout.y - 6)}>
+          {readout.text}
+        </text>
+      )}
+      <line ref={head} className="auto-playhead" x1={0} x2={0} y1={0} y2={h} />
+    </svg>
+  );
+}

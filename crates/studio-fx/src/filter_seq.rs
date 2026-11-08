@@ -566,13 +566,66 @@ impl Effect for FilterSeq {
     }
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.run_block(left, right, None);
+    }
+
+    /// With a sidechain, the envelope follower listens to the key instead of the input: a kick
+    /// can open (or, with a negative amount, close) the filter on a pad.
+    fn accepts_sidechain(&self) -> bool {
+        true
+    }
+
+    fn process_sidechain(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        key_left: &[f32],
+        key_right: &[f32],
+    ) {
+        self.run_block(left, right, Some((key_left, key_right)));
+    }
+
+    fn reset(&mut self) {
+        for c in &mut self.ch {
+            c.a.reset();
+            c.b.reset();
+        }
+        self.follower.reset();
+        self.beat = 0.0;
+        self.step = 0;
+        self.oct = self.offsets[0];
+        self.gain = if self.gates[0] {
+            1.0
+        } else {
+            1.0 - self.gate_depth
+        };
+        self.phase = 0.0;
+        self.held = 0.0;
+        self.rng = 0x1234_5678;
+        self.countdown = 0;
+        self.retune();
+    }
+
+    fn presets(&self) -> &'static [Preset] {
+        PRESETS
+    }
+}
+
+impl FilterSeq {
+    /// The block, with the envelope follower listening to `key` (a sidechain) when given,
+    /// else to the input.
+    fn run_block(&mut self, left: &mut [f32], right: &mut [f32], key: Option<(&[f32], &[f32])>) {
         // Pull the input down as resonance rises so the peak does not explode.
         let pad = 1.0 - 0.5 * self.resonance;
         let mix = self.mix;
         let inc = self.bpm as f64 / 60.0 / self.sr as f64;
         let closed = 1.0 - self.gate_depth;
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let env = self.follower.process(l.abs().max(r.abs()));
+        for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            let detect = match key {
+                Some((kl, kr)) => kl[i].abs().max(kr[i].abs()),
+                None => l.abs().max(r.abs()),
+            };
+            let env = self.follower.process(detect);
             let (step, frac) = self.step_at(self.beat);
             self.beat += inc;
             if step != self.step {
@@ -599,31 +652,6 @@ impl Effect for FilterSeq {
             *l = dl + (ya - dl) * mix;
             *r = dr + (yb - dr) * mix;
         }
-    }
-
-    fn reset(&mut self) {
-        for c in &mut self.ch {
-            c.a.reset();
-            c.b.reset();
-        }
-        self.follower.reset();
-        self.beat = 0.0;
-        self.step = 0;
-        self.oct = self.offsets[0];
-        self.gain = if self.gates[0] {
-            1.0
-        } else {
-            1.0 - self.gate_depth
-        };
-        self.phase = 0.0;
-        self.held = 0.0;
-        self.rng = 0x1234_5678;
-        self.countdown = 0;
-        self.retune();
-    }
-
-    fn presets(&self) -> &'static [Preset] {
-        PRESETS
     }
 }
 

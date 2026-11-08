@@ -11,6 +11,7 @@ import { FORGET_PRESETS, forgetQuestion, forgetRange, type ForgetPreset } from "
 import "./actionlog.css";
 import { tip, useShortcutTips } from "../../shortcuts/tip";
 import { Icon } from "../../components/Icon";
+import { undoText } from "../../lib/undoLabel";
 
 const LIMIT = 400;
 const POLL_MS = 4000;
@@ -349,10 +350,10 @@ export function ActionLog() {
               Forget…
             </button>
           )}
-          <button className="alog-btn" title={tip("Undo", "Undo")} disabled={project?.can_undo === false} aria-label="Undo" onClick={() => void undo()}>
+          <button className="alog-btn" title={tip(undoText("Undo", project?.undo_label), "Undo")} disabled={project?.can_undo === false} aria-label="Undo" onClick={() => void undo()}>
             <Icon name="undo" size={12} />
           </button>
-          <button className="alog-btn" title={tip("Redo", "Redo")} disabled={project?.can_redo === false} aria-label="Redo" onClick={() => void redo()}>
+          <button className="alog-btn" title={tip(undoText("Redo", project?.redo_label), "Redo")} disabled={project?.can_redo === false} aria-label="Redo" onClick={() => void redo()}>
             <Icon name="redo" size={12} />
           </button>
           {view === "log" && (

@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Ableton MajorVersion="4" MinorVersion="9.7_178" SchemaChangeCount="6" Creator="Ableton Live 9.7.7" Revision="e9ed0c1a6c5ec4c7e51e2e3b4d0c2d7b0f8d5e0a">
+	<LiveSet>
+		<Tracks>
+			<MidiTrack Id="2">
+				<Name>
+					<EffectiveName Value="Keys" />
+					<UserName Value="" />
+				</Name>
+				<ColorIndex Value="3" />
+				<TrackGroupId Value="-1" />
+				<DeviceChain>
+					<Mixer>
+						<Speaker>
+							<ArrangerAutomation>
+								<Events>
+									<BoolEvent Id="0" Time="-63072000" Value="true" />
+								</Events>
+							</ArrangerAutomation>
+						</Speaker>
+						<Volume>
+							<ArrangerAutomation>
+								<Events>
+									<FloatEvent Id="0" Time="-63072000" Value="1" />
+								</Events>
+							</ArrangerAutomation>
+						</Volume>
+					</Mixer>
+					<Sequencer>
+						<ClipTimeable>
+							<ArrangerAutomation>
+								<Events>
+									<MidiClip Time="4">
+										<CurrentStart Value="4" />
+										<CurrentEnd Value="6" />
+										<Loop>
+											<LoopStart Value="0" />
+											<LoopEnd Value="2" />
+											<StartRelative Value="0" />
+											<LoopOn Value="false" />
+										</Loop>
+										<Name Value="chords" />
+										<Notes>
+											<KeyTracks>
+												<KeyTrack>
+													<Notes>
+														<MidiNoteEvent Time="0" Duration="2" Velocity="80" OffVelocity="64" IsEnabled="true" />
+													</Notes>
+													<MidiKey Value="64" />
+												</KeyTrack>
+											</KeyTracks>
+										</Notes>
+									</MidiClip>
+								</Events>
+							</ArrangerAutomation>
+						</ClipTimeable>
+					</Sequencer>
+				</DeviceChain>
+			</MidiTrack>
+			<AudioTrack Id="3">
+				<Name>
+					<EffectiveName Value="Loop" />
+				</Name>
+				<TrackGroupId Value="-1" />
+				<DeviceChain>
+					<Sequencer>
+						<Sample>
+							<ArrangerAutomation>
+								<Events>
+									<AudioClip Time="0">
+										<CurrentStart Value="0" />
+										<CurrentEnd Value="4" />
+										<Loop>
+											<LoopStart Value="0.5" />
+											<LoopEnd Value="10" />
+											<LoopOn Value="false" />
+										</Loop>
+										<Name Value="drum loop" />
+										<SampleRef>
+											<FileRef>
+												<HasRelativePath Value="true" />
+												<RelativePathType Value="3" />
+												<RelativePath>
+													<RelativePathElement Dir="Samples" />
+													<RelativePathElement Dir="Recorded" />
+												</RelativePath>
+												<Name Value="drum loop.aif" />
+												<Type Value="1" />
+												<Data />
+											</FileRef>
+										</SampleRef>
+										<IsWarped Value="false" />
+									</AudioClip>
+								</Events>
+							</ArrangerAutomation>
+						</Sample>
+					</Sequencer>
+				</DeviceChain>
+			</AudioTrack>
+		</Tracks>
+		<MasterTrack>
+			<DeviceChain>
+				<Mixer>
+					<Tempo>
+						<Manual Value="100" />
+						<AutomationTarget Id="8" />
+					</Tempo>
+					<TimeSignature>
+						<Manual Value="201" />
+					</TimeSignature>
+				</Mixer>
+			</DeviceChain>
+		</MasterTrack>
+	</LiveSet>
+</Ableton>

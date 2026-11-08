@@ -289,6 +289,8 @@ export interface Bus {
   phase_invert?: boolean;
   /** Stereo width after the effects: 0 mono, 1 as is, 2 twice as wide. Absent at 1. */
   width?: number;
+  /** Summed to mono after the width (on the master: the whole mix). Absent when not. */
+  mono?: boolean;
 }
 
 /** How pan knobs share a channel between left and right (studio-core `PanLaw`). */
@@ -688,6 +690,8 @@ export interface AudioInfo {
   xruns: number;
   /** How far what is heard trails the transport: the delay compensation the devices' latency needs, in frames. */
   latency_frames?: number;
+  /** Render to speakers in ms, as the device reports it (null until it has). */
+  output_latency_ms?: number | null;
   /** Playing, but the device stopped calling back (it is being reopened). */
   stalled: boolean;
   /** Frames per callback the output last asked for (its buffer size); 0 before it ran. */
@@ -777,6 +781,32 @@ export interface MidiImportResult {
   controller_events?: number;
   tempo_bpm?: number;
   length_beats?: number;
+}
+
+/** POST /api/import/dawproject query (studio-server `routes/dawproject.rs`). */
+export interface DawProjectImportOptions {
+  /** Where the clips start, in beats. */
+  at?: Beats;
+  /** Take the name, tempo map, markers and master too (default: when the project is empty). */
+  whole_project?: boolean;
+  /** The file's name, for the folder its audio is unpacked to. */
+  name?: string;
+}
+
+/** What a DAWproject import brought in (studio-files `dawproject::Import`). */
+export interface DawProjectImportResult {
+  application?: string | null;
+  name?: string | null;
+  tracks: number;
+  clips: number;
+  notes: number;
+  tempo_bpm?: number | null;
+  length_beats?: number;
+  /** Plugins the file uses (`clap:<id>`, `vst3:<id>`). */
+  plugins: string[];
+  /** What could not be brought over, one line each. */
+  warnings: string[];
+  audio_dir?: string | null;
 }
 
 /** POST /api/import/audio query. */
@@ -1319,4 +1349,69 @@ export interface StepInput {
   step: Beats;
   /** Note length as a share of the step. */
   gate: number;
+}
+
+/** A folder of the sample browser (studio-library `index::Place`). */
+export interface BrowserPlace {
+  name: string;
+  path: string;
+  /** The library and the imported samples: always there. */
+  builtin: boolean;
+}
+
+/** One indexed file of the sample browser (studio-library `index::Entry` + `favourite`). */
+export interface BrowserEntry {
+  path: string;
+  place: string;
+  /** Path inside the place, `/`-separated. */
+  rel: string;
+  name: string;
+  kind: "audio" | "midi";
+  size: number;
+  /** Seconds since the Unix epoch. */
+  modified: number;
+  seconds: number;
+  sample_rate: number;
+  channels: number;
+  bpm?: number;
+  /** "C", "Am", "F#m", ... */
+  key?: string;
+  loop: boolean;
+  tags: string[];
+  category: string;
+  favourite: boolean;
+}
+
+/** GET /api/browser/status (studio-library `index::Status`). */
+export interface BrowserStatus {
+  files: number;
+  scanning: boolean;
+  library_done: number;
+  library_total: number;
+  revision: number;
+}
+
+/** GET /api/browser/search query. */
+export interface BrowserQuery {
+  text?: string;
+  tags?: string[];
+  place?: string;
+  folder?: string;
+  category?: string;
+  kind?: "audio" | "midi";
+  loops?: boolean;
+  bpm_min?: number;
+  bpm_max?: number;
+  key?: string;
+  favourites?: boolean;
+  sort?: "name" | "bpm" | "key" | "seconds" | "modified" | "path";
+  offset?: number;
+  limit?: number;
+}
+
+/** GET /api/browser/thumb: a small waveform, `min`/`max` per bucket in -1..1. */
+export interface BrowserThumb {
+  seconds: number;
+  min: number[];
+  max: number[];
 }

@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 96;
+const VARIANTS: usize = 97;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -123,6 +123,7 @@ fn variant_index(c: &Command) -> usize {
         RemoveWarpMarker { .. } => 93,
         RenameTake { .. } => 94,
         FlattenTakes { .. } => 95,
+        SetChannelMono { .. } => 96,
     }
 }
 
@@ -1109,6 +1110,11 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             key: Some("F minor".into()),
             notes: Some(s.text.clone()),
             tags: s.flag.then(|| vec![s.text.clone(), "demo".into()]),
+        },
+        // `track: None` is the master.
+        96 => SetChannelMono {
+            track: opt(s.some[0], track),
+            mono: s.flag,
         },
         85 => RelinkAudio {
             from: if s.flag {

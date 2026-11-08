@@ -54,6 +54,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 
 ```json
 {
+  "adjustments": [],
   "agents": [
     {
       "acceptance": 0.8928571428571429,
@@ -112,7 +113,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
           "adjusted": 0,
           "kept": 1,
           "reverted": 0,
-          "steps": 1,
-… (1386 more lines)
+… (1388 more lines)
 ```
 

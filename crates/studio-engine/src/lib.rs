@@ -8,6 +8,8 @@ pub mod analysis;
 mod automation;
 pub mod clip_audio;
 pub mod crossfade;
+pub mod flac;
+pub mod latency;
 pub mod loudness;
 pub mod master_analysis;
 pub mod meters;
@@ -17,8 +19,11 @@ pub mod pdc;
 mod pool;
 pub mod realtime;
 pub mod renderer;
+pub mod rt;
+pub mod sample_paths;
 pub mod samples;
 pub mod silence;
+mod stretch_cache;
 pub mod strip;
 pub mod transients;
 pub mod wav;
@@ -167,6 +172,11 @@ pub fn render_with_progress(
     r.set_threads(default_threads());
     // Offline, nothing will be unmuted halfway: render only what can be heard.
     r.skip_unheard(true);
+    // What delay compensation holds back is rendered past the end and dropped from the start,
+    // so a bounce begins on the beat, whatever lookahead its devices have.
+    let skip = r.measure_latency();
+    let wanted = total;
+    let total = total + skip;
     let mut out = Stereo {
         sample_rate,
         left: vec![0.0; total],
@@ -192,6 +202,8 @@ pub fn render_with_progress(
         pos += n;
         beats += n as f64 * bpf;
     }
+    out.left.drain(..total - wanted);
+    out.right.drain(..total - wanted);
     progress(1.0).then_some(out)
 }
 
@@ -623,9 +635,10 @@ mod tests {
         };
         let limited = onset_with_only(&mut s, tracks[0]);
         let dry = onset_with_only(&mut s, tracks[1]);
-        // The note is at 0.25 s; both arrive 72 frames later.
+        // The note is at 0.25 s; both arrive together, on time: the bounce drops the 72 frames
+        // the limiter's lookahead holds everything back.
         assert_eq!(limited, dry);
-        assert!((12_000 + 70..12_000 + 80).contains(&dry), "{dry}");
+        assert!((12_000..12_000 + 8).contains(&dry), "{dry}");
     }
 
     #[test]

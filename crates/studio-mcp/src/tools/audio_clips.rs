@@ -12,7 +12,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "get_audio_clip",
-            description: "An audio clip's playback settings: source, offset_seconds (where in the file it starts), gain_db, fade_in/fade_out (beats) with their curves, reversed, normalize (+ peak dB), remove_dc and the gain envelope as {at_seconds (into the clip), db}.",
+            description: "An audio clip's playback settings: source, offset_seconds (where in the file it starts), gain_db, fade_in/fade_out (beats) with their curves, reversed, normalize (mode peak, rms or lufs, the target and the peak ceiling), remove_dc and the gain envelope as {at_seconds (into the clip), db}.",
             input_schema: || json!({ "type": "object", "properties": {
                 "clip": { "type": ["integer", "string"], "description": "Clip id or name" },
             }, "required": ["clip"] }),
@@ -24,7 +24,7 @@ pub fn tools() -> Vec<Tool> {
                 "Change how an audio clip plays its sample, in one undoable step; anything left out stays. ",
                 "gain_db (clip gain, -144..24), offset_seconds (slip: where in the file the clip starts), ",
                 "fade_in / fade_out (beats) and fade_in_curve / fade_out_curve (linear, equal_power, exponential, logarithmic, s_curve), ",
-                "reverse (plays the same audio backwards), normalize (peak to normalize_peak_db, default 0), remove_dc. ",
+                "reverse (plays the same audio backwards), normalize: `normalize_mode` peak (the loudest sample to normalize_peak_db, default 0) or rms / lufs (the RMS level or EBU R128 integrated loudness to normalize_loudness_db, default -18, the peak kept under normalize_peak_db), remove_dc. ",
                 "Nothing is written to the file. Answers the clip as get_audio_clip does."
             ),
             input_schema: || json!({ "type": "object", "properties": {
@@ -37,7 +37,9 @@ pub fn tools() -> Vec<Tool> {
                 "fade_out_curve": { "type": "string", "enum": ["linear", "equal_power", "exponential", "logarithmic", "s_curve"] },
                 "reverse": { "type": "boolean" },
                 "normalize": { "type": "boolean" },
-                "normalize_peak_db": { "type": "number", "maximum": 0, "description": "Target peak, -60..0 dBFS" },
+                "normalize_peak_db": { "type": "number", "maximum": 0, "description": "Peak target (peak mode) or ceiling (rms, lufs), -60..0 dBFS" },
+                "normalize_mode": { "type": "string", "enum": ["peak", "rms", "lufs"] },
+                "normalize_loudness_db": { "type": "number", "maximum": 0, "description": "RMS dBFS or LUFS target of the rms and lufs modes, -60..0" },
                 "remove_dc": { "type": "boolean" },
             }, "required": ["clip"] }),
             call: edit_audio_clip,
@@ -86,6 +88,7 @@ pub fn describe(p: &Project, clip: Id) -> Value {
         fade_in_beats,
         fade_out_beats,
         props,
+        ..
     } = &c.content
     else {
         return Value::Null;
@@ -110,6 +113,8 @@ pub fn describe(p: &Project, clip: Id) -> Value {
         "reversed": props.reversed,
         "normalize": props.normalize,
         "normalize_peak_db": props.normalize_peak_db,
+        "normalize_mode": props.normalize_mode,
+        "normalize_loudness_db": props.normalize_loudness_db,
         "remove_dc": props.remove_dc,
         "gain_envelope": envelope,
     })
@@ -146,6 +151,14 @@ fn edit_audio_clip(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         reverse_anchor: None,
         normalize: args::opt_bool(a, "normalize")?,
         normalize_peak_db: args::opt_f64(a, "normalize_peak_db")?.map(|v| v as f32),
+        normalize_mode: match args::opt_str(a, "normalize_mode")? {
+            None => None,
+            Some(m) => Some(
+                serde_json::from_value(json!(m))
+                    .map_err(|_| format!("`normalize_mode` is peak, rms or lufs, got {m:?}"))?,
+            ),
+        },
+        normalize_loudness_db: args::opt_f64(a, "normalize_loudness_db")?.map(|v| v as f32),
         remove_dc: args::opt_bool(a, "remove_dc")?,
     };
     if change != AudioClipPropsChange::default() {
@@ -212,6 +225,13 @@ mod tests {
         assert_eq!(v["fade_in_curve"], "s_curve");
         assert_eq!(v["reversed"], true);
         assert_eq!(v["normalize_peak_db"], -1.0);
+        let v = s.ok(
+            "edit_audio_clip",
+            json!({ "clip": c, "normalize_mode": "lufs", "normalize_loudness_db": -14 }),
+        );
+        assert_eq!(v["normalize_mode"], "lufs");
+        assert_eq!(v["normalize_loudness_db"], -14.0);
+        s.ok("undo", json!({}));
         assert_eq!(v["gain_db"], -3.0);
         // One undo step takes it all back.
         s.ok("undo", json!({}));

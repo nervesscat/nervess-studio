@@ -4,6 +4,7 @@
 
 import { SEPARATOR, tidyEntries, type MenuEntry } from "../../overlays/ContextMenu/menu";
 import { FUNCTIONS, type NoteFunction } from "./tools";
+import { SELECT_ENTRIES, type SelectEntry } from "./selectBy";
 import { GENERATORS, TRANSFORMS, type Transform } from "./transforms";
 
 export interface NoteActions {
@@ -19,6 +20,8 @@ export interface NoteActions {
   dialog: (kind: "quantize" | "humanize") => void;
   apply: (fn: NoteFunction) => void;
   velocity: (v: number) => void;
+  /** Selects by a rule (the Select submenu). */
+  selectBy?: (entry: SelectEntry) => void;
   /** Runs a music tool on the whole clip (the Transform submenu). */
   transform?: (t: Transform) => void;
 }
@@ -35,6 +38,7 @@ export function noteMenu(count: number, canPaste: boolean, act: () => NoteAction
     { label: "Paste at the cursor", keys: "Ctrl+V", disabled: !canPaste, run: () => act().paste() },
     !none && { label: "Duplicate", keys: "Ctrl+D", run: () => act().duplicate() },
     none && { label: "Select all", keys: "Ctrl+A", run: () => act().selectAll() },
+    { label: "Select", items: SELECT_ENTRIES.map((e) => ({ label: e.label, run: () => act().selectBy?.(e) })) },
     SEPARATOR,
     !none && { label: "Octave up", keys: "Shift+↑", run: () => act().transpose(12) },
     !none && { label: "Octave down", keys: "Shift+↓", run: () => act().transpose(-12) },

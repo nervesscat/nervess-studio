@@ -89,8 +89,9 @@ pub static INFO: DeviceInfo = DeviceInfo {
     description: "Synthesised 808/909-style drum kit on General MIDI drum notes: kick 36, rim 37, \
                   snare 38/40, clap 39, hats 42/44/46, toms 41-50, crash 49/57, cowbell 56. \
                   With Accent up, notes at velocity 100 and over are louder and punchier, \
-                  like the machines' accent step. Per-sound tune, decay, level, pan and choke group (a pad cuts the others \
-                  sounding in its group; the hats share group 1).",
+                  like the machines' accent step. Per-sound tune, decay, level, pan and \
+                  choke group (a pad cuts the others sounding in its group; the hats share \
+                  group 1).",
     params: kit_params!(
         "kick" "Kick" 0.0 0, "snare" "Snare" 0.0 0, "clap" "Clap" 0.05 0, "rim" "Rim" -0.2 0,
         "closed_hat" "Closed Hat" 0.3 1, "open_hat" "Open Hat" 0.3 1,
@@ -126,6 +127,10 @@ fn drum_for(note: u8) -> Option<(usize, f32)> {
         _ => return None,
     })
 }
+
+/// How many sounds the kit has (see [`Drums::play`]): kick, snare, clap, rim, closed hat, open
+/// hat, low, mid and high tom, cowbell, crash.
+pub(crate) const VOICES: usize = DRUMS.len();
 
 /// Per-sample multiplier that falls 60 dB in `seconds`.
 fn decay_coef(seconds: f32, sr: f32) -> f32 {
@@ -318,6 +323,30 @@ impl Drums {
                 }
             }
         }
+    }
+
+    /// Starts sound `d` (0..[`VOICES`]) as a lone voice, for `synth.drummachine`'s pads: the 808
+    /// or the 909 model, `semis` of tune, `decay` scaling its decay. Full velocity, no accent or
+    /// choke: the pad applies its own.
+    pub(crate) fn play(&mut self, d: usize, is_909: bool, semis: f32, decay: f32) {
+        let d = d.min(VOICES - 1);
+        self.is_909 = is_909;
+        self.tune[d] = semis;
+        self.decay[d] = decay.max(0.05);
+        self.choke[d] = 0;
+        self.vel_sens = 1.0;
+        self.accent = 0.0;
+        self.trigger(d, 0.0, 1.0);
+    }
+
+    /// The next sample of a sound started with [`Drums::play`]; `None` once it has died away.
+    #[inline]
+    pub(crate) fn voice_sample(&mut self, d: usize) -> Option<f32> {
+        let d = d.min(VOICES - 1);
+        if !self.hits[d].active {
+            return None;
+        }
+        Some(self.sample(d) * self.hits[d].vel)
     }
 
     /// One sample of sound `d`, before level and velocity.
@@ -530,6 +559,7 @@ static PRESETS: &[Preset] = &[
             ("closed_hat_decay", 0.7),
             ("cowbell_level", -4.0),
             ("open_hat_decay", 0.6),
+            ("gain", -3.0),
         ],
     },
     Preset {
@@ -543,7 +573,7 @@ static PRESETS: &[Preset] = &[
             ("open_hat_tune", -4.0),
             ("velocity", 0.5),
             ("drive", 0.6),
-            ("gain", -9.0),
+            ("gain", -4.0),
         ],
     },
     Preset {
@@ -593,7 +623,7 @@ static PRESETS: &[Preset] = &[
             ("snare_tune", -3.0),
             ("low_tom_decay", 1.5),
             ("drive", 1.0),
-            ("gain", -9.0),
+            ("gain", -4.0),
         ],
     },
     Preset {
@@ -608,6 +638,7 @@ static PRESETS: &[Preset] = &[
             ("low_tom_decay", 0.6),
             ("mid_tom_decay", 0.6),
             ("high_tom_decay", 0.6),
+            ("gain", -3.0),
         ],
     },
     Preset {

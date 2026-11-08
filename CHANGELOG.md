@@ -102,6 +102,8 @@ full list is `git log --oneline`. Add a line under **Unreleased** in the PR that
   its attack; the drum presets use 2 ms.
 - Sidechain listen on `fx.compressor` (SC Listen) and `fx.gate` (Key Listen): hear the
   filtered key the detector hears, to tune its filters.
+- `fx.gate` Flip: shut while the key is loud, open while it is quiet, for keyed ducking; a
+  Keyed Duck preset.
 - `fx.limiter` true peak mode: a 4x inter-sample estimate keeps the ceiling after D/A and
   encoding, for 4 samples more latency.
 - Fix: `fx.tape` reports the delay its wow and flutter add, so delay compensation lines it up;

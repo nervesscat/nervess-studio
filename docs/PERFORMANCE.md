@@ -12,12 +12,24 @@ tracked here. Numbers come from `crates/studio-bench`:
   cost on a long song.
 - `cargo bench -p studio-bench` runs the same work under criterion (`--bench devices`,
   `--bench renderer`).
+- Tracks render in parallel: `Renderer::set_threads` / `set_realtime_threads` (the realtime
+  output and offline `render` use `default_threads()`: `NERVESS_AUDIO_THREADS`, else the
+  machine's parallelism up to 4). Sends, returns and the master chain stay on the audio
+  thread. The budget reports the stress project both ways.
 - `cargo test -p studio-bench` includes the **real-time-safety test**: a counting global
   allocator fails the test if `render_block`, `render_idle`, `release_notes` or `panic`
   allocates or frees while rendering the stress project. A second test sweeps every
   parameter of every built-in synth and effect (both ends, the default, points between),
   plus tempo changes, `reset` and the sidechain path, since `Renderer::apply` runs those
   on the audio thread too. A new device passes it or names the parameter that allocated.
+
+- `cargo test -p studio-bench --test scale` holds a **scale project** to a budget: 100
+  instrument tracks cycling through every built-in synth, each with 4 effects cycling through
+  every built-in effect (500 devices), a note a beat and a chord a bar. On the realtime pool
+  it must render at 0.8x real time or better (best of three; about 1.2x on 4 threads today, in
+  the test profile). One parameter edit must prepare in under 50 ms on the control side (0.6 ms
+  today) and apply in under 2 ms on the audio thread (0.05 ms). Its callback must not allocate
+  or make a system call.
 
 "CPU (one core)" is the share of one core the device needs to keep up in real time at
 48 kHz; the real-time factor is how many times faster than real time it renders. Effects are
@@ -49,15 +61,17 @@ Machine: cloud runner, Intel Xeon @ 2.10 GHz, 4 cores (one used). A Surface Book
 
 ## Stress project
 
-16 tracks, 3584 notes, 19 effects, 20 s at 48000 Hz, block 256, best of 3.
+16 tracks, 3584 notes, 23 effects, 20 s at 48000 Hz, block 256, best of 3.
 
 | Metric | Value |
 | --- | --- |
-| Wall time | 2.836 s |
-| Real-time factor | 7.1x |
-| CPU (one core) | 14.2 % |
-| Per block (256 frames, 5.33 ms budget) | 756.3 µs |
-| Output peak | 0.876 |
+| Wall time | 4.392 s |
+| Real-time factor | 4.6x |
+| CPU (one core) | 22.0 % |
+| Per block (256 frames, 5.33 ms budget) | 1171.3 µs |
+| Output peak | 0.492 |
+| Real-time factor, 4 threads | 8.1x (1.78x faster) |
+| Per block, 4 threads | 658.5 µs |
 
 ## Arrangement project
 
@@ -65,50 +79,56 @@ Machine: cloud runner, Intel Xeon @ 2.10 GHz, 4 cores (one used). A Surface Book
 
 | Metric | Value |
 | --- | --- |
-| Real-time factor | 39.7x |
-| CPU (one core) | 2.5 % |
-| Per block | 134.5 µs |
+| Real-time factor | 35.1x |
+| CPU (one core) | 2.8 % |
+| Per block | 151.7 µs |
 
 ## Instruments (one instance, dense pattern)
 
 | Device | CPU (one core) | Real-time factor |
 | --- | ---: | ---: |
-| `synth.fm4` | 1.56 % | 64x |
-| `synth.prophet` | 1.22 % | 82x |
-| `synth.poly` | 1.16 % | 86x |
-| `synth.strings` | 0.96 % | 104x |
-| `synth.organ` | 0.87 % | 115x |
-| `synth.mono` | 0.77 % | 130x |
-| `synth.wave` | 0.72 % | 139x |
-| `synth.sid` | 0.54 % | 186x |
-| `synth.drums` | 0.47 % | 212x |
-| `synth.chip` | 0.24 % | 421x |
-| `synth.basic` | 0.23 % | 431x |
-| `synth.gameboy` | 0.15 % | 679x |
+| `synth.dx` | 1.44 % | 70x |
+| `synth.fm4` | 1.43 % | 70x |
+| `synth.prophet` | 1.17 % | 85x |
+| `synth.poly` | 1.14 % | 88x |
+| `synth.strings` | 0.77 % | 129x |
+| `synth.organ` | 0.68 % | 146x |
+| `synth.wave` | 0.57 % | 176x |
+| `synth.mono` | 0.56 % | 177x |
+| `synth.drums` | 0.46 % | 217x |
+| `synth.sid` | 0.41 % | 241x |
+| `synth.sampler` | 0.33 % | 307x |
+| `synth.chip` | 0.23 % | 427x |
+| `synth.basic` | 0.23 % | 436x |
+| `synth.gameboy` | 0.14 % | 733x |
 
 ## Effects (one instance, stereo saw + noise bursts)
 
 | Device | CPU (one core) | Real-time factor |
 | --- | ---: | ---: |
-| `fx.tape` | 1.06 % | 94x |
-| `fx.drive` | 0.71 % | 140x |
-| `fx.lofi` | 0.53 % | 188x |
-| `fx.multiband` | 0.43 % | 231x |
-| `fx.ensemble` | 0.39 % | 255x |
-| `fx.delay` | 0.24 % | 415x |
-| `fx.flanger` | 0.21 % | 472x |
-| `fx.vintage_eq` | 0.20 % | 506x |
-| `fx.chorus` | 0.17 % | 603x |
-| `fx.transient` | 0.16 % | 632x |
-| `fx.compressor` | 0.15 % | 651x |
-| `fx.deesser` | 0.13 % | 747x |
-| `fx.phaser` | 0.13 % | 766x |
-| `fx.limiter` | 0.08 % | 1282x |
-| `fx.gate` | 0.06 % | 1599x |
-| `fx.filter` | 0.05 % | 2126x |
-| `fx.eq` | 0.03 % | 3384x |
-| `fx.utility` | 0.01 % | 7477x |
-| `fx.bitcrush` | 0.01 % | 9437x |
+| `fx.exciter` | 1.68 % | 60x |
+| `fx.hall` | 1.34 % | 75x |
+| `fx.vintage_eq` | 1.11 % | 90x |
+| `fx.tape` | 1.07 % | 94x |
+| `fx.drive` | 0.61 % | 164x |
+| `fx.plate` | 0.57 % | 176x |
+| `fx.spring` | 0.56 % | 180x |
+| `fx.lofi` | 0.46 % | 219x |
+| `fx.ensemble` | 0.44 % | 226x |
+| `fx.multiband` | 0.35 % | 286x |
+| `fx.delay` | 0.24 % | 414x |
+| `fx.flanger` | 0.22 % | 463x |
+| `fx.transient` | 0.19 % | 514x |
+| `fx.compressor` | 0.17 % | 577x |
+| `fx.deesser` | 0.15 % | 647x |
+| `fx.chorus` | 0.14 % | 717x |
+| `fx.phaser` | 0.13 % | 776x |
+| `fx.limiter` | 0.09 % | 1070x |
+| `fx.gate` | 0.06 % | 1593x |
+| `fx.filter` | 0.05 % | 1934x |
+| `fx.eq` | 0.03 % | 3325x |
+| `fx.utility` | 0.01 % | 7047x |
+| `fx.bitcrush` | 0.01 % | 11484x |
 
 ## History
 
@@ -117,3 +137,4 @@ Machine: cloud runner, Intel Xeon @ 2.10 GHz, 4 cores (one used). A Surface Book
 | Baseline (bench crate added) | 4.5x |
 | Flush denormals on the audio thread | 6.8x |
 | Sorted note index per track (arrangement: 155 -> 135 µs per block) | 7.1x |
+| Tracks render in parallel, 4 threads (stress project now has more devices: 4.6x on 1 thread) | 8.1x |

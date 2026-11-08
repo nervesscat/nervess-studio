@@ -59,7 +59,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   "devices": [
     {
       "category": "Additive",
-      "description": "K5 / Fairlight-style additive synth: up to 64 sine partials per voice from a spectrum shape, edited by tilt, odd/even, stretch, eight harmonic-group levels and a formant hump with LFO; high partials can decay faster and an attack spectrum morphs into the sustain one. Bells, choirs, glass, organs.",
+      "description": "K5 / Fairlight-style additive synth: up to 64 sine partials per voice from a spectrum shape, edited by tilt, odd/even, stretch, eight harmonic-group levels and a formant hump with LFO; high partials can decay faster and an attack spectrum morphs into the sustain one. The Custom shape plays partial levels drawn per harmonic (device data \"partials\"). Bells, choirs, glass, organs.",
       "kind": "synth.additive",
       "matching_presets": [
         "Fairlight Choir",
@@ -69,6 +69,21 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       ],
       "name": "Additive",
       "presets": 14,
+      "role": "instrument",
+      "score": 8
+    },
+    {
+      "category": "Analog",
+      "description": "Alpha Juno-style 6-voice DCO polysynth: pulse / PWM / pulse-saw, saw / PWM saw / notched saw, sub-oscillator and noise, 4-step HPF, resonant 24 dB low-pass, the 4-segment envelope, BBD chorus and a detuned unison stack for the rave 'Hoover'.",
+      "kind": "synth.alphajuno",
+      "matching_presets": [
+        "PWM Pad",
+        "String Machine",
+        "Sub Bass",
+        "Sweep Pad"
+      ],
+      "name": "Alpha Juno",
+      "presets": 12,
       "role": "instrument",
       "score": 8
     },
@@ -100,21 +115,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         "Square Bass"
       ],
       "name": "Basic",
-      "presets": 16,
-      "role": "instrument",
-      "score": 8
-    },
-    {
-      "category": "FM",
-      "description": "DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO, poly/mono/legato with portamento. Tine pianos, rubber basses, brass, bells, glassy 80s pads.",
-      "kind": "synth.dx",
-      "matching_presets": [
-        "String Section",
-        "Choir Pad",
-        "Glass Bell Pad",
-        "Space Pad"
-      ],
-      "name": "DX",
-… (134 more lines)
+… (123 more lines)
 ```
 

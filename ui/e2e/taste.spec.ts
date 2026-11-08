@@ -20,17 +20,18 @@ test("taste view: agent edits you undo show as undone, feedback is logged", asyn
 
   await page.getByRole("tab", { name: "Taste" }).click();
   const taste = page.getByLabel("Taste");
-  await expect(taste.getByText("e2e-agent")).toBeVisible();
-  const edits = taste.getByRole("list", { name: "Recent agent edits" });
-  await expect(edits.getByRole("listitem").filter({ hasText: "add effect" })).toContainText("undone");
-  await expect(edits.getByRole("listitem").filter({ hasText: "add track" })).toContainText("kept");
+  await expect(taste.getByText("e2e-agent").first()).toBeVisible();
+  // The studio (and its action log) is shared by every spec: look at this agent's newest edits.
+  const edits = taste.getByRole("list", { name: "Recent agent edits" }).locator('li[title*="by e2e-agent"]');
+  await expect(edits.filter({ hasText: "add effect" }).first()).toContainText("undone");
+  await expect(edits.filter({ hasText: "add track" }).first()).toContainText("kept");
 
   // Feedback in the human's words reaches the log as a taste event.
   await taste.getByRole("button", { name: "−" }).click();
   const box = taste.getByRole("textbox", { name: "Feedback for agents" });
   await box.fill("No delay on pads");
   await box.press("Enter");
-  await expect(taste.getByText("No delay on pads")).toBeVisible();
+  await expect(taste.getByText("No delay on pads").first()).toBeVisible();
   const actions = await (await request.get("/api/actions?limit=20")).json();
   expect(actions.some((a: { what?: string; detail?: { text?: string; sentiment?: string } }) => a.what === "feedback" && a.detail?.text === "No delay on pads" && a.detail.sentiment === "dislike")).toBe(true);
 

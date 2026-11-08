@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-Project files the studio knows: `recent` (opened or saved, most recent first; missing files left out) and `autosaves` (newest first), each {path (absolute), name, at (unix seconds)}; plus `projects_dir`, where save_project puts files by default. Pass a path from here to open_project.
+Project files the studio knows: `recent` (opened or saved, most recent first; missing files left out) and `autosaves` (newest first), each {path (absolute), name, at (unix seconds)}, recent ones also with `summary` {tempo_bpm, time_signature, tracks, clips, duration_secs}; plus `projects_dir`, where save_project puts new files, and `current`, the file the studio has open (null when unsaved or outside the studio). Pass a path from here to open_project.
 
 ## Arguments
 

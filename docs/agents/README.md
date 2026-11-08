@@ -26,7 +26,10 @@ records your edits under the name you gave in `clientInfo.name` (without it you 
 `404 Not Found`: initialize again. The port is `--port` (default 7340); the server listens on 127.0.0.1 only.
 
 For Claude Code there is a ready plugin in [`agent/claude/`](../../agent/claude/) (an `.mcp.json` and a
-skill that teaches the workflow): `claude --plugin-dir agent/claude`.
+skill that teaches the workflow, with `/compose`, `/mix-review`, `/remix`, `/sound` and `/inbox`):
+`claude --plugin-dir agent/claude`. For your own agent, [`agent/examples/`](../../agent/examples/)
+has small MCP clients in Python and TypeScript, a song built end to end with render-and-fix, and
+an inbox answerer; `studio-e2e` runs them against a real server.
 
 A typical client entry (the exact shape depends on your MCP client):
 
@@ -140,6 +143,7 @@ Prompts (`prompts/get`): `make_a_track` (genre, mood, key, bars, tempo), `mix_ch
 | Plugins | `list_plugins`, `rescan_plugins`, `block_plugin`, `unblock_plugin` |
 | User presets | `list_user_presets`, `save_preset`, `apply_user_preset`, `rename_preset`, `delete_preset`, `favourite_preset`, `list_chain_presets`, `save_chain_preset`, `apply_chain_preset`, `list_templates`, `save_template`, `new_from_template` |
 | Mixer | `get_mix`, `mix` |
+| Automation | `list_automation`, `set_automation`, `add_automation_points`, `clear_automation`, `enable_automation`, `automate_lfo`, `automate_ramp` |
 | Transport and live | `transport_status`, `play`, `stop`, `seek`, `get_meters`, `audition` |
 | Listening | `render_and_analyze`, `analyze_mix`, `spectrum`, `render_track`, `key_hint`, `snapshot_render`, `compare_renders` |
 | Files | `save_project`, `open_project`, `new_project`, `list_projects`, `import_midi`, `export_midi`, `bounce`, `import_sample` |

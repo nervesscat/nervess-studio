@@ -117,6 +117,9 @@ pub struct Take {
     pub id: Id,
     pub name: String,
     pub content: ClipContent,
+    /// For a comp (see `comp.rs`): which take plays where. Empty for a recorded take.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comp: Vec<crate::comp::CompSegment>,
 }
 
 /// How a recording treats what is already there.
@@ -128,6 +131,10 @@ pub enum RecordMode {
     Overdub,
     /// Clears what is there inside the recorded span first.
     Replace,
+    /// Keeps every pass: recording over a clip adds the new pass as a take of it (what was
+    /// there becomes "Take 1"), to pick from or comp later. An audio recording joins the audio
+    /// clip that starts where it starts; elsewhere it is a new clip, as with `Overdub`.
+    Takes,
 }
 
 /// One audio take: where in the recorded file it starts.
@@ -205,6 +212,8 @@ pub(crate) fn record_midi(
                 content: ClipContent::Midi { notes: Vec::new() },
                 takes: Vec::new(),
                 active_take: None,
+                link: None,
+                controllers: Vec::new(),
             });
             created.push(id);
             id
@@ -227,6 +236,23 @@ pub(crate) fn record_midi(
             !(at >= start - EPS && at < end - EPS)
         });
     }
+    if mode == RecordMode::Takes {
+        // What was there is a take of its own; the new passes hold only what was played.
+        if clip.takes.is_empty() && !base.is_empty() {
+            let id = p.alloc_id();
+            created.push(id);
+            let clip = p.clip_mut(clip_id).unwrap();
+            clip.takes.push(Take {
+                id,
+                name: "Take 1".into(),
+                content: clip.content.clone(),
+                comp: Vec::new(),
+            });
+            clip.active_take = Some(id);
+        }
+        base.clear();
+    }
+    let clip = p.clip(clip_id).unwrap();
     let first_number = clip.takes.len() + 1;
     let mut new_takes = Vec::with_capacity(takes.len());
     for (i, take) in takes.iter().enumerate() {
@@ -247,6 +273,7 @@ pub(crate) fn record_midi(
             id,
             name: format!("Take {}", first_number + i),
             content: ClipContent::Midi { notes },
+            comp: Vec::new(),
         });
     }
     let clip = p.clip_mut(clip_id).unwrap();
@@ -292,6 +319,55 @@ pub(crate) fn record_audio(
         return Err(CommandError::Invalid("take offsets must be >= 0".into()));
     }
     let end = start + length;
+    let content = |offset_seconds: f64| ClipContent::Audio {
+        source: source.to_string(),
+        offset_seconds,
+        gain_db: 0.0,
+        fade_in_beats: 0.0,
+        fade_out_beats: 0.0,
+        props: Default::default(),
+        warp: Default::default(),
+    };
+    if mode == RecordMode::Takes {
+        let into = p.clips.iter().position(|c| {
+            c.track == track
+                && matches!(c.content, ClipContent::Audio { .. })
+                && (c.start - start).abs() < EPS
+        });
+        if let Some(i) = into {
+            let first = p.clips[i].takes.is_empty().then(|| p.alloc_id());
+            let ids: Vec<Id> = offsets.iter().map(|_| p.alloc_id()).collect();
+            created.extend(first.iter().chain(&ids));
+            let clip = &mut p.clips[i];
+            if let Some(active) = clip.active_take {
+                let now = clip.content.clone();
+                if let Some(t) = clip.takes.iter_mut().find(|t| t.id == active) {
+                    t.content = now;
+                }
+            }
+            if let Some(id) = first {
+                clip.takes.push(Take {
+                    id,
+                    name: "Take 1".into(),
+                    content: clip.content.clone(),
+                    comp: Vec::new(),
+                });
+            }
+            let n = clip.takes.len();
+            for (k, (id, o)) in ids.iter().zip(&offsets).enumerate() {
+                clip.takes.push(Take {
+                    id: *id,
+                    name: format!("Take {}", n + k + 1),
+                    content: content(*o),
+                    comp: Vec::new(),
+                });
+            }
+            clip.content = content(*offsets.last().unwrap());
+            clip.active_take = ids.last().copied();
+            clip.length = clip.length.max(length);
+            return Ok(());
+        }
+    }
     if mode == RecordMode::Replace {
         p.clips.retain(|c| {
             !(c.track == track
@@ -302,13 +378,6 @@ pub(crate) fn record_audio(
     }
     let id = p.alloc_id();
     created.push(id);
-    let content = |offset_seconds: f64| ClipContent::Audio {
-        source: source.to_string(),
-        offset_seconds,
-        gain_db: 0.0,
-        fade_in_beats: 0.0,
-        fade_out_beats: 0.0,
-    };
     let mut clip_takes = Vec::new();
     if offsets.len() > 1 {
         for (i, o) in offsets.iter().enumerate() {
@@ -318,6 +387,7 @@ pub(crate) fn record_audio(
                 id: tid,
                 name: format!("Take {}", i + 1),
                 content: content(*o),
+                comp: Vec::new(),
             });
         }
     }
@@ -330,6 +400,8 @@ pub(crate) fn record_audio(
         content: content(*offsets.last().unwrap()),
         active_take: clip_takes.last().map(|t| t.id),
         takes: clip_takes,
+        link: None,
+        controllers: Vec::new(),
     });
     Ok(())
 }
@@ -382,8 +454,11 @@ pub(crate) fn add_mapping(
     if channel.is_some_and(|c| c > 15) {
         return Err(CommandError::Invalid("MIDI channel must be 0..15".into()));
     }
-    if cc > 127 {
-        return Err(CommandError::Invalid("CC must be 0..127".into()));
+    // 120..127 are channel mode messages (All Notes Off and the like), not controls.
+    if cc > 119 {
+        return Err(CommandError::Invalid(
+            "CC must be 0..119 (120..127 are channel mode messages)".into(),
+        ));
     }
     if !(0.0..=1.0).contains(&min) || !(0.0..=1.0).contains(&max) {
         return Err(CommandError::Invalid("mapping range must be 0..1".into()));
@@ -536,6 +611,47 @@ mod tests {
     }
 
     #[test]
+    fn a_split_or_a_join_commits_the_playing_take() {
+        let mut s = session();
+        let me = Actor::human();
+        let t = add_synth_track(&mut s);
+        let rec = Command::RecordMidi {
+            track: t,
+            start: 0.0,
+            length: 4.0,
+            mode: RecordMode::Overdub,
+            takes: vec![vec![note(60, 0.0)], vec![note(62, 0.0), note(64, 3.0)]],
+        };
+        s.execute(&me, Source::Ui, rec).unwrap();
+        let clip = s.project().clips[0].id;
+        s.execute(&me, Source::Ui, Command::SplitClip { clip, at: 2.0 })
+            .unwrap();
+        let p = s.project();
+        assert_eq!(p.clips.len(), 2);
+        for c in &p.clips {
+            assert!(c.takes.is_empty() && c.active_take.is_none());
+        }
+        // The parts play the take that was playing.
+        assert_eq!(clip_notes(&s, clip), vec![(62, 0.0)]);
+        // Joined again: one clip with the notes and no takes. Undo brings them back.
+        let right = s.project().clips[1].id;
+        s.execute(
+            &me,
+            Source::Ui,
+            Command::JoinClips {
+                clips: vec![clip, right],
+            },
+        )
+        .unwrap();
+        let c = s.project().clip(clip).unwrap();
+        assert!(c.takes.is_empty());
+        assert_eq!(clip_notes(&s, clip).len(), 2);
+        assert!(s.undo(&me, Source::Ui));
+        assert!(s.undo(&me, Source::Ui));
+        assert_eq!(s.project().clip(clip).unwrap().takes.len(), 2);
+    }
+
+    #[test]
     fn a_recording_makes_a_clip_and_loop_passes_become_takes() {
         let mut s = session();
         let me = Actor::human();
@@ -641,6 +757,91 @@ mod tests {
     }
 
     #[test]
+    fn takes_mode_keeps_what_was_there_and_each_pass_as_a_take() {
+        let mut s = session();
+        let me = Actor::human();
+        let t = add_synth_track(&mut s);
+        let rec = |notes: Vec<NoteSpec>| Command::RecordMidi {
+            track: t,
+            start: 0.0,
+            length: 4.0,
+            mode: RecordMode::Takes,
+            takes: vec![notes],
+        };
+        let clip = s
+            .execute(&me, Source::Ui, rec(vec![note(60, 0.0)]))
+            .unwrap()
+            .created[0];
+        // One pass on an empty spot: a plain clip, no takes yet.
+        assert!(s.project().clip(clip).unwrap().takes.is_empty());
+        s.execute(&me, Source::Ui, rec(vec![note(62, 1.0)]))
+            .unwrap();
+        let c = s.project().clip(clip).unwrap();
+        let names: Vec<&str> = c.takes.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["Take 1", "Take 2"]);
+        assert_eq!(c.active_take, Some(c.takes[1].id));
+        assert_eq!(
+            clip_notes(&s, clip),
+            vec![(62, 1.0)],
+            "only what was played"
+        );
+        s.execute(&me, Source::Ui, rec(vec![note(64, 2.0)]))
+            .unwrap();
+        let c = s.project().clip(clip).unwrap();
+        assert_eq!(c.takes.len(), 3);
+        let first = c.takes[0].id;
+        s.execute(&me, Source::Ui, Command::SelectTake { clip, take: first })
+            .unwrap();
+        assert_eq!(clip_notes(&s, clip), vec![(60, 0.0)]);
+        assert!(s.undo(&me, Source::Ui) && s.undo(&me, Source::Ui) && s.undo(&me, Source::Ui));
+        assert!(s.project().clip(clip).unwrap().takes.is_empty());
+    }
+
+    #[test]
+    fn takes_mode_stacks_audio_recordings_that_start_together() {
+        let mut s = session();
+        let me = Actor::human();
+        let t = s
+            .execute(
+                &me,
+                Source::Ui,
+                Command::AddTrack {
+                    name: "Vox".into(),
+                    kind: TrackKind::Audio,
+                    color: None,
+                    index: None,
+                },
+            )
+            .unwrap()
+            .created[0];
+        let rec = |start: f64, source: &str| Command::RecordAudio {
+            track: t,
+            start,
+            length: 4.0,
+            source: source.into(),
+            mode: RecordMode::Takes,
+            takes: vec![],
+        };
+        let clip = s
+            .execute(&me, Source::Ui, rec(4.0, "a.wav"))
+            .unwrap()
+            .created[0];
+        s.execute(&me, Source::Ui, rec(4.0, "b.wav")).unwrap();
+        let c = s.project().clip(clip).unwrap();
+        assert_eq!(s.project().clips.len(), 1);
+        assert_eq!(c.takes.len(), 2);
+        let source = |c: &ClipContent| match c {
+            ClipContent::Audio { source, .. } => source.clone(),
+            _ => panic!(),
+        };
+        assert_eq!(source(&c.content), "b.wav");
+        assert_eq!(source(&c.takes[0].content), "a.wav");
+        // Elsewhere: a clip of its own.
+        s.execute(&me, Source::Ui, rec(12.0, "c.wav")).unwrap();
+        assert_eq!(s.project().clips.len(), 2);
+    }
+
+    #[test]
     fn audio_recording_with_takes_and_replace() {
         let mut s = session();
         let me = Actor::human();
@@ -740,6 +941,15 @@ mod tests {
         s.execute(&me, Source::Ui, map(7, MappingTarget::MasterVolume))
             .unwrap();
         assert_eq!(s.project().midi_mappings.len(), 3);
+        // Channel mode messages and out-of-range CCs are not controls.
+        for cc in [120, 123, 127, 200] {
+            assert!(s
+                .execute(&me, Source::Ui, map(cc, MappingTarget::MasterVolume))
+                .is_err());
+        }
+        s.execute(&me, Source::Ui, map(119, MappingTarget::Tempo))
+            .unwrap();
+        assert!(s.undo(&me, Source::Ui));
         assert!(s
             .execute(
                 &me,

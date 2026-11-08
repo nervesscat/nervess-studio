@@ -9,7 +9,7 @@ use studio_dsp::biquad::Biquad;
 use studio_dsp::follower::{db_to_lin, lin_to_db, time_coeff, GainComputer};
 use studio_dsp::oversample::Oversampler;
 use studio_dsp::saturate::tanh_fast;
-use studio_dsp::OnePole;
+use studio_dsp::{OnePole, Smoother};
 
 const SLOPES: &[&str] = &["12 dB/oct", "18 dB/oct"];
 const GATE_MODES: &[&str] = &["Expander", "Gate"];
@@ -21,6 +21,8 @@ const LPF_OFF: f32 = 21_500.0;
 const COMP_OFF: f32 = 9.9;
 /// Gate threshold at which the gate is out of circuit.
 const GATE_OFF: f32 = -79.9;
+/// EQ band gains glide and their coefficients are recomputed every this many samples.
+const EQ_STEP: usize = 16;
 /// Asymmetry of the preamp's transfer curve (adds even harmonics when driven).
 const PRE_BIAS: f32 = 0.2;
 
@@ -307,10 +309,16 @@ pub struct ChannelStrip {
     phase: bool,
     output_db: f32,
     // Derived.
-    input: f32,
+    /// Linear input and output trims, smoothed per sample so automating them does not step
+    /// per block.
+    input: Smoother,
     drive: f32,
     drive_norm: f32,
-    output: f32,
+    output: Smoother,
+    /// LF, LMF, HMF and HF gains in dB, gliding at the EQ_STEP rate.
+    eq_gain: [Smoother; 4],
+    /// Samples until the next EQ coefficient update.
+    eq_count: usize,
     curve: GainComputer,
     comp_att: f32,
     comp_rel: f32,
@@ -351,10 +359,14 @@ impl ChannelStrip {
             dyn_pre_eq: false,
             phase: false,
             output_db: 0.0,
-            input: 1.0,
+            input: Smoother::new(1.0, 10.0, sample_rate),
             drive: 1.0,
             drive_norm: 1.0,
-            output: 1.0,
+            output: Smoother::new(1.0, 10.0, sample_rate),
+            eq_gain: std::array::from_fn(|_| {
+                Smoother::new(0.0, 10.0, sample_rate / EQ_STEP as f32)
+            }),
+            eq_count: 0,
             curve: GainComputer::default(),
             comp_att: 0.0,
             comp_rel: 0.0,
@@ -368,13 +380,60 @@ impl ChannelStrip {
             gate_open: false,
         };
         s.update();
+        s.snap();
         s
+    }
+
+    /// Settles every glide on its target.
+    fn snap(&mut self) {
+        self.input.snap();
+        self.output.snap();
+        self.eq_gain.iter_mut().for_each(Smoother::snap);
+        self.set_eq();
+    }
+
+    /// The four EQ bands' coefficients at the current (gliding) gains.
+    fn set_eq(&mut self) {
+        let sr = self.sr;
+        let (lf, lmf, hmf, hf) = (self.lf, self.lmf, self.hmf, self.hf);
+        let g = self.eq_gain.each_ref().map(|s| s.value);
+        for c in &mut self.ch {
+            if lf.2 {
+                c.eq[0].set_peak(lf.1, 0.9, g[0], sr);
+            } else {
+                c.eq[0].set_low_shelf(lf.1, BUTTERWORTH, g[0], sr);
+            }
+            c.eq[1].set_peak(lmf.1, lmf.2, g[1], sr);
+            c.eq[2].set_peak(hmf.1, hmf.2, g[2], sr);
+            if hf.2 {
+                c.eq[3].set_peak(hf.1, 0.9, g[3], sr);
+            } else {
+                c.eq[3].set_high_shelf(hf.1, BUTTERWORTH, g[3], sr);
+            }
+        }
+    }
+
+    /// Moves the EQ gains one EQ_STEP along their glides, recomputing coefficients if moving.
+    fn step_eq(&mut self) {
+        let mut moving = false;
+        for s in &mut self.eq_gain {
+            if s.value != s.target {
+                s.next();
+                if (s.value - s.target).abs() < 1e-3 {
+                    s.snap();
+                }
+                moving = true;
+            }
+        }
+        if moving {
+            self.set_eq();
+        }
     }
 
     fn update(&mut self) {
         let sr = self.sr;
-        self.input = db_to_gain(self.input_db);
-        self.output = db_to_gain(self.output_db);
+        self.input.target = db_to_gain(self.input_db);
+        self.output.target = db_to_gain(self.output_db);
         self.drive = db_to_gain(self.drive_db);
         // Level-match for a typical -12 dBFS input, so drive changes colour more than level.
         let typical = 0.25;
@@ -390,35 +449,35 @@ impl ChannelStrip {
         self.gate_det_rel = time_coeff(5.0, sr);
         self.gate_att = time_coeff(0.1, sr);
         self.gate_rel = time_coeff(self.gate_release, sr);
-        let (lf, lmf, hmf, hf) = (self.lf, self.lmf, self.hmf, self.hf);
         for c in &mut self.ch {
             // 18 dB/oct is a third-order Butterworth: a first-order pole plus a Q = 1 pair.
             let q = if self.hpf_18 { 1.0 } else { BUTTERWORTH };
             c.hp1.set(self.hpf, sr);
             c.hp2.set_highpass(self.hpf, q, sr);
             c.lp.set_lowpass(self.lpf, BUTTERWORTH, sr);
-            if lf.2 {
-                c.eq[0].set_peak(lf.1, 0.9, lf.0, sr);
-            } else {
-                c.eq[0].set_low_shelf(lf.1, BUTTERWORTH, lf.0, sr);
-            }
-            c.eq[1].set_peak(lmf.1, lmf.2, lmf.0, sr);
-            c.eq[2].set_peak(hmf.1, hmf.2, hmf.0, sr);
-            if hf.2 {
-                c.eq[3].set_peak(hf.1, 0.9, hf.0, sr);
-            } else {
-                c.eq[3].set_high_shelf(hf.1, BUTTERWORTH, hf.0, sr);
-            }
         }
+        for (s, g) in self
+            .eq_gain
+            .iter_mut()
+            .zip([self.lf.0, self.lmf.0, self.hmf.0, self.hf.0])
+        {
+            s.target = g;
+        }
+        self.set_eq();
     }
 
     /// Compressor then gate on one stereo frame, both detectors linked.
     #[inline]
     fn dynamics(&mut self, l: f32, r: f32) -> (f32, f32) {
         let mut g = 1.0;
-        if self.comp_threshold < COMP_OFF {
+        // Out of circuit, the reduction still releases to nothing rather than jump off.
+        if self.comp_threshold < COMP_OFF || self.comp_red > 1e-4 {
             let level = l.abs().max(r.abs());
-            let target = -self.curve.gain_db(lin_to_db(level));
+            let target = if self.comp_threshold < COMP_OFF {
+                -self.curve.gain_db(lin_to_db(level))
+            } else {
+                0.0
+            };
             let a = if target > self.comp_red {
                 self.comp_att
             } else {
@@ -464,6 +523,16 @@ impl ChannelStrip {
 }
 
 impl Effect for ChannelStrip {
+    fn gain_reduction_db(&self) -> f32 {
+        // Compressor and gate together: what the dynamics section takes off.
+        let red = self.comp_red + self.gate_red;
+        if red.is_finite() {
+            red.max(0.0)
+        } else {
+            0.0
+        }
+    }
+
     fn info(&self) -> &'static DeviceInfo {
         &INFO
     }
@@ -505,16 +574,18 @@ impl Effect for ChannelStrip {
     }
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let (input, drive, norm) = (self.input, self.drive, self.drive_norm);
+        let (drive, norm) = (self.drive, self.drive_norm);
         let driven = self.drive_db > 0.01;
         let (hp_on, hp_18, lp_on) = (self.hpf > HPF_OFF, self.hpf_18, self.lpf < LPF_OFF);
-        let out = if self.phase {
-            -self.output
-        } else {
-            self.output
-        };
+        let sign = if self.phase { -1.0 } else { 1.0 };
         let pre = self.dyn_pre_eq;
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            if self.eq_count == 0 {
+                self.step_eq();
+                self.eq_count = EQ_STEP;
+            }
+            self.eq_count -= 1;
+            let input = self.input.next();
             let mut frame = [*l, *r];
             for (c, s) in self.ch.iter_mut().zip(frame.iter_mut()) {
                 let x = *s * input;
@@ -545,6 +616,7 @@ impl Effect for ChannelStrip {
                 a = c0.eq.iter_mut().fold(a, |v, f| f.process(v));
                 b = c1.eq.iter_mut().fold(b, |v, f| f.process(v));
             }
+            let out = sign * self.output.next();
             *l = a * out;
             *r = b * out;
         }
@@ -556,6 +628,7 @@ impl Effect for ChannelStrip {
         self.gate_env = 0.0;
         self.gate_red = 0.0;
         self.gate_open = false;
+        self.snap();
     }
 
     fn latency(&self) -> usize {

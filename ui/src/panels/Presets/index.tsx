@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { Analysis, ChainPreset, FavKey, ListedUserPreset, Template } from "../../api/types";
 import { Segmented } from "../../components";
@@ -19,6 +19,7 @@ import {
   targetDevice,
   templateKey,
   templatesByGenre,
+  canRevertAudition,
   type PresetEntry,
   type PresetFilter,
 } from "./model";
@@ -61,7 +62,7 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
   const [cursor, setCursor] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Omit<FormDialogProps, "onClose"> | null>(null);
   const [offline, setOffline] = useState<string | null>(null);
-  const [audition, setAudition] = useState<{ name: string; analysis: Analysis | null; busy: boolean } | null>(null);
+  const [audition, setAudition] = useState<{ name: string; analysis: Analysis | null; busy: boolean; revision?: number } | null>(null);
 
   const reload = useCallback(async () => {
     const [p, c, t] = await Promise.allSettled([api.presets.list(), api.chains.list(), api.templates.list()]);
@@ -156,9 +157,11 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
   /** Applies the preset (one undo step), plays a note through it and renders a few bars to show levels. */
   const auditionPreset = async (e: PresetEntry) => {
     if (!target || !project) return;
+    const before = project.revision;
     if (!(await applyPreset(e))) return;
     useStudio.getState().note("preset_audition", { device: target.id, kind: e.kind, preset: e.name, source: e.source });
-    setAudition({ name: e.name, analysis: null, busy: true });
+    // The apply is one undo step: Revert undoes it only while nothing else has changed since.
+    setAudition({ name: e.name, analysis: null, busy: true, revision: before === undefined ? undefined : before + 1 });
     const owner = ownerOf(project, target.id);
     const t = project.tracks.find((x) => x.id === owner);
     if (t && t.kind === "instrument" && t.instrument) {
@@ -177,8 +180,14 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
   };
 
   const revertAudition = async () => {
+    const st = useStudio.getState();
+    const now = st.project?.revision;
     setAudition(null);
-    await useStudio.getState().undo();
+    if (!canRevertAudition(audition?.revision, now)) {
+      st.setError("The project changed after the audition, so Revert would undo something else; use Undo instead.");
+      return;
+    }
+    await st.undo();
   };
 
   const savePresetDialog = () => {
@@ -317,14 +326,23 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
     </span>
   );
 
-  const deviceRows = shownPresets.map((e) => (
+  // Thousands of factory presets: the rows are built again only when the list, the cursor or the
+  // device they would apply to changes, not on every edit of the project. Their handlers read
+  // the latest closures through `live`, so a kept row never acts on an old project.
+  const live = useRef({ setCursor, applyPreset, star, renameDialog, remove, tags, userTools });
+  live.current = { setCursor, applyPreset, star, renameDialog, remove, tags, userTools };
+  const targetKind = target?.kind ?? null;
+  const deviceRows = useMemo(() => {
+    const { star, tags, userTools } = live.current;
+    const h = () => live.current;
+    return shownPresets.map((e) => (
     <div
       key={`${e.source}:${e.key}`}
       role="option"
       aria-selected={cursor === e.key}
-      className={`ps-row${cursor === e.key ? " is-cursor" : ""}${canApply(e) ? " applies" : ""}`}
-      onClick={() => setCursor(e.key)}
-      onDoubleClick={() => void applyPreset(e)}
+      className={`ps-row${cursor === e.key ? " is-cursor" : ""}${targetKind === e.kind ? " applies" : ""}`}
+      onClick={() => h().setCursor(e.key)}
+      onDoubleClick={() => void h().applyPreset(e)}
     >
       {star(e.key, e.favourite)}
       <span className="ps-name">{e.name}</span>
@@ -334,11 +352,12 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
       {tags(e.tags)}
       {e.source === "user" &&
         userTools(
-          () => renameDialog("preset", e.name, (to) => api.presets.rename(e.kind, e.name, to)),
-          () => remove("preset", e.name, () => api.presets.delete(e.kind, e.name)),
+          () => h().renameDialog("preset", e.name, (to: string) => api.presets.rename(e.kind, e.name, to)),
+          () => h().remove("preset", e.name, () => api.presets.delete(e.kind, e.name)),
         )}
     </div>
-  ));
+    ));
+  }, [shownPresets, cursor, targetKind]);
 
   const chainRows = shownChains.map((c) => {
     const key = chainKey(c.name);
@@ -402,7 +421,7 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
   return (
     <div className="panel ps">
       <div className="ps-bar">
-        <Segmented value={TABS.indexOf(tab)} options={TAB_LABELS} label="Preset type" onChange={(i) => switchTab(TABS[i])} />
+        <Segmented value={TABS.indexOf(tab)} options={TAB_LABELS} label="Preset type" showLabel={false} onChange={(i) => switchTab(TABS[i])} />
         <input
           className="ps-search"
           type="search"

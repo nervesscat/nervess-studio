@@ -5,13 +5,15 @@
 
 pub mod sysex;
 
+use crate::arp::{self, Arp};
 use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
 use studio_dsp::dx_env::level_db;
+use studio_dsp::env::DECLICK_TAU;
 use studio_dsp::fm_op::MAX_INDEX;
-use studio_dsp::{DxEnv, FmOp, Glide};
+use studio_dsp::{DxEnv, FmOp, Glide, StealFade};
 
 macro_rules! dx_op_params {
     ($(($n:literal, $group:literal, $level:expr)),* ; $($global:expr),* $(,)?) => {
@@ -144,6 +146,11 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
         wheels::BEND_RANGE,
         wheels::WHEEL_VIB,
+        arp::MODE,
+        arp::RANGE,
+        arp::RATE,
+        arp::GATE,
+        arp::HOLD,
     ),
 };
 
@@ -213,6 +220,8 @@ const ALGOS: [Algo; 32] = [
 ];
 
 const VOICES: usize = 16;
+/// Spare slots where stolen voices fade out (see [`StealFade`]).
+const TAILS: usize = 2;
 /// Keys a Mono or Legato voice remembers to return to.
 const MAX_KEYS: usize = 16;
 const CONTROL: usize = 16;
@@ -430,6 +439,27 @@ struct Voice {
     pitch_eg: PitchEg,
     /// The note it sounds at (semitones), gliding to `pitch` with portamento.
     glide: Glide,
+    /// Each carrier's gain as applied, following `gains` through the declick one-pole.
+    out: [f32; 6],
+    /// Fading out after being stolen (only in a tail slot).
+    fade: StealFade,
+}
+
+impl Voice {
+    /// Whether any carrier still sounds: its envelope runs, or its declicked gain has not
+    /// settled to silence yet.
+    fn sounding(&self, carriers: u8) -> bool {
+        (0..6).any(|k| carriers & (1 << k) != 0 && (self.envs[k].is_active() || self.out[k] > 1e-5))
+    }
+
+    /// Which tail slot a newly stolen voice takes: a silent one, else the one furthest faded.
+    fn tail_rank(&self, carriers: u8) -> f32 {
+        if self.sounding(carriers) {
+            self.fade.progress()
+        } else {
+            2.0
+        }
+    }
 }
 
 pub struct Dx {
@@ -457,6 +487,7 @@ pub struct Dx {
     rng: u32,
     gain: f32,
     wheels: Wheels,
+    arp: Arp,
     /// 0 Poly, 1 Mono (every key retriggers), 2 Legato (overlapping keys glide, no retrigger).
     voice_mode: u8,
     /// Portamento in DX units (0..99); see `portamento_secs`.
@@ -470,7 +501,7 @@ pub struct Dx {
 
 impl Dx {
     pub fn new(sample_rate: f32) -> Self {
-        let voices = (0..VOICES)
+        let voices = (0..VOICES + TAILS)
             .map(|_| Voice {
                 pitch: 0,
                 velocity: 0.0,
@@ -483,6 +514,8 @@ impl Dx {
                 level_gains: [0.0; 6],
                 pitch_eg: PitchEg::default(),
                 glide: Glide::new(60.0),
+                out: [0.0; 6],
+                fade: StealFade::default(),
             })
             .collect();
         let mut s = Self {
@@ -510,6 +543,7 @@ impl Dx {
             rng: 0x2F6B_1D3A,
             gain: 1.0,
             wheels: Wheels::new(sample_rate / CONTROL as f32),
+            arp: Arp::new(),
             voice_mode: 0,
             portamento: 0.0,
             last_pitch: None,
@@ -539,8 +573,7 @@ impl Dx {
     }
 
     fn voice_active(&self, v: &Voice) -> bool {
-        let carriers = ALGOS[self.algo].carriers;
-        (0..6).any(|k| carriers & (1 << k) != 0 && v.envs[k].is_active())
+        v.sounding(ALGOS[self.algo].carriers)
     }
 
     /// Plays a note on a voice of its own (a Poly key, or a Mono note from silence).
@@ -553,12 +586,36 @@ impl Dx {
             // As MSFA: the LFO restarts half way through its cycle.
             self.lfo_phase = 0.5;
         }
-        let i = self
-            .voices
+        // The same key retriggers its own voice, as on the DX7; else a free voice.
+        let same = self.voices[..VOICES]
             .iter()
-            .position(|v| v.pitch == pitch && self.voice_active(v))
-            .or_else(|| self.voices.iter().position(|v| !self.voice_active(v)))
+            .position(|v| v.pitch == pitch && self.voice_active(v));
+        let i = same
+            .or_else(|| {
+                self.voices[..VOICES]
+                    .iter()
+                    .position(|v| !self.voice_active(v))
+            })
             .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
+        if same.is_none() && self.voice_active(&self.voices[i]) {
+            // Stealing: the old note fades out in a tail slot (a free one, else the one
+            // furthest along) and this note starts afresh where it was.
+            let c = ALGOS[self.algo].carriers;
+            let t = (VOICES..VOICES + TAILS)
+                .max_by(|&a, &b| {
+                    self.voices[a]
+                        .tail_rank(c)
+                        .total_cmp(&self.voices[b].tail_rank(c))
+                })
+                .unwrap_or(VOICES);
+            self.voices.swap(i, t);
+            self.voices[t].fade.start(self.sr);
+            self.voices[t].held = false;
+            let v = &mut self.voices[i];
+            v.envs = Default::default();
+            v.out = [0.0; 6];
+        }
+        self.voices[i].fade.clear();
         let restart = !self.voice_active(&self.voices[i]);
         {
             let v = &mut self.voices[i];
@@ -588,6 +645,7 @@ impl Dx {
                 }
                 v.hist[k] = [0.0; 2];
                 v.gains[k] = 0.0;
+                v.out[k] = 0.0;
             }
             v.envs[k].key_on();
         }
@@ -805,7 +863,7 @@ impl Instrument for Dx {
                 "ams" => p.ams = value.round().clamp(0.0, 3.0) as usize,
                 _ => return,
             }
-            for v in 0..VOICES {
+            for v in 0..self.voices.len() {
                 if env {
                     self.set_env(op, v);
                 }
@@ -860,20 +918,38 @@ impl Instrument for Dx {
                 }
             }
             _ => {
-                self.wheels.set_param(id, value);
+                if !self.wheels.set_param(id, value) {
+                    let was = self.arp.enabled();
+                    if self.arp.set_param(id, value) && !was && self.arp.enabled() {
+                        // Notes played straight on the voices give way to the arpeggio.
+                        self.nkeys = 0;
+                        self.release_voices();
+                    }
+                }
             }
         }
     }
 
     fn note_on(&mut self, pitch: u8, velocity: f32) {
-        self.key_on(pitch, velocity);
+        self.arp.key_on(pitch, velocity);
+        if !self.arp.enabled() {
+            self.key_on(pitch, velocity);
+        }
     }
 
     fn note_off(&mut self, pitch: u8) {
-        self.key_off(pitch);
+        self.arp.key_off(pitch);
+        if !self.arp.enabled() {
+            self.key_off(pitch);
+        }
+    }
+
+    fn set_tempo(&mut self, bpm: f32) {
+        self.arp.set_tempo(bpm);
     }
 
     fn all_notes_off(&mut self) {
+        self.arp.clear();
         self.nkeys = 0;
         self.release_voices();
     }
@@ -891,9 +967,17 @@ impl Instrument for Dx {
         let algo = ALGOS[self.algo];
         let carrier_scale = OUT / (algo.carriers.count_ones() as f32).sqrt();
         let (fb_src, fb_dst) = algo.fb;
+        let declick = 1.0 - (-1.0 / (DECLICK_TAU * self.sr)).exp();
         let mut start = 0;
         while start < n {
             let len = (n - start).min(CONTROL);
+            let step = self.arp.step(len, self.sr);
+            if let Some(pitch) = step.off {
+                self.key_off(pitch);
+            }
+            if let Some((pitch, velocity)) = step.on {
+                self.key_on(pitch, velocity);
+            }
             let (lfo, fade) = self.lfo_tick(len);
             let pitch_mod = lfo * fade * self.pmd * PMS[self.pms] + self.wheels.tick();
             let am = (0.5 + 0.5 * lfo) * fade * self.amd;
@@ -902,7 +986,7 @@ impl Instrument for Dx {
             let mut buf = [0.0f32; CONTROL];
 
             for v in self.voices.iter_mut() {
-                if !(0..6).any(|k| algo.carriers & (1 << k) != 0 && v.envs[k].is_active()) {
+                if !v.sounding(algo.carriers) {
                     continue;
                 }
                 // Portamento moves the ratio ops; fixed-frequency ones ignore the note.
@@ -950,7 +1034,15 @@ impl Instrument for Dx {
                             pm += self.feedback * 0.5 * (h[0] + h[1]);
                         }
                         let unit = v.ops[k].next(pm, 1.0);
-                        o[k] = unit * g;
+                        o[k] = if algo.carriers & (1 << k) != 0 {
+                            // Carriers are heard: a rate-99 segment would step their level, so
+                            // it is rounded over ~1 ms as the shared envelopes are. Modulators
+                            // keep the DX's snap.
+                            v.out[k] += (g - v.out[k]) * declick;
+                            unit * v.out[k]
+                        } else {
+                            unit * g
+                        };
                         // Feedback sees the op at its own output level, not the routing scale.
                         let h = &mut v.hist[k];
                         h[1] = h[0];
@@ -959,7 +1051,13 @@ impl Instrument for Dx {
                             sum += o[k];
                         }
                     }
-                    *out += sum;
+                    *out += sum * v.fade.next();
+                }
+                if v.fade.is_done() {
+                    v.envs = Default::default();
+                    v.out = [0.0; 6];
+                    v.gains = [0.0; 6];
+                    v.fade.clear();
                 }
             }
             for (i, &x) in buf.iter().take(len).enumerate() {
@@ -1088,7 +1186,7 @@ static PRESETS: &[Preset] = &[
     dx_preset!(
         "Rubber Bass",
         &["bass", "80s", "dx", "punchy"],
-        [("algorithm", 0.0), ("feedback", 5.0), ("gain", 0.0)],
+        [("algorithm", 0.0), ("feedback", 5.0), ("gain", 0.5)],
         [
             (
                 1,
@@ -1369,7 +1467,7 @@ static PRESETS: &[Preset] = &[
     dx_preset!(
         "Marimba",
         &["mallet", "percussive", "dx", "wood"],
-        [("algorithm", 4.0), ("gain", 3.0)],
+        [("algorithm", 4.0), ("gain", 6.5)],
         [
             (
                 1,
@@ -1416,7 +1514,7 @@ static PRESETS: &[Preset] = &[
     dx_preset!(
         "Harpsichord",
         &["keys", "baroque", "dx", "bright", "pluck"],
-        [("algorithm", 4.0), ("feedback", 4.0)],
+        [("algorithm", 4.0), ("feedback", 4.0), ("gain", 2.5)],
         [
             (
                 1,
@@ -1483,7 +1581,7 @@ static PRESETS: &[Preset] = &[
     dx_preset!(
         "Funk Clav",
         &["keys", "clav", "funk", "dx"],
-        [("algorithm", 2.0), ("feedback", 6.0)],
+        [("algorithm", 2.0), ("feedback", 6.0), ("gain", 1.5)],
         [
             (
                 1,
@@ -2153,6 +2251,38 @@ static PRESETS: &[Preset] = &[
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_rate_99_release_ramps_and_a_stolen_voice_fades_out() {
+        let mut s = Dx::new(48_000.0);
+        s.note_on(48, 0.8);
+        let mut l = vec![0.0; 4_800];
+        let mut r = vec![0.0; 4_800];
+        s.render(&mut l, &mut r);
+        let held = l[2_400..].iter().fold(0f32, |m, x| m.max(x.abs()));
+        s.note_off(48);
+        let (mut l, mut r) = (vec![0.0; 480], vec![0.0; 480]);
+        s.render(&mut l, &mut r);
+        // R4 = 99 is still fast, but the level ramps down over about a millisecond.
+        let step = l
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
+        assert!(step < 0.2 * held, "{step} vs {held}");
+        assert!(l[200..].iter().all(|x| x.abs() < 1e-3));
+
+        for p in 0..VOICES as u8 {
+            s.note_on(40 + p, 0.8);
+        }
+        s.render(&mut l, &mut r);
+        s.note_on(70, 0.8);
+        let tail = (VOICES..VOICES + TAILS)
+            .find(|&t| s.voices[t].fade.is_fading())
+            .expect("a fading tail");
+        assert_eq!((s.voices[tail].pitch, s.voices[0].pitch), (40, 70));
+        s.render(&mut l, &mut r);
+        assert!(!s.voice_active(&s.voices[tail]), "gone after 10 ms");
+    }
+
     /// The algorithm labels spell exactly the modulators and carriers of `ALGOS`.
     #[test]
     fn algorithm_labels_match_the_chart() {
@@ -2488,5 +2618,40 @@ mod tests {
         // A fixed 100 Hz carrier: zero crossings stay at 2 per cycle whatever the glide.
         let crossings = a.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
         assert!((9..=11).contains(&crossings), "{crossings}");
+    }
+
+    #[test]
+    fn the_arpeggiator_plays_held_keys_one_at_a_time_and_stops_on_release() {
+        let mut s = Dx::new(48_000.0);
+        s.set_param("arp", 1.0);
+        s.set_param("op1_r4", 99.0);
+        s.set_tempo(120.0);
+        for p in [60, 64, 67] {
+            s.note_on(p, 1.0);
+        }
+        // 1/16 at 120 bpm = 6000 samples a step.
+        let mut heard = Vec::new();
+        for _ in 0..4 {
+            // Gate 0.5: the step's note is held through its first half.
+            let out = render_dx(&mut s, 2_400);
+            assert!(out.iter().all(|x| x.is_finite() && x.abs() < 1.0));
+            assert!(out.iter().any(|x| x.abs() > 0.001));
+            let held: Vec<u8> = s
+                .voices
+                .iter()
+                .filter(|v| v.held)
+                .map(|v| v.pitch)
+                .collect();
+            assert!(held.len() <= 1, "{held:?}");
+            heard.extend(held);
+            render_dx(&mut s, 3_600);
+        }
+        assert_eq!(heard, [60, 64, 67, 60]);
+        for p in [60, 64, 67] {
+            s.note_off(p);
+        }
+        render_dx(&mut s, 24_000);
+        let tail = render_dx(&mut s, 4_800);
+        assert!(tail.iter().all(|x| x.abs() < 1e-3), "rings after release");
     }
 }

@@ -50,6 +50,8 @@ pub mod notes;
 pub mod phase;
 pub mod placement;
 pub mod plugin_hosts;
+pub mod plugin_presets;
+pub mod plugin_sandbox;
 pub mod plugins;
 pub mod presets;
 pub mod project;
@@ -125,7 +127,9 @@ pub fn all() -> Vec<Tool> {
     v.extend(semantic::tools());
     v.extend(sysex::tools());
     v.extend(plugins::tools());
+    v.extend(plugin_presets::tools());
     v.extend(plugin_hosts::tools());
+    v.extend(plugin_sandbox::tools());
     v.extend(presets::tools());
     v.extend(track_presets::tools());
     v.extend(mixer::tools());

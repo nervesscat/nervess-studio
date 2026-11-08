@@ -27,7 +27,11 @@ const RECENT_PREFIX: &str = "recent:";
 const UI_ACTIONS: &[(&str, &str, &str)] = &[
     // (menu id, menu text, UI shortcut label)
     ("new", "New Project", "New project"),
-    ("import", "Import MIDI or Audio…", "Import MIDI or audio…"),
+    (
+        "import",
+        "Import MIDI or Audio…",
+        "Import MIDI, audio or a project (DAWproject, FL Studio)…",
+    ),
     ("export-wav", "Export Audio…", "Export…"),
     ("view-playlist", "Playlist", "Focus playlist"),
     ("view-pianoroll", "Piano Roll", "Piano roll"),

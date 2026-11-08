@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 /// Bumped whenever the recipes change, so an older library is regenerated.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// The manifest's file name inside the library folder.
 pub const MANIFEST: &str = "library.json";
 

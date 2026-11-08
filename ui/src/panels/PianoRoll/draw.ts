@@ -67,6 +67,8 @@ export interface Scene {
    * drawn over them.
    */
   layers?: { still: readonly Note[]; moving: readonly Note[] } | null;
+  /** The transport's loop region in this clip's time (beats), or null. */
+  loop?: readonly [number, number] | null;
   /** The chord track, named along the top of the grid (off: null). */
   chords?: readonly ChordSpan[] | null;
 }
@@ -186,6 +188,17 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
   ctx.clip();
   ctx.fillStyle = pal.panel2;
   ctx.fillRect(KEYS_W, 0, W - KEYS_W, RULER_H);
+  if (s.loop) {
+    const lx0 = beatToX(s.loop[0], v);
+    const lx1 = beatToX(s.loop[1], v);
+    if (lx1 > KEYS_W && lx0 < W) {
+      ctx.fillStyle = pal.accent2;
+      ctx.globalAlpha = 0.35;
+      ctx.fillRect(lx0, 0, lx1 - lx0, RULER_H);
+      ctx.globalAlpha = 1;
+      ctx.fillRect(lx0, 0, Math.max(1, lx1 - lx0), 2);
+    }
+  }
   ctx.fillStyle = pal.line;
   ctx.fillRect(KEYS_W, RULER_H - 1, W - KEYS_W, 1);
   ctx.font = "10px sans-serif";
@@ -455,15 +468,17 @@ function paintNotes(ctx: CanvasRenderingContext2D, s: Scene, cx0: number, cy0: n
       continue;
     }
     const w = Math.max(2, x1 - x0 - 1);
-    ctx.globalAlpha = (0.45 + 0.55 * n.velocity) * (n.start >= s.clipLength ? 0.4 : 1);
+    // Muted notes: hollow, a faint fill inside their own colour's outline.
+    const muted = !!n.muted;
+    ctx.globalAlpha = (muted ? 0.15 : 0.45 + 0.55 * n.velocity) * (n.start >= s.clipLength ? 0.4 : 1);
     ctx.fillStyle = sel ? mix(s.color, "#ffffff", 0.45) : s.color;
     ctx.fillRect(x0 + 0.5, y + 1, w, v.keyH - 2);
     ctx.globalAlpha = 1;
-    ctx.strokeStyle = sel ? "#ffffff" : "rgba(0,0,0,0.55)";
+    ctx.strokeStyle = sel ? "#ffffff" : muted ? s.color : "rgba(0,0,0,0.55)";
     ctx.lineWidth = 1;
     ctx.strokeRect(x0 + 1, y + 1.5, w - 1, v.keyH - 3);
     if (w > 30 && v.keyH >= 10) {
-      ctx.fillStyle = "rgba(0,0,0,0.75)";
+      ctx.fillStyle = muted ? s.color : "rgba(0,0,0,0.75)";
       ctx.font = `${Math.min(10, v.keyH - 3)}px sans-serif`;
       ctx.textBaseline = "middle";
       ctx.fillText(pitchName(n.pitch), x0 + 4, y + v.keyH / 2 + 0.5);
@@ -486,7 +501,7 @@ function paintVelocities(ctx: CanvasRenderingContext2D, s: Scene, cx0: number, c
     const h = Math.max(1, n.velocity * laneH);
     const sel = s.selected.has(n.id);
     ctx.fillStyle = sel ? selColor : s.color;
-    ctx.globalAlpha = sel ? 1 : 0.75;
+    ctx.globalAlpha = (sel ? 1 : 0.75) * (n.muted ? 0.35 : 1);
     const px = Math.round(x + ox) - ox;
     ctx.fillRect(px, laneTop + laneH - h, 1, h);
     ctx.fillRect(px - 1, laneTop + laneH - h - 1, 5, 3);

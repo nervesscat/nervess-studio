@@ -333,9 +333,16 @@ impl Effect for Delay {
                 let s = line.shape(y, drive);
                 s + (y - s) * h
             };
-            self.lfo.next();
-            let ml = self.lfo.value_at(0.0) * mod_amt * input;
-            let mr = self.lfo.value_at(0.25) * mod_amt * input;
+            self.lfo.advance();
+            // No modulation (the usual case): the reads add exactly nothing, so skip the sines.
+            let (ml, mr) = if mod_amt == 0.0 {
+                (0.0, 0.0)
+            } else {
+                (
+                    self.lfo.value_at(0.0) * mod_amt * input,
+                    self.lfo.value_at(0.25) * mod_amt * input,
+                )
+            };
             let (dl, dr) = (*l, *r);
             let (il, ir) = (dl * input, dr * input);
             let mono = 0.5 * (il + ir);

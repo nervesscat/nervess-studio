@@ -23,7 +23,15 @@ export interface WaveMap {
   secondsPerPx: number;
   /** Where in the sample the clip's left edge plays from (the clip's `offset_seconds`). */
   offsetSeconds: number;
+  /**
+   * For a warped clip: the sample second at `px` from the clip's left edge, through its warp
+   * map (rising, not a straight line). The two fields above are then only a hint.
+   */
+  secondsAt?: (px: number) => number;
 }
+
+/** The sample second at `px` from the clip's left edge. */
+const secondsAtPx = (map: WaveMap, px: number) => (map.secondsAt ? map.secondsAt(px) : map.offsetSeconds + px * map.secondsPerPx);
 
 /**
  * The peak buckets `[first, end)` under the span `x0..x1` CSS px from the clip's left edge, or
@@ -36,8 +44,8 @@ export function bucketRange(
   peaks: Pick<SamplePeaks, "sample_rate" | "frames_per_bucket" | "min">,
 ): [number, number] | null {
   const bucketSeconds = peaks.frames_per_bucket / peaks.sample_rate;
-  const t0 = map.offsetSeconds + x0 * map.secondsPerPx;
-  const t1 = map.offsetSeconds + x1 * map.secondsPerPx;
+  const t0 = secondsAtPx(map, x0);
+  const t1 = secondsAtPx(map, x1);
   const n = peaks.min.length;
   // A hair of tolerance so a column that ends exactly on a bucket edge does not take the next one.
   const first = Math.max(0, Math.floor(t0 / bucketSeconds + 1e-9));
@@ -88,8 +96,9 @@ export function waveColumns(
   if (!(step > 0) || !(map.secondsPerPx > 0)) return out;
   // Only where the sample has audio: from its start to its end, in px from the clip's edge.
   const sampleSeconds = (peaks.min.length * peaks.frames_per_bucket) / peaks.sample_rate;
-  const lo = Math.max(from, -map.offsetSeconds / map.secondsPerPx);
-  const hi = Math.min(to, (sampleSeconds - map.offsetSeconds) / map.secondsPerPx);
+  // (A warped clip's map is not a line: its columns outside the sample find no buckets.)
+  const lo = map.secondsAt ? from : Math.max(from, -map.offsetSeconds / map.secondsPerPx);
+  const hi = map.secondsAt ? to : Math.min(to, (sampleSeconds - map.offsetSeconds) / map.secondsPerPx);
   const clamp = (v: number) => Math.max(-1, Math.min(1, v * gain));
   for (let x = Math.floor(lo / step) * step; x < hi; x += step) {
     const r = bucketRange(Math.max(x, lo), Math.min(x + step, hi), map, peaks);

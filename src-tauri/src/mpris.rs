@@ -5,7 +5,8 @@
 //! and `playerctl` show what is playing. Unlike a global key grab this works under Wayland.
 //!
 //! Play/Pause toggles the transport (pausing keeps the position, like the space bar), Stop stops
-//! and returns to the start, Previous returns to the start. The calls go through the studio's
+//! and returns to the start, Next and Previous jump between the project's markers (Previous to
+//! the start before the first). The calls go through the studio's
 //! own `/api/transport` route, so they are logged as taste events like the UI's buttons.
 
 use crate::{api, Shell};
@@ -175,11 +176,21 @@ impl Player {
         transport(&self.state, json!({ "action": "seek", "beats": 0.0 })).await;
     }
 
+    /// The previous marker (a second press within a beat of it goes one further back), or the
+    /// start.
     async fn previous(&self) {
-        transport(&self.state, json!({ "action": "seek", "beats": 0.0 })).await;
+        let (at, marks) = self.position_and_markers();
+        let to = previous_mark(&marks, at).unwrap_or(0.0);
+        transport(&self.state, json!({ "action": "seek", "beats": to })).await;
     }
 
-    fn next(&self) {}
+    /// The next marker; nothing after the last one.
+    async fn next(&self) {
+        let (at, marks) = self.position_and_markers();
+        if let Some(to) = next_mark(&marks, at) {
+            transport(&self.state, json!({ "action": "seek", "beats": to })).await;
+        }
+    }
 
     fn seek(&self, _offset_us: i64) {}
 
@@ -197,16 +208,10 @@ impl Player {
 
     #[zbus(property)]
     fn metadata(&self) -> HashMap<String, OwnedValue> {
-        let name = self
-            .state
-            .studio
-            .lock()
-            .unwrap()
-            .session
-            .project()
-            .name
-            .clone();
-        metadata(&name)
+        let s = self.state.studio.lock().unwrap();
+        let project = s.session.project();
+        let length_us = (project.beats_to_seconds(project.length_beats()) * 1e6) as i64;
+        metadata(&project.name, length_us)
     }
 
     /// Microseconds from the start of the song, through the tempo map.
@@ -237,9 +242,10 @@ impl Player {
         1.0
     }
 
+    /// Next and Previous jump between the project's markers (its sections).
     #[zbus(property)]
     fn can_go_next(&self) -> bool {
-        false
+        true
     }
 
     #[zbus(property)]
@@ -268,7 +274,30 @@ impl Player {
     }
 }
 
-fn metadata(name: &str) -> HashMap<String, OwnedValue> {
+impl Player {
+    fn position_and_markers(&self) -> (f64, Vec<f64>) {
+        let at = self.state.audio.lock().unwrap().status().position_beats;
+        let s = self.state.studio.lock().unwrap();
+        let mut marks: Vec<f64> = s.session.project().markers.iter().map(|m| m.beat).collect();
+        marks.sort_by(f64::total_cmp);
+        (at, marks)
+    }
+}
+
+/// How close after a marker still counts as at it, so Previous goes to the one before (as a
+/// CD player's back button does after the first second).
+const AT_MARK: f64 = 1.0;
+
+fn previous_mark(sorted: &[f64], at: f64) -> Option<f64> {
+    sorted.iter().rev().copied().find(|&m| m < at - AT_MARK)
+}
+
+fn next_mark(sorted: &[f64], at: f64) -> Option<f64> {
+    sorted.iter().copied().find(|&m| m > at + 1e-6)
+}
+
+/// The track's title and length (microseconds), for a status bar or a lock screen.
+fn metadata(name: &str, length_us: i64) -> HashMap<String, OwnedValue> {
     let mut m = HashMap::new();
     let mut put = |k: &str, v: Value<'_>| {
         if let Ok(v) = OwnedValue::try_from(v) {
@@ -278,6 +307,7 @@ fn metadata(name: &str) -> HashMap<String, OwnedValue> {
     if let Ok(path) = ObjectPath::try_from(TRACK_ID) {
         put("mpris:trackid", Value::from(path));
     }
+    put("mpris:length", Value::from(length_us));
     put("xesam:title", Value::from(name));
     put("xesam:artist", Value::from(vec!["nervess studio"]));
     m
@@ -295,10 +325,24 @@ mod tests {
     }
 
     #[test]
+    fn next_and_previous_follow_the_markers() {
+        let marks = [8.0, 16.0, 32.0];
+        assert_eq!(next_mark(&marks, 0.0), Some(8.0));
+        assert_eq!(next_mark(&marks, 8.0), Some(16.0));
+        assert_eq!(next_mark(&marks, 40.0), None);
+        assert_eq!(previous_mark(&marks, 20.0), Some(16.0));
+        // Just past a marker, Previous goes to the one before.
+        assert_eq!(previous_mark(&marks, 16.5), Some(8.0));
+        assert_eq!(previous_mark(&marks, 4.0), None);
+    }
+
+    #[test]
     fn metadata_names_the_project() {
-        let m = metadata("Song");
-        assert_eq!(m.len(), 3);
+        let m = metadata("Song", 90_000_000);
+        assert_eq!(m.len(), 4);
         let title: String = m["xesam:title"].try_clone().unwrap().try_into().unwrap();
         assert_eq!(title, "Song");
+        let length: i64 = m["mpris:length"].try_clone().unwrap().try_into().unwrap();
+        assert_eq!(length, 90_000_000);
     }
 }

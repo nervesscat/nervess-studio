@@ -40,6 +40,7 @@ pub mod hall;
 pub mod imager;
 pub mod ladder;
 pub mod limiter;
+pub mod linear_eq;
 pub mod lofi;
 pub mod master_limiter;
 pub mod ms20;
@@ -59,6 +60,7 @@ pub mod swell;
 pub mod tape;
 pub mod tape_echo;
 pub mod tape_stop;
+pub mod trance_gate;
 pub mod transient;
 pub mod tremolo;
 pub mod univibe;
@@ -112,6 +114,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&dynamic_eq::INFO, |sr| {
         Box::new(dynamic_eq::DynamicEq::new(sr))
     }),
+    (&linear_eq::INFO, |sr| {
+        Box::new(linear_eq::LinearEq::new(sr))
+    }),
     (&pro_eq::INFO, |sr| Box::new(pro_eq::ProEq::new(sr))),
     (&vintage_eq::INFO, |sr| {
         Box::new(vintage_eq::VintageEq::new(sr))
@@ -142,6 +147,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&swell::INFO, |sr| Box::new(swell::Swell::new(sr))),
     (&tape_stop::INFO, |sr| {
         Box::new(tape_stop::TapeStop::new(sr))
+    }),
+    (&trance_gate::INFO, |sr| {
+        Box::new(trance_gate::TranceGate::new(sr))
     }),
     (&tremolo::INFO, |sr| Box::new(tremolo::Tremolo::new(sr))),
     (&deesser::INFO, |sr| Box::new(deesser::DeEsser::new(sr))),

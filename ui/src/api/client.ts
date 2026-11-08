@@ -1,7 +1,11 @@
+import { noteStatus } from "./auth";
 import type {
+  SandboxChoice,
+  Vst3Presets,
   TrackPreset,
   ActionEntry,
   Beats,
+  CaptureResult,
   Analysis,
   ChainPreset,
   FavKey,
@@ -15,7 +19,9 @@ import type {
   AdjectiveInfo,
   AdjectiveResult,
   AdjectiveTarget,
+  AudioDevices,
   AudioInfo,
+  ServerInfo,
   Command,
   DeviceInfoWithPresets,
   MeterFrame,
@@ -29,6 +35,10 @@ import type {
   UnsavedWork,
   ProjectVersion,
   StartPageData,
+  MediaPool,
+  ConsolidatePlan,
+  UnusedMedia,
+  MediaSearch,
   InboxRequest,
   DiskInfo,
   ForgetPreview,
@@ -40,7 +50,17 @@ import type {
   Id,
   BounceOptions,
   BounceResult,
+  ExportFormat,
+  ExportJob,
+  ExportMessage,
+  ExportPreset,
+  ExportRequest,
   MidiImportOptions,
+  DawProjectImportOptions,
+  DawProjectImportResult,
+  ProjectImportOptions,
+  ProjectImportResult,
+  ScoreExportOptions,
   AudioImportOptions,
   SampleEntry,
   SampleInfo,
@@ -59,9 +79,12 @@ import type {
   MidiInEvent,
   RecordSettings,
   RecordStopResult, MidiOutputs, InputRoute } from "./types";
+import { decodePeaks } from "./peaksBinary";
+import { wakeFrames } from "../components/ticker";
 
 /** A reply's JSON body; a failed one throws its `{error}` (or status) as an Error. */
 export async function json<T>(res: Response): Promise<T> {
+  noteStatus(res.status);
   const text = await res.text();
   let body: unknown = null;
   try {
@@ -83,6 +106,26 @@ const post = (url: string, body?: unknown) =>
     body: JSON.stringify(body ?? {}),
   });
 
+const put = (url: string, body: unknown) =>
+  fetch(url, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+/**
+ * Logs a taste event (a non-edit that says something about the human's taste: audition,
+ * preset browse, solo to listen...). Fire-and-forget: it never blocks the caller and never
+ * throws, whether fetch fails or is missing.
+ */
+export function postEvent(what: string, detail: unknown = null): void {
+  try {
+    void post("/api/event", { what, detail }).catch(() => {});
+  } catch {
+    // No fetch (tests, SSR): nothing to log to.
+  }
+}
+
 export const api = {
   project: () => fetch("/api/project").then((r) => json<Project>(r)),
   /** Runs commands as one undo step. */
@@ -92,6 +135,10 @@ export const api = {
   music: (tool: string, args: Record<string, unknown>) => post(`/api/music/${tool}`, args).then((r) => json<Record<string, unknown>>(r)),
   undo: () => post("/api/undo").then((r) => json<{ undone: boolean }>(r)),
   redo: () => post("/api/redo").then((r) => json<{ redone: boolean }>(r)),
+  /** Renders a track to `frozen/<file>.wav` and plays that instead of its devices (one undo step). */
+  freezeTrack: (track: Id) => post("/api/tracks/freeze", { track }).then((r) => json<{ track: Id; source: string }>(r)),
+  /** Back to running the track's devices; the frozen file stays. */
+  unfreezeTrack: (track: Id) => post("/api/tracks/unfreeze", { track }).then((r) => json<{ track: Id }>(r)),
   /** The labelled undo history and where the session stands in it. */
   history: () => fetch("/api/history").then((r) => json<History>(r)),
   /** Undoes or redoes until `position` steps of the history are applied. */
@@ -121,12 +168,46 @@ export const api = {
   audio: () => fetch("/api/audio").then((r) => json<AudioInfo>(r)),
   /** Reopens the audio output (a new default device, or the silent clock). */
   disk: () => fetch("/api/status/disk").then((r) => json<DiskInfo>(r)),
+  /** The master's integrated loudness, range and true peak start afresh. */
+  resetLoudness: () => post("/api/loudness/reset").then((r) => {
+    if (!r.ok) throw new Error(`loudness reset: ${r.status}`);
+  }),
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
+  server: () => fetch("/api/server").then((r) => json<ServerInfo>(r)),
+  setLogLevel: (level: "error" | "warn" | "info" | "debug" | "trace") =>
+    post("/api/server/log-level", { level }).then((r) => json<{ level: string }>(r)),
+  /** The outputs, on the audio API asked for or on `host` (listed without switching to it). */
+  audioDevices: (host?: string) =>
+    fetch(host ? `/api/audio/devices?host=${encodeURIComponent(host)}` : "/api/audio/devices").then((r) =>
+      json<AudioDevices>(r),
+    ),
+  /** Reopens on `host` ("" = the platform's API) and `device` ("" = the default) at
+   * `sample_rate` (0 = the device's) with `buffer_size` frames (0 = the device's); `remember`
+   * also writes them to the config file for the next start. */
+  setAudioOutput: (out: {
+    host?: string;
+    device?: string;
+    buffer_size?: number;
+    sample_rate?: number;
+    remember?: boolean;
+  }) =>
+    post("/api/audio", { action: "reopen", ...out }).then((r) => json<AudioInfo>(r)),
   inbox: {
     list: () => fetch("/api/inbox").then((r) => json<InboxRequest[]>(r)),
     post: (text: string, track?: number) => post("/api/inbox", { text, track }).then((r) => json<InboxRequest>(r)),
   },
   event: (what: string, detail: unknown = null) => post("/api/event", { what, detail }).then((r) => json<unknown>(r)),
+  /** The project's audio files: which are missing, where they went, relinking. */
+  media: {
+    list: () => fetch("/api/media").then((r) => json<MediaPool>(r)),
+    search: (folders?: string[]) => post("/api/media/search", folders?.length ? { folders } : {}).then((r) => json<MediaSearch>(r)),
+    /** Points every clip playing `from` at the file `to` (one undo step). */
+    relink: (links: { from: string; to: string }[]) => post("/api/media/relink", { links }).then((r) => json<MediaPool>(r)),
+    /** Copies outside audio into `<project folder>/Audio` and relinks it (one undo step). */
+    consolidate: (dryRun = false) => post("/api/media/consolidate", { dry_run: dryRun }).then((r) => json<ConsolidatePlan>(r)),
+    unused: () => fetch("/api/media/unused").then((r) => json<UnusedMedia[]>(r)),
+    removeUnused: (paths: string[]) => post("/api/media/unused/remove", { paths }).then((r) => json<{ freed: number }>(r)),
+  },
   files: {
     /** A folder's subfolders and projects (default: the studio's projects folder). */
     browse: (dir?: string) =>
@@ -183,6 +264,26 @@ export const api = {
       body: file,
     }).then((r) => json<MidiImportResult>(r));
   },
+  /** Adds a DAWproject file's tracks, devices, mixer and clips (one undo step). */
+  importDawProject: (file: Blob, opts: DawProjectImportOptions = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(opts)) if (v !== undefined && v !== null) q.set(k, String(v));
+    return fetch(`/api/import/dawproject?${q}`, {
+      method: "POST",
+      headers: { "content-type": "application/zip" },
+      body: file,
+    }).then((r) => json<DawProjectImportResult>(r));
+  },
+  /** Adds another DAW's project or a score (FL Studio .flp, DAWproject, MusicXML): one undo step. */
+  importProject: (file: Blob, opts: ProjectImportOptions = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(opts)) if (v !== undefined && v !== null) q.set(k, String(v));
+    return fetch(`/api/import/project?${q}`, {
+      method: "POST",
+      headers: { "content-type": "application/octet-stream" },
+      body: file,
+    }).then((r) => json<ProjectImportResult>(r));
+  },
   /**
    * Stores a WAV sample; with `track` (an audio track) or `add_track` it is also placed as an
    * audio clip at `start` beats (one undo step).
@@ -203,7 +304,12 @@ export const api = {
   samplePeaks: (source: string, perSecond?: number) => {
     const q = new URLSearchParams({ path: source });
     if (perSecond !== undefined) q.set("per_second", String(perSecond));
-    return fetch(`/api/samples/peaks?${q}`).then((r) => json<SamplePeaks>(r));
+    // As bytes (decodePeaks): far smaller than the JSON, and no parse.
+    q.set("format", "bin");
+    return fetch(`/api/samples/peaks?${q}`).then(async (r): Promise<SamplePeaks> => {
+      if (!r.ok || !(r.headers.get("content-type") ?? "").includes("octet-stream")) return json<SamplePeaks>(r);
+      return decodePeaks(await r.arrayBuffer(), source);
+    });
   },
   /** The samples stored in the studio's data folder, by name. */
   samples: () => fetch("/api/samples").then((r) => json<SampleEntry[]>(r)),
@@ -216,8 +322,30 @@ export const api = {
     if (!r.ok) await json(r);
     return r.blob();
   },
+  /** The project as a DAWproject file (for Bitwig, Studio One, Cubase, ...), audio included. */
+  exportDawProject: async (): Promise<Blob> => {
+    const r = await post("/api/export/dawproject", {});
+    if (!r.ok) await json(r);
+    return r.blob();
+  },
+  /** The MIDI clips as a MusicXML score (MuseScore, Sibelius, Dorico). */
+  exportMusicXml: async (opts: ScoreExportOptions = {}): Promise<Blob> => {
+    const r = await post("/api/export/musicxml", opts);
+    if (!r.ok) await json(r);
+    return r.blob();
+  },
   /** Bounces the mix and/or stems to WAV files on the studio's disk. */
   exportWav: (opts: BounceOptions) => post("/api/export/wav", opts).then((r) => json<BounceResult>(r)),
+  /** Audio export jobs: progress and the result arrive on the socket as `{type:"export"}`. */
+  export: {
+    formats: () => fetch("/api/export/formats").then((r) => json<{ formats: ExportFormat[] }>(r)).then((b) => b.formats),
+    /** The presets an export starts from (mix and stems). */
+    presets: () => fetch("/api/export/presets").then((r) => json<{ presets: ExportPreset[] }>(r)).then((b) => b.presets),
+    /** Starts a job (202). */
+    start: (req: ExportRequest) => post("/api/export", req).then((r) => json<{ job: number }>(r)),
+    cancel: (job: number) => post(`/api/export/${job}/cancel`).then((r) => json<{ ok: boolean }>(r)),
+    jobs: () => fetch("/api/export/jobs").then((r) => json<{ jobs: ExportJob[] }>(r)).then((b) => b.jobs),
+  },
   /** Renders the project offline (from `from_beats`, for `seconds`) and analyses it; null on failure. */
   render: (opts: { from_beats?: number; seconds?: number } = {}) =>
     post("/api/render", opts).then((r) => json<Analysis | null>(r)),
@@ -226,6 +354,22 @@ export const api = {
     /** Opens (or closes) a hosted plugin device's own editor window. */
     editor: (device: number, open: boolean) =>
       post("/api/plugins/editor", { device, open }).then((r) => json<{ device: number; editor_open: boolean }>(r)),
+    /** Restarts a sandboxed plugin's host process (one that crashed) with its last settings. */
+    reload: (device: number) =>
+      post(`/api/plugins/${device}/reload`).then((r) => json<{ device: number; reloaded: number; pid: number | null; latency: number | null }>(r)),
+    /** The `.vstpreset` files installed for a VST3 device's plugin. */
+    vst3Presets: (device: number) => fetch(`/api/plugins/${device}/vst3-presets`).then((r) => json<Vst3Presets>(r)),
+    /** Loads one of those presets into the device (its states replace the device's, one undo step). */
+    loadVst3Preset: (device: number, path: string) =>
+      post(`/api/plugins/${device}/vst3-preset`, { path }).then((r) => json<{ device: number; preset: string }>(r)),
+    /** Saves the device's current state as a .vstpreset in the user's preset folder for its plugin. */
+    saveVst3Preset: (device: number, name: string, overwrite = false) =>
+      post(`/api/plugins/${device}/vst3-preset/save`, { name, overwrite }).then((r) => json<{ device: number; path: string }>(r)),
+    /** The plugin kinds chosen to run in a host process of their own. */
+    sandbox: () => fetch("/api/plugins/sandboxed").then((r) => json<SandboxChoice>(r)),
+    /** Chooses (or un-chooses) a plugin kind for a host process of its own, from its next load on. */
+    setSandbox: (kind: string, on: boolean) =>
+      put("/api/plugins/sandboxed", { kind, on }).then((r) => json<{ kind: string; on: boolean; kinds: string[] }>(r)),
   },
 
   /** Device presets the user saved, and every favourite. */
@@ -289,7 +433,11 @@ export const api = {
     /** The MIDI outputs an external instrument can play, and those in use. */
     midiOutputs: () => fetch("/api/io/midi/outputs").then((r) => json<MidiOutputs>(r)),
     /** Sends MIDI clock to an output port, or stops (`null`). */
+    /** Follows the clock and transport of a MIDI input (an external master), or stops (`null`). */
+    setClockIn: (port: string | null) => post("/api/io/midi/clock-in", { port }).then((r) => json<IoStatus>(r)),
     setClockOut: (port: string | null) => post("/api/io/midi/clock-out", { port }).then((r) => json<IoStatus>(r)),
+    setMtcOut: (rate: string | null) => post("/api/io/midi/mtc-out", { rate }).then((r) => json<IoStatus>(r)),
+    setTimecodeIn: (follow: boolean) => post("/api/io/midi/timecode-in", { follow }).then((r) => json<IoStatus>(r)),
     connectMidi: (id: string) => post("/api/io/midi/connect", { id }).then((r) => json<IoStatus>(r)),
     /** Sets what an input lets through: channel filter, kinds dropped, remap, transpose, thru. */
     setInputRoute: (id: string, route: Partial<InputRoute>) => post("/api/io/midi/route", { id, route }).then((r) => json<IoStatus>(r)),
@@ -319,6 +467,8 @@ export const api = {
     midiMonitor: (since = 0) => fetch(`/api/io/midi/monitor?since=${since}`).then((r) => json<MidiMonitorPage>(r)),
     /** Step input on (`clip`) or off (`clip: null`); absent fields keep their value. */
     step: (body: { clip: Id | null; cursor?: Beats; step?: Beats; gate?: number }) => post("/api/io/step", body).then((r) => json<IoStatus>(r)),
+    /** Capture MIDI: the last phrase played while not recording becomes a clip (one undo step). */
+    capture: (body: { track?: Id; start?: Beats } = {}) => post("/api/io/capture", body).then((r) => json<CaptureResult>(r)),
     /** Moves the step cursor: 1 = a rest, -1 = back a step. */
     stepAdvance: (steps: number) => post("/api/io/step/advance", { steps }).then((r) => json<IoStatus>(r)),
   },
@@ -346,12 +496,13 @@ export const meters: { latest: MeterFrame | null; at: number } = { latest: null,
 export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
   return {
     tracks: msg.tracks ?? {},
+    track_rms: msg.track_rms,
     master: msg.master ?? [0, 0],
     master_rms: msg.master_rms,
     master_analysis: msg.master_analysis,
     loudness: msg.loudness,
     reduction: msg.reduction,
-    dsp: msg.dsp,
+    cpu: msg.cpu,
   };
 }
 
@@ -368,13 +519,23 @@ export const midiIn: { latest: MidiInEvent | null; at: number; recent: (MidiInEv
   recent: [],
 };
 
+const midiListeners = new Set<(e: MidiInEvent) => void>();
+/** Hears every controller message (WS `midi_in`) until the returned function is called. */
+export function onMidiIn(listener: (e: MidiInEvent) => void): () => void {
+  midiListeners.add(listener);
+  return () => midiListeners.delete(listener);
+}
+
 export interface StudioHandlers {
   project: (p: Project) => void;
   transport?: (t: TransportState) => void;
   meters?: (m: MeterFrame) => void;
   io?: (s: IoStatus) => void;
   midiIn?: (e: MidiInEvent) => void;
+  export?: (m: ExportMessage) => void;
   connection?: (connected: boolean) => void;
+  /** The studio said it is stopping; reconnecting continues until it is back. */
+  shutdown?: () => void;
 }
 
 /** Hands one socket message to its handler (and the meter / MIDI activity buffers). */
@@ -409,8 +570,15 @@ export function dispatchMessage(msg: ServerMessage, handlers: StudioHandlers) {
       midiIn.recent.push({ ...e, at: midiIn.at });
       if (midiIn.recent.length > MIDI_IN_RECENT) midiIn.recent.splice(0, midiIn.recent.length - MIDI_IN_RECENT);
       handlers.midiIn?.(e);
+      for (const l of midiListeners) l(e);
       break;
     }
+    case "export":
+      handlers.export?.(msg);
+      break;
+    case "shutdown":
+      handlers.shutdown?.();
+      break;
   }
 }
 
@@ -430,6 +598,7 @@ export function subscribe(handlers: StudioHandlers): () => void {
       } catch {
         return;
       }
+      wakeFrames();
       dispatchMessage(msg, handlers);
     };
     ws.onclose = () => {

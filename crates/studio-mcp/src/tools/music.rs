@@ -555,7 +555,7 @@ fn transpose_in_key(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 /// Schema of a `clip` argument that names one or several clips.
 fn clip_targets() -> Value {
     json!({
-        "description": "Clip id or name, or a list of them",
+        "description": "Clip id or name (\"Chords/Bridge\" for one track's clip of a name), or a list of them",
         "anyOf": [
             { "type": ["integer", "string"] },
             { "type": "array", "items": { "type": ["integer", "string"] } }

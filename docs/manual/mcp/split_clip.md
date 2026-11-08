@@ -2,7 +2,7 @@
 
 # `split_clip`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Splitting, joining and time edits · `crates/studio-mcp/src/tools/edit_ops.rs`
 
 Cut a clip (id or name) in two at song position `at` (beats or "bar.beat"). The clip keeps the left part; the right part is a new clip, returned. MIDI notes after the cut move to it, a note across the cut is shortened; audio carries on in its sample. One undoable step.
 
@@ -45,4 +45,26 @@ Cut a clip (id or name) in two at song position `at` (beats or "bar.beat"). The 
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "at": "2.1",
+    "clip": 67
+  },
+  "name": "split_clip"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "at": "2.1",
+  "left": 67,
+  "revision": 40,
+  "right": 406
+}
+```
+

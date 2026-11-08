@@ -104,8 +104,14 @@ impl Io {
     /// Puts the metronome and input monitoring on the engine's audio thread; again after the
     /// output is reopened (a new engine starts without them).
     pub fn install_hook(&self, audio: &Shared<Audio>) {
-        let rate = audio.lock().unwrap().sample_rate() as f32;
-        let hook = self.live.audio_hook(rate);
+        // The inputs follow the output's audio API (it may have changed with this open).
+        let _ = self.live.rescan();
+        let (rate, monitor) = {
+            let a = audio.lock().unwrap();
+            (a.sample_rate(), a.monitor())
+        };
+        self.live.set_output(monitor, rate);
+        let hook = self.live.audio_hook(rate as f32);
         audio.lock().unwrap().set_hook(Some(hook));
     }
 
@@ -192,6 +198,133 @@ pub fn handle(st: &AppState, e: LiveEvent) -> bool {
             true
         }
         LiveEvent::Status => true,
+        LiveEvent::Sync { event, bpm } => {
+            follow_clock(st, event, bpm);
+            true
+        }
+        LiveEvent::Timecode { event } => follow_timecode(st, event),
+    }
+}
+
+/// The transport follows the clock master: it starts where the master starts (taking the
+/// master's tempo when it differs by more than half a BPM), stops when it stops, and moves
+/// where it locates.
+fn follow_clock(st: &AppState, event: studio_io::sync::ClockEvent, bpm: Option<f64>) {
+    use studio_io::sync::ClockEvent;
+    let me = Actor::human();
+    let note = |what: &str, detail: Value| {
+        st.studio
+            .lock()
+            .unwrap()
+            .session
+            .note_event(&me, Source::Ui, what, detail);
+    };
+    let t = match event {
+        ClockEvent::Started { beat } => {
+            if let Some(bpm) = bpm.filter(|b| (20.0..=999.0).contains(b)) {
+                let mut studio = st.studio.lock().unwrap();
+                if (studio.session.project().tempo_bpm - bpm).abs() > 0.5 {
+                    let ok = studio
+                        .session
+                        .execute(&me, Source::Ui, studio_core::Command::SetTempo { bpm })
+                        .is_ok();
+                    drop(studio);
+                    if ok {
+                        st.changed();
+                    }
+                }
+            }
+            let mut audio = st.audio.lock().unwrap();
+            audio.seek(beat);
+            let t = audio.play();
+            drop(audio);
+            note(
+                "play",
+                json!({ "position_beats": beat, "from": "midi_clock" }),
+            );
+            t
+        }
+        ClockEvent::Stopped { beat } => {
+            let t = st.audio.lock().unwrap().stop();
+            note(
+                "stop",
+                json!({ "position_beats": beat, "from": "midi_clock" }),
+            );
+            t
+        }
+        ClockEvent::Located { beat } => st.audio.lock().unwrap().seek(beat),
+    };
+    st.broadcast(&crate::transport::transport_msg(t));
+}
+
+/// The transport follows the MIDI Time Code of its clock master: it plays from where the
+/// master's timecode starts, locates where a full frame says, stops when the timecode stops,
+/// and seeks back when it has drifted more than 100 ms from the timecode while it plays.
+/// Returns whether the transport moved (so the status goes out).
+fn follow_timecode(st: &AppState, event: studio_io::sync::TimecodeEvent) -> bool {
+    use studio_io::sync::TimecodeEvent;
+    let me = Actor::human();
+    let beat_of = |seconds: f64| {
+        st.studio
+            .lock()
+            .unwrap()
+            .session
+            .project()
+            .seconds_to_beats(seconds)
+    };
+    let note = |what: &str, beat: f64| {
+        st.studio.lock().unwrap().session.note_event(
+            &me,
+            Source::Ui,
+            what,
+            json!({ "position_beats": beat, "from": "midi_timecode" }),
+        );
+    };
+    match event {
+        TimecodeEvent::Started { seconds } => {
+            let beat = beat_of(seconds);
+            let mut audio = st.audio.lock().unwrap();
+            audio.seek(beat);
+            let t = audio.play();
+            drop(audio);
+            note("play", beat);
+            st.broadcast(&crate::transport::transport_msg(t));
+            true
+        }
+        TimecodeEvent::Stopped { seconds } => {
+            let beat = beat_of(seconds);
+            let t = st.audio.lock().unwrap().stop();
+            note("stop", beat);
+            st.broadcast(&crate::transport::transport_msg(t));
+            true
+        }
+        TimecodeEvent::Located { seconds } => {
+            let t = st.audio.lock().unwrap().seek(beat_of(seconds));
+            st.broadcast(&crate::transport::transport_msg(t));
+            true
+        }
+        TimecodeEvent::Position { seconds } => {
+            // Only a drift needs a seek: the transport runs on its own clock in between. The
+            // locks are taken one at a time.
+            let status = st.audio.lock().unwrap().status();
+            if !status.playing {
+                return false;
+            }
+            let here = st
+                .studio
+                .lock()
+                .unwrap()
+                .session
+                .project()
+                .beats_to_seconds(status.position_beats);
+            if (here - seconds).abs() <= 0.1 {
+                return false;
+            }
+            let beat = beat_of(seconds);
+            let t = st.audio.lock().unwrap().seek(beat);
+            st.broadcast(&crate::transport::transport_msg(t));
+            true
+        }
     }
 }
 
@@ -211,6 +344,7 @@ pub async fn run(st: AppState) {
         tick.tick().await;
         n += 1;
         let mut dirty = false;
+        st.io.live.poll_timecode();
         loop {
             match events.try_recv() {
                 Ok(e) => {

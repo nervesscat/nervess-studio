@@ -4,7 +4,7 @@ The bar across the top, left to right.
 
 | Control | What it does |
 | --- | --- |
-| **File** menu | New, Open…, Recent (last 8), Save, Save as…, Import MIDI or audio…, Export MIDI, Export audio (WAV)…, Keyboard shortcuts. See [Files](files.md). |
+| **File** menu | New, Open…, Recent (last 8), Save, Save as…, Import MIDI or audio…, Export MIDI, Export audio…, Keyboard shortcuts. See [Files](files.md). |
 | **View** menu | Every panel toggle and [layout preset](window.md#layout-presets), with keys. |
 | Project name | Hover: the file path (or "Not saved yet"). Double-click to rename (Enter / Esc). `●` = unsaved changes. |
 | ↶ ↷ | Undo (Ctrl+Z) / Redo (Ctrl+Shift+Z or Ctrl+Y). Greyed out when there is nothing to undo or redo. |
@@ -35,7 +35,7 @@ make them.
 With no audio device (a headless machine, CI), or when started with `--no-audio` or
 `NERVESS_STUDIO_NO_AUDIO=1`, the same engine runs on a silent clock at real-time pace: the
 playhead, loop and meters behave as on a device, and nothing reaches a sound card. To hear the
-project there, [bounce it to WAV](files.md#bounce-to-wav). `GET /api/audio` reports the output
+project there, [export it](files.md#export-audio). `GET /api/audio` reports the output
 device, sample rate, whether the silent clock is in use, the CPU load and xruns.
 
 ## Knobs, faders and number fields

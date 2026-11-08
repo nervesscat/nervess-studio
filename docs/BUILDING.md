@@ -41,7 +41,11 @@ xdotool openssl`.
 - WebView2 is part of Windows 10/11; the installers bootstrap it where it is missing.
 - Audio goes through WASAPI (cpal's default Windows host): nothing extra to install.
 - The `.msi` is built with WiX and the setup `.exe` with NSIS; the Tauri CLI downloads both on
-  first use.
+  first use. The setup `.exe` asks whether to install for the current user (no admin rights)
+  or for everyone, and puts its shortcut in a "nervess studio" Start menu folder. The MSI's
+  upgrade code is pinned in `tauri.conf.json` (`bundle.windows.wix.upgradeCode`): it must never
+  change, or Windows treats the next version as a different app and installs it beside the old
+  one instead of upgrading.
 
 #### Checking Windows from Linux
 
@@ -116,6 +120,8 @@ server and a private D-Bus session): media keys through MPRIS with `playerctl`, 
 launch handing its project to the running window, `--new`, and Ctrl+Q asking about unsaved
 changes. Run it on a debug build after changing `src-tauri/`; it needs `xdotool` and
 `playerctl` besides `xvfb`.
+`make desktop-check` builds the debug app and runs this, `smoke-desktop.sh` and (with `weston`)
+`smoke-wayland.sh` on it.
 
 `scripts/smoke-wayland.sh <app> [scale]` does the same under Wayland: it starts a headless
 Weston with a HiDPI output (scale 2 unless given), runs the app there as a native Wayland client

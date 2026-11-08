@@ -20,6 +20,9 @@ pub const MAX_TRACKS: usize = 256;
 /// Effects whose gain reduction the meters carry at once; past this they are not metered.
 pub const MAX_REDUCTIONS: usize = 64;
 
+/// Devices whose CPU share the meters carry at once; past this they are not metered.
+pub const MAX_CPU_DEVICES: usize = 1024;
+
 /// Seconds for a meter to fall by 20 dB.
 const FALL_SECONDS: f32 = 0.6;
 
@@ -114,15 +117,33 @@ impl AtomicAnalysis {
 struct TrackSlot {
     id: AtomicU64,
     level: AtomicLevel,
-    /// The track's share of the block's time (f32 bits; 1.0 = the whole deadline).
-    dsp: AtomicU32,
 }
 
-/// One effect's gain reduction (dB, as f32 bits).
+/// One device's or track's value, as f32 bits: an effect's gain reduction (dB), a CPU share.
 #[derive(Default)]
-struct ReductionSlot {
+struct ValueSlot {
     id: AtomicU64,
-    db: AtomicU32,
+    value: AtomicU32,
+}
+
+impl ValueSlot {
+    fn read(&self) -> (Id, f32) {
+        (
+            self.id.load(Relaxed),
+            f32::from_bits(self.value.load(Relaxed)),
+        )
+    }
+}
+
+/// Fills `slots` from `values` and returns how many it filled. Does not allocate.
+fn publish_values(slots: &[ValueSlot], values: impl Iterator<Item = (Id, f32)>) -> usize {
+    let mut n = 0;
+    for (slot, (id, v)) in slots.iter().zip(values) {
+        slot.id.store(id, Relaxed);
+        slot.value.store(v.to_bits(), Relaxed);
+        n += 1;
+    }
+    n
 }
 
 /// Per-track and master meters, plus a clip indicator and the stereo/spectrum analysis of the
@@ -132,8 +153,13 @@ pub struct Meters {
     analysis: AtomicAnalysis,
     tracks: Box<[TrackSlot]>,
     count: AtomicUsize,
-    reductions: Box<[ReductionSlot]>,
+    reductions: Box<[ValueSlot]>,
     reduction_count: AtomicUsize,
+    cpu_devices: Box<[ValueSlot]>,
+    cpu_device_count: AtomicUsize,
+    cpu_tracks: Box<[ValueSlot]>,
+    cpu_track_count: AtomicUsize,
+    cpu_master: AtomicU32,
     clipped: AtomicBool,
 }
 
@@ -144,10 +170,13 @@ impl Default for Meters {
             analysis: AtomicAnalysis::default(),
             tracks: (0..MAX_TRACKS).map(|_| TrackSlot::default()).collect(),
             count: AtomicUsize::new(0),
-            reductions: (0..MAX_REDUCTIONS)
-                .map(|_| ReductionSlot::default())
-                .collect(),
+            reductions: (0..MAX_REDUCTIONS).map(|_| ValueSlot::default()).collect(),
             reduction_count: AtomicUsize::new(0),
+            cpu_devices: (0..MAX_CPU_DEVICES).map(|_| ValueSlot::default()).collect(),
+            cpu_device_count: AtomicUsize::new(0),
+            cpu_tracks: (0..MAX_TRACKS).map(|_| ValueSlot::default()).collect(),
+            cpu_track_count: AtomicUsize::new(0),
+            cpu_master: AtomicU32::new(0),
             clipped: AtomicBool::new(false),
         }
     }
@@ -169,9 +198,17 @@ pub struct MeterFrame {
     /// effects not reducing are left out.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub reduction: BTreeMap<Id, f32>,
-    /// Each track's share of the audio deadline (1.0 = all of it), tracks under 0.01% left out.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub dsp: BTreeMap<Id, f32>,
+    /// What the devices and tracks cost the audio thread.
+    pub cpu: CpuFrame,
+}
+
+/// Render time as a smoothed share of each block's real-time budget (1.0 = the whole
+/// deadline): per device, per track (everything it rendered) and for the master chain.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct CpuFrame {
+    pub devices: BTreeMap<Id, f32>,
+    pub tracks: BTreeMap<Id, f32>,
+    pub master: f32,
 }
 
 /// The highest peak of a meter since the last [`Meters::reset_held`], linear per channel.
@@ -250,42 +287,42 @@ impl Meters {
 
     /// Audio thread: publishes the effects' gain reduction for this block. Does not allocate.
     pub(crate) fn publish_reductions(&self, reductions: impl Iterator<Item = (Id, f32)>) {
-        let mut n = 0;
-        for (slot, (id, db)) in self.reductions.iter().zip(reductions) {
-            slot.id.store(id, Relaxed);
-            slot.db.store(db.to_bits(), Relaxed);
-            n += 1;
-        }
+        let n = publish_values(&self.reductions, reductions);
         self.reduction_count.store(n, Relaxed);
     }
 
-    /// Audio thread: each track's rendering cost as a share of the block's duration
-    /// (`block_ns`), in the same order as the levels. Does not allocate.
-    pub(crate) fn publish_costs(&self, costs: impl Iterator<Item = (Id, f32)>, block_ns: f32) {
-        let block_ns = block_ns.max(1.0);
-        for (slot, (id, ns)) in self.tracks.iter().zip(costs) {
-            if slot.id.load(Relaxed) == id {
-                slot.dsp.store((ns / block_ns).to_bits(), Relaxed);
-            }
-        }
+    /// Audio thread: publishes what each device and track costs (share of the block budget,
+    /// see [`CpuFrame`]). Does not allocate.
+    pub(crate) fn publish_cpu(
+        &self,
+        devices: impl Iterator<Item = (Id, f32)>,
+        tracks: impl Iterator<Item = (Id, f32)>,
+        master: f32,
+    ) {
+        let n = publish_values(&self.cpu_devices, devices);
+        self.cpu_device_count.store(n, Relaxed);
+        let n = publish_values(&self.cpu_tracks, tracks);
+        self.cpu_track_count.store(n, Relaxed);
+        self.cpu_master.store(master.to_bits(), Relaxed);
     }
 
-    /// Each track's share of the audio deadline (1.0 = all of it) as last published; tracks
-    /// costing under 0.01% are left out.
-    pub fn dsp(&self) -> BTreeMap<Id, f32> {
-        let n = self.count.load(Relaxed).min(MAX_TRACKS);
-        self.tracks[..n]
-            .iter()
-            .map(|s| (s.id.load(Relaxed), f32::from_bits(s.dsp.load(Relaxed))))
-            .filter(|(_, d)| d.is_finite() && *d >= 1e-4)
-            .collect()
+    /// What each device and track costs the audio thread right now.
+    pub fn cpu(&self) -> CpuFrame {
+        let read = |slots: &[ValueSlot], n: &AtomicUsize| {
+            let n = n.load(Relaxed).min(slots.len());
+            slots[..n].iter().map(ValueSlot::read).collect()
+        };
+        CpuFrame {
+            devices: read(&self.cpu_devices, &self.cpu_device_count),
+            tracks: read(&self.cpu_tracks, &self.cpu_track_count),
+            master: f32::from_bits(self.cpu_master.load(Relaxed)),
+        }
     }
 
     /// Audio thread: lets every meter fall (transport stopped, nothing rendered).
     pub(crate) fn clear(&self) {
         for slot in self.tracks.iter() {
             slot.level.clear();
-            slot.dsp.store(0, Relaxed);
         }
         self.master.clear();
         self.analysis.publish(&MasterAnalysis::default());
@@ -308,9 +345,9 @@ impl Meters {
             master_analysis: self.analysis.read(),
             reduction: self.reductions[..self.reduction_count.load(Relaxed).min(MAX_REDUCTIONS)]
                 .iter()
-                .map(|s| (s.id.load(Relaxed), f32::from_bits(s.db.load(Relaxed))))
+                .map(ValueSlot::read)
                 .collect(),
-            dsp: self.dsp(),
+            cpu: self.cpu(),
         }
     }
 
@@ -381,6 +418,27 @@ mod tests {
         assert_eq!(m.frame().reduction.keys().copied().collect::<Vec<_>>(), [9]);
         m.clear();
         assert!(m.frame().reduction.is_empty());
+    }
+
+    #[test]
+    fn cpu_is_carried_per_device_and_track() {
+        let m = Meters::default();
+        assert_eq!(m.frame().cpu, CpuFrame::default());
+        m.publish_cpu(
+            [(11, 0.02), (12, 0.3)].into_iter(),
+            [(1, 0.33)].into_iter(),
+            0.01,
+        );
+        let c = m.frame().cpu;
+        assert_eq!(c.devices.get(&12), Some(&0.3));
+        assert_eq!(c.devices.len(), 2);
+        assert_eq!(c.tracks.get(&1), Some(&0.33));
+        assert_eq!(c.master, 0.01);
+        // A smaller project next block drops what it no longer has.
+        m.publish_cpu([(11, 0.01)].into_iter(), std::iter::empty(), 0.0);
+        let c = m.cpu();
+        assert_eq!(c.devices.keys().copied().collect::<Vec<_>>(), [11]);
+        assert!(c.tracks.is_empty());
     }
 
     #[test]

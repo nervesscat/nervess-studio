@@ -409,6 +409,8 @@ export interface StudioHandlers {
   io?: (s: IoStatus) => void;
   midiIn?: (e: MidiInEvent) => void;
   connection?: (connected: boolean) => void;
+  /** The studio said it is stopping; reconnecting continues until it is back. */
+  shutdown?: () => void;
 }
 
 /** Hands one socket message to its handler (and the meter / MIDI activity buffers). */
@@ -446,6 +448,9 @@ export function dispatchMessage(msg: ServerMessage, handlers: StudioHandlers) {
       for (const l of midiListeners) l(e);
       break;
     }
+    case "shutdown":
+      handlers.shutdown?.();
+      break;
   }
 }
 

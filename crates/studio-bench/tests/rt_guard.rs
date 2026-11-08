@@ -66,18 +66,23 @@ fn a_lock_that_waits_is_caught() {
     drop(guarded((), |_| {}));
     let m = Arc::new(Mutex::new(0));
     let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let (contend_tx, contend_rx) = std::sync::mpsc::channel();
     let holder = m.clone();
     // Another thread holds the lock a while; the guarded thread's futex wait for it is trapped
     // (and wakes at once, so `lock` retries until the holder lets go).
     let releaser = std::thread::spawn(move || {
         let g = holder.lock().unwrap();
         held_tx.send(()).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        // Hold it until the guarded thread is about to wait for it (a loaded machine can
+        // otherwise let the guarded thread start only after the lock is free).
+        contend_rx.recv().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(200));
         drop(g);
     });
     held_rx.recv().unwrap();
     let m2 = m.clone();
     let (_, r) = guarded((), move |_| {
+        contend_tx.send(()).unwrap();
         *m2.lock().unwrap() += 1;
     });
     releaser.join().unwrap();

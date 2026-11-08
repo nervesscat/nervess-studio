@@ -140,7 +140,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 ```json
 {
   "beats": 4.0,
-  "device": 304,
+  "device": 1444,
   "hits": {
     "1": 4,
     "11": 1,
@@ -151,7 +151,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   "length": 16,
   "pattern": "A",
   "rate": "1/16",
-  "revision": 35,
+  "revision": 54,
   "swing": 56.0,
   "text": "length=16 rate=1/16 swing=56 accent=50 flam=20\n1:x...x...x...x...\n3:....X.......X...\n7:x.x.x.x.x.x.x.x5\n11:..............f.\n11%:..............5."
 }
@@ -175,7 +175,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 ```json
 {
   "beats": 4.0,
-  "device": 304,
+  "device": 1444,
   "hits": {
     "1": 5,
     "3": 3,
@@ -185,7 +185,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   "length": 16,
   "pattern": "B",
   "rate": "1/16",
-  "revision": 36,
+  "revision": 55,
   "swing": 56.0,
   "text": "length=16 rate=1/16 swing=56 accent=50 flam=20\n1:x..x..x...x..x..\n3:....X.......X..f\n4:............x..."
 }

@@ -39,9 +39,29 @@ xdotool openssl`.
 - Rust with the MSVC toolchain (`rustup default stable-x86_64-pc-windows-msvc`) and the
   "Desktop development with C++" workload of Visual Studio Build Tools.
 - WebView2 is part of Windows 10/11; the installers bootstrap it where it is missing.
-- Audio goes through WASAPI (cpal's default Windows host): nothing extra to install.
+- Audio goes through WASAPI (cpal's default Windows host): nothing extra to install. WASAPI
+  is opened in shared mode (cpal has no exclusive mode); for the lowest latency, use ASIO.
+- ASIO is an opt-in build, because Steinberg's SDK is not shipped with the source. With the
+  `asio` feature the studio plays and records through ASIO whenever an ASIO driver is installed
+  (the interface vendor's, or ASIO4ALL), and through WASAPI otherwise; `NERVESS_NO_ASIO=1`
+  keeps such a build on WASAPI. At startup it says when it uses ASIO, or why it does not.
+
+  ```powershell
+  # The ASIO SDK (https://www.steinberg.net/asiosdk), unzipped, and LLVM for bindgen
+  winget install LLVM.LLVM
+  $env:CPAL_ASIO_DIR = "C:\sdk\asiosdk_2.3.3"
+  cargo build --release -p studio-server --features asio   # the server
+  cd src-tauri; cargo tauri build --features asio            # the desktop app
+  ```
+
+  `studio-engine`, `studio-server`, `studio-cli` and the desktop shell all have the `asio`
+  feature; it does nothing on other platforms.
 - The `.msi` is built with WiX and the setup `.exe` with NSIS; the Tauri CLI downloads both on
-  first use.
+  first use. The setup `.exe` asks whether to install for the current user (no admin rights)
+  or for everyone, and puts its shortcut in a "nervess studio" Start menu folder. The MSI's
+  upgrade code is pinned in `tauri.conf.json` (`bundle.windows.wix.upgradeCode`): it must never
+  change, or Windows treats the next version as a different app and installs it beside the old
+  one instead of upgrading.
 
 #### Checking Windows from Linux
 
@@ -116,6 +136,8 @@ server and a private D-Bus session): media keys through MPRIS with `playerctl`, 
 launch handing its project to the running window, `--new`, and Ctrl+Q asking about unsaved
 changes. Run it on a debug build after changing `src-tauri/`; it needs `xdotool` and
 `playerctl` besides `xvfb`.
+`make desktop-check` builds the debug app and runs this, `smoke-desktop.sh` and (with `weston`)
+`smoke-wayland.sh` on it.
 
 `scripts/smoke-wayland.sh <app> [scale]` does the same under Wayland: it starts a headless
 Weston with a HiDPI output (scale 2 unless given), runs the app there as a native Wayland client
@@ -149,7 +171,8 @@ FUSE is missing, run the AppImage with `--appimage-extract-and-run`.
 - One instance per user: opening another project from the file manager hands it to the running
   window.
 - Project files (`.nervess`) open with the app: the installers register the association, and
-  `nervess-studio-desktop path/to/song.nervess` opens one from a terminal.
+  `nervess-studio-desktop path/to/song.nervess` opens one from a terminal. MIDI and WAV files are
+  offered under Open With (not made the default), and import at the playhead.
 - Native menus: File (new, open, recent, save, save as, import, export), Edit (undo/redo through
   the studio's commands; the clipboard items on macOS), View (panels, zoom, full screen), Help (keyboard map, MCP,
   about). Menu items that the UI also has a key for run the UI's own action, so the key and the
@@ -161,11 +184,26 @@ FUSE is missing, run the AppImage with `--appimage-extract-and-run`.
   Cancel. Quitting (or SIGTERM at logout) autosaves unsaved changes and logs `session_end`.
 - The window's size, position, maximized and full-screen state come back at the next launch
   (under Wayland the compositor places it).
-- Media keys (Linux): the app is an MPRIS player, so play/pause, stop and previous keys drive
-  the transport and status bars show the project. GNOME and KDE route the keys themselves; on
-  Hyprland bind them to `playerctl` (`bindl = , XF86AudioPlay, exec, playerctl play-pause`,
-  likewise `XF86AudioStop` → `playerctl stop`, `XF86AudioPrev` → `playerctl previous`), on Sway
-  with `bindsym --locked`.
+- Media keys (Linux): the app is an MPRIS player, so play/pause and stop drive the transport,
+  next and previous jump between the project's markers, and status bars show the project.
+  GNOME and KDE route the keys themselves; on Hyprland bind them to `playerctl`
+  (`bindl = , XF86AudioPlay, exec, playerctl play-pause`, likewise `XF86AudioStop` →
+  `playerctl stop`, `XF86AudioNext` → `playerctl next`, `XF86AudioPrev` → `playerctl previous`),
+  on Sway with `bindsym --locked`.
+- While it plays or records, the screen stays awake and the machine does not suspend (the XDG
+  portal's inhibit, or `org.freedesktop.ScreenSaver`, which hypridle honours).
+- Files dropped from the file manager: a `.nervess` project opens; audio and MIDI files land
+  where they are dropped (the playlist highlights the spot while dragging), elsewhere at the
+  playhead. "Open With" on a MIDI or WAV file imports it at the playhead too.
+- File › Show Project in Folder; Open Recent › Clear Recent Projects. Opened and saved projects
+  also go on the desktop's recent list (GTK's `recently-used.xbel`).
+- The launcher icon's **New Project** action (`--new`) starts a new project in the running
+  window. `--no-audio` plays on a silent clock; `--data <dir>` keeps everything in `<dir>`.
+- What the app prints is also written to `<data dir>/logs/desktop.log` (the previous run's in
+  `desktop.log.1`); **Help › Show Log File** opens it.
+- The window's Wayland `app_id` (and X11 `WM_CLASS`) is `nervess-studio`, matching the desktop
+  entry, so docks and bars show its icon and window rules can name it
+  (`windowrulev2 = …, class:^(nervess-studio)$` on Hyprland).
 - HiDPI under Wayland follows the output's scale (GTK 3 draws a fractional scale such as 1.5 at 2×
   and the compositor scales it down); under X11 set `GDK_SCALE=2`.
 

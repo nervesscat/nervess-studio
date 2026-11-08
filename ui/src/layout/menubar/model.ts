@@ -4,6 +4,7 @@
 // is not mounted). A few items with no key run an action of their own.
 
 import { SEPARATOR, tidyEntries, type MenuEntry, type MenuItem } from "../../overlays/ContextMenu/menu";
+import { undoText } from "../../lib/undoLabel";
 
 /** A shortcut as the bar needs it: what it is called, its keys in effect, and how to run it. */
 export interface MenuShortcut {
@@ -28,6 +29,9 @@ export interface MenuState {
   /** The session has a step to undo / redo (Edit greys the item out otherwise). */
   canUndo?: boolean;
   canRedo?: boolean;
+  /** What the step undo would undo / redo would redo is called, if the studio says ("Set track volume"). */
+  undoLabel?: string | null;
+  redoLabel?: string | null;
   /** Recent projects, newest first (File menu). */
   recent: { name: string; path: string }[];
 }
@@ -39,6 +43,10 @@ export interface MenuActions {
   openDocs: () => void;
   openRecent: (path: string) => void;
   exportMidi: () => void;
+  /** Downloads the project as a .dawproject (Bitwig, Studio One, Cubase). */
+  exportDawProject: () => void;
+  /** Downloads the MIDI clips as a MusicXML score. */
+  exportScore: () => void;
   /** File's sheets with no key: save as template, unsaved work and autosave. */
   saveTemplate: () => void;
   unsavedWork: () => void;
@@ -114,9 +122,13 @@ export function buildMenus(
         { label: "Unsaved work and autosave…", run: actions.unsavedWork },
         { label: "Start page…", run: actions.startPage },
         SEPARATOR,
-        "Import MIDI or audio…",
-        "Export audio (WAV)…",
+        "Import MIDI, audio or DAWproject…",
+        "Export…",
         { label: "Export MIDI", disabled: noProject, run: actions.exportMidi },
+        { label: "Export DAWproject (Bitwig, Studio One, Cubase)", disabled: noProject, run: actions.exportDawProject },
+        { label: "Export score (MusicXML)", disabled: noProject, run: actions.exportScore },
+        SEPARATOR,
+        "Preferences…",
       ]),
     },
     {
@@ -124,8 +136,8 @@ export function buildMenus(
       label: "Edit",
       mnemonic: "E",
       items: list([
-        sc("Undo", { disabled: state.canUndo === false }),
-        sc("Redo", { disabled: state.canRedo === false }),
+        sc("Undo", { label: undoText("Undo", state.undoLabel), disabled: state.canUndo === false }),
+        sc("Redo", { label: undoText("Redo", state.redoLabel), disabled: state.canRedo === false }),
         "Undo history",
         SEPARATOR,
         sc("Cut clips", { label: "Cut" }),
@@ -161,6 +173,7 @@ export function buildMenus(
         sc("Layout: edit", { label: "Workspace: Edit" }),
         sc("Layout: mix", { label: "Workspace: Mix" }),
         sc("Layout: sound design", { label: "Workspace: Sound design" }),
+        sc("Swap the side panes (browser ⇄ log)", { label: "Swap side panes" }),
         sc("Reset layout", { label: "Reset layout" }),
         SEPARATOR,
         sc("Zoom in"),

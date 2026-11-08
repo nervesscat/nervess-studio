@@ -1,6 +1,7 @@
 // Samples in the browser: dragging one onto the playlist, and placing one as an audio clip.
 
 import { api } from "../../api/client";
+import { browserApi } from "../../api/browser";
 import type { Beats, SampleEntry, Track } from "../../api/types";
 import { useStudio } from "../../store";
 
@@ -13,7 +14,7 @@ export interface SamplePayload {
   seconds: number;
 }
 
-export function setSamplePayload(dt: DataTransfer, s: SampleEntry) {
+export function setSamplePayload(dt: DataTransfer, s: SamplePayload | SampleEntry) {
   dt.setData(SAMPLE_TYPE, JSON.stringify({ path: s.path, name: s.name, seconds: s.seconds } satisfies SamplePayload));
   dt.effectAllowed = "copy";
 }
@@ -30,12 +31,28 @@ export function readSamplePayload(dt: DataTransfer): SamplePayload | null {
   }
 }
 
-/** Puts a sample on `track` if it is an audio track, else on a new audio track, at `at` beats. */
+/** True for a MIDI file's path. */
+export const isMidiPath = (path: string) => /\.midi?$/i.test(path);
+
+/**
+ * Puts a sample on `track` if it is an audio track, else on a new audio track, at `at` beats.
+ * A MIDI file (from the sample browser) becomes tracks with its notes at `at`.
+ */
 export async function placeSample(s: SamplePayload, at: Beats, track?: Track | null) {
   const st = useStudio.getState();
+  if (isMidiPath(s.path)) {
+    try {
+      await browserApi.importMidiPath(s.path, at);
+      st.note("midi_place", { file: s.name, at });
+    } catch (e) {
+      st.setError(`${s.name}: ${e instanceof Error ? e.message : e}`);
+    }
+    return;
+  }
   const onTrack = track?.kind === "audio" ? track.id : undefined;
   try {
-    await api.placeSample(s.path, { name: `${s.name}.wav`, start: at, ...(onTrack !== undefined ? { track: onTrack } : { add_track: true }) });
+    const ext = /\.flac$/i.test(s.path) ? "flac" : "wav";
+    await api.placeSample(s.path, { name: `${s.name}.${ext}`, start: at, ...(onTrack !== undefined ? { track: onTrack } : { add_track: true }) });
     st.note("sample_place", { sample: s.name, seconds: s.seconds, track: onTrack ?? null, at });
   } catch (e) {
     st.setError(`${s.name}: ${e instanceof Error ? e.message : e}`);

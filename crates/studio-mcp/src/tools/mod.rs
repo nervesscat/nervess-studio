@@ -4,19 +4,25 @@ pub mod analysis;
 pub mod arrange;
 pub mod audio;
 pub mod audio_clips;
+pub mod autocomp;
 pub mod automation;
+pub mod bounce;
 pub mod browser;
 pub mod clips;
 pub mod comping;
 pub mod consolidate;
 pub mod controllers;
 pub mod copy;
+pub mod cpu;
 pub mod describe;
+pub mod dev_errors;
 pub mod devices;
 pub mod drums;
 pub mod edit_ops;
+pub mod export;
 pub mod fades;
 pub mod files;
+pub mod fills;
 pub mod freeze;
 pub mod gainstage;
 pub mod groups;
@@ -47,6 +53,9 @@ pub mod normalize;
 pub mod notes;
 pub mod phase;
 pub mod placement;
+pub mod plugin_hosts;
+pub mod plugin_presets;
+pub mod plugin_sandbox;
 pub mod plugins;
 pub mod presets;
 pub mod project;
@@ -81,6 +90,8 @@ pub mod tracks;
 pub mod translation;
 pub mod transport;
 pub mod versions;
+pub mod warp;
+pub mod warp_quantize;
 
 use crate::Tool;
 
@@ -111,6 +122,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(music::tools());
     v.extend(music_gen::tools());
     v.extend(music_groove::tools());
+    v.extend(fills::tools());
     v.extend(music_harmony::tools());
     v.extend(arrange::tools());
     v.extend(song::tools());
@@ -120,9 +132,13 @@ pub fn all() -> Vec<Tool> {
     v.extend(semantic::tools());
     v.extend(sysex::tools());
     v.extend(plugins::tools());
+    v.extend(plugin_presets::tools());
+    v.extend(plugin_hosts::tools());
+    v.extend(plugin_sandbox::tools());
     v.extend(presets::tools());
     v.extend(track_presets::tools());
     v.extend(mixer::tools());
+    v.extend(autocomp::tools());
     v.extend(stereomap::tools());
     v.extend(latency::tools());
     v.extend(gainstage::tools());
@@ -137,6 +153,8 @@ pub fn all() -> Vec<Tool> {
     v.extend(recovery::tools());
     v.extend(versions::tools());
     v.extend(interchange::tools());
+    v.extend(bounce::tools());
+    v.extend(export::tools());
     v.extend(media::tools());
     v.extend(samples::tools());
     v.extend(browser::tools());
@@ -145,6 +163,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(transport::tools());
     v.extend(live::tools());
     v.extend(audio::tools());
+    v.extend(cpu::tools());
     v.extend(recording::tools());
     v.extend(comping::tools());
     v.extend(record_settings::tools());
@@ -161,10 +180,13 @@ pub fn all() -> Vec<Tool> {
     v.extend(mix_pass::tools());
     v.extend(hints::tools());
     v.extend(tempo::tools());
+    v.extend(warp::tools());
+    v.extend(warp_quantize::tools());
     v.extend(log::tools());
     v.extend(taste::tools());
     v.extend(taste_brief::tools());
     v.extend(mastering::tools());
     v.extend(inbox::tools());
+    v.extend(dev_errors::tools());
     v
 }

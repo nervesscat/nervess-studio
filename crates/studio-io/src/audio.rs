@@ -32,6 +32,12 @@ pub type AudioCallback = Box<dyn FnMut(&[f32], usize) + Send>;
 pub trait AudioStream: Send {
     fn sample_rate(&self) -> u32;
     fn channels(&self) -> u16;
+    /// Frames from the sound reaching the input to the callback that delivers it (the
+    /// converter's, driver's and buffer's delay), as the device last reported; `None` when it
+    /// does not say.
+    fn latency_frames(&self) -> Option<u32> {
+        None
+    }
 }
 
 /// Where audio inputs come from: cpal with the `hardware` feature, a fake in tests.
@@ -196,6 +202,9 @@ pub struct AudioRecording {
     /// Beat of the first frame in the file.
     file_start: Option<Beats>,
     stereo: bool,
+    /// Round-trip latency compensated, in input frames: a captured frame is placed this much
+    /// earlier than it arrived, where the performer heard the beat it was played to.
+    latency: u64,
     writer: Option<hound::WavWriter<std::io::BufWriter<std::fs::File>>>,
 }
 
@@ -243,8 +252,19 @@ impl AudioRecording {
             written: 0,
             file_start: None,
             stereo,
+            latency: 0,
             writer: Some(writer),
         })
+    }
+
+    /// Compensates `frames` of round-trip latency (input plus output, in input frames): what
+    /// was played against what was heard lands on the beat it was played to.
+    pub fn set_latency(&mut self, frames: u64) {
+        self.latency = frames;
+    }
+
+    pub fn latency(&self) -> u64 {
+        self.latency
     }
 
     pub fn track(&self) -> Id {
@@ -275,7 +295,7 @@ impl AudioRecording {
         let bps = self.beats_per_second / self.sample_rate as f64;
         // Latency compensation: a frame was played that much before it arrived.
         let late = self.settings.audio_offset_seconds() * self.beats_per_second;
-        let beat0 = self.anchor.1 - self.anchor.0 as f64 * bps - late;
+        let beat0 = self.anchor.1 - (self.anchor.0 + self.latency) as f64 * bps - late;
         while input.capture.slots() >= 2 {
             let (Ok(l), Ok(r)) = (input.capture.pop(), input.capture.pop()) else {
                 break;
@@ -438,6 +458,39 @@ mod tests {
         assert!(start.abs() < 1e-3, "{start}");
         assert!((length - 5.0).abs() < 1e-3, "{length}");
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn latency_moves_what_was_captured_earlier() {
+        let mono = InputChannels {
+            first: 0,
+            stereo: false,
+        };
+        let frames = |latency: u64| {
+            let (mut tap, mut input, _mon) = input(48_000, mono);
+            let path = tmp(&format!("latency-{latency}.wav"));
+            let mut rec = AudioRecording::start(
+                &input,
+                1,
+                &path,
+                0.0,
+                -4.0,
+                120.0,
+                RecordSettings::default(),
+                None,
+            )
+            .unwrap();
+            rec.set_latency(latency);
+            assert_eq!(rec.latency(), latency);
+            feed(&mut tap, &mut input, &mut rec, 3.0);
+            rec.finish(&mut input).unwrap().unwrap();
+            let n = hound::WavReader::open(&path).unwrap().len();
+            let _ = std::fs::remove_file(&path);
+            n
+        };
+        // 10 ms of round trip: the frame that arrived 10 ms after the downbeat was played on it,
+        // so the file starts there and the same input fills 480 frames less from beat 0 on.
+        assert_eq!(frames(480), frames(0) - 480);
     }
 
     #[test]

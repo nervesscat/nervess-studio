@@ -13,6 +13,7 @@ import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
 import { drumName, isDrumKind } from "./drummap";
 import { drumRows, foldRows, pitchAtRow, rowOf, sameRows, shiftRows, type RowMap } from "./rows";
+import { detectKey } from "./keyDetect";
 import { ArpButton } from "./ArpButton";
 import { StrumButton } from "./StrumButton";
 import { AutomationLane } from "./AutomationLane";
@@ -872,6 +873,11 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         setRoot={(r) => setPrefs({ root: r })}
         scale={prefs.scale}
         setScale={(scale) => setPrefs({ scale })}
+        onDetectKey={() => {
+          const k = detectKey(notes);
+          if (k) setPrefs({ root: k.root, scale: k.scale });
+          useStudio.getState().setError(k ? null : "Too few different notes to tell the key");
+        }}
         clipLength={clipLength}
         bar={bar}
         onLength={(length) => void run({ type: "resize_clip", clip: clip.id, length })}

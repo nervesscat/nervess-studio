@@ -4,7 +4,7 @@ The bar across the top, left to right.
 
 | Control | What it does |
 | --- | --- |
-| **File** menu | New, Open…, Recent (last 8), Save, Save as…, Import MIDI or audio…, Export MIDI, Export audio…, Keyboard shortcuts. See [Files](files.md). |
+| **File** menu | New, Open…, Recent (last 8), Save, Save as…, Import MIDI, audio or DAWproject…, Export MIDI, Export audio…, Keyboard shortcuts. See [Files](files.md). |
 | **View** menu | Every panel toggle and [layout preset](window.md#layout-presets), with keys. |
 | Project name | Hover: the file path (or "Not saved yet"). Double-click to rename (Enter / Esc). `●` = unsaved changes. |
 | ↶ ↷ | Undo (Ctrl+Z) / Redo (Ctrl+Shift+Z or Ctrl+Y). Greyed out when there is nothing to undo or redo. |

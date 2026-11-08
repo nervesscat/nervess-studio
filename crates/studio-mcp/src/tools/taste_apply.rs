@@ -90,6 +90,20 @@ impl Taste {
         out
     }
 
+    /// Tempo and time signature (as `"4/4"`) for a song: the human's pins, else where they are
+    /// lately; none without evidence.
+    pub fn song(&self) -> (Option<f64>, Option<String>) {
+        let mut s = suggest::suggest(&self.profile, &Request::default());
+        self.corrections.apply_to_suggestions(&mut s);
+        let tempo = s
+            .project
+            .tempo_bpm
+            .map(|h| h.value)
+            .filter(|v| v.is_finite())
+            .map(|v| v.round().clamp(20.0, 999.0));
+        (tempo, s.project.time_signature.map(|p| p.name))
+    }
+
     /// Instrument, level and pan for a new track playing `role` (bass, pad...), or for a track
     /// in general without one.
     pub fn track(&self, role: Option<&str>) -> TrackTaste {
@@ -292,6 +306,28 @@ mod tests {
                 .unwrap();
             (tool.call)(ctx, &a).unwrap()
         };
+
+        // A song set with taste takes the human's tempo; a pin wins over it.
+        let out = call(
+            &mut ctx,
+            "set_song",
+            json!({ "name": "New", "apply_taste": true }),
+        );
+        assert_eq!(out["taste_applied"]["tempo"], 120.0, "{out}");
+        assert_eq!(out["taste_applied"]["time_signature"], "4/4");
+        let log = super::super::taste::log_path(&ctx);
+        let mut c = Corrections::default();
+        c.pin("tempo", json!(87), None, 1);
+        c.save(&log).unwrap();
+        let out = call(&mut ctx, "set_song", json!({ "apply_taste": true }));
+        assert_eq!(out["tempo"], 87.0, "{out}");
+        let out = call(
+            &mut ctx,
+            "set_song",
+            json!({ "tempo": 101, "apply_taste": true }),
+        );
+        assert_eq!(out["tempo"], 101.0, "what the agent passes wins");
+        std::fs::remove_file(studio_log::corrections::path_for(&log)).unwrap();
 
         let out = call(
             &mut ctx,

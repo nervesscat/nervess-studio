@@ -2,7 +2,7 @@
 
 # `close_plugin_editor`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Plugins · `crates/studio-mcp/src/tools/plugins.rs`
 
 Close a hosted plugin device's editor window.
 

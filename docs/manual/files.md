@@ -7,8 +7,10 @@ are used as they are. See [the data dir](getting-started.md#the-data-dir).
 ## Projects
 
 A project file (`.nervess`) is JSON:
-`{"format": "nervess-studio", "version": 1, "project": {…}}`. Files from older versions are
-migrated when opened; a file written by a newer build is refused rather than half-read. Saves
+`{"format": "nervess-studio", "version": 1, "saved_with": "nervess-studio 0.1.0", "project": {…}}`
+(`saved_with`: the build that wrote it). Files from older versions are migrated when opened; a
+file written by a newer build is refused rather than half-read, and the message says which
+build wrote it. Saves
 are atomic (written to a temporary file, then renamed). `.nervess` is added when a name has no
 extension.
 
@@ -43,7 +45,7 @@ left out (`<data dir>/recent.json`).
 
 ## MIDI import
 
-UI: File → **Import MIDI or audio…** (Ctrl+I) picks `.mid`/`.midi` files (and WAVs), placed
+UI: File → **Import MIDI, audio or DAWproject…** (Ctrl+I) picks `.mid`/`.midi` files (and WAVs), placed
 at the bar under the playhead; or drop `.mid` files on the playlist, placed at the bar under
 the pointer. Each file is one undo step.
 
@@ -62,28 +64,31 @@ A standard MIDI file, format 1, 480 ticks per beat: a conductor track with tempo
 signature, then one track per instrument track with its notes. Notes running past their clip's
 end are cut at it.
 
-## Bounce to WAV
+## Export audio
 
-UI: File → **Export audio (WAV)…** (Ctrl+Shift+E).
+UI: File → **Export audio…** (Ctrl+Shift+E).
 
 | Option | Choices |
 | --- | --- |
-| Render | **Mix**, **Stems** (one file per track), or **Both**. |
-| Range | **Whole song + tail** (from the start to the end of the last clip, plus a tail of 0–60 s, default 2 s), or **Loop region** (when one is set). |
-| Format | 44.1 / 48 / 88.2 / 96 kHz; 16-bit (TPDF dithered), 24-bit (default), 32-bit float. |
-| Normalise | off, or peak to −0.1, −1 or −3 dB (each file). |
-| Stems through the master chain | On by default, so the stems sum back to the mix. A stem is the mix with every other track muted, keeping the track's own effects. |
-| File | Default `<project>.wav`, i.e. `<data dir>/projects/<project>.wav`; a full path works. Stems go in `<name> stems/NN <track>.wav` next to the mix. |
+| Render | **Mix**, **Stems**, or **Mix + stems**. Stems have a track checklist (groups with their tracks indented, returns included); **Default** is every top-level unmuted track and the returns. Stems can go through the master chain and keep the mix's gain so they sum back to it. |
+| Range | **Song** (to the end of the last clip), **Loop** (when a loop region is set) or **Selection** (from/to beats, starting at the selected clips' span), plus a tail in seconds. |
+| Format | What the studio can write (`GET /api/export/formats`): bit depth for PCM formats, bitrate for lossy ones; 44.1 to 192 kHz; dither (none, TPDF, noise-shaped) at 16 and 24 bit; stereo or mono. |
+| Normalise | Off, peak to a dB level, or loudness to a LUFS target (presets: Spotify −14, Apple −16, broadcast −23) with a true-peak ceiling and an optional limiter. |
+| Tags | Title (the project's name), artist, album, ISRC (checked for its `CC-XXX-YY-NNNNN` shape), a cover image path on the studio's machine; more under **More tags…**. |
+| File / Folder | A file or folder for a mix, a folder for stems; empty: the studio's default under its data dir. |
 
-Rendering is offline (faster than real time) and does not need the transport. When it is done
-the dialog lists each file with its length, peak and RMS, and how many samples clipped.
-**Export again** re-renders with the same settings. Logged as a `render` event.
+The export runs as a job on the studio: the dialog shows its stage, which file of how many,
+and a progress bar with **Cancel**. Closing the dialog leaves it running; reopening finds it.
+When it is done the dialog shows each file and, for the one picked (the mix first), its
+loudness: integrated, short-term and momentary max, LRA, true and sample peak, PLR, a
+short-term loudness curve, and how each streaming platform would turn it up or down (flagged
+when its true peak would go over the platform's ceiling). The last options are remembered.
 
 Audio clips render with their offset, gain and fades, resampled to the render's rate.
 
 ## Audio import
 
-UI: File → Import MIDI or audio… (Ctrl+I) with `.wav` files, or drop `.wav` files on the
+UI: File → Import MIDI, audio or DAWproject… (Ctrl+I) with `.wav` files, or drop `.wav` files on the
 playlist.
 
 - The file is copied into `<data dir>/samples/<name>-<content hash>.wav`; importing the same

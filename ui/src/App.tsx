@@ -4,7 +4,7 @@ import { useStudio } from "./store";
 import { applyTheme } from "./layout/theme";
 import { Shell } from "./layout/Shell";
 import { globalShortcuts } from "./shortcuts/global";
-import { installShortcuts, registerShortcuts } from "./shortcuts";
+import { installShortcuts, listShortcuts, registerShortcuts } from "./shortcuts";
 import { installDesktopMenu } from "./desktop";
 import { installFileDrop } from "./lib/fileDrop";
 import { TransportBar } from "./panels/Transport";
@@ -22,8 +22,13 @@ import { MidiMonitor } from "./panels/MidiMonitor";
 import { UndoHistory } from "./overlays/UndoHistory";
 import { ContextMenuHost } from "./overlays/ContextMenu";
 import { AskAgent } from "./overlays/AskAgent";
+import { ConnectAgent } from "./overlays/ConnectAgent";
+import { Preferences } from "./overlays/Preferences";
 import { Toasts } from "./overlays/Toasts";
+import { Welcome } from "./overlays/Welcome";
 import { Presets } from "./panels/Presets";
+import { receiveExportMessage } from "./panels/Export/job";
+import { Taste } from "./panels/Taste";
 
 /** The window title: project name and an unsaved-changes mark. Its own component, so the first
  *  edit of a saved project (which flips the mark) does not re-render the whole studio. */
@@ -44,6 +49,7 @@ export function App() {
       project: s.setProject,
       transport: s.setTransport,
       io: s.setIo,
+      export: receiveExportMessage,
       connection: (connected) => {
         s.setConnected(connected);
         // Ask again on every (re)connect: the studio may have been restarted or upgraded.
@@ -52,7 +58,8 @@ export function App() {
     });
     const uninstall = installShortcuts();
     const unregister = registerShortcuts("global", globalShortcuts());
-    const uninstallMenu = installDesktopMenu(globalShortcuts);
+    // Every registered shortcut, the panels' too, so the native Track and Insert menus reach them.
+    const uninstallMenu = installDesktopMenu(() => listShortcuts().map((s) => s.def));
     const uninstallDrop = installFileDrop();
     return () => {
       uninstallDrop();
@@ -74,7 +81,7 @@ export function App() {
         transport={<TransportBar />}
         browser={<Browser />}
         playlist={<Playlist />}
-        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack />, presets: <Presets />, input: <InputPanel />, controllers: <ControllersPanel />, midimon: <MidiMonitor /> }}
+        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack />, presets: <Presets />, taste: <Taste />, input: <InputPanel />, controllers: <ControllersPanel />, midimon: <MidiMonitor /> }}
         log={
           <div className="side-stack">
             <Inbox />
@@ -87,6 +94,9 @@ export function App() {
       <ContextMenuHost />
       <Toasts />
       <AskAgent />
+      <ConnectAgent />
+      <Welcome />
+      <Preferences />
     </>
   );
 }

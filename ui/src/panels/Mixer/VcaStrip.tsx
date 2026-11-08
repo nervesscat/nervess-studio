@@ -1,0 +1,79 @@
+import { useState } from "react";
+import type { Project, Vca } from "../../api/types";
+import { Fader, Toggle } from "../../components";
+import { useStudio } from "../../store";
+import { vcaMembers } from "./console";
+
+export interface VcaStripProps {
+  vca: Vca;
+  project: Project;
+  faderHeight: number;
+  first: boolean;
+  /** The mixer shows only this VCA's tracks. */
+  spilled?: boolean;
+  onSpill?: () => void;
+}
+
+/** A VCA fader strip: its level and mute move every track assigned to it, their faders stay. */
+export function VcaStrip({ vca, project, faderHeight, first, spilled, onSpill }: VcaStripProps) {
+  const run = useStudio((s) => s.run);
+  const selectedTrack = useStudio((s) => s.selectedTrack);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const members = vcaMembers(project, vca.id);
+  const selected = project.tracks.find((t) => t.id === selectedTrack);
+  return (
+    <div className={`mx-strip is-vca${first ? " is-first-vca" : ""}`} data-testid="mixer-vca" data-vca-id={vca.id}>
+      <div className="mx-color" style={{ background: vca.color }} />
+      {renaming !== null ? (
+        <input
+          className="mx-rename"
+          autoFocus
+          value={renaming}
+          onChange={(e) => setRenaming(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          onBlur={() => {
+            if (renaming.trim() && renaming !== vca.name) void run({ type: "rename_vca", vca: vca.id, name: renaming.trim() });
+            setRenaming(null);
+          }}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Escape") setRenaming(null);
+          }}
+        />
+      ) : (
+        <div className="mx-name" title={`${vca.name}: double-click to rename, right-click to remove`} onDoubleClick={() => setRenaming(vca.name)} onContextMenu={(e) => {
+          e.preventDefault();
+          void run({ type: "remove_vca", vca: vca.id });
+        }}>
+          {vca.name}
+        </div>
+      )}
+      <button className={`mx-head-btn mx-vca-spill${spilled ? " is-on" : ""}`} aria-pressed={!!spilled} title={spilled ? "Show every track again" : `Spill: show only ${vca.name}'s tracks`} onClick={onSpill}>
+        {spilled ? "all" : "spill"}
+      </button>
+      <div className="mx-vca-members" title={members.map((m) => m.name).join(", ") || "No tracks yet"}>
+        {members.length ? members.map((m) => (
+          <span key={m.id} className="mx-vca-member" style={{ borderColor: m.color }}>
+            {m.name}
+          </span>
+        )) : <span className="muted">no tracks</span>}
+      </div>
+      {selected && selected.kind !== "return" && (
+        <button
+          className="mx-head-btn mx-vca-assign"
+          title={selected.vca === vca.id ? `Take ${selected.name} off this VCA` : `Put ${selected.name} on this VCA`}
+          onClick={() => void run({ type: "set_track_vca", track: selected.id, vca: selected.vca === vca.id ? null : vca.id })}
+        >
+          {selected.vca === vca.id ? "− sel" : "+ sel"}
+        </button>
+      )}
+      <div className="mx-buttons">
+        <Toggle on={vca.mute} label="M" color="var(--accent)" title="Mute every track on this VCA" onChange={(mute) => void run({ type: "set_vca_mute", vca: vca.id, mute })} />
+      </div>
+      <div className="mx-fader">
+        <Fader value={vca.volume_db} height={faderHeight} label={vca.name} onCommit={(volume_db) => void run({ type: "set_vca_volume", vca: vca.id, volume_db })} />
+      </div>
+    </div>
+  );
+}

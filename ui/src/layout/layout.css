@@ -1,6 +1,7 @@
 .studio { display: flex; flex-direction: column; height: 100vh; background: var(--bg); }
 .area-transport { flex: none; height: var(--header-h); background: var(--panel-2); border-bottom: 1px solid var(--line); overflow: hidden; }
 .studio-main { flex: 1; display: flex; min-height: 0; }
+.studio-main.is-swapped { flex-direction: row-reverse; }
 .studio-centre { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .area-playlist { flex: 1; min-height: 0; overflow: hidden; background: var(--panel); }
 .area-editor { flex: none; min-height: 0; overflow: hidden; background: var(--panel); display: flex; flex-direction: column; }
@@ -33,6 +34,14 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
 .tab kbd { opacity: .7; }
 .tabbar-fill { flex: 1; }
 .tabbar .icon-btn { height: auto; }
+/* On a 1280 px laptop the seven tabs did not fit and broke "Piano roll", "Device rack" and "MIDI
+   monitor" over two lines. Tabs never wrap; the key hints go first, then the bar scrolls. */
+.tab { white-space: nowrap; flex: none; }
+.tabbar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.tabbar .icon-btn { flex: none; }
+@media (max-width: 1340px) {
+  .tab kbd { display: none; }
+}
 .tab-body { flex: 1; min-height: 0; overflow: hidden; }
 .tab-body > * { height: 100%; }
 

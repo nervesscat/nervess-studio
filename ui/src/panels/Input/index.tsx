@@ -4,6 +4,9 @@ import type { IoStatus, MidiInEvent, MonitorMode } from "../../api/types";
 import { Meter, NumberDrag, onFrame, Segmented, Select, Toggle } from "../../components";
 import { describeCc, describeTarget, removeMapping } from "../../lib/io";
 import { useStudio } from "../../store";
+import { StepInputPanel } from "./StepInput";
+import { latencyText } from "./latency";
+import { MidiSync, RouteControls } from "./MidiSync";
 import "./input.css";
 
 const st = useStudio.getState;
@@ -46,7 +49,9 @@ export function InputPanel() {
       )}
       <div className="io-cols">
         {io && <MidiInputs io={io} />}
+        {io && <MidiSync io={io} />}
         {io && <AudioInput io={io} />}
+        {io && <StepInputPanel io={io} />}
         <Mappings />
       </div>
     </div>
@@ -101,6 +106,7 @@ function MidiInputs({ io }: { io: IoStatus }) {
             <span className="io-name" title={p.id}>
               {p.name}
             </span>
+            {p.connected && <RouteControls port={p} />}
           </div>
         ))}
       </div>
@@ -173,6 +179,9 @@ function AudioInput({ io }: { io: IoStatus }) {
           <NumberDrag value={io.settings.audio_offset_ms ?? 0} min={0} max={1000} step={0.5} width={52} format={ms} title="Audio latency compensation (ms)" onCommit={(v) => call(() => api.io.settings({ audio_offset_ms: v }))} />
           <span className="io-dim">MIDI</span>
           <NumberDrag value={io.settings.midi_offset_ms ?? 0} min={0} max={1000} step={0.5} width={52} format={ms} title="MIDI latency compensation (ms)" onCommit={(v) => call(() => api.io.settings({ midi_offset_ms: v }))} />
+          <span className="io-dim" data-testid="latency-devices" title="What the devices report; recordings move earlier by the input plus the output (the offsets add to that)">
+            {latencyText(io.latency)}
+          </span>
         </div>
       </div>
     </section>
@@ -190,7 +199,7 @@ function Mappings() {
         <span>MIDI mappings</span>
         <span className="io-dim">{mappings.length || ""}</span>
         <span className="tabbar-fill" />
-        <span className="io-dim">Right-click (or Alt-click) a knob or fader → MIDI learn</span>
+        <span className="io-dim" title="Right-click (or Alt-click) a knob or fader → MIDI learn">Right-click (or Alt-click) a knob or fader → MIDI learn</span>
       </div>
       {learn && (
         <div className="io-learning" data-testid="learning">

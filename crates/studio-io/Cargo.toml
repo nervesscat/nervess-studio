@@ -18,4 +18,4 @@ cpal = { version = "0.18.2", optional = true }
 [features]
 # Real MIDI ports (midir) and audio inputs (cpal; needs ALSA headers on Linux). Without it the
 # studio has no hardware ports, and tests use the fakes.
-hardware = ["dep:midir", "dep:cpal"]
+hardware = ["dep:midir", "dep:cpal", "studio-engine/realtime"]

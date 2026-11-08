@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { noteEvent } from "../../components";
 import { useStudio } from "../../store";
-import { FATES, editLine, fetchTaste, kindName, percent, segments, topDevices, type Taste } from "./taste";
+import { FATES, editLine, fetchTaste, kindName, lately, percent, segments, topDevices, type Taste } from "./taste";
 
 const DEVICE_FATES = ["kept", "removed", "undone"] as const;
 const SENTIMENTS = [
@@ -90,7 +90,7 @@ export function TasteView() {
           <div key={a.agent} className="taste-row">
             <span className="taste-name is-agent">{a.agent}</span>
             <Bar counts={a as unknown as Record<string, number>} order={FATES.map((f) => f.fate)} label={`${a.agent}'s edits`} />
-            <span className="taste-num" title={`You kept ${percent(a.acceptance)} of ${a.steps} steps`}>
+            <span className="taste-num" title={`You kept ${percent(a.acceptance)} of ${a.steps} steps${a.recent_acceptance !== undefined ? `, ${percent(a.recent_acceptance)} lately` : ""}`}>
               {percent(a.acceptance)}
             </span>
           </div>
@@ -126,7 +126,9 @@ export function TasteView() {
             <div key={d.kind} className="taste-row" title={`${d.kind}: added ${d.added} (you ${d.added_by_human}, agents ${d.added_by_agent})${preset ? `\nPreset: ${preset.name}, kept ${preset.kept}` : ""}`}>
               <span className="taste-name">{kindName(d.kind, names)}</span>
               <Bar counts={d as unknown as Record<string, number>} order={DEVICE_FATES} label={kindName(d.kind, names)} />
-              <span className="taste-num">{percent(d.kept_ratio)}</span>
+              <span className="taste-num" title={d.recent_kept_ratio !== undefined ? `${percent(d.recent_kept_ratio)} kept lately` : undefined}>
+                {percent(d.kept_ratio)}
+              </span>
             </div>
           );
         })}
@@ -138,8 +140,8 @@ export function TasteView() {
           {p.tempo && (
             <>
               <dt>Tempo</dt>
-              <dd>
-                {fmt(p.tempo.median)} BPM <span className="muted">({fmt(p.tempo.min)}–{fmt(p.tempo.max)})</span>
+              <dd title={`Lately; all-time median ${fmt(p.tempo.median)} BPM over ${p.tempo.count} projects`}>
+                {fmt(lately(p.tempo))} BPM <span className="muted">({fmt(p.tempo.min)}–{fmt(p.tempo.max)})</span>
               </dd>
             </>
           )}
@@ -163,8 +165,8 @@ export function TasteView() {
           {p.mix.track_volume_db && (
             <>
               <dt>Levels</dt>
-              <dd>
-                {fmt(p.mix.track_volume_db.median, 1)} dB <span className="muted">· {percent(p.mix.panned_share)} panned</span>
+              <dd title={`Lately; all-time median ${fmt(p.mix.track_volume_db.median, 1)} dB`}>
+                {fmt(lately(p.mix.track_volume_db), 1)} dB <span className="muted">· {percent(p.mix.panned_share)} panned</span>
               </dd>
             </>
           )}

@@ -33,11 +33,12 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "set_midi_clock_out",
-            description: "Send MIDI clock (24 a beat, with Start / Stop / Song Position) to output `port`, so drum machines and sequencers follow the studio's tempo and transport; `port: null` stops. Only available inside the studio.",
+            description: "Send MIDI clock (24 a beat, with Start / Stop / Song Position) to output `port`, so drum machines and sequencers follow the studio's tempo and transport; `port: null` stops. `mtc` (\"24\", \"25\", \"29.97\" or \"30\", or null to stop) also sends MIDI Time Code on the same output while the transport plays, for gear that follows timecode; it needs a clock port. Give `port`, `mtc`, or both. Only available inside the studio.",
             input_schema: || json!({ "type": "object", "properties": {
                 "port": { "type": ["string", "null"] },
-            }, "required": ["port"] }),
-            call: |ctx, a| io(ctx, "clock_out", a),
+                "mtc": { "type": ["string", "null"], "enum": ["24", "25", "29.97", "30", null] },
+            } }),
+            call: set_midi_clock_out,
         },
         Tool {
             name: "set_midi_clock_in",
@@ -78,6 +79,20 @@ fn io(ctx: &mut Ctx, what: &str, a: &Value) -> Result<Value, String> {
         .as_deref_mut()
         .ok_or("MIDI hardware is only available inside the studio")?;
     host.midi_io(what, a)
+}
+
+fn set_midi_clock_out(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    if a.get("port").is_none() && a.get("mtc").is_none() {
+        return Err("give port (an output id, or null to stop the clock), mtc, or both".into());
+    }
+    let mut out = Value::Null;
+    if a.get("port").is_some() {
+        out = io(ctx, "clock_out", a)?;
+    }
+    if a.get("mtc").is_some() {
+        out = io(ctx, "mtc_out", a)?;
+    }
+    Ok(out)
 }
 
 fn set_external_instrument(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {

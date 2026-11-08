@@ -16,7 +16,9 @@ import type {
   AdjectiveInfo,
   AdjectiveResult,
   AdjectiveTarget,
+  AudioDevices,
   AudioInfo,
+  ServerInfo,
   Command,
   DeviceInfoWithPresets,
   MeterFrame,
@@ -46,6 +48,8 @@ import type {
   BounceOptions,
   BounceResult,
   MidiImportOptions,
+  DawProjectImportOptions,
+  DawProjectImportResult,
   AudioImportOptions,
   SampleEntry,
   SampleInfo,
@@ -144,6 +148,14 @@ export const api = {
   /** Reopens the audio output (a new default device, or the silent clock). */
   disk: () => fetch("/api/status/disk").then((r) => json<DiskInfo>(r)),
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
+  server: () => fetch("/api/server").then((r) => json<ServerInfo>(r)),
+  setLogLevel: (level: "error" | "warn" | "info" | "debug" | "trace") =>
+    post("/api/server/log-level", { level }).then((r) => json<{ level: string }>(r)),
+  audioDevices: () => fetch("/api/audio/devices").then((r) => json<AudioDevices>(r)),
+  /** Reopens on `device` ("" = the default) with `buffer_size` frames (0 = the device's);
+   * `remember` also writes them to the config file for the next start. */
+  setAudioOutput: (out: { device?: string; buffer_size?: number; remember?: boolean }) =>
+    post("/api/audio", { action: "reopen", ...out }).then((r) => json<AudioInfo>(r)),
   inbox: {
     list: () => fetch("/api/inbox").then((r) => json<InboxRequest[]>(r)),
     post: (text: string, track?: number) => post("/api/inbox", { text, track }).then((r) => json<InboxRequest>(r)),
@@ -216,6 +228,16 @@ export const api = {
       body: file,
     }).then((r) => json<MidiImportResult>(r));
   },
+  /** Adds a DAWproject file's tracks, devices, mixer and clips (one undo step). */
+  importDawProject: (file: Blob, opts: DawProjectImportOptions = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(opts)) if (v !== undefined && v !== null) q.set(k, String(v));
+    return fetch(`/api/import/dawproject?${q}`, {
+      method: "POST",
+      headers: { "content-type": "application/zip" },
+      body: file,
+    }).then((r) => json<DawProjectImportResult>(r));
+  },
   /**
    * Stores a WAV sample; with `track` (an audio track) or `add_track` it is also placed as an
    * audio clip at `start` beats (one undo step).
@@ -246,6 +268,12 @@ export const api = {
   /** The project (or some tracks) as a MIDI file. */
   exportMidi: async (tracks?: number[]): Promise<Blob> => {
     const r = await post("/api/export/midi", tracks ? { tracks } : {});
+    if (!r.ok) await json(r);
+    return r.blob();
+  },
+  /** The project as a DAWproject file (for Bitwig, Studio One, Cubase, ...), audio included. */
+  exportDawProject: async (): Promise<Blob> => {
+    const r = await post("/api/export/dawproject", {});
     if (!r.ok) await json(r);
     return r.blob();
   },

@@ -49,6 +49,7 @@ pub mod notes;
 pub mod phase;
 pub mod placement;
 pub mod plugin_presets;
+pub mod plugin_hosts;
 pub mod plugins;
 pub mod presets;
 pub mod project;
@@ -84,6 +85,7 @@ pub mod translation;
 pub mod transport;
 pub mod versions;
 pub mod warp;
+pub mod warp_quantize;
 
 use crate::Tool;
 
@@ -124,6 +126,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(sysex::tools());
     v.extend(plugins::tools());
     v.extend(plugin_presets::tools());
+    v.extend(plugin_hosts::tools());
     v.extend(presets::tools());
     v.extend(track_presets::tools());
     v.extend(mixer::tools());
@@ -167,6 +170,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(hints::tools());
     v.extend(tempo::tools());
     v.extend(warp::tools());
+    v.extend(warp_quantize::tools());
     v.extend(log::tools());
     v.extend(taste::tools());
     v.extend(taste_brief::tools());

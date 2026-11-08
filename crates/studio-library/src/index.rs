@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Cache format; a cache of another version is rebuilt.
-const CACHE_VERSION: u32 = 1;
+const CACHE_VERSION: u32 = 2;
 /// The most files indexed in all places together.
 pub const MAX_FILES: usize = 200_000;
 /// Folders deeper than this under a place are not scanned.

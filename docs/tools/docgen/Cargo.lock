@@ -346,6 +346,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-export"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "studio-core",
+ "studio-engine",
+ "thiserror",
+]
+
+[[package]]
 name = "studio-files"
 version = "0.1.0"
 dependencies = [
@@ -402,32 +413,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "studio-library"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "studio-device",
- "studio-engine",
- "studio-files",
- "studio-fx",
- "studio-synths",
-]
-
-[[package]]
-name = "studio-library"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "studio-device",
- "studio-engine",
- "studio-files",
- "studio-fx",
- "studio-synths",
-]
-
-[[package]]
 name = "studio-log"
 version = "0.1.0"
 dependencies = [
@@ -446,6 +431,7 @@ dependencies = [
  "studio-device",
  "studio-dsp",
  "studio-engine",
+ "studio-export",
  "studio-files",
  "studio-fx",
  "studio-host",

@@ -2,7 +2,7 @@
 
 # `key_hint`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Track renders, comparisons, key hints · `crates/studio-mcp/src/tools/hints.rs`
 
 Estimate the key and feel from the notes (no rendering) of the whole project (default; drum tracks, synth.drums, are left out of the key), one `track`, or one `clip` (ids or names). Key: a pitch-class histogram weighted by note length in beats, matched against Krumhansl-Kessler major/minor profiles; returns `candidates` (top 3, each {key, score: correlation -1..1, in_key_share: fraction 0..1 of note time inside the scale}), and for the best: its notes, `out_of_key` notes with their share of note time, and `mode_hint` when a mode on the same tonic (lydian/mixolydian, dorian/phrygian/harmonic/melodic minor) fits the notes clearly better. `confidence` is the score gap between the first two (above ~0.1 is clear). Feel: `tempo_bpm`, `time_signature`, `onsets` (distinct note starts), `onsets_per_beat`, `onsets_per_second`, `median_ioi_beats` (median gap between onsets), and `feel` ("half_time", "straight" or "double_time") with a plain-English `suggestion`.
 

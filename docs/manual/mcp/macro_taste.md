@@ -2,7 +2,7 @@
 
 # `macro_taste`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Sound by words · `crates/studio-mcp/src/tools/semantic.rs`
 
 How the human uses the sound macros, from the action log: per adjective, how often they applied it, how often they kept it (did not undo it next), their usual amount, and the device kinds they used it on. Optional `kind` narrows to one device kind. Use it to pick the words and amounts they like.
 
@@ -30,4 +30,20 @@ How the human uses the sound macros, from the action log: per adjective, how oft
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {},
+  "name": "macro_taste"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "macros": []
+}
+```
+

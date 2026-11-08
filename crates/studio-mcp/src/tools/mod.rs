@@ -4,6 +4,7 @@ pub mod analysis;
 pub mod arrange;
 pub mod audio;
 pub mod audio_clips;
+pub mod autocomp;
 pub mod automation;
 pub mod browser;
 pub mod clips;
@@ -124,6 +125,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(presets::tools());
     v.extend(track_presets::tools());
     v.extend(mixer::tools());
+    v.extend(autocomp::tools());
     v.extend(stereomap::tools());
     v.extend(latency::tools());
     v.extend(gainstage::tools());

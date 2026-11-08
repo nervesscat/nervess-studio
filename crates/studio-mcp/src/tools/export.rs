@@ -425,7 +425,7 @@ mod tests {
             s.session
                 .execute(
                     &studio_core::Actor::human(),
-                    Source::Mcp,
+                    studio_core::Source::Mcp,
                     studio_core::Command::AddMarker {
                         beat,
                         name: Some(name.into()),

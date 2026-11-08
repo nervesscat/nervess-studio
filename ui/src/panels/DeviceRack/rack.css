@@ -25,6 +25,7 @@
 .rack-card-body { display: flex; gap: 10px; padding: 6px 8px 8px; overflow: auto; min-height: 0; }
 /* A card wider than the rack scrolls inside, so its header (presets, tools) stays in view. */
 .rack-card-head { min-width: 0; overflow: hidden; }
+.rack-cpu { padding: 0 2px; }
 .rack-group { display: flex; flex-direction: column; gap: 4px; padding-right: 10px; border-right: 1px solid var(--line); }
 .rack-group:last-child { border-right: 0; padding-right: 0; }
 .rack-group-name { font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }

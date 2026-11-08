@@ -55,11 +55,16 @@ impl FakeMidi {
 
     /// Sends raw bytes from port `id`, as a controller would. Returns whether it was open.
     pub fn send(&self, id: &str, bytes: &[u8]) -> bool {
+        self.send_at(id, 0, bytes)
+    }
+
+    /// As [`FakeMidi::send`], stamped `micros` as a backend stamps arrival times.
+    pub fn send_at(&self, id: &str, micros: u64, bytes: &[u8]) -> bool {
         let mut open = self.open.lock().unwrap();
         let mut sent = false;
         for (port, _, cb) in open.iter_mut() {
             if port == id {
-                cb(0, bytes);
+                cb(micros, bytes);
                 sent = true;
             }
         }
@@ -105,6 +110,7 @@ impl MidiInputs for FakeMidi {
 pub struct FakeAudio {
     pub info: AudioInputInfo,
     open: Callbacks<AudioCallback>,
+    latency: Arc<std::sync::atomic::AtomicU32>,
 }
 
 impl FakeAudio {
@@ -117,7 +123,14 @@ impl FakeAudio {
                 sample_rate,
             },
             open: Arc::default(),
+            latency: Arc::default(),
         }
+    }
+
+    /// The input latency the open stream reports, in frames (0: it does not say).
+    pub fn set_latency(&self, frames: u32) {
+        self.latency
+            .store(frames, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Delivers interleaved samples to the open stream, as the device callback would.
@@ -132,6 +145,7 @@ impl FakeAudio {
 
 struct FakeStream {
     open: Callbacks<AudioCallback>,
+    latency: Arc<std::sync::atomic::AtomicU32>,
     rate: u32,
     channels: u16,
 }
@@ -143,6 +157,13 @@ impl AudioStream for FakeStream {
 
     fn channels(&self) -> u16 {
         self.channels
+    }
+
+    fn latency_frames(&self) -> Option<u32> {
+        match self.latency.load(std::sync::atomic::Ordering::Relaxed) {
+            0 => None,
+            f => Some(f),
+        }
     }
 }
 
@@ -170,6 +191,7 @@ impl AudioInputs for FakeAudio {
         open.push((device.into(), 0, on_samples));
         Ok(Box::new(FakeStream {
             open: self.open.clone(),
+            latency: self.latency.clone(),
             rate: self.info.sample_rate,
             channels: self.info.channels,
         }))
@@ -194,6 +216,21 @@ impl FakeMidiOut {
             });
         }
         f
+    }
+
+    /// The messages sent to `port` since the last take, oldest first; forgets them.
+    pub fn take(&self, port: &str) -> Vec<Vec<u8>> {
+        let mut sent = self.sent.lock().unwrap();
+        let mut mine = Vec::new();
+        sent.retain(|(p, b, _)| {
+            if p == port {
+                mine.push(b.clone());
+                false
+            } else {
+                true
+            }
+        });
+        mine
     }
 
     /// Every message sent so far: (port, bytes, when it left).

@@ -272,8 +272,15 @@ pub(crate) fn set_props(
         if rev != props.reversed {
             if rev {
                 // The audio under the clip stays the same, played backwards: the clip's
-                // window [o, o + len] maps onto itself.
-                props.reverse_anchor = 2.0 * *offset_seconds + seconds;
+                // window [o, o + len] maps onto itself. A clip placed so far out that its
+                // end is not a finite time has no such window: refuse rather than store NaN.
+                let anchor = 2.0 * *offset_seconds + seconds;
+                if !anchor.is_finite() {
+                    return Err(CommandError::Invalid(
+                        "this clip is too far along the timeline to reverse".into(),
+                    ));
+                }
+                props.reverse_anchor = anchor;
             } else {
                 // Back to the file's own direction, over the same audio.
                 *offset_seconds = (props.reverse_anchor - *offset_seconds - seconds).max(0.0);

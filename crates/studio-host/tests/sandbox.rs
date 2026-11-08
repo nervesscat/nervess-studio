@@ -211,3 +211,30 @@ fn edits_made_in_the_hosts_editor_reach_the_studio() {
     assert_eq!((seen[0].param.as_str(), seen[0].value), ("7", 2.0));
     assert!(!status(106).crashed);
 }
+
+#[test]
+fn chosen_kinds_run_sandboxed_and_the_choice_is_kept() {
+    setup();
+    let dir = std::env::temp_dir().join(format!("nervess-sandbox-list-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::env::set_var("NERVESS_STUDIO_PLUGIN_CACHE", dir.join("plugins.json"));
+    std::env::remove_var(sandbox::SANDBOX_ENV);
+    let kind = "vst3:0123456789ABCDEF0123456789ABCDEF";
+    assert!(!sandbox::enabled_for(kind));
+    assert_eq!(
+        sandbox::set_sandboxed(kind, true).unwrap(),
+        vec![kind.to_string()]
+    );
+    assert!(sandbox::enabled_for(kind));
+    assert!(!sandbox::enabled_for("clap:other"), "only the chosen kind");
+    assert_eq!(
+        sandbox::sandboxed_kinds(),
+        vec![kind.to_string()],
+        "read back from disk"
+    );
+    sandbox::set_sandboxed(kind, true).unwrap();
+    assert_eq!(sandbox::sandboxed_kinds().len(), 1, "no duplicates");
+    assert!(sandbox::set_sandboxed(kind, false).unwrap().is_empty());
+    assert!(!sandbox::enabled_for(kind));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

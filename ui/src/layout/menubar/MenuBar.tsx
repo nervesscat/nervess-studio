@@ -79,6 +79,14 @@ const actions: MenuActions = {
       fail(e);
     }
   },
+  exportDawProject: async () => {
+    try {
+      download(await api.exportDawProject(), `${fileSafe(st().project?.name ?? "")}.dawproject`);
+      st().note("dawproject_export", null);
+    } catch (e) {
+      fail(e);
+    }
+  },
 };
 
 /**
@@ -108,6 +116,8 @@ export function MenuBar() {
     // Unknown (an older studio) counts as possible: the key works and says so if not.
     canUndo: s.project?.can_undo !== false,
     canRedo: s.project?.can_redo !== false,
+    undoLabel: s.project?.undo_label ?? null,
+    redoLabel: s.project?.redo_label ?? null,
     })),
   );
   // The recent list, re-read whenever another project file opens or one is saved.

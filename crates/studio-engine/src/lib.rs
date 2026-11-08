@@ -6,6 +6,7 @@
 
 pub mod analysis;
 mod automation;
+pub mod channel;
 pub mod clip_audio;
 pub mod crossfade;
 pub mod flac;
@@ -20,6 +21,7 @@ mod pool;
 pub mod realtime;
 pub mod renderer;
 pub mod rt;
+pub mod sample_paths;
 pub mod samples;
 pub mod silence;
 mod stretch_cache;

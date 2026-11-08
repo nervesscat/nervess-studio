@@ -2,7 +2,7 @@
 
 # `import_midi`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Projects, MIDI, bounces, samples · `crates/studio-mcp/src/tools/files.rs`
 
 Import a standard MIDI file (.mid) as one undoable step. Without `track`, each MIDI track/channel becomes a new instrument track (with `instrument`, default synth.poly; drum channel 10 gets `drum_instrument`, default the drum synth) holding one clip. With `track` (an existing instrument track's id or name), all the file's notes go into one new clip on that track and no tracks are created. Clips start at `at` (beats or "bar.beat", default 0). The file's tempo and time signature are taken when `set_tempo` is true, or by default when importing at 0 into a project without clips. `path` is absolute or relative to the data directory. Returns the tracks created or used (id, name), clip ids, note count, tempo set, length in beats and the revision.
 
@@ -64,4 +64,77 @@ Import a standard MIDI file (.mid) as one undoable step. Without `track`, each M
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "at": "17.1",
+    "path": "midi/night-drive.mid"
+  },
+  "name": "import_midi"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "length_beats": 60.0,
+  "notes": 403,
+  "path": "<data dir>/midi/night-drive.mid",
+  "revision": 50,
+  "tempo_bpm": null,
+  "tracks": [
+    {
+      "clips": [
+        1024
+      ],
+      "id": 1022,
+      "instrument": "synth.drums",
+      "name": "Drums"
+    },
+    {
+      "clips": [
+        1210
+      ],
+      "id": 1208,
+      "instrument": "synth.poly",
+      "name": "Bass"
+    },
+    {
+      "clips": [
+        1233
+      ],
+      "id": 1231,
+      "instrument": "synth.poly",
+      "name": "Pads"
+    },
+    {
+      "clips": [
+        1272
+      ],
+      "id": 1270,
+      "instrument": "synth.poly",
+      "name": "Sub"
+    },
+    {
+      "clips": [
+        1339
+      ],
+      "id": 1337,
+      "instrument": "synth.poly",
+      "name": "Lead"
+    },
+    {
+      "clips": [
+        1422
+      ],
+      "id": 1420,
+      "instrument": "synth.drums",
+      "name": "Perc"
+    }
+  ]
+}
+```
+

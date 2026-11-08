@@ -192,6 +192,27 @@ impl Corrections {
     pub fn infer_genres(&mut self, entries: &[Entry]) {
         let mut current: Option<String> = None;
         for e in entries {
+            // The genre the song's own info gives, set or loaded with it, is the project's.
+            let said = match &e.action {
+                studio_core::Action::Command {
+                    command: studio_core::Command::SetProjectInfo { genre: Some(g), .. },
+                    ..
+                } => Some((e.project.clone(), g.clone())),
+                studio_core::Action::Event { what, detail } if what == "project_loaded" => detail
+                    .pointer("/project/info/genre")
+                    .and_then(Value::as_str)
+                    .zip(detail.pointer("/project/name").and_then(Value::as_str))
+                    .map(|(g, n)| (n.to_owned(), g.to_owned())),
+                _ => None,
+            };
+            if let Some((project, g)) = said {
+                let g = g.trim().to_lowercase();
+                if g.is_empty() {
+                    self.inferred_genres.remove(&project);
+                } else {
+                    self.inferred_genres.insert(project, g);
+                }
+            }
             if let studio_core::Action::Event { what, detail } = &e.action {
                 match what.as_str() {
                     // The UI logs the same start again without a genre: that changes nothing.
@@ -675,6 +696,29 @@ mod tests {
         assert_eq!(c.genre_projects("house"), Vec::<String>::new());
         assert_eq!(c.genre_of("My Track"), Some("garage"));
         assert_eq!(c.genres["House Starter"], "", "kept as untagged");
+        // The song's own info says its genre.
+        let info = Entry {
+            seq: 9,
+            at_ms: 9,
+            actor: Actor::human(),
+            source: Source::Ui,
+            action: studio_core::Action::Command {
+                command: studio_core::Command::SetProjectInfo {
+                    artist: None,
+                    genre: Some("Lo-fi".into()),
+                    key: None,
+                    notes: None,
+                    tags: None,
+                },
+                outcome: Default::default(),
+                joins: None,
+            },
+            project: "Beat".into(),
+            tempo_bpm: 80.0,
+        };
+        let mut d = Corrections::default();
+        d.infer_genres(&[info]);
+        assert_eq!(d.genre_of("Beat"), Some("lo-fi"));
         let saved: Corrections = serde_json::from_value(serde_json::to_value(&c).unwrap()).unwrap();
         assert!(
             saved.inferred_genres.is_empty(),

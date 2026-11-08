@@ -2,6 +2,7 @@
 
 pub mod audio_tools;
 pub mod bounce;
+pub mod bounce_in_place;
 pub mod browse;
 pub mod browser;
 pub mod controllers;
@@ -9,6 +10,7 @@ pub mod copy;
 pub mod dawproject;
 pub mod demos;
 pub mod errors;
+pub mod export;
 pub mod files;
 pub mod freeze;
 pub mod history;
@@ -68,6 +70,8 @@ pub fn app(state: AppState) -> Router {
         .merge(bounce::router())
         .merge(freeze::router())
         .merge(audio_tools::router())
+        .merge(export::router())
+        .merge(bounce_in_place::router())
         .merge(samples::router())
         .merge(browser::router())
         .merge(presets::router())

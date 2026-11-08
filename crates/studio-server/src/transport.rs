@@ -566,6 +566,11 @@ pub fn meters_msg(monitor: &Monitor, stopped: bool) -> (Value, bool) {
     } else {
         Default::default()
     });
+    // The master's live loudness (LUFS, dBTP, LU): sent while there is any to show.
+    let loudness = monitor.loudness().read();
+    if loudness != Default::default() {
+        msg["loudness"] = json!(loudness);
+    }
     if !frame.reduction.is_empty() {
         // Gain reduction (dB) by device id, for the dynamics views' meters.
         let reduction: serde_json::Map<String, Value> = frame

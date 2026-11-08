@@ -1,6 +1,6 @@
 //! Project interchange with other DAWs: DAWproject (`.dawproject`, Bitwig, Studio One, Cubase
 //! and others) import and export, other DAWs' projects in (`import_project_file`: FL Studio
-//! `.flp`), MusicXML scores out. Built on `studio_files`.
+//! `.flp`), MusicXML scores in and out (`.musicxml`, compressed `.mxl`). Built on `studio_files`.
 //!
 //! The import runs as commands, one undo step: into an empty project it brings the whole
 //! song (name, tempo map, time signature, markers, master), into a project with content just
@@ -37,7 +37,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "import_project_file",
-            description: "Import another DAW's project file as one undoable step, its format from the extension: .dawproject (Bitwig, Studio One, Cubase; as import_dawproject) or .flp (FL Studio: channels with notes on the playlist become instrument tracks, placed patterns become MIDI clips per channel, audio clips come along, with tempo, time signature and playlist markers; FL plugins, the mixer and automation clips are reported, not brought over). Into an empty project (or with `whole_project`) it also takes the name, tempo and markers. `path` is absolute or relative to the data directory; `at` shifts the clips (beats or \"bar.beat\"). Returns the format, the application that saved it, counts, the new tracks, plugins used and `warnings`.",
+            description: "Import another DAW's project file as one undoable step, its format from the extension: .dawproject (Bitwig, Studio One, Cubase; as import_dawproject) or .flp (FL Studio: channels with notes on the playlist become instrument tracks, placed patterns become MIDI clips per channel, audio clips come along, with tempo, time signature and playlist markers; FL plugins, the mixer and automation clips are reported, not brought over) or .musicxml / .mxl (a score from MuseScore, Sibelius, Dorico or Finale: one instrument track and one MIDI clip per part, with its key, tempo and rehearsal marks). Into an empty project (or with `whole_project`) it also takes the name, tempo and markers. `path` is absolute or relative to the data directory; `at` shifts the clips (beats or \"bar.beat\"). Returns the format, the application that saved it, counts, the new tracks, plugins used and `warnings`.",
             input_schema: || json!({ "type": "object", "properties": {
                 "path": { "type": "string", "description": "The project file: absolute or relative to the data directory" },
                 "at": { "type": ["number", "string"], "description": "Where the clips start: beats or \"bar.beat\"; default 0" },

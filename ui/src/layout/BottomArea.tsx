@@ -1,14 +1,16 @@
 import type { ReactNode } from "react";
 import { useStudio, type BottomTab } from "../store";
-import { formatCombo } from "../shortcuts";
+import { keyHint, tip, useShortcutTips } from "../shortcuts/tip";
 
-export const TABS: { id: BottomTab; label: string; keys: string }[] = [
-  { id: "pianoroll", label: "Piano roll", keys: "F7" },
-  { id: "mixer", label: "Mixer", keys: "F9" },
-  { id: "rack", label: "Device rack", keys: "F6" },
-  { id: "presets", label: "Presets", keys: "Alt+4" },
-  { id: "input", label: "Input", keys: "Alt+6" },
-  { id: "controllers", label: "Controllers", keys: "Alt+7" },
+/** Each tab is shown by a global shortcut (`shortcut`, else its own label); its key is read from there. */
+export const TABS: { id: BottomTab; label: string; shortcut?: string }[] = [
+  { id: "pianoroll", label: "Piano roll" },
+  { id: "mixer", label: "Mixer" },
+  { id: "rack", label: "Device rack" },
+  { id: "presets", label: "Presets" },
+  { id: "input", label: "Input", shortcut: "Input (MIDI, audio, mappings)" },
+  { id: "controllers", label: "Controllers", shortcut: "Controllers (scripts, test, what the knobs control)" },
+  { id: "midimon", label: "MIDI monitor" },
 ];
 
 /**
@@ -16,6 +18,7 @@ export const TABS: { id: BottomTab; label: string; keys: string }[] = [
  * keeps its scroll, zoom and selection when you switch away and back.
  */
 export function BottomArea({ panels }: { panels: Record<BottomTab, ReactNode> }) {
+  useShortcutTips();
   const tab = useStudio((s) => s.ui.bottomTab);
   const open = useStudio((s) => s.ui.bottomOpen);
   const setUi = useStudio((s) => s.setUi);
@@ -28,11 +31,11 @@ export function BottomArea({ panels }: { panels: Record<BottomTab, ReactNode> })
             role="tab"
             aria-selected={open && tab === t.id}
             className={`tab${open && tab === t.id ? " active" : ""}`}
-            title={`${t.label} (${formatCombo(t.keys)})`}
+            title={tip(t.label, t.shortcut ?? t.label)}
             onClick={() => setUi(open && tab === t.id ? { bottomOpen: false } : { bottomOpen: true, bottomTab: t.id })}
           >
             {t.label}
-            <kbd>{t.keys}</kbd>
+            {keyHint(t.shortcut ?? t.label) && <kbd>{keyHint(t.shortcut ?? t.label)}</kbd>}
           </button>
         ))}
         <span className="tabbar-fill" />

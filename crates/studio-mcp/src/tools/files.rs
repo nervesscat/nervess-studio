@@ -48,7 +48,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "list_projects",
-            description: "Project files the studio knows: `recent` (opened or saved, most recent first; missing files left out) and `autosaves` (newest first), each {path (absolute), name, at (unix seconds)}; plus `projects_dir`, where save_project puts new files, and `current`, the file the studio has open (null when unsaved or outside the studio). Pass a path from here to open_project.",
+            description: "Project files the studio knows: `recent` (opened or saved, most recent first; missing files left out) and `autosaves` (newest first), each {path (absolute), name, at (unix seconds)}, recent ones also with `summary` {tempo_bpm, time_signature, tracks, clips, duration_secs}; plus `projects_dir`, where save_project puts new files, and `current`, the file the studio has open (null when unsaved or outside the studio). Pass a path from here to open_project.",
             input_schema: || json!({ "type": "object", "properties": {} }),
             call: list_projects,
         },
@@ -110,7 +110,7 @@ pub fn tools() -> Vec<Tool> {
 /// The data directory, absolute.
 /// Where audio clips' relative sample paths resolve: next to the open project's file, else in
 /// `<data>/projects`, as the studio's engine resolves them.
-fn sample_dir(ctx: &Ctx) -> PathBuf {
+pub(crate) fn sample_dir(ctx: &Ctx) -> PathBuf {
     ctx.host
         .as_ref()
         .and_then(|h| h.project_file())
@@ -138,7 +138,7 @@ fn resolve_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
 }
 
 /// A project path argument: like [`resolve_path`], but a bare file name goes in `projects/`.
-fn project_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
+pub(crate) fn project_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
     let bare = Path::new(p.trim()).components().count() == 1 && !Path::new(p.trim()).is_absolute();
     if bare {
         Ok(projects_dir(ctx).join(p.trim()))
@@ -271,7 +271,7 @@ fn open_project(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
                 first.display()
             )
         })?;
-    let path = std::fs::canonicalize(&path).unwrap_or(path);
+    let path = studio_files::paths::canonical(&path);
     let project = doc::open(&path).map_err(|e| e.to_string())?;
     let name = project.name.clone();
     let previous = load(ctx, project, Some(&path))?;
@@ -310,7 +310,23 @@ fn new_project(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
 fn list_projects(ctx: &mut Ctx, _: &Value) -> Result<Value, String> {
     let data = data_dir(ctx);
     Ok(json!({
-        "recent": doc::recent(&data),
+        // What each recent project is, so one can be picked without opening them all.
+        "recent": doc::recent(&data)
+            .into_iter()
+            .map(|f| {
+                let mut v = json!(f);
+                if let Some(s) = studio_files::summary::summarize_file(&f.path) {
+                    v["summary"] = json!({
+                        "tempo_bpm": s.tempo_bpm,
+                        "time_signature": s.time_signature,
+                        "tracks": s.tracks,
+                        "clips": s.clips,
+                        "duration_secs": s.duration_secs,
+                    });
+                }
+                v
+            })
+            .collect::<Vec<_>>(),
         "autosaves": doc::autosaves(&data),
         "projects_dir": projects_dir(ctx),
         "current": current_file(ctx),
@@ -608,6 +624,8 @@ mod tests {
         assert_eq!(path, s.data_dir.join("projects/Round Trip.nervess"));
         let list = s.ok("list_projects", json!({}));
         assert_eq!(list["recent"][0]["name"], "Round Trip");
+        assert_eq!(list["recent"][0]["summary"]["tempo_bpm"], 97.0);
+        assert_eq!(list["recent"][0]["summary"]["tracks"], 1);
 
         let fresh = s.ok("new_project", json!({}));
         assert!(fresh["previous_autosave"].is_string());

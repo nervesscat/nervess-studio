@@ -9,7 +9,7 @@
 
 use crate::Ctx;
 use serde_json::{json, Value};
-use studio_core::{apply, Command, Id, Outcome, Project, Source};
+use studio_core::{apply, Command, Id, Outcome, Project};
 
 pub struct Plan {
     scratch: Project,
@@ -59,9 +59,27 @@ impl Plan {
             return Ok(Vec::new());
         }
         let actor = ctx.actor.clone();
-        ctx.session
-            .execute_batch(&actor, Source::Mcp, self.commands)
-            .map_err(|e| e.to_string())
+        let several = self.commands.len() > 1;
+        let out = ctx
+            .session
+            .execute_batch(&actor, ctx.source, self.commands)
+            .map_err(|e| e.to_string())?;
+        // The undo history names a tool's step after the tool ("Compose song"), not after its
+        // first command ("Add track + 40 more"). A single command keeps its own name.
+        if several && !ctx.tool.is_empty() {
+            ctx.session.label_step(&tool_label(ctx.tool));
+        }
+        Ok(out)
+    }
+}
+
+/// A tool's name as an undo step's label: `compose_song` → "Compose song".
+pub fn tool_label(tool: &str) -> String {
+    let s = tool.replace('_', " ");
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => s,
     }
 }
 

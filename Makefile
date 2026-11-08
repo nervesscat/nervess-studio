@@ -42,9 +42,12 @@ test: ## Rust and UI tests
 
 # Ten minutes by default; SOAK_SECONDS=3600 for an hour, SOAK_SEED=<n> to replay a run.
 SOAK_SECONDS ?= 600
+# Then the server under eight concurrent clients for this long.
+SERVER_STRESS_SECONDS ?= 120
 
-soak: ## Random transport and edits against the realtime engine (SOAK_SECONDS, SOAK_SEED)
+soak: ## Realtime engine soak, then the server under concurrent clients (SOAK_SECONDS, SOAK_SEED)
 	SOAK_SECONDS=$(SOAK_SECONDS) cargo test -p studio-bench --test soak -- --nocapture
+	SERVER_STRESS_SECONDS=$(SERVER_STRESS_SECONDS) cargo test -p studio-e2e --test server_stress -- --nocapture
 
 desktop: ui-build ## Run the desktop app (debug build)
 	cd src-tauri && cargo run

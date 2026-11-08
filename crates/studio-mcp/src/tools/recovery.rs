@@ -38,11 +38,12 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "autosave_settings",
-            description: "How often the studio autosaves the open project while it has unsaved changes: `interval_secs` (at most this long between autosaves, 1-3600), `idle_secs` (this long after the last edit; 0 for interval only) and `enabled`. Pass any of them to change them (kept for later sessions); returns the settings in effect.",
+            description: "How often the studio autosaves the open project while it has unsaved changes: `interval_secs` (at most this long between autosaves, 1-3600), `idle_secs` (this long after the last edit; 0 for interval only) and `enabled`; plus `backups_keep`, how many previous versions each save keeps next to the project (0-100, 0: none). Pass any of them to change them (kept for later sessions); returns the settings in effect.",
             input_schema: || json!({ "type": "object", "properties": {
                 "enabled": { "type": "boolean" },
                 "interval_secs": { "type": "integer", "minimum": 1, "maximum": 3600 },
                 "idle_secs": { "type": "integer", "minimum": 0, "maximum": 3600 },
+                "backups_keep": { "type": "integer", "minimum": 0, "maximum": 100 },
             } }),
             call: autosave_settings,
         },
@@ -137,7 +138,7 @@ fn discard_unsaved_work(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
 fn autosave_settings(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let data = data_dir(ctx);
     let cur = recovery::load_settings(&data);
-    let changed = ["enabled", "interval_secs", "idle_secs"]
+    let changed = ["enabled", "interval_secs", "idle_secs", "backups_keep"]
         .iter()
         .any(|k| args::has(args, k));
     if !changed {
@@ -147,6 +148,7 @@ fn autosave_settings(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         enabled: args::opt_bool(args, "enabled")?.unwrap_or(cur.enabled),
         interval_secs: args::opt_u64(args, "interval_secs")?.unwrap_or(cur.interval_secs),
         idle_secs: args::opt_u64(args, "idle_secs")?.unwrap_or(cur.idle_secs),
+        backups_keep: args::opt_u64(args, "backups_keep")?.map_or(cur.backups_keep, |n| n as usize),
     };
     let s = recovery::save_settings(&data, next).map_err(|e| e.to_string())?;
     Ok(json!(s))

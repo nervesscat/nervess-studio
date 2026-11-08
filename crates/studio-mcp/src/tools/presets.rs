@@ -529,7 +529,7 @@ fn new_from_template(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     note(
         ctx,
         "template_new",
-        json!({ "template": t.name, "builtin": t.builtin }),
+        json!({ "template": t.name, "builtin": t.builtin, "genre": t.genre }),
     );
     let p = ctx.session.project();
     let tracks: Vec<Value> = p

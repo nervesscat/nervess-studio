@@ -15,6 +15,8 @@ const state: MenuState = {
   hasProject: true,
   hasTrack: false,
   dirty: false,
+  canUndo: true,
+  canRedo: false,
   recent: [{ name: "Neon Drive", path: "/p/neon.nervess" }],
 };
 const actions: MenuActions = {
@@ -49,9 +51,20 @@ describe("menu bar", () => {
     // Items built from global shortcuts must be enabled when the global ones are all there.
     const menus = buildMenus(fromGlobal(), state, actions);
     const file = menus.find((m) => m.id === "file")!.items.filter(isItem);
-    expect(file.filter((i) => i.disabled).map((i) => i.label)).toEqual(["Recent projects"]);
+    // Preferences… is registered by its sheet, not with the global keys.
+    expect(file.filter((i) => i.disabled).map((i) => i.label)).toEqual(["Recent projects", "Preferences…"]);
     expect(item(menus, "transport", "Play").keys).toBe("Space");
     expect(item(menus, "edit", "Undo").disabled).toBeFalsy();
+    // Nothing to redo: greyed out, as the transport's redo button is.
+    expect(item(menus, "edit", "Redo").disabled).toBe(true);
+  });
+
+  it("names the step undo and redo would make", () => {
+    const menus = buildMenus(fromGlobal(), { ...state, undoLabel: "Set track volume", redoLabel: null }, actions);
+    expect(item(menus, "edit", "Undo set track volume").disabled).toBeFalsy();
+    expect(item(menus, "edit", "Redo").disabled).toBe(true);
+    const none = buildMenus(fromGlobal(), { ...state, canUndo: false, undoLabel: null }, actions);
+    expect(item(none, "edit", "Undo").disabled).toBe(true);
   });
 
   it("runs the shortcut an item names", () => {

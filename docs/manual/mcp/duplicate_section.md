@@ -2,7 +2,7 @@
 
 # `duplicate_section`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Splitting, joining and time edits · `crates/studio-mcp/src/tools/edit_ops.rs`
 
 Repeat a section (marker name or id) right after itself `times` times (default 1), with its clips and marker; the rest of the song moves later. One undoable step. Answers the sections.
 

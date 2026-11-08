@@ -987,7 +987,7 @@ export interface IoStatus {
   /** Notes played while not recording that a capture would land (`POST /api/io/capture`). */
   capture_notes?: number;
   /** The MIDI input the studio follows as clock master, and what it hears from it. */
-  clock_in?: { port: string; running: boolean; bpm: number | null; beat: number } | null;
+  clock_in?: { port: string; running: boolean; timecode?: boolean; bpm: number | null; beat: number } | null;
 }
 
 /** `POST /api/io/capture` answer: the new status, the clips made and how many notes landed. */

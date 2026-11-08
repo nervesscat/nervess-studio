@@ -96,6 +96,19 @@ impl Record {
         self
     }
 
+    /// Stamps the record with an earlier time (an audio-thread event's own).
+    pub fn at(mut self, ts_ms: u64) -> Self {
+        self.ts_ms = ts_ms;
+        self
+    }
+
+    /// Links the record to an action-log seq (and whether the log was paused), as it was then.
+    pub fn linked(mut self, action_seq: Option<u64>, action_paused: bool) -> Self {
+        self.action_seq = action_seq;
+        self.action_paused = action_paused;
+        self
+    }
+
     pub fn with_backtrace(mut self, backtrace: String) -> Self {
         self.backtrace = Some(backtrace);
         self

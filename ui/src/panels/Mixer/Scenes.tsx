@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Id, Project } from "../../api/types";
+import type { Command, Id, MixerScene, Project } from "../../api/types";
 import { useStudio } from "../../store";
 import { sceneChanges } from "./console";
 
@@ -58,4 +58,13 @@ export function Scenes({ project }: { project: Project }) {
       )}
     </span>
   );
+}
+
+/** Shift+1..9 recall the first nine scenes, in the order they were stored. */
+export function sceneKeys(scenes: readonly MixerScene[]): { keys: string; label: string; command: Command }[] {
+  return scenes.slice(0, 9).map((s, i) => ({
+    keys: `Shift+${i + 1}`,
+    label: `Recall mixer scene ${i + 1} (${s.name})`,
+    command: { type: "recall_mixer_scene", scene: s.id },
+  }));
 }

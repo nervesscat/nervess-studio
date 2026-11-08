@@ -40,6 +40,7 @@ pub mod hall;
 pub mod imager;
 pub mod ladder;
 pub mod limiter;
+pub mod linear_eq;
 pub mod lofi;
 pub mod master_limiter;
 pub mod ms20;
@@ -112,6 +113,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     }),
     (&dynamic_eq::INFO, |sr| {
         Box::new(dynamic_eq::DynamicEq::new(sr))
+    }),
+    (&linear_eq::INFO, |sr| {
+        Box::new(linear_eq::LinearEq::new(sr))
     }),
     (&pro_eq::INFO, |sr| Box::new(pro_eq::ProEq::new(sr))),
     (&vintage_eq::INFO, |sr| {

@@ -22,7 +22,9 @@ import { CaptureButton, RecordButton, RecordOptions } from "./RecordControls";
 import { DENOMINATORS, parseTempo, pushTap, tapBpm } from "./tap";
 import "./transport.css";
 import { tip, useShortcutTips } from "../../shortcuts/tip";
+import { undoText } from "../../lib/undoLabel";
 import { Icon } from "../../components/Icon";
+
 
 const SNAPS = SNAP_OPTIONS.map((o) => ({ value: o.id, label: o.label }));
 const DENS = DENOMINATORS.map((d) => ({ value: d, label: String(d) }));
@@ -110,7 +112,7 @@ export function TransportBar() {
         <button
           className="tp-btn"
           aria-label="Undo"
-          title={tip("Undo", "Undo")}
+          title={tip(undoText("Undo", project?.undo_label), "Undo")}
           disabled={!project?.can_undo}
           onClick={() => void st().undo()}
         >
@@ -119,7 +121,7 @@ export function TransportBar() {
         <button
           className="tp-btn"
           aria-label="Redo"
-          title={tip("Redo", "Redo")}
+          title={tip(undoText("Redo", project?.redo_label), "Redo")}
           disabled={!project?.can_redo}
           onClick={() => void st().redo()}
         >

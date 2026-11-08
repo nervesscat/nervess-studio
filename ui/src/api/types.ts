@@ -30,6 +30,9 @@ export interface Project {
   revision?: number;
   can_undo?: boolean;
   can_redo?: boolean;
+  /** What undo and redo would do: the step's label ("Set track volume"), null when nothing. */
+  undo_label?: string | null;
+  redo_label?: string | null;
   /** The file the project is saved in (server-side), and whether it has unsaved changes. */
   file?: ProjectFileStatus;
 }
@@ -631,6 +634,17 @@ export interface TransportState {
 /** `panic` silences every note and effect tail at once. */
 export type TransportAction = "play" | "stop" | "seek" | "toggle" | "panic";
 
+/** How the audio thread is scheduled (`studio_engine::rt::RealtimeStatus`). */
+export interface RealtimeStatus {
+  realtime: boolean;
+  /** fifo, rr, other, batch, idle or unknown. */
+  policy: string;
+  priority: number;
+  /** already (the sound server's), direct, rtkit, off (NERVESS_NO_REALTIME), none, unknown. */
+  via: string;
+  error?: string;
+}
+
 /** What the studio plays on (GET /api/audio); `device` is null on the silent clock. */
 export interface AudioInfo {
   device: string | null;
@@ -638,6 +652,8 @@ export interface AudioInfo {
   channels: number;
   /** Why there is no device, when there is none. */
   fallback: string | null;
+  /** How the audio thread is scheduled; null on the silent clock. */
+  realtime?: RealtimeStatus | null;
   /** Render time over the time the audio covers (1.0 = the deadline). */
   cpu_load: number;
   xruns: number;
@@ -908,6 +924,8 @@ export interface IoStatus {
   step_input?: StepInput | null;
   /** Notes played while not recording that a capture would land (`POST /api/io/capture`). */
   capture_notes?: number;
+  /** The MIDI input the studio follows as clock master, and what it hears from it. */
+  clock_in?: { port: string; running: boolean; bpm: number | null; beat: number } | null;
 }
 
 /** `POST /api/io/capture` answer: the new status, the clips made and how many notes landed. */
@@ -1250,6 +1268,13 @@ export interface RunningPlugin {
   /** It has an editor that can be shown on this system. */
   has_editor: boolean;
   editor_open: boolean;
+  /** Runs in a host process of its own (`studio_host::sandbox`). */
+  sandboxed: boolean;
+  pid: number | null;
+  /** Its host exited or stopped answering: bypassed until reloaded. */
+  crashed: boolean;
+  /** It stopped answering (rather than exiting). */
+  hung: boolean;
 }
 
 /** Step input: notes and chords played while not recording land in `clip` at `cursor`. */

@@ -84,7 +84,9 @@ a reminder.
 
 **The lines:** `- Audio: <device> at <rate> Hz`, or `none (<reason>)`, or `not checked` with
 `--no-audio`; then `- Audio outputs: <name>, <name>, ...`, every output device the system
-offers. The problem is `no audio output (<reason>): play and the studio use a silent clock`.
+offers, and `- Audio APIs: alsa (default), jack (not running)`, the audio APIs the studio can
+play through (`jack` is JACK or PipeWire's JACK, the lowest latency on a PipeWire desktop; it
+reads `not running` when no JACK server answers). The problem is `no audio output (<reason>): play and the studio use a silent clock`.
 
 Doctor opens the **system's default output device** at its default configuration. The studio
 opens the device and buffer size you configured (below), else the same default. When opening
@@ -101,7 +103,7 @@ The reasons you may see:
 | `audio output: no output device` | The system reports no default output. Plug in or enable a sound card or headphones, pick a default output in the system's sound settings, and on Linux check that PipeWire/PulseAudio (or ALSA) is running (`aplay -l` lists ALSA cards). In a container, a VM or over SSH there is often no device at all: use `--no-audio` and bounce to WAV instead. |
 | `audio output: ...` (any other device error) | The device is there but would not open: often another program holds it exclusively (a raw ALSA `hw:` device, a Windows exclusive-mode app). Close that program, or route both through the system mixer (PipeWire/PulseAudio). If the studio itself is running, doctor's own attempt can fail for the same reason: stop the studio or run doctor with `--no-audio`. |
 | `audio output: unsupported sample format ...` | The device only offers a sample format the engine does not write (it handles f32, f64, i16, i32 and u16). Choose another device (below), or let the system mixer convert. |
-| `built without the audio feature` | This `nervess` was built with `--no-default-features`. Rebuild with the default features (the `audio` feature; ALSA headers `libasound2-dev pkg-config` on Linux). The studio's own `audio` feature is on by default too. |
+| `built without the audio feature` | This `nervess` was built with `--no-default-features`. Rebuild with the default features (the `audio` feature; ALSA headers `libasound2-dev libjack-jackd2-dev pkg-config` on Linux). The studio's own `audio` feature is on by default too. |
 
 **Choosing the device and buffer size:** in the studio's config file, or with flags (which win
 over the file):
@@ -134,6 +136,32 @@ calling back for a while, the studio reopens it by itself.
 **On purpose:** `nervess-studio --no-audio`, `NERVESS_STUDIO_NO_AUDIO=1` or `enabled = false`
 under `[audio]` in `config.toml` runs on the silent clock, for headless machines and tests.
 Doctor does not know about any of these; use `nervess doctor --no-audio` there.
+
+<a id="doctor-realtime"></a>
+### Realtime scheduling (`realtime`)
+
+**The line:** `- Realtime: audio thread <policy> <priority> (via <how>); rtprio limit <n>,
+rtkit installed, groups audio, realtime`, or `audio thread at normal priority (...)`, or
+`audio thread not checked` with `--no-audio`. The problems are `the audio thread cannot get
+realtime priority, ...` (nothing on this system allows it) and `the audio thread runs at normal
+priority (<why>)` (it tried and failed).
+
+The audio callback has to finish every few milliseconds whatever else the machine does, which
+on Linux takes the realtime scheduler (`SCHED_FIFO`). The studio promotes its audio thread, and
+the worker threads it waits on, itself: directly when the user may (root, `CAP_SYS_NICE`, or an
+`RLIMIT_RTPRIO` above 0), else by asking RealtimeKit (rtkit, the service PipeWire uses) through
+`busctl`. Under JACK or PipeWire's JACK the sound server's thread is realtime already
+(`via already`). `NERVESS_NO_REALTIME=1` turns the promotion off (`via off`).
+
+To make it possible:
+
+- **Arch:** `pacman -S realtime-privileges` and `usermod -aG realtime $USER`, then log out and
+  in again (the limit applies to new logins); or `pacman -S rtkit`.
+- **Debian/Ubuntu:** `apt install rtkit`, or add `@audio - rtprio 95` and `@audio - memlock
+  unlimited` to `/etc/security/limits.d/audio.conf` and `usermod -aG audio $USER`.
+- `busctl` (systemd) has to be on the PATH for the rtkit route.
+
+`ulimit -r` shows the realtime priority limit of a shell.
 
 <a id="doctor-plugin-folders"></a>
 ### Plugin folders (`plugin-folders`)

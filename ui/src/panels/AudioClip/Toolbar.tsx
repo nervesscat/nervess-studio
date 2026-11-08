@@ -2,6 +2,7 @@ import type { FadeCurve, NormalizeMode } from "../../api/types";
 import { NumberDrag, Select, Toggle } from "../../components";
 import { formatDb, parseDb } from "../../components/scale";
 import { FADE_CURVES, NORMALIZE_MAX_DB, NORMALIZE_MIN_DB, NORMALIZE_MODES, type FadeEdge, type PropsChange } from "./geometry";
+import { MAX_LEVEL_DB, MIN_LEVEL_DB } from "./level";
 import { MAX_THRESHOLD_DB, MIN_THRESHOLD_DB } from "./silence";
 
 export interface ToolbarProps {
@@ -45,6 +46,10 @@ export interface ToolbarProps {
   thresholdDb: number;
   onThreshold: (db: number) => void;
   onStripSilence: () => void;
+  /** Ride the gain envelope toward `levelDb` (dBFS RMS; a server tool, one undo step). */
+  levelDb: number;
+  onLevelDb: (db: number) => void;
+  onLevel: () => void;
 }
 
 const fmtBeats = (b: number) => (b > 0 ? `${Math.round(b * 100) / 100}b` : "off");
@@ -184,6 +189,22 @@ export function Toolbar(p: ToolbarProps) {
         width={58}
         title="Strip silence threshold: quieter than this counts as silence"
         onCommit={p.onThreshold}
+      />
+      <span className="pr-sep" />
+      <button className="pr-btn" title="Draw a gain envelope that rides the clip toward the RMS level beside (replaces the envelope; quiet stretches are left alone)" onClick={p.onLevel}>
+        Level
+      </button>
+      <NumberDrag
+        value={p.levelDb}
+        min={MIN_LEVEL_DB}
+        max={MAX_LEVEL_DB}
+        step={0.5}
+        pixelsPerStep={2}
+        format={(v) => formatDb(v)}
+        parse={(t) => parseDb(t) ?? NaN}
+        width={58}
+        title="Level target: the RMS level (dBFS) the gain envelope brings the clip toward"
+        onCommit={p.onLevelDb}
       />
       <span className="pr-fill" />
       <span className="pr-count" title="Gain envelope: click the gain line to add a point, drag to move, double-click or Delete to remove">

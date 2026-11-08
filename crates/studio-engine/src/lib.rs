@@ -18,6 +18,7 @@ pub mod pdc;
 mod pool;
 pub mod realtime;
 pub mod renderer;
+pub mod rt;
 pub mod samples;
 pub mod silence;
 pub mod strip;

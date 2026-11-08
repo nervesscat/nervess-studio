@@ -35,7 +35,7 @@ Check a download with `sha256sum -c SHA256SUMS --ignore-missing`. There is no ma
 | Need | For | Notes |
 | --- | --- | --- |
 | Rust stable | the studio | via [rustup](https://rustup.rs) |
-| `libasound2-dev pkg-config` | Linux audio (ALSA) | `sudo apt-get install -y libasound2-dev pkg-config` |
+| `libasound2-dev libjack-jackd2-dev pkg-config` | Linux audio (ALSA, JACK headers) | `sudo apt-get install -y libasound2-dev libjack-jackd2-dev pkg-config` |
 | Node.js 22+ and pnpm | the UI | `corepack enable` gives the pnpm version pinned in `ui/package.json` |
 | WebKitGTK | the desktop app on Linux only | see [BUILDING.md](../BUILDING.md) |
 

@@ -15,6 +15,7 @@ pub mod interchange;
 pub mod media;
 pub mod midi;
 pub mod musicxml;
+pub mod musicxml_import;
 pub mod paths;
 pub mod presets;
 pub mod project;

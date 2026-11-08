@@ -149,6 +149,11 @@ pub fn enabled() -> bool {
     env_flag(SANDBOX_ENV) && find_host().is_some()
 }
 
+/// Whether [`SANDBOX_ENV`] runs every plugin in a host process (not only the chosen kinds).
+pub fn all_sandboxed() -> bool {
+    env_flag(SANDBOX_ENV)
+}
+
 /// Whether a plugin of this kind runs in a host process: all of them with [`SANDBOX_ENV`], else
 /// the kinds the user chose ([`set_sandboxed`]); always only when a host binary is there.
 pub fn enabled_for(kind: &str) -> bool {

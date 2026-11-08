@@ -88,6 +88,19 @@ const post = (url: string, body?: unknown) =>
     body: JSON.stringify(body ?? {}),
   });
 
+/**
+ * Logs a taste event (a non-edit that says something about the human's taste: audition,
+ * preset browse, solo to listen...). Fire-and-forget: it never blocks the caller and never
+ * throws, whether fetch fails or is missing.
+ */
+export function postEvent(what: string, detail: unknown = null): void {
+  try {
+    void post("/api/event", { what, detail }).catch(() => {});
+  } catch {
+    // No fetch (tests, SSR): nothing to log to.
+  }
+}
+
 export const api = {
   project: () => fetch("/api/project").then((r) => json<Project>(r)),
   /** Runs commands as one undo step. */
@@ -97,6 +110,10 @@ export const api = {
   music: (tool: string, args: Record<string, unknown>) => post(`/api/music/${tool}`, args).then((r) => json<Record<string, unknown>>(r)),
   undo: () => post("/api/undo").then((r) => json<{ undone: boolean }>(r)),
   redo: () => post("/api/redo").then((r) => json<{ redone: boolean }>(r)),
+  /** Renders a track to `frozen/<file>.wav` and plays that instead of its devices (one undo step). */
+  freezeTrack: (track: Id) => post("/api/tracks/freeze", { track }).then((r) => json<{ track: Id; source: string }>(r)),
+  /** Back to running the track's devices; the frozen file stays. */
+  unfreezeTrack: (track: Id) => post("/api/tracks/unfreeze", { track }).then((r) => json<{ track: Id }>(r)),
   /** The labelled undo history and where the session stands in it. */
   history: () => fetch("/api/history").then((r) => json<History>(r)),
   /** Undoes or redoes until `position` steps of the history are applied. */
@@ -242,6 +259,9 @@ export const api = {
     /** Opens (or closes) a hosted plugin device's own editor window. */
     editor: (device: number, open: boolean) =>
       post("/api/plugins/editor", { device, open }).then((r) => json<{ device: number; editor_open: boolean }>(r)),
+    /** Restarts a sandboxed plugin's host process (one that crashed) with its last settings. */
+    reload: (device: number) =>
+      post(`/api/plugins/${device}/reload`).then((r) => json<{ device: number; reloaded: number; pid: number | null; latency: number | null }>(r)),
   },
 
   /** Device presets the user saved, and every favourite. */
@@ -388,6 +408,13 @@ export const midiIn: { latest: MidiInEvent | null; at: number; recent: (MidiInEv
   recent: [],
 };
 
+const midiListeners = new Set<(e: MidiInEvent) => void>();
+/** Hears every controller message (WS `midi_in`) until the returned function is called. */
+export function onMidiIn(listener: (e: MidiInEvent) => void): () => void {
+  midiListeners.add(listener);
+  return () => midiListeners.delete(listener);
+}
+
 export interface StudioHandlers {
   project: (p: Project) => void;
   transport?: (t: TransportState) => void;
@@ -395,6 +422,8 @@ export interface StudioHandlers {
   io?: (s: IoStatus) => void;
   midiIn?: (e: MidiInEvent) => void;
   connection?: (connected: boolean) => void;
+  /** The studio said it is stopping; reconnecting continues until it is back. */
+  shutdown?: () => void;
 }
 
 /** Hands one socket message to its handler (and the meter / MIDI activity buffers). */
@@ -429,8 +458,12 @@ export function dispatchMessage(msg: ServerMessage, handlers: StudioHandlers) {
       midiIn.recent.push({ ...e, at: midiIn.at });
       if (midiIn.recent.length > MIDI_IN_RECENT) midiIn.recent.splice(0, midiIn.recent.length - MIDI_IN_RECENT);
       handlers.midiIn?.(e);
+      for (const l of midiListeners) l(e);
       break;
     }
+    case "shutdown":
+      handlers.shutdown?.();
+      break;
   }
 }
 

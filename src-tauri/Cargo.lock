@@ -2346,6 +2346,8 @@ dependencies = [
  "anyhow",
  "axum",
  "base64 0.22.1",
+ "gtk",
+ "libc",
  "serde_json",
  "studio-core",
  "studio-files",

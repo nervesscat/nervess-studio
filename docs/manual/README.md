@@ -12,10 +12,13 @@ agent, is one undoable step and lands in the action log.
 | [Playlist](playlist.md) | Tracks, clips, ruler, loop region, markers, zoom, drag and drop. |
 | [Piano roll](piano-roll.md) | Drawing and editing notes, chords, scales, quantise, note functions, velocity. |
 | [Mixer](mixer.md) | Channel strips, faders, pan, mute/solo, inserts, master. |
+| [Routing](routing.md) | Outputs, groups, sends, returns, sidechains, stereo tools, track delay, delay compensation, the routing matrix. |
 | [Device rack](device-rack.md) | A track's instrument and effect chain: parameters, presets, faces. |
 | [Sound macros](macros.md) | Brighter, warmer, more space...: changing a sound in words, on a device or a whole track. |
 | [Browser](browser.md) | Finding instruments, effects and presets and adding them. |
 | [Action log](action-log.md) | Who did what, filters, undo, export. |
+| [Your taste](taste.md) | What the studio learns about your taste, the Profile tab (pin, forget, reset, export, delete), what agents do with it. |
+| [MIDI hardware](midi.md) | Controllers in (routing, monitor), hardware synths out (external instruments), MIDI clock and sync, MIDI files. |
 | [Recording](recording.md) | What exists today (not live recording) and what to use instead. |
 | [Files](files.md) | Projects, autosave and recovery, MIDI import/export, WAV bounce, audio import; HTTP endpoints. |
 | [Command line](cli.md) | `nervess`: new, edit (tools and command scripts), render with a loudness target, analyse, MIDI, validate, diff, replay. |

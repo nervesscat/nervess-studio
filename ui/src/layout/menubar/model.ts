@@ -25,6 +25,9 @@ export interface MenuState {
   hasProject: boolean;
   hasTrack: boolean;
   dirty: boolean;
+  /** The session has a step to undo / redo (Edit greys the item out otherwise). */
+  canUndo?: boolean;
+  canRedo?: boolean;
   /** Recent projects, newest first (File menu). */
   recent: { name: string; path: string }[];
 }
@@ -52,7 +55,8 @@ export interface MenuActions {
 export interface TopMenu {
   id: string;
   label: string;
-  /** The letter underlined for Alt+letter (none of them a key a panel binds with Alt). */
+  /** The letter underlined for Alt+letter. Where focus is, a panel's own Alt shortcut for the same
+   * letter wins (MenuBar), so a menu letter never takes a panel's key. */
   mnemonic: string;
   items: MenuEntry[];
 }
@@ -120,8 +124,8 @@ export function buildMenus(
       label: "Edit",
       mnemonic: "E",
       items: list([
-        "Undo",
-        "Redo",
+        sc("Undo", { disabled: state.canUndo === false }),
+        sc("Redo", { disabled: state.canRedo === false }),
         "Undo history",
         SEPARATOR,
         sc("Cut clips", { label: "Cut" }),

@@ -156,6 +156,8 @@ pub struct IoStatus {
     pub capture_notes: usize,
     /// The MIDI output the studio sends its clock to.
     pub clock_out: Option<String>,
+    /// The MIDI Time Code rate the studio sends with its clock ("24", "25", "29.97", "30").
+    pub clock_out_mtc: Option<String>,
     /// The MIDI input the studio follows as clock master, and what it hears from it.
     pub clock_in: Option<ClockInStatus>,
 }
@@ -230,6 +232,8 @@ struct Inner {
     hook: Option<LiveAudioControl>,
     /// The MIDI output that gets the studio's clock, if any.
     clock_port: Option<String>,
+    /// The MIDI Time Code rate sent with it, if any.
+    clock_mtc: Option<crate::sync::MtcRate>,
     /// The MIDI input whose clock the transport follows, if any.
     clock_in: Option<String>,
     follower: crate::sync::ClockFollower,
@@ -306,6 +310,7 @@ impl Live {
             pending_monitor: None,
             hook: None,
             clock_port: None,
+            clock_mtc: None,
             clock_in: None,
             follower: crate::sync::ClockFollower::new(),
             click: ClickControl::default(),
@@ -400,6 +405,7 @@ impl Live {
         }
         control.set_monitor_gain(if i.monitoring { 1.0 } else { 0.0 });
         control.clock.set_port(i.clock_port.as_deref());
+        control.clock.set_mtc(i.clock_mtc);
         i.hook = Some(control);
         Box::new(hook)
     }
@@ -421,6 +427,16 @@ impl Live {
             h.clock.set_port(port.as_deref());
         }
         i.clock_port = port;
+    }
+
+    /// Sends MIDI Time Code at `rate` with the clock, or stops it (`None`). Only while the clock
+    /// goes out (`set_clock_out`).
+    pub fn set_clock_out_mtc(&self, rate: Option<crate::sync::MtcRate>) {
+        let mut i = self.lock();
+        if let Some(h) = i.hook.as_ref() {
+            h.clock.set_mtc(rate);
+        }
+        i.clock_mtc = rate;
     }
 
     /// Lists the ports again (devices plugged in or out), MIDI and audio.
@@ -1122,6 +1138,7 @@ impl Live {
             step_input: i.step.as_ref().map(|s| s.input),
             capture_notes: i.heard.phrase_len(i.clock.seconds()),
             clock_out: i.clock_port.clone(),
+            clock_out_mtc: i.clock_mtc.map(|r| r.name().to_string()),
             clock_in: i.clock_in.clone().map(|port| ClockInStatus {
                 port,
                 running: i.follower.running(),

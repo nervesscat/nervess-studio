@@ -289,6 +289,8 @@ export interface Bus {
   phase_invert?: boolean;
   /** Stereo width after the effects: 0 mono, 1 as is, 2 twice as wide. Absent at 1. */
   width?: number;
+  /** Summed to mono after the width (on the master: the whole mix). Absent when not. */
+  mono?: boolean;
 }
 
 /** How pan knobs share a channel between left and right (studio-core `PanLaw`). */
@@ -403,6 +405,8 @@ export type ClipContent =
       fade_out_beats: number;
       /** Left out when every property is at its default. */
       props?: AudioClipProps;
+      /** Tempo-following, warp markers and pitch; absent for a plain clip. */
+      warp?: Warp;
     };
 
 /** Mirrors `studio_core::NormalizeMode`. */
@@ -432,6 +436,33 @@ export interface AudioClipProps {
   normalize_loudness_db?: number;
   remove_dc: boolean;
   gain_envelope?: GainPoint[];
+}
+
+/** How a warped clip is stretched (`studio_core::WarpMode`). */
+export type WarpMode = "tonal" | "beats" | "repitch";
+
+/** Pins a moment of the sample to a beat of the clip (`studio_core::WarpMarker`). */
+export interface WarpMarker {
+  id: Id;
+  /** Seconds into the sample file. */
+  sample_seconds: number;
+  /** Beats from the clip's start in the arrangement. */
+  beat: Beats;
+}
+
+/** An audio clip's stretch and pitch settings (`studio_core::Warp`). */
+export interface Warp {
+  /** Follow the project's tempo. */
+  enabled: boolean;
+  original_bpm?: number;
+  mode: WarpMode;
+  /** Sorted by sample time; beats rise with it. */
+  markers?: WarpMarker[];
+  /** Semitones, -48..48. */
+  transpose: number;
+  /** -100..100. */
+  cents: number;
+  preserve_formants: boolean;
 }
 
 export interface Note {
@@ -657,6 +688,10 @@ export interface AudioInfo {
   /** Render time over the time the audio covers (1.0 = the deadline). */
   cpu_load: number;
   xruns: number;
+  /** How far what is heard trails the transport: the delay compensation the devices' latency needs, in frames. */
+  latency_frames?: number;
+  /** Render to speakers in ms, as the device reports it (null until it has). */
+  output_latency_ms?: number | null;
   /** Playing, but the device stopped calling back (it is being reopened). */
   stalled: boolean;
   /** Frames per callback the output last asked for (its buffer size); 0 before it ran. */
@@ -1096,7 +1131,9 @@ export type ServerMessage =
   | ({ type: "transport" } & TransportState)
   | ({ type: "meters" } & MeterFrame)
   | ({ type: "io" } & IoStatus)
-  | ({ type: "midi_in" } & MidiInEvent);
+  | ({ type: "midi_in" } & MidiInEvent)
+  /** The studio is stopping (it autosaved first); the socket closes next. */
+  | { type: "shutdown" };
 
 // User presets, chains and templates (studio-files `presets.rs`) and their HTTP replies.
 

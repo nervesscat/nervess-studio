@@ -100,8 +100,12 @@ impl Io {
     /// Puts the metronome and input monitoring on the engine's audio thread; again after the
     /// output is reopened (a new engine starts without them).
     pub fn install_hook(&self, audio: &Shared<Audio>) {
-        let rate = audio.lock().unwrap().sample_rate() as f32;
-        let hook = self.live.audio_hook(rate);
+        let (rate, monitor) = {
+            let a = audio.lock().unwrap();
+            (a.sample_rate(), a.monitor())
+        };
+        self.live.set_output(monitor, rate);
+        let hook = self.live.audio_hook(rate as f32);
         audio.lock().unwrap().set_hook(Some(hook));
     }
 

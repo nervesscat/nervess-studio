@@ -13,6 +13,8 @@ Usage: nervess-studio-desktop [project.nervess | --new] [file.mid | file.wav]...
   project.nervess   open this project (in the running window, if the app is already open)
   file.mid file.wav import MIDI and WAV files into the open project at the playhead
   --new             start a new project (in the running window: it asks about unsaved changes)
+  --no-audio        play on a silent clock instead of the audio device
+  --data <dir>      keep the action log, autosaves, projects and samples in <dir>
   -h, --help        this help
   -V, --version     the version
 
@@ -31,6 +33,35 @@ pub fn info_flag(args: &[String]) -> Option<String> {
     } else {
         None
     }
+}
+
+/// `--no-audio`: play on the studio's silent clock, without opening the audio device.
+pub fn no_audio(args: &[String]) -> bool {
+    args.iter().any(|a| a == "--no-audio")
+}
+
+/// `--data <dir>`: the folder for the action log, autosaves, projects, samples and the log
+/// file instead of the platform's data folder, resolved against `cwd`.
+pub fn data_dir(args: &[String], cwd: &Path) -> Option<PathBuf> {
+    let i = args.iter().position(|a| a == "--data")?;
+    let dir = PathBuf::from(args.get(i + 1)?);
+    Some(if dir.is_absolute() {
+        dir
+    } else {
+        cwd.join(dir)
+    })
+}
+
+static DATA: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// The data folder this run uses: `--data`, else the platform's.
+pub fn data() -> PathBuf {
+    DATA.get_or_init(|| {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let cwd = std::env::current_dir().unwrap_or_default();
+        data_dir(&args, &cwd).unwrap_or_else(studio_server::default_data_dir)
+    })
+    .clone()
 }
 
 /// `--new`: a new project (the launcher's "New Project" action).
@@ -61,7 +92,10 @@ pub fn project_arg(args: impl IntoIterator<Item = String>, cwd: &Path) -> Option
 
 fn paths(args: impl IntoIterator<Item = String>, cwd: &Path) -> impl Iterator<Item = PathBuf> {
     let cwd = cwd.to_path_buf();
+    let mut after_data = false;
     args.into_iter()
+        // `--data <dir>`'s value is not a file to open.
+        .filter(move |a| !std::mem::replace(&mut after_data, a == "--data"))
         .filter(|a| !a.is_empty() && !a.starts_with('-'))
         .map(move |a| {
             let url = a
@@ -115,6 +149,21 @@ mod tests {
             Some(PathBuf::from("/music/song.nervess"))
         );
         assert_eq!(project_arg(args(&["kick.wav"]), cwd), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn data_and_no_audio() {
+        let a = args(&["--data", "profile", "--no-audio", "song.nervess"]);
+        let cwd = Path::new("/home/me");
+        assert_eq!(data_dir(&a, cwd), Some(PathBuf::from("/home/me/profile")));
+        assert!(no_audio(&a));
+        // The folder after --data is not the project.
+        assert_eq!(
+            project_arg(a, cwd),
+            Some(PathBuf::from("/home/me/song.nervess"))
+        );
+        assert_eq!(data_dir(&args(&["--data"]), cwd), None);
     }
 
     #[cfg(unix)]

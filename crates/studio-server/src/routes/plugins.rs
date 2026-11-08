@@ -7,6 +7,11 @@
 //!   edit (nothing to undo); logged as a `reload_plugin` event; 404 for other devices.
 //! - `POST /api/plugins/editor {device, open}` opens or closes a hosted device's own editor
 //!   window → `{device, editor_open}`. Opening is logged as a taste event.
+//! - `GET /api/plugins/sandboxed` → `{kinds, all, host_found}`: the plugin kinds chosen to run in a
+//!   host process of their own, whether `NERVESS_STUDIO_PLUGIN_SANDBOX` runs every plugin so, and
+//!   whether a host binary is there.
+//! - `PUT /api/plugins/sandboxed {kind, on}` chooses (or un-chooses) a plugin kind, from its next
+//!   load on → `{kind, on, kinds}`; 400 for anything that is not a plugin kind. Not an edit.
 
 use super::error;
 use crate::state::AppState;
@@ -25,6 +30,10 @@ pub fn router() -> Router<AppState> {
         .route("/api/plugins/running", get(get_running))
         .route("/api/plugins/editor", post(post_editor))
         .route("/api/plugins/{device}/reload", post(post_reload))
+        .route(
+            "/api/plugins/sandboxed",
+            get(get_sandboxed).put(put_sandboxed),
+        )
 }
 
 async fn get_running() -> Json<Value> {
@@ -51,6 +60,41 @@ async fn get_running() -> Json<Value> {
     .await
     .unwrap_or_default();
     Json(json!({ "running": running, "sandbox": sandbox::enabled() }))
+}
+
+async fn get_sandboxed() -> Json<Value> {
+    let (kinds, host_found) = tokio::task::spawn_blocking(|| {
+        (sandbox::sandboxed_kinds(), sandbox::find_host().is_some())
+    })
+    .await
+    .unwrap_or_default();
+    Json(json!({ "kinds": kinds, "all": sandbox::all_sandboxed(), "host_found": host_found }))
+}
+
+#[derive(Deserialize)]
+struct SandboxBody {
+    kind: String,
+    on: bool,
+}
+
+async fn put_sandboxed(Json(b): Json<SandboxBody>) -> Response {
+    if !studio_host::is_hosted_kind(&b.kind) {
+        return error(
+            StatusCode::BAD_REQUEST,
+            format!("{} is not a plugin kind (clap:…, vst3:…, lv2:…)", b.kind),
+        );
+    }
+    let (kind, on) = (b.kind, b.on);
+    let result = tokio::task::spawn_blocking({
+        let kind = kind.clone();
+        move || sandbox::set_sandboxed(&kind, on)
+    })
+    .await;
+    match result {
+        Ok(Ok(kinds)) => Json(json!({ "kind": kind, "on": on, "kinds": kinds })).into_response(),
+        Ok(Err(e)) => error(StatusCode::INTERNAL_SERVER_ERROR, e),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
 }
 
 #[derive(Deserialize)]

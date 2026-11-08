@@ -12,7 +12,7 @@ import { useUsual } from "./usual";
 import { MacroStrip } from "./MacroStrip";
 import { MidiOutPort } from "./MidiOutPort";
 import { SidechainPicker } from "./SidechainPicker";
-import { PluginCrashStrip } from "./PluginCrash";
+import { PluginCrashStrip, PluginSandboxSwitch } from "./PluginCrash";
 import { type AbState, abCopyAToB, abSwitch, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 import { Icon } from "../../components/Icon";
 
@@ -271,6 +271,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
         </button>
       </div>
       {hosted && <PluginCrashStrip device={device} />}
+      {hosted && <PluginSandboxSwitch device={device} />}
       {!folded && info && <MacroStrip device={device} info={info} />}
       {!folded && (
         <LearnDevice.Provider value={device.id}>

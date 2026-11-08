@@ -5,6 +5,7 @@
 import { SEPARATOR, tidyEntries, type MenuEntry } from "../../overlays/ContextMenu/menu";
 import { FUNCTIONS, type NoteFunction } from "./tools";
 import { SELECT_ENTRIES, type SelectEntry } from "./selectBy";
+import { TRANSFORMS, type Transform } from "./transforms";
 
 export interface NoteActions {
   remove: () => void;
@@ -15,10 +16,14 @@ export interface NoteActions {
   selectAll: () => void;
   transpose: (semitones: number) => void;
   quantise: (ends: boolean) => void;
+  /** Opens the Quantise or Humanise dialog on the selection (or every note). */
+  dialog: (kind: "quantize" | "humanize") => void;
   apply: (fn: NoteFunction) => void;
   velocity: (v: number) => void;
   /** Selects by a rule (the Select submenu). */
   selectBy?: (entry: SelectEntry) => void;
+  /** Runs a music tool on the whole clip (the Transform submenu). */
+  transform?: (t: Transform) => void;
 }
 
 export const VELOCITIES = [0.25, 0.5, 0.75, 1] as const;
@@ -42,7 +47,13 @@ export function noteMenu(count: number, canPaste: boolean, act: () => NoteAction
       items: VELOCITIES.map((v) => ({ label: `${Math.round(v * 100)}%`, run: () => act().velocity(v) })),
     },
     { label: none ? "Quantise all" : "Quantise", keys: "Q", run: () => act().quantise(false) },
+    { label: "Quantise…", keys: "Alt+Q", run: () => act().dialog("quantize") },
+    { label: "Humanise…", keys: "Alt+H", run: () => act().dialog("humanize") },
     { label: "Functions", items: FUNCTIONS.map((fn) => ({ label: fn, run: () => act().apply(fn) })) },
+    {
+      label: "Transform clip",
+      items: TRANSFORMS.map((g) => ({ label: g.label, items: g.items.map((t) => ({ label: t.label, run: () => act().transform?.(t) })) })),
+    },
     SEPARATOR,
     !none && { label: `Delete ${notes}`, keys: "Del", danger: true, run: () => act().remove() },
   ]);

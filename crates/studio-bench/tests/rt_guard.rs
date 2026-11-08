@@ -35,6 +35,20 @@ fn an_allocation_is_caught() {
     assert!(r.allocations >= 1, "{r}");
 }
 
+#[inline(never)]
+fn allocates_here() -> Vec<u8> {
+    std::hint::black_box(vec![7u8; 32])
+}
+
+#[test]
+fn the_first_allocation_says_where_it_came_from() {
+    let (_, r) = guarded((), |_| drop(allocates_here()));
+    let bt = r.first_allocation.expect("a backtrace").to_string();
+    assert!(bt.contains("allocates_here"), "{bt}");
+    let (_, clean) = guarded((), |_| {});
+    assert!(clean.first_allocation.is_none());
+}
+
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn a_sleep_is_caught() {
@@ -48,6 +62,8 @@ fn a_sleep_is_caught() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn a_lock_that_waits_is_caught() {
+    // The first guard loads symbol tables, which takes a while: get it done first.
+    drop(guarded((), |_| {}));
     let m = Arc::new(Mutex::new(0));
     let (held_tx, held_rx) = std::sync::mpsc::channel();
     let holder = m.clone();
@@ -247,6 +263,9 @@ fn merge(into: &mut Report, r: Report) {
     into.allocations += r.allocations;
     into.panicked |= r.panicked;
     into.syscalls_watched |= r.syscalls_watched;
+    if into.first_allocation.is_none() {
+        into.first_allocation = r.first_allocation;
+    }
     for (nr, n) in r.syscalls {
         match into.syscalls.iter_mut().find(|s| s.0 == nr) {
             Some(s) => s.1 += n,

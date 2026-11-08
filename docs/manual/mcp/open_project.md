@@ -2,7 +2,7 @@
 
 # `open_project`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Projects, MIDI, bounces, samples · `crates/studio-mcp/src/tools/files.rs`
 
 Open a saved project file and make it the current project. This replaces the whole session (a load, not an edit): undo history is cleared, so save first if needed. The project being replaced, if it has any tracks or clips, is autosaved first and that autosave's path returned as `previous_autosave`. `path` is absolute, relative to the data directory, or a bare name looked up in <data>/projects (".nervess" optional), as given by list_projects. Returns the absolute path, name, tempo, tracks (id, name) and the new revision.
 
@@ -33,4 +33,80 @@ Open a saved project file and make it the current project. This replaces the who
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "path": "night-drive"
+  },
+  "name": "open_project"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "clips": 16,
+  "name": "Night Drive",
+  "path": "<data dir>/projects/night-drive.nervess",
+  "previous_autosave": null,
+  "revision": 52,
+  "tempo_bpm": 112.0,
+  "time_signature": [
+    4,
+    4
+  ],
+  "tracks": [
+    {
+      "id": 1,
+      "name": "Drums"
+    },
+    {
+      "id": 65,
+      "name": "Bass"
+    },
+    {
+      "id": 73,
+      "name": "Pads"
+    },
+    {
+      "id": 88,
+      "name": "Sub"
+    },
+    {
+      "id": 305,
+      "name": "Lead"
+    },
+    {
+      "id": 348,
+      "name": "Perc"
+    },
+    {
+      "id": 1022,
+      "name": "Drums"
+    },
+    {
+      "id": 1208,
+      "name": "Bass"
+    },
+    {
+      "id": 1231,
+      "name": "Pads"
+    },
+    {
+      "id": 1270,
+      "name": "Sub"
+    },
+    {
+      "id": 1337,
+      "name": "Lead"
+    },
+    {
+      "id": 1420,
+      "name": "Perc"
+    }
+… (2 more lines)
+```
+

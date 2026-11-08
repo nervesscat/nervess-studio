@@ -17,6 +17,7 @@ pub mod paths;
 pub mod presets;
 pub mod project;
 pub mod recovery;
+pub mod rpp;
 pub mod samples;
 pub mod summary;
 pub mod track_presets;

@@ -398,6 +398,7 @@ static PRESETS: &[Preset] = &[
             ("release", 3.0),
             ("ens_depth", 0.9),
             ("ens_speed", 0.3),
+            ("gain", 8.0),
         ],
     },
     Preset {

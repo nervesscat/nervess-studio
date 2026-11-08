@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Taste · `crates/studio-mcp/src/tools/taste.rs`
 
-Concrete starting points from the human's taste, before you add a part or set up a device: for a role (bass, lead, pad, drums, keys...) the instruments, effect chains, level, pan and note range they use; for a device kind where its parameters settle and which presets they keep; with neither, tempo, time signature and key for a new project. Each value comes with its evidence and confidence (low, medium, high), plus what to avoid (devices they remove, kinds of agent edit they undo, what they said they dislike) and their own words on it. Markdown by default; format json for the figures.
+Concrete starting points from the human's taste, before you add a part or set up a device: for a role (bass, lead, pad, drums, keys...) the instruments, effect chains, level, pan and note range they use; for a device kind where its parameters settle and which presets they keep; with neither, tempo, time signature, key and the scale the human writes in (pass it as the key) for a new project. Each value comes with its evidence and confidence (low, medium, high), plus what to avoid (devices they remove, kinds of agent edit they undo, what they said they dislike) and their own words on it. Markdown by default; format json for the figures.
 
 ## Arguments
 

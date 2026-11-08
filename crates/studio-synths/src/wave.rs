@@ -8,7 +8,9 @@ use std::sync::OnceLock;
 
 use studio_device::{midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
 use studio_dsp::wavetable::WAVES;
-use studio_dsp::{math, Adsr, Glide, Ladder, Svf, Wavetable, TAU};
+use studio_dsp::{math, Adsr, Glide, Ladder, StealFade, Svf, Wavetable, TAU};
+
+const LFO_SHAPES: [&str; 5] = ["Sine", "Triangle", "Saw", "Square", "S&H"];
 
 const FILTERS: [&str; 2] = ["12 dB", "SSM 24 dB"];
 
@@ -53,6 +55,9 @@ pub static INFO: DeviceInfo = DeviceInfo {
         )
         .group("Wave"),
         ParamInfo::new("lfo_rate", "LFO Rate", 0.05, 12.0, 0.5, Unit::Hz).group("Wave"),
+        ParamInfo::choice("lfo_shape", "LFO Shape", &LFO_SHAPES, 0).group("LFO"),
+        ParamInfo::new("lfo_delay", "LFO Delay", 0.0, 5.0, 0.0, Unit::Seconds).group("LFO"),
+        ParamInfo::new("lfo_pitch", "LFO > Pitch", 0.0, 1.0, 0.0, Unit::Semitones).group("LFO"),
         ParamInfo::new("interpolate", "Interpolate", 0.0, 1.0, 0.0, Unit::Toggle).group("Wave"),
         ParamInfo::new("lofi", "Lo-fi 8-bit", 0.0, 1.0, 0.0, Unit::Toggle).group("Wave"),
         ParamInfo::new("osc2_mix", "Osc 2 Mix", 0.0, 1.0, 0.0, Unit::Normal).group("Osc 2"),
@@ -175,6 +180,8 @@ fn build(table: usize) -> Wavetable {
 }
 
 const VOICES: usize = 8;
+/// Spare slots where stolen voices fade out (see [`StealFade`]).
+const TAILS: usize = 2;
 const CHUNK: usize = 32;
 
 struct Voice {
@@ -186,6 +193,8 @@ struct Voice {
     pan: f32,
     /// The sounding pitch in semitones, gliding to `pitch` in mono mode.
     glide: Glide,
+    /// Seconds since the note started, for the LFO's delayed fade-in.
+    since: f32,
     age: u64,
     phase: [f32; 2],
     amp: Adsr,
@@ -193,6 +202,8 @@ struct Voice {
     mod_value: f32,
     filter: Svf,
     ladder: Ladder,
+    /// Fading out after being stolen (only in a tail slot).
+    fade: StealFade,
 }
 
 pub struct Wave {
@@ -204,6 +215,12 @@ pub struct Wave {
     env_position: f32,
     lfo: (f32, f32),
     lfo_phase: f32,
+    lfo_shape: usize,
+    lfo_delay: f32,
+    lfo_pitch: f32,
+    /// The held S&H value and the noise state it is drawn from.
+    lfo_hold: f32,
+    seed: u32,
     interpolate: bool,
     lofi: bool,
     osc2: (f32, f32, f32, f32),
@@ -228,18 +245,28 @@ pub struct Wave {
 
 const HELD: usize = 16;
 
+/// Which tail slot a newly stolen voice takes: a silent one, else the one furthest faded.
+fn tail_rank(v: &Voice) -> f32 {
+    if v.amp.is_active() {
+        v.fade.progress()
+    } else {
+        2.0
+    }
+}
+
 /// Pan slots handed out to successive notes, so a chord fans out across the field.
 const PAN_SLOTS: [f32; 8] = [-1.0, 1.0, -0.5, 0.5, -0.75, 0.75, -0.25, 0.25];
 
 impl Wave {
     pub fn new(sample_rate: f32) -> Self {
-        let voices = (0..VOICES)
+        let voices = (0..VOICES + TAILS)
             .map(|_| Voice {
                 pitch: 0,
                 vel: 0.0,
                 touch: 0.0,
                 pan: 0.0,
                 glide: Glide::new(60.0),
+                since: 0.0,
                 age: 0,
                 phase: [0.0; 2],
                 amp: Adsr::default(),
@@ -247,6 +274,7 @@ impl Wave {
                 mod_value: 0.0,
                 filter: Svf::default(),
                 ladder: Ladder::new(sample_rate),
+                fade: StealFade::default(),
             })
             .collect();
         let mut s = Self {
@@ -258,6 +286,11 @@ impl Wave {
             env_position: 0.0,
             lfo: (0.5, 0.0),
             lfo_phase: 0.0,
+            lfo_shape: 0,
+            lfo_delay: 0.0,
+            lfo_pitch: 0.0,
+            lfo_hold: 0.0,
+            seed: 0x1234_5678,
             interpolate: false,
             lofi: false,
             osc2: (0.0, 0.0, 7.0, 0.0),
@@ -328,6 +361,11 @@ impl Instrument for Wave {
             "env_position" => self.env_position = value,
             "lfo_position" => self.lfo.1 = value,
             "lfo_rate" => self.lfo.0 = value,
+            "lfo_shape" => {
+                self.lfo_shape = (value.round().max(0.0) as usize).min(LFO_SHAPES.len() - 1)
+            }
+            "lfo_delay" => self.lfo_delay = value.max(0.0),
+            "lfo_pitch" => self.lfo_pitch = value,
             "interpolate" => self.interpolate = value >= 0.5,
             "lofi" => self.lofi = value >= 0.5,
             "osc2_mix" => self.osc2.0 = value,
@@ -396,15 +434,29 @@ impl Instrument for Wave {
                 v.filter.reset();
                 v.ladder.reset();
             }
+            v.since = 0.0;
             v.amp.gate_on();
             v.modenv.gate_on();
             return;
         }
-        let i = self
-            .voices
+        let i = self.voices[..VOICES]
             .iter()
             .position(|v| !v.amp.is_active())
             .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
+        if self.voices[i].amp.is_active() {
+            // Stealing: the old note fades out in a tail slot (the free one, else the one
+            // furthest along its fade) and this note starts afresh where it was.
+            let t = (VOICES..VOICES + TAILS)
+                .max_by(|&a, &b| tail_rank(&self.voices[a]).total_cmp(&tail_rank(&self.voices[b])))
+                .unwrap_or(VOICES);
+            self.voices.swap(i, t);
+            self.voices[t].fade.start(self.sr);
+            let v = &mut self.voices[i];
+            v.amp.reset();
+            v.modenv.reset();
+            v.fade.clear();
+            v.mod_value = 0.0;
+        }
         let v = &mut self.voices[i];
         v.pitch = pitch;
         v.vel = (1.0 - self.vel_sens) + self.vel_sens * velocity;
@@ -412,6 +464,7 @@ impl Instrument for Wave {
         v.pan = PAN_SLOTS[(self.clock % PAN_SLOTS.len() as u64) as usize];
         v.age = self.clock;
         v.glide.jump(pitch as f32);
+        v.since = 0.0;
         if !v.amp.is_active() {
             v.phase = [0.0, 0.25];
             v.filter.reset();
@@ -464,9 +517,39 @@ impl Instrument for Wave {
         let (mix2, semi2, detune2, offset2) = self.osc2;
         for (l, r) in left.chunks_mut(CHUNK).zip(right.chunks_mut(CHUNK)) {
             let n = l.len();
-            self.lfo_phase = (self.lfo_phase + self.lfo.0 * n as f32 / sr).fract();
-            let lfo = self.lfo.1 * 0.5 * (TAU * self.lfo_phase).sin();
+            let advanced = self.lfo_phase + self.lfo.0 * n as f32 / sr;
+            if advanced >= 1.0 {
+                self.seed = self
+                    .seed
+                    .wrapping_mul(1_664_525)
+                    .wrapping_add(1_013_904_223);
+                self.lfo_hold = (self.seed >> 8) as f32 / (1u32 << 23) as f32 - 1.0;
+            }
+            self.lfo_phase = advanced.fract();
+            let ph = self.lfo_phase;
+            // -1..1, whatever the shape.
+            let wave = match self.lfo_shape {
+                0 => (TAU * ph).sin(),
+                1 => 1.0 - 4.0 * (ph - 0.5).abs(),
+                2 => 2.0 * ph - 1.0,
+                3 => {
+                    if ph < 0.5 {
+                        1.0
+                    } else {
+                        -1.0
+                    }
+                }
+                _ => self.lfo_hold,
+            };
+            let dt = n as f32 / sr;
             for v in voices.iter_mut().filter(|v| v.amp.is_active()) {
+                let fade = if self.lfo_delay > 0.0 {
+                    (v.since / self.lfo_delay).min(1.0)
+                } else {
+                    1.0
+                };
+                v.since += dt;
+                let lfo = self.lfo.1 * 0.5 * wave * fade;
                 // Control rate: the wave position and filter move once per chunk.
                 let pos = self.position
                     + self.env_position * v.mod_value
@@ -475,7 +558,7 @@ impl Instrument for Wave {
                 // Balance, not a pan law: at zero spread both sides stay at unity as before.
                 let pan = v.pan * self.spread;
                 let (gl, gr) = ((1.0 - pan).min(1.0), (1.0 + pan).min(1.0));
-                let note = v.glide.next();
+                let note = v.glide.next() + self.lfo_pitch * wave * fade;
                 let hz1 = midi_to_hz(note);
                 let hz2 = midi_to_hz(note + semi2 + detune2 / 100.0);
                 let (inc1, inc2) = (hz1 / sr, hz2 / sr);
@@ -503,9 +586,14 @@ impl Instrument for Wave {
                     } else {
                         v.filter.process(x).low
                     };
-                    let s = y * v.amp.next() * v.vel * self.gain;
+                    let s = y * v.amp.next() * v.fade.next() * v.vel * self.gain;
                     *l += s * gl;
                     *r += s * gr;
+                }
+                if v.fade.is_done() {
+                    v.amp.reset();
+                    v.modenv.reset();
+                    v.fade.clear();
                 }
             }
         }
@@ -591,6 +679,8 @@ static PRESETS: &[Preset] = &[
             ("position", 0.3),
             ("lfo_position", 0.4),
             ("lfo_rate", 0.7),
+            ("lfo_delay", 0.8),
+            ("lfo_pitch", 0.1),
             ("interpolate", 1.0),
             ("osc2_mix", 0.6),
             ("osc2_detune", -8.0),
@@ -641,6 +731,7 @@ static PRESETS: &[Preset] = &[
             ("lofi", 1.0),
             ("sustain", 1.0),
             ("release", 0.1),
+            ("gain", -12.0),
         ],
     },
     Preset {
@@ -881,6 +972,26 @@ mod tests {
     }
 
     #[test]
+    fn a_stolen_voice_fades_out_while_the_new_note_starts_afresh() {
+        let mut s = Wave::new(48_000.0);
+        for p in 0..VOICES as u8 {
+            s.note_on(48 + p, 0.8);
+        }
+        peak(&mut s, 1);
+        s.note_on(70, 0.8);
+        // The oldest note moved to a tail slot, fading; the new one took its place.
+        assert_eq!(s.voices[0].pitch, 70);
+        let tail = (VOICES..VOICES + TAILS)
+            .find(|&t| s.voices[t].fade.is_fading())
+            .expect("a fading tail");
+        assert_eq!(s.voices[tail].pitch, 48);
+        let (mut l, mut r) = (vec![0.0; 480], vec![0.0; 480]);
+        s.render(&mut l, &mut r);
+        assert!(!s.voices[tail].amp.is_active(), "gone after 10 ms");
+        assert!(s.voices[..VOICES].iter().all(|v| v.amp.is_active()));
+    }
+
+    #[test]
     fn mono_legato_glides_and_falls_back_to_the_held_key() {
         let mut s = Wave::new(48_000.0);
         s.set_param("mono", 1.0);
@@ -903,6 +1014,29 @@ mod tests {
         s.note_off(60);
         peak(&mut s, 20);
         assert!(peak(&mut s, 1) < 1e-3);
+    }
+
+    #[test]
+    fn lfo_shapes_stay_in_range_and_the_delay_fades_in() {
+        for shape in 0..LFO_SHAPES.len() {
+            let mut s = Wave::new(48_000.0);
+            s.set_param("lfo_shape", shape as f32);
+            s.set_param("lfo_rate", 12.0);
+            s.set_param("lfo_position", 1.0);
+            s.set_param("lfo_pitch", 1.0);
+            s.note_on(60, 1.0);
+            let p = peak(&mut s, 2);
+            assert!(p > 0.01 && p < 2.0, "shape {shape} peak {p}");
+            assert!((-1.0..=1.0).contains(&s.lfo_hold));
+        }
+        // With a long delay the vibrato has barely started 10 ms in.
+        let mut s = Wave::new(48_000.0);
+        s.set_param("lfo_delay", 5.0);
+        s.set_param("lfo_pitch", 1.0);
+        s.note_on(60, 1.0);
+        let (mut l, mut r) = (vec![0.0; 480], vec![0.0; 480]);
+        s.render(&mut l, &mut r);
+        assert!(s.voices[0].since > 0.009 && s.voices[0].since < 0.011);
     }
 
     #[test]

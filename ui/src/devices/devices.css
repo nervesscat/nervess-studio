@@ -6,7 +6,7 @@
 .dv-grid { stroke: var(--line); stroke-width: 1; shape-rendering: crispEdges; }
 .dv-grid.is-major { stroke: var(--line-2); }
 .dv-grid.is-zero { stroke: var(--dim); stroke-dasharray: 2 2; }
-.dv-axis { fill: var(--dim); font: 8px var(--mono); pointer-events: none; }
+.dv-axis { fill: var(--dim); font: var(--fs-nano) var(--mono); pointer-events: none; }
 .dv-curve { fill: none; stroke: var(--dv-curve, var(--accent)); stroke-width: 1.6; stroke-linejoin: round; pointer-events: none; }
 .dv-fill { fill: color-mix(in srgb, var(--dv-curve, var(--accent)) 14%, transparent); pointer-events: none; }
 .dv-band-curve { fill: none; stroke: var(--accent-2); stroke-width: 1; stroke-dasharray: 3 2; pointer-events: none; }
@@ -22,8 +22,8 @@
 .dv-knee { fill: color-mix(in srgb, var(--accent-2) 10%, transparent); }
 
 /* Gain reduction at three input levels. */
-.dv-gr { display: flex; flex-direction: column; gap: 3px; min-width: 104px; font: 9px var(--mono); color: var(--muted); }
-.dv-gr-title { font: 600 9px var(--font); text-transform: uppercase; letter-spacing: .1em; }
+.dv-gr { display: flex; flex-direction: column; gap: 3px; min-width: 104px; font: var(--fs-micro) var(--mono); color: var(--muted); }
+.dv-gr-title { font: 600 var(--fs-micro) var(--font); text-transform: uppercase; letter-spacing: .1em; }
 .dv-gr-row { display: grid; grid-template-columns: 22px 1fr 30px; gap: 4px; align-items: center; }
 .dv-gr-bar { position: relative; height: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 1px; overflow: hidden; }
 .dv-gr-bar > span { position: absolute; right: 0; top: 0; bottom: 0; background: var(--warn); }
@@ -40,10 +40,10 @@
 .dv-arp-cell.is-off { fill: var(--dim); opacity: .5; }
 .dv-arp-bar { display: flex; gap: 6px; align-items: center; justify-content: space-between; max-width: 300px; }
 .dv-arp-chords { display: flex; flex-wrap: wrap; gap: 2px; }
-.dv-chip { padding: 1px 5px; font: 600 9px var(--mono); color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 2px; cursor: pointer; }
+.dv-chip { padding: 1px 5px; font: 600 var(--fs-micro) var(--mono); color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 2px; cursor: pointer; }
 .dv-chip:hover { color: var(--text); border-color: var(--line-2); }
 .dv-chip.is-on { color: var(--bg); background: var(--dv-curve, var(--accent)); border-color: var(--dv-curve, var(--accent)); }
-.dv-arp-rate { flex: none; padding: 1px 4px; font: 9px var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 2px; cursor: ns-resize; touch-action: none; user-select: none; outline: none; white-space: nowrap; }
+.dv-arp-rate { flex: none; padding: 1px 4px; font: var(--fs-micro) var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 2px; cursor: ns-resize; touch-action: none; user-select: none; outline: none; white-space: nowrap; }
 .dv-arp-rate:hover, .dv-arp-rate:focus-visible { border-color: var(--dv-curve, var(--accent)); }
 
 /* Wavetable: the table's waves stacked, the current one lit and drawn large. */
@@ -58,4 +58,10 @@
 .dv-gr-solo { min-width: 150px; justify-content: flex-start; }
 
 /* The hovered or focused handle's values, in the graph's top-right corner. */
-.dv-readout { fill: var(--text-bright, var(--text)); font: 600 9px var(--mono); text-anchor: end; pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+.dv-readout { fill: var(--text-bright, var(--text)); font: 600 var(--fs-micro) var(--mono); text-anchor: end; pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+
+/* Delay echoes and reverb decay. */
+.dv-tap line, line.dv-tap { stroke: var(--dv-curve, var(--accent)); stroke-width: 2; pointer-events: none; }
+.dv-tap.is-r line { stroke: var(--accent-2); }
+line.dv-tap.is-early { stroke: var(--accent-2); stroke-width: 1; }
+.dv-tap-dry { stroke: var(--text); stroke-width: 2; pointer-events: none; }

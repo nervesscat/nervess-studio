@@ -7,11 +7,18 @@
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
-use studio_dsp::{Adsr, TAU};
+use studio_dsp::{Adsr, StealFade, TAU};
 
-const SHAPES: [&str; 8] = [
-    "Saw", "Square", "Triangle", "Organ", "Bell", "Vocal", "Hollow", "Glass",
+const SHAPES: [&str; 9] = [
+    "Saw", "Square", "Triangle", "Organ", "Bell", "Vocal", "Hollow", "Glass", "Custom",
 ];
+
+/// The `Custom` shape's index; its levels come from the device data key [`PARTIALS_KEY`].
+const CUSTOM: usize = 8;
+
+/// Device data key holding the Custom shape's partial levels: up to 64 numbers 0..1, separated
+/// by commas or spaces, partial 1 first ("1, 0, 0.33, 0, 0.2" is a hollow square-ish tone).
+pub const PARTIALS_KEY: &str = "partials";
 
 macro_rules! group {
     ($id:literal, $name:literal) => {
@@ -27,7 +34,9 @@ pub static INFO: DeviceInfo = DeviceInfo {
     description: "K5 / Fairlight-style additive synth: up to 64 sine partials per voice from a \
                   spectrum shape, edited by tilt, odd/even, stretch, eight harmonic-group \
                   levels and a formant hump with LFO; high partials can decay faster and an \
-                  attack spectrum morphs into the sustain one. Bells, choirs, glass, organs.",
+                  attack spectrum morphs into the sustain one. The Custom shape plays partial \
+                  levels drawn per harmonic (device data \"partials\"). Bells, choirs, glass, \
+                  organs.",
     params: &[
         ParamInfo::choice("shape", "Shape", &SHAPES, 0).group("Spectrum"),
         ParamInfo::new("partials", "Partials", 4.0, 64.0, 48.0, Unit::Generic).group("Spectrum"),
@@ -67,6 +76,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
 const GROUP_IDS: [&str; 8] = ["h1", "h2", "h3", "h4", "h5_6", "h7_8", "h9_16", "h17_64"];
 const PARTIALS: usize = 64;
 const VOICES: usize = 16;
+/// Spare slots where stolen voices fade out (see [`StealFade`]).
+const TAILS: usize = 2;
 /// Samples between partial-level updates.
 const CHUNK: usize = 32;
 /// Bell partials: hum, prime, minor third, fifth, nominal and the upper series.
@@ -83,6 +94,26 @@ fn group_of(k: usize) -> usize {
         9..=16 => 6,
         _ => 7,
     }
+}
+
+/// Parses the Custom shape's levels; anything missing, unreadable or out of range is 0, and an
+/// empty or silent table falls back to a saw so the shape always sounds.
+pub fn parse_partials(text: &str) -> [f32; PARTIALS] {
+    let mut out = [0.0; PARTIALS];
+    let words = text.split(|c: char| c == ',' || c.is_whitespace());
+    for (l, w) in out.iter_mut().zip(words.filter(|w| !w.is_empty())) {
+        *l = w
+            .parse::<f32>()
+            .ok()
+            .filter(|x| x.is_finite())
+            .map_or(0.0, |x| x.clamp(0.0, 1.0));
+    }
+    if out.iter().all(|&l| l == 0.0) {
+        for (k, l) in out.iter_mut().enumerate() {
+            *l = 1.0 / (k + 1) as f32;
+        }
+    }
+    out
 }
 
 /// Partial `k`'s level in a shape, before normalisation.
@@ -133,10 +164,15 @@ fn shape_ratio(shape: usize, k: usize) -> f32 {
 }
 
 /// A shape's 64 levels, scaled to unit energy so shapes (and the attack morph) match in level.
-fn spectrum(shape: usize) -> [f32; PARTIALS] {
+/// `custom` gives the Custom shape's levels.
+fn spectrum(shape: usize, custom: &[f32; PARTIALS]) -> [f32; PARTIALS] {
     let mut s = [0.0; PARTIALS];
     for (i, l) in s.iter_mut().enumerate() {
-        *l = shape_level(shape, i + 1);
+        *l = if shape == CUSTOM {
+            custom[i]
+        } else {
+            shape_level(shape, i + 1)
+        };
     }
     let energy = s.iter().map(|l| l * l).sum::<f32>().sqrt().max(1e-6);
     s.iter_mut().for_each(|l| *l /= energy);
@@ -164,6 +200,17 @@ struct Voice {
     dg: [f32; PARTIALS],
     log2k: [f32; PARTIALS],
     log2hz: [f32; PARTIALS],
+    /// Fading out after being stolen (only in a tail slot).
+    fade: StealFade,
+}
+
+/// Which tail slot a newly stolen voice takes: a silent one, else the one furthest faded.
+fn tail_rank(v: &Voice) -> f32 {
+    if v.amp.is_active() {
+        v.fade.progress()
+    } else {
+        2.0
+    }
 }
 
 pub struct Additive {
@@ -172,6 +219,8 @@ pub struct Additive {
     clock: u64,
     countdown: usize,
     shape: usize,
+    atk_shape: usize,
+    custom: [f32; PARTIALS],
     base: [f32; PARTIALS],
     atk: [f32; PARTIALS],
     partials: usize,
@@ -197,7 +246,7 @@ pub struct Additive {
 
 impl Additive {
     pub fn new(sample_rate: f32) -> Self {
-        let voices = (0..VOICES)
+        let voices = (0..VOICES + TAILS)
             .map(|_| Voice {
                 pitch: 0,
                 vel: 0.0,
@@ -214,6 +263,7 @@ impl Additive {
                 dg: [0.0; PARTIALS],
                 log2k: [0.0; PARTIALS],
                 log2hz: [0.0; PARTIALS],
+                fade: StealFade::default(),
             })
             .collect();
         let mut s = Self {
@@ -222,8 +272,10 @@ impl Additive {
             clock: 0,
             countdown: 0,
             shape: 0,
-            base: spectrum(0),
-            atk: spectrum(0),
+            atk_shape: 0,
+            custom: parse_partials(""),
+            base: [0.0; PARTIALS],
+            atk: [0.0; PARTIALS],
             partials: 48,
             brightness: 0.0,
             odd_even: 0.0,
@@ -319,6 +371,14 @@ impl Instrument for Additive {
         PRESETS
     }
 
+    fn set_data(&mut self, key: &str, value: &str) {
+        if key == PARTIALS_KEY {
+            self.custom = parse_partials(value);
+            self.base = spectrum(self.shape, &self.custom);
+            self.atk = spectrum(self.atk_shape, &self.custom);
+        }
+    }
+
     fn set_param(&mut self, id: &str, value: f32) {
         if let Some(i) = GROUP_IDS.iter().position(|&g| g == id) {
             self.groups[i] = value.clamp(0.0, 1.0);
@@ -328,9 +388,12 @@ impl Instrument for Additive {
         match id {
             "shape" => {
                 self.shape = choice(value);
-                self.base = spectrum(self.shape);
+                self.base = spectrum(self.shape, &self.custom);
             }
-            "atk_shape" => self.atk = spectrum(choice(value)),
+            "atk_shape" => {
+                self.atk_shape = choice(value);
+                self.atk = spectrum(self.atk_shape, &self.custom);
+            }
             "partials" => self.partials = (value.round() as usize).clamp(1, PARTIALS),
             "brightness" => self.brightness = value,
             "odd_even" => self.odd_even = value.clamp(-1.0, 1.0),
@@ -358,16 +421,26 @@ impl Instrument for Additive {
 
     fn note_on(&mut self, pitch: u8, velocity: f32) {
         self.clock += 1;
-        let i = self
-            .voices
+        let i = self.voices[..VOICES]
             .iter()
             .position(|v| !v.amp.is_active())
             .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
+        if self.voices[i].amp.is_active() {
+            // Stealing: the old note fades out in a tail slot (a free one, else the one
+            // furthest along) and this note starts afresh where it was.
+            let t = (VOICES..VOICES + TAILS)
+                .max_by(|&a, &b| tail_rank(&self.voices[a]).total_cmp(&tail_rank(&self.voices[b])))
+                .unwrap_or(VOICES);
+            self.voices.swap(i, t);
+            self.voices[t].fade.start(self.sr);
+        }
         let f0 = midi_to_hz(pitch as f32);
         let inharm = self.stretch * self.stretch * 0.001;
         let nyquist = 0.45 * self.sr;
         let (sr, shape, partials) = (self.sr, self.shape, self.partials);
         let v = &mut self.voices[i];
+        v.amp.reset();
+        v.fade.clear();
         v.pitch = pitch;
         v.vel = velocity.clamp(0.0, 1.0);
         v.age = self.clock;
@@ -417,7 +490,7 @@ impl Instrument for Additive {
             if self.countdown == 0 {
                 self.lfo_phase = (self.lfo_phase + self.lfo_rate * CHUNK as f32 / self.sr).fract();
                 let lfo = (TAU * self.lfo_phase).sin();
-                for vi in 0..VOICES {
+                for vi in 0..self.voices.len() {
                     if self.voices[vi].amp.is_active() {
                         self.update_levels(vi, lfo);
                     }
@@ -447,9 +520,13 @@ impl Instrument for Additive {
                 }
                 let vel = 1.0 - self.vel_sens * (1.0 - v.vel);
                 for i in 0..len {
-                    let a = v.amp.next() * vel * self.gain;
+                    let a = v.amp.next() * v.fade.next() * vel * self.gain;
                     left[start + i] += (odd[i] + even[i] * narrow) * a;
                     right[start + i] += (even[i] + odd[i] * narrow) * a;
+                }
+                if v.fade.is_done() {
+                    v.amp.reset();
+                    v.fade.clear();
                 }
             }
             self.countdown -= len;
@@ -496,7 +573,7 @@ static PRESETS: &[Preset] = &[
     },
     preset! {"Square Pluck", ["pluck", "bass", "digital", "percussive"],
         shape: 1.0, hi_decay: 1.0, brightness: 0.2, vel_bright: 0.6, attack: 0.001, decay: 0.5,
-        sustain: 0.0, release: 0.15, spread: 0.0,
+        sustain: 0.0, release: 0.15, spread: 0.0, gain: -2.0,
     },
     preset! {"Tubular Chime", ["bell", "chime", "metallic", "ambient"],
         shape: 7.0, partials: 20.0, hi_decay: 0.4, brightness: -0.1, attack: 0.001, decay: 5.0,
@@ -529,6 +606,23 @@ static PRESETS: &[Preset] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stolen_voice_fades_out_while_the_new_note_starts_afresh() {
+        let mut s = Additive::new(48_000.0);
+        for p in 0..VOICES as u8 {
+            s.note_on(40 + p, 0.8);
+        }
+        peak(&mut s, 4_800);
+        s.note_on(70, 0.8);
+        let tail = (VOICES..VOICES + TAILS)
+            .find(|&t| s.voices[t].fade.is_fading())
+            .expect("a fading tail");
+        assert_eq!((s.voices[tail].pitch, s.voices[0].pitch), (40, 70));
+        peak(&mut s, 480);
+        assert!(!s.voices[tail].amp.is_active(), "gone after 10 ms");
+        assert!(s.voices[..VOICES].iter().all(|v| v.amp.is_active()));
+    }
 
     fn peak(s: &mut Additive, frames: usize) -> f32 {
         let (mut l, mut r) = (vec![0.0; frames], vec![0.0; frames]);
@@ -567,5 +661,16 @@ mod tests {
         s.note_off(108);
         peak(&mut s, 9_600);
         assert!(peak(&mut s, 2_400) < 1e-3);
+        // Custom partials: junk reads as 0, an empty table still sounds, and drawn levels play.
+        let p = parse_partials("1, x, NaN, 2 0.5");
+        assert_eq!(&p[..5], &[1.0, 0.0, 0.0, 1.0, 0.5]);
+        assert!(parse_partials("").iter().all(|l| *l > 0.0));
+        let mut s = Additive::new(48_000.0);
+        s.set_param("shape", CUSTOM as f32);
+        s.set_data(PARTIALS_KEY, "0, 1");
+        assert_eq!(s.base[0], 0.0);
+        assert!((s.base[1] - 1.0).abs() < 1e-6, "one partial, unit energy");
+        s.note_on(60, 1.0);
+        assert!(peak(&mut s, 2_400) > 0.02);
     }
 }

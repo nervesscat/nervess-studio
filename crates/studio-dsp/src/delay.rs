@@ -6,9 +6,13 @@
 /// sample written. Write the current input after reading when the line sits in a feedback loop.
 #[derive(Debug, Clone)]
 pub struct DelayLine {
+    /// Invariant: `buf.len() == mask + 1`, a power of two, never resized after `new`. Every
+    /// index is masked, so reads and writes skip the bounds check.
     buf: Vec<f32>,
     mask: usize,
     pos: usize,
+    /// `max_delay()`, kept so per-sample reads do not convert it again.
+    max: f32,
 }
 
 impl DelayLine {
@@ -19,6 +23,7 @@ impl DelayLine {
             buf: vec![0.0; len],
             mask: len - 1,
             pos: 0,
+            max: (len - 3) as f32,
         }
     }
 
@@ -29,7 +34,7 @@ impl DelayLine {
 
     /// The longest delay in samples that can be read with interpolation.
     pub fn max_delay(&self) -> f32 {
-        (self.buf.len() - 3) as f32
+        self.max
     }
 
     pub fn clear(&mut self) {
@@ -39,19 +44,22 @@ impl DelayLine {
     #[inline]
     pub fn write(&mut self, x: f32) {
         self.pos = (self.pos + 1) & self.mask;
-        self.buf[self.pos] = x;
+        // SAFETY: `pos` is masked and `buf.len() == mask + 1`.
+        unsafe { *self.buf.get_unchecked_mut(self.pos) = x };
     }
 
     /// The sample written `n` writes ago (0 = the latest).
     #[inline]
     pub fn tap(&self, n: usize) -> f32 {
-        self.buf[(self.pos.wrapping_sub(n)) & self.mask]
+        // SAFETY: the index is masked and `buf.len() == mask + 1`.
+        unsafe { *self.buf.get_unchecked(self.pos.wrapping_sub(n) & self.mask) }
     }
 
-    /// Linear interpolation; `delay` is clamped to `0..=max_delay()`.
+    /// Linear interpolation; `delay` is clamped to `0..=max_delay()` (NaN reads at 0).
     #[inline]
     pub fn read(&self, delay: f32) -> f32 {
-        let d = delay.clamp(0.0, self.max_delay());
+        // max/min rather than clamp: no bounds assert per sample, and NaN lands in range.
+        let d = delay.max(0.0).min(self.max);
         let i = d as usize;
         let f = d - i as f32;
         let a = self.tap(i);
@@ -62,7 +70,7 @@ impl DelayLine {
     /// Cubic Hermite interpolation: smoother for strongly modulated delays (chorus, wow).
     #[inline]
     pub fn read_cubic(&self, delay: f32) -> f32 {
-        let d = delay.clamp(1.0, self.max_delay() - 1.0);
+        let d = delay.max(1.0).min(self.max - 1.0);
         let i = d as usize;
         let f = d - i as f32;
         let xm1 = self.tap(i - 1);
@@ -92,5 +100,21 @@ mod tests {
         assert!((d.read_cubic(2.5) - 6.5).abs() < 1e-5);
         d.clear();
         assert_eq!(d.read(3.0), 0.0);
+    }
+
+    #[test]
+    fn out_of_range_reads_stay_in_the_buffer() {
+        let mut d = DelayLine::new(8);
+        for i in 0..40 {
+            d.write(i as f32);
+        }
+        let max = d.max_delay();
+        assert_eq!(d.read(-5.0), d.tap(0));
+        assert_eq!(d.read(1e9), d.read(max));
+        assert_eq!(d.read_cubic(1e9), d.read_cubic(max - 1.0));
+        assert_eq!(d.read_cubic(-3.0), d.read_cubic(1.0));
+        assert!(d.read(f32::NAN).is_finite());
+        assert!(d.read_cubic(f32::NAN).is_finite());
+        assert!(d.read(f32::INFINITY).is_finite());
     }
 }

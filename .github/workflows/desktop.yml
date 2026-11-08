@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libasound2-dev pkg-config libwebkit2gtk-4.1-dev \
+          sudo apt-get install -y -qq libasound2-dev libjack-jackd2-dev pkg-config libwebkit2gtk-4.1-dev \
             libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libssl-dev \
             file patchelf xdg-utils xvfb imagemagick
       - uses: dtolnay/rust-toolchain@stable
@@ -77,8 +77,8 @@ jobs:
           VERSION="${VERSION#v}"
           if [ -n "$VERSION" ]; then config=(--config "{\"version\":\"$VERSION\"}"); fi
           npx --yes @tauri-apps/cli@2 build --bundles appimage,deb "${config[@]}"
-      - name: The studio server binary
-        run: cargo build --release -p studio-server
+      - name: The studio server binary, with the UI inside
+        run: cargo build --release -p studio-server --features embed-ui
       - uses: actions/upload-artifact@v4
         with:
           name: nervess-studio-linux
@@ -136,10 +136,13 @@ jobs:
         run: |
           config=()
           VERSION="${VERSION#v}"
-          if [ -n "$VERSION" ]; then config=(--config "{\"version\":\"$VERSION\"}"); fi
+          # MSI versions must be numeric: a pre-release (0.2.0-rc.1) gets the .msi of 0.2.0.
+          if [ -n "$VERSION" ]; then
+            config=(--config "{\"version\":\"$VERSION\",\"bundle\":{\"windows\":{\"wix\":{\"version\":\"${VERSION%%-*}\"}}}}")
+          fi
           npx --yes @tauri-apps/cli@2 build --bundles msi,nsis "${config[@]}"
-      - name: The studio server binary
-        run: cargo build --release -p studio-server
+      - name: The studio server binary, with the UI inside
+        run: cargo build --release -p studio-server --features embed-ui
       - uses: actions/upload-artifact@v4
         with:
           name: nervess-studio-windows

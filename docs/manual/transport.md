@@ -27,11 +27,16 @@ and in the action log. Play, stop, seek and loop toggles are logged as events.
 
 ## Playback
 
-Play, stop and seek drive the studio's **transport clock**: the playhead moves at the project
-tempo, wraps inside the loop region, and every connected UI follows it. The studio does **not
-yet send audio to your sound card** and the level meters stay at zero: the realtime audio
-engine exists in `studio-engine` but is not connected to the studio process yet. To hear your
-project, [bounce it to WAV](files.md#bounce-to-wav).
+Play, stop and seek drive the studio's **realtime engine**: the project plays through your
+default audio output, the playhead follows the tempo map and wraps inside the loop region, and
+every connected UI follows it, with live per-track and master meters. Edits are heard as you
+make them.
+
+With no audio device (a headless machine, CI), or when started with `--no-audio` or
+`NERVESS_STUDIO_NO_AUDIO=1`, the same engine runs on a silent clock at real-time pace: the
+playhead, loop and meters behave as on a device, and nothing reaches a sound card. To hear the
+project there, [bounce it to WAV](files.md#bounce-to-wav). `GET /api/audio` reports the output
+device, sample rate, whether the silent clock is in use, the CPU load and xruns.
 
 ## Knobs, faders and number fields
 

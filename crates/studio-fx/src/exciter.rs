@@ -8,8 +8,10 @@
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::oversample::Oversampler;
-use studio_dsp::saturate::{diode, hard_clip, tanh_fast, tube};
-use studio_dsp::{Biquad, OnePole};
+use studio_dsp::saturate::{
+    diode, diode_prim, hard_clip, hard_clip_prim, tanh_fast, tanh_fast_prim, tube, tube_prim, Adaa,
+};
+use studio_dsp::{Biquad, OnePole, Smoother};
 
 const CHARACTERS: &[&str] = &["Tube", "Tape", "Transistor"];
 const OVERSAMPLING: &[&str] = &["1x", "2x", "4x"];
@@ -154,6 +156,16 @@ fn shape(ch: Character, x: f32) -> f32 {
     }
 }
 
+/// Antiderivative of [`shape`], for the high band's antiderivative antialiasing.
+#[inline]
+fn shape_prim(ch: Character, x: f64) -> f64 {
+    match ch {
+        Character::Tube => tube_prim(x, 0.5),
+        Character::Tape => tanh_fast_prim(x),
+        Character::Transistor => 0.6 * hard_clip_prim(x) + 0.4 * diode_prim(1.5 * x) / 1.5,
+    }
+}
+
 /// The bass generator: odd harmonics from the tanh, even ones from its square. Bounded by
 /// 1.5 for any input; the DC of the square is removed by the high-pass after it.
 #[inline]
@@ -163,6 +175,8 @@ fn bass_shape(x: f32) -> f32 {
 }
 
 struct Channel {
+    /// The high band's shaper runs with first-order ADAA inside the oversampler.
+    adaa_hi: Adaa,
     os_hi: Oversampler,
     os_lo: Oversampler,
     /// Side-chain high-pass in front of the shaper (two sections, 24 dB/oct).
@@ -183,6 +197,7 @@ struct Channel {
 impl Channel {
     fn new(sr: f32) -> Self {
         Self {
+            adaa_hi: Adaa::default(),
             os_hi: Oversampler::new(2),
             os_lo: Oversampler::new(2),
             pre_hp: [Biquad::new(); 2],
@@ -197,6 +212,7 @@ impl Channel {
     }
 
     fn reset(&mut self) {
+        self.adaa_hi.reset();
         self.os_hi.reset();
         self.os_lo.reset();
         self.pre_hp.iter_mut().for_each(Biquad::reset);
@@ -218,7 +234,8 @@ pub struct Exciter {
     amount: f32,
     bass_freq: f32,
     bass_amount: f32,
-    output: f32,
+    /// Linear output gain, smoothed per sample so automating it does not step per block.
+    output: Smoother,
     mix: f32,
     /// Gain into the high shaper and the level compensation after it.
     gain: f32,
@@ -236,13 +253,14 @@ impl Exciter {
             amount: 0.3,
             bass_freq: 100.0,
             bass_amount: 0.0,
-            output: 1.0,
+            output: Smoother::new(1.0, 10.0, sample_rate),
             mix: 1.0,
             gain: 1.0,
             comp: 1.0,
             ch: [Channel::new(sample_rate), Channel::new(sample_rate)],
         };
         e.update();
+        e.output.snap();
         e
     }
 
@@ -298,7 +316,7 @@ impl Effect for Exciter {
                 return;
             }
             "output" => {
-                self.output = db_to_gain(value.clamp(-24.0, 12.0));
+                self.output.target = db_to_gain(value.clamp(-24.0, 12.0));
                 return;
             }
             "mix" => {
@@ -321,9 +339,12 @@ impl Effect for Exciter {
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         let (character, gain, comp) = (self.character, self.gain, self.comp);
         let (amount, bass_amount) = (self.amount, self.bass_amount);
-        let (output, mix) = (self.output, self.mix);
+        let mix = self.mix;
+        // Each channel runs through the block on its own, along the same gain glide.
+        let start = self.output.clone();
         let lat = self.ch[0].os_hi.latency();
         for (c, buf) in self.ch.iter_mut().zip([&mut *left, &mut *right]) {
+            let mut output = start.clone();
             for s in buf.iter_mut() {
                 let x = *s;
                 c.dry[c.pos] = x;
@@ -335,7 +356,10 @@ impl Effect for Exciter {
                 for f in &mut c.pre_hp {
                     hi = f.process(hi);
                 }
-                let h = c.os_hi.process(hi * gain, |v| shape(character, v));
+                let adaa = &mut c.adaa_hi;
+                let h = c.os_hi.process(hi * gain, |v| {
+                    adaa.process(v, |v| shape(character, v), |x| shape_prim(character, x))
+                });
                 let h = c.post_hp.process(c.dc_hi.highpass(h)) * comp;
 
                 // Bass: isolate the sub, shape it, keep its first few harmonics.
@@ -349,14 +373,16 @@ impl Effect for Exciter {
                 }
                 let b = c.bass_top.process(b);
 
-                let wet = (delayed + amount * h + bass_amount * b) * output;
+                let wet = (delayed + amount * h + bass_amount * b) * output.next();
                 *s = delayed + (wet - delayed) * mix;
             }
+            self.output = output;
         }
     }
 
     fn reset(&mut self) {
         self.ch.iter_mut().for_each(Channel::reset);
+        self.output.snap();
     }
 
     fn latency(&self) -> usize {

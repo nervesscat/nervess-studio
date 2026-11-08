@@ -415,19 +415,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "studio-library"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "studio-device",
- "studio-engine",
- "studio-files",
- "studio-fx",
- "studio-synths",
-]
-
-[[package]]
 name = "studio-log"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,26 @@
+{
+  "id": "korg.nanokontrol2",
+  "name": "Korg nanoKONTROL2",
+  "vendor": "Korg",
+  "match": ["nanoKONTROL2"],
+  "notes": "Factory scene in CC mode: faders CC 0-7, knobs CC 16-23, S/M/R buttons CC 32-39, 48-55, 64-71, transport CC 41-46, track and marker buttons CC 58-62.",
+  "faders": { "cc": [0, 1, 2, 3, 4, 5, 6, 7] },
+  "knobs": { "cc": [16, 17, 18, 19, 20, 21, 22, 23] },
+  "solo": { "cc": [32, 33, 34, 35, 36, 37, 38, 39] },
+  "mute": { "cc": [48, 49, 50, 51, 52, 53, 54, 55] },
+  "arm": { "cc": [64, 65, 66, 67, 68, 69, 70, 71] },
+  "buttons": {
+    "play": { "cc": 41 },
+    "stop": { "cc": 42 },
+    "rewind": { "cc": 43 },
+    "forward": { "cc": 44 },
+    "record": { "cc": 45 },
+    "loop": { "cc": 46 },
+    "track_prev": { "cc": 58 },
+    "track_next": { "cc": 59 },
+    "marker_set": { "cc": 60 },
+    "marker_prev": { "cc": 61 },
+    "marker_next": { "cc": 62 }
+  },
+  "leds": true
+}

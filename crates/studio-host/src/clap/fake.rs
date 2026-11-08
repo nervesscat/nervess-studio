@@ -267,6 +267,14 @@ unsafe extern "C" fn process(
             for (o, i) in o.iter_mut().zip(i) {
                 *o = i * f.gain as f32;
             }
+            // The sidechain is added to the output.
+            if pr.audio_inputs_count > 1 {
+                let key: &clap_audio_buffer = &*pr.audio_inputs.add(1);
+                let k = std::slice::from_raw_parts(*key.data32.add(c), n);
+                for (o, k) in o.iter_mut().zip(k) {
+                    *o += k;
+                }
+            }
         }
     }
     CLAP_PROCESS_CONTINUE
@@ -356,25 +364,26 @@ static PARAMS: clap_plugin_params = clap_plugin_params {
 };
 
 unsafe extern "C" fn ports_count(p: *const clap_plugin, input: bool) -> u32 {
-    if input && fake(p).synth {
-        0
-    } else {
-        1
+    match (input, fake(p).synth) {
+        (true, true) => 0,
+        // The gain's second input is a sidechain.
+        (true, false) => 2,
+        (false, _) => 1,
     }
 }
 unsafe extern "C" fn ports_get(
-    _: *const clap_plugin,
+    p: *const clap_plugin,
     i: u32,
-    _: bool,
+    input: bool,
     info: *mut clap_audio_port_info,
 ) -> bool {
-    if i != 0 {
+    if i >= ports_count(p, input) {
         return false;
     }
     let info = &mut *info;
-    info.id = 0;
-    write(&mut info.name, "Main");
-    info.flags = CLAP_AUDIO_PORT_IS_MAIN;
+    info.id = i;
+    write(&mut info.name, if i == 0 { "Main" } else { "Sidechain" });
+    info.flags = if i == 0 { CLAP_AUDIO_PORT_IS_MAIN } else { 0 };
     info.channel_count = 2;
     info.port_type = null();
     info.in_place_pair = clap_sys::id::CLAP_INVALID_ID;

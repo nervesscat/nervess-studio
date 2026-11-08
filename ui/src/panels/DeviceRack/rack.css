@@ -12,10 +12,10 @@
 .rack-card.drop-after::after { right: -5px; }
 
 .rack-card-head { display: flex; align-items: center; gap: 4px; padding: 3px 4px; border-bottom: 1px solid var(--line); background: var(--panel); border-radius: 3px 3px 0 0; cursor: grab; white-space: nowrap; }
-.rack-card-name { font-weight: 600; font-size: 11px; color: var(--text); }
-.rack-card-kind { font-size: 10px; color: var(--muted); }
+.rack-card-name { font-weight: 600; font-size: var(--fs-small); color: var(--text); }
+.rack-card-kind { font-size: var(--fs-tiny); color: var(--muted); }
 .rack-spacer { flex: 1; min-width: 4px; }
-.rack-fold, .rack-btn { height: 18px; min-width: 18px; padding: 0 3px; border: 1px solid transparent; border-radius: 2px; background: none; color: var(--muted); font-size: 11px; line-height: 16px; cursor: pointer; }
+.rack-fold, .rack-btn { height: 18px; min-width: 18px; padding: 0 3px; border: 1px solid transparent; border-radius: 2px; background: none; color: var(--muted); font-size: var(--fs-small); line-height: 16px; cursor: pointer; }
 .rack-fold { border: 0; min-width: 12px; padding: 0; }
 .rack-btn:hover:not(:disabled), .rack-fold:hover { color: var(--text); border-color: var(--line); }
 .rack-btn:disabled { opacity: .3; cursor: default; }
@@ -28,7 +28,7 @@
 .rack-card-head { min-width: 0; overflow: hidden; }
 .rack-group { display: flex; flex-direction: column; gap: 4px; padding-right: 10px; border-right: 1px solid var(--line); }
 .rack-group:last-child { border-right: 0; padding-right: 0; }
-.rack-group-name { font-size: 9px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.rack-group-name { font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .rack-group-params { display: grid; grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 6px 4px; align-items: end; }
 
 .rack-add { flex: none; display: flex; align-items: flex-start; padding-top: 2px; }
@@ -37,17 +37,24 @@
 .rack-presets .w-select { max-width: 130px; }
 .rack-swap { height: 18px; padding: 0 5px; border-style: solid; }
 .rack-unknown { display: grid; gap: 3px; }
-.rack-unknown-row, .rack-data-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10px; color: var(--muted); }
-.rack-data { width: 160px; height: 20px; padding: 0 5px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); color: var(--text); font: 10.5px var(--mono); user-select: text; }
+.rack-unknown-row, .rack-data-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: var(--fs-tiny); color: var(--muted); }
+.rack-data { width: 160px; height: 20px; padding: 0 5px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); color: var(--text); font: var(--fs-tiny) var(--mono); user-select: text; }
 .rack-data:focus { outline: none; border-color: var(--accent-2); }
 .rack-ab { display: inline-flex; align-items: center; gap: 1px; }
 .rack-ab-slot { font-weight: 600; }
 .rack-ab-slot.is-active { color: var(--bg); background: var(--accent-2); border-color: var(--accent-2); }
 
 .rack-tools { flex: none; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
-.rack-filter { width: 84px; height: 18px; padding: 0 4px; border: 1px solid var(--line); border-radius: 2px; background: none; color: var(--text); font-size: 10px; }
+.rack-filter { width: 84px; height: 18px; padding: 0 4px; border: 1px solid var(--line); border-radius: 2px; background: none; color: var(--text); font-size: var(--fs-tiny); }
 button.rack-group-name { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; display: flex; align-items: center; gap: 3px; white-space: nowrap; }
 button.rack-group-name:hover { color: var(--text); }
-.rack-changed-count { font-size: 8px; color: var(--accent-2); }
+.rack-changed-count { font-size: var(--fs-nano); color: var(--accent-2); }
 .rack-param { position: relative; }
 .rack-param.is-changed::after { content: ""; position: absolute; top: 0; right: 0; width: 4px; height: 4px; border-radius: 50%; background: var(--accent-2); pointer-events: none; }
+
+.rack-key { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; color: var(--text-dim); margin-right: 4px; }
+.rack-key .w-select { max-width: 96px; }
+/* A hosted plugin whose host process crashed: what happened, and Reload. */
+.rack-plugin-crash { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--line); color: var(--danger); font-size: 11px; }
+.rack-plugin-crash-text { font-weight: 600; }
+.rack-plugin-crash-error { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

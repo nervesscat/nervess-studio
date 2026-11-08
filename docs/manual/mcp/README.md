@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, spectrum the bands of one track, and tempo_hint the tempo of a sample or loop before you use it. Lay out the song with set_sections (or arrange from a loop), shape its tempo with set_tempo_map, and bus tracks together with group_tracks. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. Audio clips: edit_audio_clip sets gain, fades and their curves, reverse, normalize and DC removal; normalize_clips matches or normalizes many clips by peak, RMS or LUFS, fade_clips fades many at once, crossfade_clips makes a crossfade at an edit point; set_clip_gain_envelope draws clip gain over time and level_clip rides it toward a level; trim_audio_clip trims to zero crossings and slips; detect_transients, slice_clip, transients_to_midi and slice_to_sampler cut loops at their hits; strip_silence removes the silence between phrases; consolidate_clips and bounce_selection print audio to new files. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (235)
+## Tools (237)
 
 ### Project, commands, undo
 
@@ -302,10 +302,13 @@ Sent with `initialize`; what an agent reads first:
 | [`list_templates`](list_templates.md) | Project templates to start a song from: the built-in genre starters (tracks, instruments, effects and tempo set up for House, Hip Hop, ...) and the human's own. |
 | [`save_template`](save_template.md) | Save the open project (tracks, devices, mixer, tempo, markers; clips only with `keep_clips`) as a template to start new projects from. |
 | [`new_from_template`](new_from_template.md) | Start a new project from a template (list_templates). |
+| [`freeze_track`](freeze_track.md) | Freeze a track: render its instrument, clips and effects (before its fader and pan, from the start to the end of the arrangement plus a 2 s tail) to a WAV in a `frozen/` folder next to the project, and play that instead of its devices. |
+| [`unfreeze_track`](unfreeze_track.md) | Unfreeze a track: it runs its devices again (the frozen WAV stays on disk). |
 | [`save_track_preset`](save_track_preset.md) | Save a track (id or name) as a track preset: its kind, colour, instrument and effects with their settings, fader, pan and sends (to returns, by name); with `keep_clips` its clips too, as a track template. |
 | [`list_track_presets`](list_track_presets.md) | The saved track presets: name, tags, category, track kind, instrument, effects and how many clips each holds. |
 | [`add_track_from_preset`](add_track_from_preset.md) | Add a new track from a track preset (name), in one undoable step: its instrument, effects, mixer and sends (to the returns of the same names here), and its clips (if it kept any) from `at` (beats or "bar.beat", default the start). |
 | [`delete_track_preset`](delete_track_preset.md) | Delete a saved track preset by name. |
+| [`get_latency`](get_latency.md) | Delay compensation at a glance (at 48 kHz): for each track the latency at its input and output and what its own devices add (frames and ms), when everything reaches the master, and how far the mix trails the transport (`output`). |
 | [`save_project`](save_project.md) | Save the current project as a .nervess file (JSON, atomic write) and put it at the top of the recent projects. |
 | [`open_project`](open_project.md) | Open a saved project file and make it the current project. |
 | [`new_project`](new_project.md) | Start a new, empty project (120 bpm, 4/4 unless given) and make it current. |

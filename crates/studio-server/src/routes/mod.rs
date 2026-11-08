@@ -10,6 +10,7 @@ pub mod dawproject;
 pub mod demos;
 pub mod errors;
 pub mod files;
+pub mod freeze;
 pub mod history;
 pub mod inbox;
 pub mod io;
@@ -62,6 +63,7 @@ pub fn app(state: AppState) -> Router {
         .merge(dawproject::router())
         .merge(music::router())
         .merge(bounce::router())
+        .merge(freeze::router())
         .merge(audio_tools::router())
         .merge(samples::router())
         .merge(browser::router())

@@ -28,6 +28,9 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// Answered without the token (the Host and Origin checks still apply).
+pub const HEALTH_PATH: &str = "/api/health";
+
 /// The cookie the UI's requests carry the token in.
 pub const COOKIE: &str = "nervess_token";
 
@@ -175,7 +178,10 @@ async fn guard(State(g): State<Arc<Guarded>>, req: Request, next: Next) -> Respo
         }
     }
     let mut set_cookie = false;
-    if let Some(token) = &p.token {
+    // The health check says only that the studio is up, so supervisors and load balancers
+    // can ask without the token.
+    let open = req.uri().path() == HEALTH_PATH && req.method() == Method::GET;
+    if let Some(token) = p.token.as_ref().filter(|_| !open) {
         let now = Instant::now();
         if let Some(wait) = client.and_then(|ip| g.throttled(ip, now)) {
             let mut resp = refuse(
@@ -646,5 +652,30 @@ mod tests {
         assert_eq!(refused.status(), 403);
         assert_eq!(without_token(Some("token=a&b=1&token=c")), "b=1");
         assert_eq!(without_token(None), "");
+    }
+
+    #[tokio::test]
+    async fn the_health_check_needs_no_token() {
+        let routes = Router::new()
+            .route(HEALTH_PATH, get(|| async { "ok" }))
+            .route("/api/x", get(|| async { "x" }));
+        let a = layer(
+            routes,
+            Policy {
+                token: Some("s3cret".into()),
+                max_body_bytes: 1024,
+                ..Policy::default()
+            },
+        );
+        assert_eq!(
+            send(&a, get_req(HEALTH_PATH), Body::empty()).await.status(),
+            200
+        );
+        assert_eq!(
+            send(&a, get_req("/api/x"), Body::empty()).await.status(),
+            401
+        );
+        let post = get_req(HEALTH_PATH).method(Method::POST);
+        assert_eq!(send(&a, post, Body::empty()).await.status(), 401);
     }
 }

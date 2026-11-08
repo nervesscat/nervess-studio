@@ -133,8 +133,11 @@ pub(crate) fn follow(p: &mut Project, cmd: &Command, out: &Outcome) {
         | SetControllerLane { clip, .. }
         | TransformNotes { clip, .. }
         | SetAudioClip { clip, .. }
-        | SetAudioClipProps { clip, .. }
-        | SetClipGainEnvelope { clip, .. }
+        | SetAudioWarp { clip, .. }
+        | SetAudioPitch { clip, .. }
+        | AddWarpMarker { clip, .. }
+        | MoveWarpMarker { clip, .. }
+        | RemoveWarpMarker { clip, .. }
         | SetAudioClipProps { clip, .. }
         | SetClipGainEnvelope { clip, .. }
         | SelectTake { clip, .. }

@@ -1,6 +1,9 @@
 //! The action log: every action on a session, by whom, from where, appended as one JSON line.
 //! Agents read it back to learn the human's taste (what they keep, undo, tweak, solo, replay).
 
+pub mod adjust;
+pub mod brief;
+pub mod corrections;
 pub mod inbox;
 pub mod privacy;
 pub mod query;
@@ -109,6 +112,7 @@ impl ActionLog {
 impl ActionSink for ActionLog {
     fn record(&mut self, actor: &Actor, source: Source, action: &Action, project: &Project) {
         if self.paused.exists() {
+            studio_errors::note_action_paused();
             return;
         }
         self.seq += 1;
@@ -135,6 +139,7 @@ impl ActionSink for ActionLog {
             // writer's, and a crash cuts at most this one.
             if self.file.write_all(line.as_bytes()).is_ok() {
                 self.size += len;
+                studio_errors::note_action(self.seq);
             }
         }
     }

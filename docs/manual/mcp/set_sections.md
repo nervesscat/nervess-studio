@@ -2,7 +2,7 @@
 
 # `set_sections`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Sections · `crates/studio-mcp/src/tools/sections.rs`
 
 Lay out the song's sections in one undoable step: `sections` is a list of {name, bar (1-based) or at (beats or "bar.beat"), color?}; each starts a section that runs to the next (markers in the project). The existing markers are replaced unless `keep: true`. Answers the sections as list_sections does.
 
@@ -64,4 +64,49 @@ Lay out the song's sections in one undoable step: `sections` is a list of {name,
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "sections": [
+      {
+        "bar": 1,
+        "name": "Intro"
+      },
+      {
+        "bar": 5,
+        "name": "Drop"
+      }
+    ]
+  },
+  "name": "set_sections"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "revision": 35,
+  "sections": [
+    {
+      "bars": 4.0,
+      "id": 303,
+      "name": "Intro",
+      "seconds": 8.6,
+      "start": "1.1",
+      "start_beats": 0.0
+    },
+    {
+      "bars": 8.0,
+      "id": 304,
+      "name": "Drop",
+      "seconds": 17.1,
+      "start": "5.1",
+      "start_beats": 16.0
+    }
+  ]
+}
+```
+

@@ -23,7 +23,8 @@ fn vorbis_comment(t: &Tags) -> Vec<u8> {
     b
 }
 
-fn picture(c: &crate::metadata::Cover) -> Vec<u8> {
+/// A FLAC PICTURE block's body (also what Ogg's METADATA_BLOCK_PICTURE carries).
+pub(crate) fn picture(c: &crate::metadata::Cover) -> Vec<u8> {
     let mut b = Vec::new();
     b.extend(3u32.to_be_bytes()); // front cover
     b.extend((c.mime.len() as u32).to_be_bytes());

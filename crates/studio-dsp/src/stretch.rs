@@ -1347,14 +1347,122 @@ mod tests {
         let f_keep = shifted(true);
         let f_move = shifted(false);
         eprintln!("formant peak: source {f_src:.1} Hz, preserved {f_keep:.1} Hz, plain shift {f_move:.1} Hz");
-        // The envelope is smoothed at ~1.5 ms of quefrency, so a formant narrower than that is
-        // only partly held; a plain shift moves it all the way.
+        // The peak is read off the harmonics nearest the formant, so it moves in steps of the
+        // harmonic spacing: this checks the direction only. `formant_envelope_is_kept_across_voices`
+        // measures the whole envelope.
         assert!((f_src - 1000.0).abs() < 100.0, "source formant at {f_src}");
         assert!((f_move - f_src * p).abs() < 60.0, "moved to {f_move}");
         assert!(
             (f_keep - f_src).abs() < 0.4 * (f_move - f_src).abs(),
             "preserved at {f_keep}, source {f_src}, plain {f_move}"
         );
+    }
+
+    /// A pulse train at `f0` through a two-pole resonance at `f` (bandwidth `bw`), and the
+    /// resonance's level (dB) at any frequency.
+    fn voice(f0: f64, f: f64, bw: f64, len: usize) -> (Vec<f32>, impl Fn(f64) -> f64) {
+        let sr = SR as f64;
+        let w0 = TWO_PI * f / sr;
+        let r = (-PI * bw / sr).exp();
+        let (a1, a2) = (2.0 * r * w0.cos(), -r * r);
+        let period = sr / f0;
+        let (mut y1, mut y2, mut x1, mut x2) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+        let mut next = 0.0;
+        let x = (0..len)
+            .map(|i| {
+                let e = if i as f64 >= next {
+                    next += period;
+                    1.0
+                } else {
+                    0.0
+                };
+                let y = (e - x2) * 0.05 + a1 * y1 + a2 * y2;
+                x2 = x1;
+                x1 = e;
+                y2 = y1;
+                y1 = y;
+                y as f32
+            })
+            .collect();
+        let response = move |hz: f64| {
+            let w = TWO_PI * hz / sr;
+            let z1 = Complex::new(w.cos() as f32, -w.sin() as f32);
+            let z2 = z1 * z1;
+            let num = (Complex::ONE - z2).scale(0.05);
+            let den = Complex::ONE - z1.scale(a1 as f32) - z2.scale(a2 as f32);
+            db((num.norm() / den.norm()) as f64 + 1e-12)
+        };
+        (x, response)
+    }
+
+    /// RMS (dB) of how far the harmonics of `f0` in 200..4000 Hz sit from `target` (levels
+    /// relative to their own mean, so overall gain does not count).
+    fn envelope_error(y: &[f32], f0: f64, target: &dyn Fn(f64) -> f64) -> f64 {
+        let n = 32768;
+        let plan = FftPlan::new(n);
+        let win = hann(n);
+        let off = (y.len() - n) / 2;
+        let mut buf: Vec<Complex> = (0..n)
+            .map(|i| Complex::new(y[off + i] * win[i], 0.0))
+            .collect();
+        plan.forward(&mut buf);
+        let hz = SR as f64 / n as f64;
+        let d: Vec<f64> = (1..)
+            .map(|h| h as f64 * f0)
+            .skip_while(|&f| f < 200.0)
+            .take_while(|&f| f < 4000.0)
+            .map(|f| {
+                let (a, b) = (
+                    ((f - f0 / 3.0) / hz) as usize,
+                    ((f + f0 / 3.0) / hz) as usize,
+                );
+                let m = (a..b).map(|k| buf[k].norm()).fold(0.0f32, f32::max);
+                db(m as f64 + 1e-12) - target(f)
+            })
+            .collect();
+        let mean = d.iter().sum::<f64>() / d.len() as f64;
+        (d.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / d.len() as f64).sqrt()
+    }
+
+    #[test]
+    fn formant_envelope_is_kept_across_voices() {
+        let len = 48_000;
+        let (mut kept, mut moved) = (Vec::new(), Vec::new());
+        for &(f0, f, bw) in &[
+            (110.0, 700.0, 150.0),
+            (110.0, 1500.0, 300.0),
+            (220.0, 900.0, 200.0),
+            (220.0, 2000.0, 400.0),
+        ] {
+            let (x, response) = voice(f0, f, bw, len);
+            for &st in &[-5.0f64, 5.0, 12.0] {
+                let p = 2f64.powf(st / 12.0);
+                let run = |preserve: bool| {
+                    let s = StretchSettings {
+                        pitch_ratio: p,
+                        preserve_formants: preserve,
+                        ..settings(StretchMode::Tonal)
+                    };
+                    envelope_error(&stretch(&x, 1.0, &s), f0 * p, &response)
+                };
+                let (k, m) = (run(true), run(false));
+                eprintln!(
+                    "f0 {f0} formant {f} bw {bw} shift {st:+}: kept {k:.1} dB, moved {m:.1} dB"
+                );
+                assert!(
+                    k < m,
+                    "f0 {f0} formant {f} shift {st}: kept {k:.1} dB, moved {m:.1} dB"
+                );
+                kept.push(k);
+                moved.push(m);
+            }
+        }
+        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+        let (k, m) = (mean(&kept), mean(&moved));
+        eprintln!("envelope error: kept {k:.2} dB, moved {m:.2} dB");
+        // Measured: 1.6 dB kept against 6.8 dB moved, worst for narrow formants (the envelope's
+        // resolution is the 2 ms lifter, ~500 Hz).
+        assert!(k < 2.5 && k < 0.4 * m, "kept {k:.2} dB vs moved {m:.2} dB");
     }
 
     #[test]

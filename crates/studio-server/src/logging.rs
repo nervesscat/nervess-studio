@@ -14,10 +14,12 @@ use axum::extract::Request;
 use axum::middleware::Next;
 use axum::response::Response;
 use std::path::{Path, PathBuf};
+use std::sync::{OnceLock, RwLock};
 use std::time::Instant;
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
-use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::layer::{Layered, SubscriberExt};
+use tracing_subscriber::reload;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, Layer, Registry};
 
@@ -92,22 +94,62 @@ pub fn init(level: &str, dir: Option<&Path>) -> LogGuard {
         .with_target(false)
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
         .compact();
-    let (file, guard, error) = match dir.map(file_layer::<Registry>) {
+    let (filter, handle) = reload::Layer::new(filter(level));
+    let (file, guard, error) = match dir.map(file_layer::<Base>) {
         Some(Ok((l, g))) => (Some(l), Some(g), None),
         Some(Err(e)) => (None, None, Some(e)),
         None => (None, None, None),
     };
-    // The file layer goes first: it is built for the bare registry.
+    // The filter goes first (it can be swapped while running), then the file layer, built for
+    // the registry with the filter.
     let installed = Registry::default()
+        .with(filter)
         .with(file)
         .with(stderr)
-        .with(filter(level))
+        .with(studio_errors::ErrorLayer)
         .try_init()
         .is_ok();
+    if installed {
+        let _ = RELOAD.set(handle);
+        *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = level.to_ascii_lowercase();
+        if let Some(dir) = dir {
+            // The dev error log (`errors.jsonl`) and the panic records it gets, next to the
+            // studio's own log.
+            if let Err(e) = studio_errors::open(&dir.join("errors.jsonl")) {
+                tracing::warn!("error log in {}: {e}", dir.display());
+            }
+            studio_errors::install_panic_hook();
+        }
+    }
     if let (true, Some(e), Some(dir)) = (installed, error, dir) {
         tracing::warn!("log file in {}: {e}; logging to stderr only", dir.display());
     }
     LogGuard { _file: guard }
+}
+
+type Base = Layered<reload::Layer<EnvFilter, Registry>, Registry>;
+
+static RELOAD: OnceLock<reload::Handle<EnvFilter, Registry>> = OnceLock::new();
+static LEVEL: RwLock<String> = RwLock::new(String::new());
+
+/// The level in effect for the studio's crates (`""` before [`init`] or when `RUST_LOG` set it).
+pub fn level() -> String {
+    LEVEL.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Changes the level while running (as `--log-level` would at start). `RUST_LOG`, when set,
+/// still wins. Fails for an unknown level or when [`init`] did not install the logger.
+pub fn set_level(level: &str) -> Result<(), String> {
+    if !valid_level(level) {
+        return Err(format!(
+            "{level:?} is not error, warn, info, debug or trace"
+        ));
+    }
+    let handle = RELOAD.get().ok_or("logging is not set up by this studio")?;
+    handle.reload(filter(level)).map_err(|e| e.to_string())?;
+    *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = level.to_ascii_lowercase();
+    tracing::info!(level, "log level changed");
+    Ok(())
 }
 
 /// Where the log files go when nothing says otherwise.
@@ -181,5 +223,21 @@ mod tests {
         assert_eq!(lines[0]["fields"]["port"], 7340);
         assert_eq!(lines[1]["level"], "ERROR");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_level_changes_while_running() {
+        assert!(set_level("loud").unwrap_err().contains("loud"));
+        let _guard = init("info", None);
+        if RELOAD.get().is_none() {
+            return; // another subscriber was installed first; nothing to change
+        }
+        set_level("debug").unwrap();
+        assert_eq!(level(), "debug");
+        if std::env::var_os("RUST_LOG").is_none() {
+            assert!(tracing::enabled!(target: "studio_server", tracing::Level::DEBUG));
+            set_level("warn").unwrap();
+            assert!(!tracing::enabled!(target: "studio_server", tracing::Level::INFO));
+        }
     }
 }

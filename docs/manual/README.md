@@ -12,12 +12,16 @@ agent, is one undoable step and lands in the action log.
 | [Playlist](playlist.md) | Tracks, clips, ruler, loop region, markers, zoom, drag and drop. |
 | [Piano roll](piano-roll.md) | Drawing and editing notes, chords, scales, quantise, note functions, velocity. |
 | [Mixer](mixer.md) | Channel strips, faders, pan, mute/solo, inserts, master. |
+| [Routing](routing.md) | Outputs, groups, sends, returns, sidechains, stereo tools, track delay, delay compensation, the routing matrix. |
 | [Device rack](device-rack.md) | A track's instrument and effect chain: parameters, presets, faces. |
 | [Sound macros](macros.md) | Brighter, warmer, more space...: changing a sound in words, on a device or a whole track. |
 | [Browser](browser.md) | Finding instruments, effects and presets and adding them. |
+| [Sample browser and library](sample-browser.md) | The built-in sample library, your folders, tempo/key columns, synced previews, tags, kits. |
 | [Action log](action-log.md) | Who did what, filters, undo, export. |
+| [Your taste](taste.md) | What the studio learns about your taste, the Profile tab (pin, forget, reset, export, delete), what agents do with it. |
 | [MIDI hardware](midi.md) | Controllers in (routing, monitor), hardware synths out (external instruments), MIDI clock and sync, MIDI files. |
-| [Recording](recording.md) | What exists today (not live recording) and what to use instead. |
+| [Warping audio](warping.md) | Audio clips that follow the tempo: stretch modes, warp markers, quantize, transpose and formants. |
+| [Recording](recording.md) | Live MIDI and audio recording, record modes, punch and pre-roll, latency, takes and comping. |
 | [Files](files.md) | Projects, autosave and recovery, MIDI import/export, WAV bounce, audio import; HTTP endpoints. |
 | [Command line](cli.md) | `nervess`: new, edit (tools and command scripts), render with a loudness target, analyse, MIDI, validate, diff, replay. |
 | [Keyboard shortcuts](shortcuts.md) | Every binding, by context. |

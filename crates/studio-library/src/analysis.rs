@@ -280,6 +280,48 @@ pub fn estimate_key(audio: &Mono) -> Option<String> {
     (best.0 > 0.6).then(|| key_name(best.1, best.2))
 }
 
+/// A sound's character, for finding similar ones.
+#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+pub struct Sound {
+    /// Zero-crossing rate as a frequency (Hz): low for kicks and subs, high for hats and noise.
+    pub brightness_hz: f32,
+    /// Milliseconds to the loudest point.
+    pub attack_ms: f32,
+    /// Loudness of the second half against the first (0 = it dies away, 1 = it sustains).
+    pub sustain: f32,
+}
+
+/// The [`Sound`] of mono audio.
+pub fn sound_of(audio: &Mono) -> Sound {
+    let x = audio.samples;
+    let rate = audio.rate.max(1.0);
+    if x.len() < 2 {
+        return Sound::default();
+    }
+    let crossings = x
+        .windows(2)
+        .filter(|w| (w[0] >= 0.0) != (w[1] >= 0.0))
+        .count();
+    let brightness_hz = crossings as f32 / 2.0 / (x.len() as f32 / rate);
+    let peak_at = x
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+        .map_or(0, |(i, _)| i);
+    let energy = |s: &[f32]| s.iter().map(|v| v * v).sum::<f32>() / s.len().max(1) as f32;
+    let half = x.len() / 2;
+    let (a, b) = (energy(&x[..half]), energy(&x[half..]));
+    Sound {
+        brightness_hz: brightness_hz.round(),
+        attack_ms: (peak_at as f32 / rate * 1000.0).round(),
+        sustain: if a > 1e-12 {
+            ((b / a).sqrt().min(1.0) * 100.0).round() / 100.0
+        } else {
+            0.0
+        },
+    }
+}
+
 /// Tags from a file's name and the folders above it (inside its place): lowercase words, minus
 /// numbers and noise words, plus the instrument family a word implies.
 pub fn tags_of(rel_path: &str) -> Vec<String> {
@@ -329,9 +371,17 @@ pub fn tags_of(rel_path: &str) -> Vec<String> {
         .map(|w| w.trim_matches('-').to_lowercase())
         .filter(|w| w.len() > 1 && !w.chars().all(|c| c.is_ascii_digit()))
     {
-        if SKIP.contains(&word.as_str()) || word.ends_with("bpm") {
+        // Tempos, and keys ("am", "f#m", "eb"): those are columns of their own.
+        if SKIP.contains(&word.as_str())
+            || word.ends_with("bpm")
+            || (word.len() <= 4 && parse_key(&word).is_some())
+        {
             continue;
         }
+        let word = match word.as_str() {
+            "loops" => "loop".to_string(),
+            _ => word,
+        };
         for (words, family) in FAMILIES {
             if words.contains(&word.as_str()) {
                 add(family);
@@ -430,6 +480,12 @@ mod tests {
             "{t:?}"
         );
         assert!(tags_of("Loops/Trap 140 BPM.wav").contains(&"loop".to_string()));
+        let t = tags_of("Loops/Music/101 Bassline 120 BPM Em.flac");
+        assert!(
+            !t.contains(&"em".to_string()) && !t.contains(&"loops".to_string()),
+            "{t:?}"
+        );
+        assert!(!tags_of("808 Kick.wav").contains(&"bass".to_string()));
         assert_eq!(parse_key("Bbm"), Some((10, true)));
     }
 }

@@ -141,6 +141,54 @@ fn indexes_a_place_searches_and_follows_changes() {
         1
     );
 
+    // The user's own tags: searchable, counted, kept across rescans.
+    let tags = index
+        .set_user_tags(
+            &g.path,
+            &[" Dusty ".into(), "keeper".into(), "keeper".into()],
+        )
+        .unwrap();
+    assert_eq!(tags, ["dusty", "keeper"]);
+    assert_eq!(
+        index
+            .search(&Query {
+                tags: vec!["keeper".into()],
+                ..Default::default()
+            })
+            .total,
+        1
+    );
+    assert_eq!(
+        index
+            .search(&Query {
+                text: "keeper".into(),
+                ..Default::default()
+            })
+            .total,
+        1
+    );
+    assert!(index.tags().iter().any(|(t, n)| t == "keeper" && *n == 1));
+    assert!(index.set_user_tags(Path::new("/nope.wav"), &[]).is_err());
+
+    // Similar sounds: the other loop is nearer the groove than the keyed hit is.
+    std::fs::copy(
+        music.join("Breaks/dusty groove.wav"),
+        music.join("Breaks/dusty copy.wav"),
+    )
+    .unwrap();
+    index.scan();
+    let near = index.similar(&g.path, 5).unwrap();
+    assert_eq!(
+        near[0].1.name,
+        "dusty copy",
+        "{:?}",
+        near.iter().map(|(d, e)| (d, &e.name)).collect::<Vec<_>>()
+    );
+    assert!(near[0].0 < near.last().unwrap().0);
+    assert!(index.similar(Path::new("/nope.wav"), 5).is_none());
+    std::fs::remove_file(music.join("Breaks/dusty copy.wav")).unwrap();
+    index.scan();
+
     // Favourites and recent.
     index.set_favourite(&g.path, true).unwrap();
     assert_eq!(
@@ -176,6 +224,17 @@ fn indexes_a_place_searches_and_follows_changes() {
     // The cache brings it all back on the next start, without a scan.
     let again = Index::open(&data);
     assert_eq!(again.search(&Query::default()).total, 3);
+    again.scan();
+    assert_eq!(
+        again
+            .search(&Query {
+                tags: vec!["keeper".into()],
+                ..Default::default()
+            })
+            .total,
+        1,
+        "user tags survive a rescan"
+    );
     assert_eq!(again.places().last().unwrap(), &place);
     again.remove_place("Music").unwrap();
     assert_eq!(again.search(&Query::default()).total, 0);
@@ -221,4 +280,39 @@ fn library_samples_keep_their_manifest_tags() {
     );
     assert!(index.tags().iter().any(|(t, n)| t == "house" && *n == 1));
     let _ = std::fs::remove_dir_all(&data);
+}
+
+#[test]
+fn scans_many_files_on_several_threads() {
+    let data = tmp("many-data");
+    let music = tmp("many");
+    for i in 0..40 {
+        let dir = music.join(format!("pack {}", i % 4));
+        std::fs::create_dir_all(&dir).unwrap();
+        write_loop(&dir.join(format!("hit {i:02}.wav")), 90.0 + i as f64);
+    }
+    let index = Index::open(&data);
+    index.add_place(&music, Some("Many")).unwrap();
+    index.scan();
+    let all = index.search(&Query {
+        place: Some("Many".into()),
+        limit: Some(100),
+        ..Default::default()
+    });
+    assert_eq!(all.total, 40);
+    assert!(all
+        .entries
+        .iter()
+        .all(|e| e.sound.is_some() && e.seconds > 0.0));
+    let st = index.status();
+    assert_eq!(
+        (st.analysing_done, st.analysing_total, st.scanning),
+        (0, 0, false)
+    );
+    // Nothing changed: a second scan analyses nothing and keeps the revision.
+    let rev = index.status().revision;
+    index.scan();
+    assert_eq!(index.status().revision, rev);
+    let _ = std::fs::remove_dir_all(&data);
+    let _ = std::fs::remove_dir_all(&music);
 }

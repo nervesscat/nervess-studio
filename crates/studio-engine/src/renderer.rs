@@ -357,11 +357,13 @@ fn track_states(project: &Project) -> (Vec<TrackState>, Vec<usize>) {
                 .collect()
         })
         .collect();
+    // A solo-safe track is heard through any solo, as if soloed, without starting one.
+    let kept = |t: &studio_core::Track| t.solo || t.solo_safe;
     let soloed: Vec<bool> = (0..tracks.len())
         .map(|i| {
-            tracks[i].solo
-                || ancestors[i].iter().any(|&a| tracks[a].solo)
-                || (0..tracks.len()).any(|j| tracks[j].solo && ancestors[j].contains(&i))
+            kept(&tracks[i])
+                || ancestors[i].iter().any(|&a| kept(&tracks[a]))
+                || (0..tracks.len()).any(|j| kept(&tracks[j]) && ancestors[j].contains(&i))
         })
         .collect();
     let solo_source = tracks.iter().any(|t| t.solo && t.kind != TrackKind::Return);
@@ -374,7 +376,11 @@ fn track_states(project: &Project) -> (Vec<TrackState>, Vec<usize>) {
             if t.kind == TrackKind::Return {
                 return st;
             }
-            let muted = t.mute || ancestors[i].iter().any(|&a| tracks[a].mute);
+            let muted = t.mute
+                || project.vca_gain(t).1
+                || ancestors[i]
+                    .iter()
+                    .any(|&a| tracks[a].mute || project.vca_gain(&tracks[a]).1);
             st.parent = ancestors[i].first().copied();
             st.audible = !muted && (!(solo_source || solo_return) || soloed[i]);
             // Where a new track starts; a track that stays keeps fading from where it was.
@@ -1514,12 +1520,14 @@ impl Renderer {
                 run_chain(&track.bus.effects, &mut self.effects, sc, rl, rr);
                 bridge_step(state, self.declick_decay, rl, rr);
                 store_key(&mut sc.keys, key, rl, rr);
-                let on = !track.mute && (!solo_return || track.solo);
+                let (vca_db, vca_mute) = project.vca_gain(track);
+                let on =
+                    !track.mute && !vca_mute && (!solo_return || track.solo || track.solo_safe);
                 let active = on || state.heard > 0.0;
                 if active {
                     crate::strip::apply_width(track.bus.width, rl, rr);
                     crate::channel::apply_mono(track.bus.mono, rl, rr);
-                    let law = project.pan_law;
+                    let law = (project.pan_law, vca_db);
                     let (a, b) = fader_gains(&self.automation, ti, track, law, start, end);
                     glide_gains(&mut state.gain, a, b, self.glide, rl, rr);
                     fade_heard(&mut state.heard, on, self.fade_step, rl, rr);
@@ -1632,7 +1640,7 @@ impl Renderer {
             if audible || sending || fading {
                 crate::strip::apply_width(track.bus.width, &mut tl[..frames], &mut tr[..frames]);
                 crate::channel::apply_mono(track.bus.mono, &mut tl[..frames], &mut tr[..frames]);
-                let law = project.pan_law;
+                let law = (project.pan_law, project.vca_gain(track).0);
                 let (a, b) = fader_gains(&self.automation, ti, track, law, start, end);
                 glide_gains(
                     &mut state.gain,
@@ -2124,12 +2132,13 @@ fn add_sends(
 }
 
 /// A track's (left, right) fader gains at the start and the end of a block: its lane values
-/// while the transport plays (`start`/`end` given), its fader and pan otherwise, by `law`.
+/// while the transport plays (`start`/`end` given), its fader and pan otherwise; `law` is the
+/// pan law and the dB its VCA adds.
 fn fader_gains(
     automation: &Automation,
     index: usize,
     track: &studio_core::Track,
-    law: studio_core::PanLaw,
+    (law, vca_db): (studio_core::PanLaw, f32),
     start: Option<f64>,
     end: Option<f64>,
 ) -> ((f32, f32), (f32, f32)) {
@@ -2139,7 +2148,7 @@ fn fader_gains(
         crate::strip::pan_law_gains(
             law,
             pan.unwrap_or(track.bus.pan),
-            db_to_gain(vol.unwrap_or(track.bus.volume_db)),
+            db_to_gain(vol.unwrap_or(track.bus.volume_db) + vca_db),
         )
     };
     (at(start), at(end))
@@ -3153,6 +3162,65 @@ mod tests {
                 assert!(ret < 1e-5, "post-fader: {ret}");
             }
         }
+    }
+
+    #[test]
+    fn a_solo_safe_track_stays_through_another_solo() {
+        let (mut s, t, ret) = with_return(0.0, false);
+        let other = run(
+            &mut s,
+            Command::AddTrack {
+                name: "B".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetTrackSolo {
+                track: other,
+                solo: true,
+            },
+        );
+        let (track, _, _) = peaks(&s, t, ret);
+        assert!(track < 1e-6, "silenced by the solo: {track}");
+        run(
+            &mut s,
+            Command::SetTrackSoloSafe {
+                track: t,
+                safe: true,
+            },
+        );
+        let (track, _, _) = peaks(&s, t, ret);
+        assert!(track > 0.01, "solo safe: {track}");
+    }
+
+    #[test]
+    fn a_vca_moves_its_tracks_and_its_mute_mutes_them() {
+        let (s, t, ret) = with_return(0.0, false);
+        let (track, _, _) = peaks(&s, t, ret);
+        let (mut s, t, ret) = with_return(0.0, false);
+        let vca = run(
+            &mut s,
+            Command::AddVca {
+                name: None,
+                tracks: vec![t],
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetVcaVolume {
+                vca,
+                volume_db: -6.0206,
+            },
+        );
+        let (down, _, _) = peaks(&s, t, ret);
+        assert!((down - track / 2.0).abs() < 1e-3, "{track} -> {down}");
+        assert_eq!(s.project().track(t).unwrap().bus.volume_db, 0.0);
+        run(&mut s, Command::SetVcaMute { vca, mute: true });
+        let (muted, _, _) = peaks(&s, t, ret);
+        assert!(muted < 1e-6, "{muted}");
     }
 
     #[test]

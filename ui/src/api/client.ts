@@ -1,4 +1,5 @@
 import type {
+  SandboxChoice,
   TrackPreset,
   ActionEntry,
   Beats,
@@ -93,6 +94,13 @@ const post = (url: string, body?: unknown) =>
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body ?? {}),
+  });
+
+const put = (url: string, body: unknown) =>
+  fetch(url, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
   });
 
 /**
@@ -309,6 +317,11 @@ export const api = {
     /** Restarts a sandboxed plugin's host process (one that crashed) with its last settings. */
     reload: (device: number) =>
       post(`/api/plugins/${device}/reload`).then((r) => json<{ device: number; reloaded: number; pid: number | null; latency: number | null }>(r)),
+    /** The plugin kinds chosen to run in a host process of their own. */
+    sandbox: () => fetch("/api/plugins/sandboxed").then((r) => json<SandboxChoice>(r)),
+    /** Chooses (or un-chooses) a plugin kind for a host process of its own, from its next load on. */
+    setSandbox: (kind: string, on: boolean) =>
+      put("/api/plugins/sandboxed", { kind, on }).then((r) => json<{ kind: string; on: boolean; kinds: string[] }>(r)),
   },
 
   /** Device presets the user saved, and every favourite. */

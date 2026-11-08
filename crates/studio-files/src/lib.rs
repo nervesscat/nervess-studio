@@ -11,6 +11,7 @@ pub mod browse;
 pub mod consolidate;
 pub mod dawproject;
 pub mod flp;
+pub mod interchange;
 pub mod media;
 pub mod midi;
 pub mod musicxml;

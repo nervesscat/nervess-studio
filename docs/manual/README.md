@@ -20,7 +20,7 @@ agent, is one undoable step and lands in the action log.
 | [Your taste](taste.md) | What the studio learns about your taste, the Profile tab (pin, forget, reset, export, delete), what agents do with it. |
 | [MIDI hardware](midi.md) | Controllers in (routing, monitor), hardware synths out (external instruments), MIDI clock and sync, MIDI files. |
 | [Warping audio](warping.md) | Audio clips that follow the tempo: stretch modes, warp markers, quantize, transpose and formants. |
-| [Recording](recording.md) | What exists today (not live recording) and what to use instead. |
+| [Recording](recording.md) | Live MIDI and audio recording, record modes, punch and pre-roll, latency, takes and comping. |
 | [Files](files.md) | Projects, autosave and recovery, MIDI import/export, WAV bounce, audio import; HTTP endpoints. |
 | [Command line](cli.md) | `nervess`: new, edit (tools and command scripts), render with a loudness target, analyse, MIDI, validate, diff, replay. |
 | [Keyboard shortcuts](shortcuts.md) | Every binding, by context. |

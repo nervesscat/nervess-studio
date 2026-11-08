@@ -50,6 +50,9 @@ import type {
   MidiImportOptions,
   DawProjectImportOptions,
   DawProjectImportResult,
+  ProjectImportOptions,
+  ProjectImportResult,
+  ScoreExportOptions,
   AudioImportOptions,
   SampleEntry,
   SampleInfo,
@@ -238,6 +241,16 @@ export const api = {
       body: file,
     }).then((r) => json<DawProjectImportResult>(r));
   },
+  /** Adds another DAW's project (FL Studio .flp, DAWproject): one undo step. */
+  importProject: (file: Blob, opts: ProjectImportOptions = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(opts)) if (v !== undefined && v !== null) q.set(k, String(v));
+    return fetch(`/api/import/project?${q}`, {
+      method: "POST",
+      headers: { "content-type": "application/octet-stream" },
+      body: file,
+    }).then((r) => json<ProjectImportResult>(r));
+  },
   /**
    * Stores a WAV sample; with `track` (an audio track) or `add_track` it is also placed as an
    * audio clip at `start` beats (one undo step).
@@ -274,6 +287,12 @@ export const api = {
   /** The project as a DAWproject file (for Bitwig, Studio One, Cubase, ...), audio included. */
   exportDawProject: async (): Promise<Blob> => {
     const r = await post("/api/export/dawproject", {});
+    if (!r.ok) await json(r);
+    return r.blob();
+  },
+  /** The MIDI clips as a MusicXML score (MuseScore, Sibelius, Dorico). */
+  exportMusicXml: async (opts: ScoreExportOptions = {}): Promise<Blob> => {
+    const r = await post("/api/export/musicxml", opts);
     if (!r.ok) await json(r);
     return r.blob();
   },
@@ -415,6 +434,7 @@ export const meters: { latest: MeterFrame | null; at: number } = { latest: null,
 export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
   return {
     tracks: msg.tracks ?? {},
+    track_rms: msg.track_rms,
     master: msg.master ?? [0, 0],
     master_rms: msg.master_rms,
     master_analysis: msg.master_analysis,

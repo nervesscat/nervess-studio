@@ -37,6 +37,8 @@ export const browserApi = {
   search: (q: BrowserQuery) => fetch(`/api/browser/search?${searchParams(q)}`).then((r) => json<{ total: number; entries: BrowserEntry[] }>(r)),
   tags: () => fetch("/api/browser/tags").then((r) => json<{ tag: string; count: number }[]>(r)),
   favourite: (path: string, on: boolean) => post("/api/browser/favourite", { path, on }).then((r) => json<unknown>(r)),
+  /** Replaces a file's own tags; answers them as stored (lowercase, no duplicates). */
+  setUserTags: (path: string, tags: string[]) => post("/api/browser/user-tags", { path, tags }).then((r) => json<{ user_tags: string[] }>(r)),
   recent: () => fetch("/api/browser/recent").then((r) => json<BrowserEntry[]>(r)),
   touchRecent: (path: string) => post("/api/browser/recent", { path }).then((r) => json<unknown>(r)),
   thumb: (path: string, buckets = 48) =>

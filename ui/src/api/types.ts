@@ -335,6 +335,36 @@ export interface SceneStrip {
   sends?: Send[];
 }
 
+/** A VCA fader: adds its level to (and its mute mutes) the tracks assigned to it, without moving their faders. */
+export interface Vca {
+  id: Id;
+  name: string;
+  color: string;
+  volume_db: number;
+  mute: boolean;
+}
+
+/** A mixer scene: every strip's settings at one moment (studio-core `MixerScene`). */
+export interface MixerScene {
+  id: Id;
+  name: string;
+  master_db: number;
+  strips: SceneStrip[];
+  vcas?: { vca: Id; volume_db: number; mute: boolean }[];
+}
+
+export interface SceneStrip {
+  track: Id;
+  volume_db: number;
+  pan: number;
+  mute: boolean;
+  solo: boolean;
+  trim_db: number;
+  phase_invert: boolean;
+  width: number;
+  sends?: Send[];
+}
+
 /** How pan knobs share a channel between left and right (studio-core `PanLaw`). */
 export type PanLaw = "compensated" | "minus3" | "minus4_5" | "minus6" | "balance";
 
@@ -1646,6 +1676,8 @@ export interface BrowserEntry {
   key?: string;
   loop: boolean;
   tags: string[];
+  /** The user's own tags (studio-library `Entry::user_tags`). */
+  user_tags?: string[];
   category: string;
   favourite: boolean;
 }

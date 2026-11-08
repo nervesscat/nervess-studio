@@ -1333,7 +1333,10 @@ impl Archive {
             if f.is_dir() {
                 continue;
             }
-            let name = f.name().replace('\\', "/");
+            let name = f
+                .name()
+                .map_err(|e| invalid(e.to_string()))?
+                .replace('\\', "/");
             let mut buf = Vec::with_capacity(f.size().min(1 << 30) as usize);
             f.read_to_end(&mut buf)
                 .map_err(|e| invalid(format!("{name}: {e}")))?;

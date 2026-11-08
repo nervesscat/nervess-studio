@@ -248,6 +248,9 @@ export const api = {
     /** Opens (or closes) a hosted plugin device's own editor window. */
     editor: (device: number, open: boolean) =>
       post("/api/plugins/editor", { device, open }).then((r) => json<{ device: number; editor_open: boolean }>(r)),
+    /** Restarts a sandboxed plugin's host process (one that crashed) with its last settings. */
+    reload: (device: number) =>
+      post(`/api/plugins/${device}/reload`).then((r) => json<{ device: number; reloaded: number; pid: number | null; latency: number | null }>(r)),
   },
 
   /** Device presets the user saved, and every favourite. */

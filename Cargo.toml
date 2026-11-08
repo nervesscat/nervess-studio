@@ -27,6 +27,7 @@ studio-music = { path = "crates/studio-music" }
 studio-host = { path = "crates/studio-host" }
 studio-semantic = { path = "crates/studio-semantic" }
 studio-io = { path = "crates/studio-io" }
+studio-export = { path = "crates/studio-export" }
 studio-library = { path = "crates/studio-library" }
 
 # Dev builds (`make dev`, `cargo run`, `cargo test`) must still play audio in real time, so they
@@ -52,6 +53,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.studio-engine]
+opt-level = 3
+
+[profile.dev.package.studio-export]
 opt-level = 3
 
 [profile.dev.package.studio-device]

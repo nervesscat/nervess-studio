@@ -634,6 +634,17 @@ export interface TransportState {
 /** `panic` silences every note and effect tail at once. */
 export type TransportAction = "play" | "stop" | "seek" | "toggle" | "panic";
 
+/** How the audio thread is scheduled (`studio_engine::rt::RealtimeStatus`). */
+export interface RealtimeStatus {
+  realtime: boolean;
+  /** fifo, rr, other, batch, idle or unknown. */
+  policy: string;
+  priority: number;
+  /** already (the sound server's), direct, rtkit, off (NERVESS_NO_REALTIME), none, unknown. */
+  via: string;
+  error?: string;
+}
+
 /** What the studio plays on (GET /api/audio); `device` is null on the silent clock. */
 export interface AudioInfo {
   device: string | null;
@@ -641,6 +652,8 @@ export interface AudioInfo {
   channels: number;
   /** Why there is no device, when there is none. */
   fallback: string | null;
+  /** How the audio thread is scheduled; null on the silent clock. */
+  realtime?: RealtimeStatus | null;
   /** Render time over the time the audio covers (1.0 = the deadline). */
   cpu_load: number;
   xruns: number;
@@ -1256,6 +1269,13 @@ export interface RunningPlugin {
   /** It has an editor that can be shown on this system. */
   has_editor: boolean;
   editor_open: boolean;
+  /** Runs in a host process of its own (`studio_host::sandbox`). */
+  sandboxed: boolean;
+  pid: number | null;
+  /** Its host exited or stopped answering: bypassed until reloaded. */
+  crashed: boolean;
+  /** It stopped answering (rather than exiting). */
+  hung: boolean;
 }
 
 /** Step input: notes and chords played while not recording land in `clip` at `cursor`. */

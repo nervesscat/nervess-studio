@@ -47,6 +47,7 @@ Off-grid columns are dB re harmonics (lower is cleaner); clicks are dB over the 
 | `synth.sh101` | -70.0 | -82.4 | -70.2 | -88.5 | -11.7 / -11.9 / 3.3 | -101.1 | 1.00 | -27.1 / -14.4 | 87 / 100 | 152 / 300 | pass |
 | `synth.wave` | -71.2 | -89.1 | -71.3 | -86.9 | 0.8 / 1.5 / -0.0 | -99.2 | 1.00 | -15.4 / -3.3 | 86 / 100 | 151 / 300 | pass |
 | `synth.vector` | -51.0 | -41.4 | — | -65.9 | -4.8 / -4.2 / -2.2 | -66.3 | 0.96 | -21.5 / -9.7 | 90 / 100 | 149 / 300 | pass |
+| `synth.sem` | -61.4 | -76.1 | -61.5 | -47.2 | -8.4 / -8.4 / 2.2 | -87.0 | 1.00 | -19.8 / -10.3 | — | — | pass |
 | `synth.gameboy` | -93.5 | -98.3 | -95.2 | -88.9 | 1.3 / -42.7 / 2.9 | -84.0 | 1.00 | -15.9 / -4.6 | — | 200 / 300 | pass (excused check) |
 | `synth.jx8p` | -49.9 | -50.9 | -56.9 | -41.9 | -1.0 / -0.0 / -2.0 | -57.7 | 0.50 | -19.6 / -5.3 | — | — | pass |
 | `synth.amiga` | -20.7 | -32.0 | -21.0 | -34.9 | -5.9 / -6.1 / 3.9 | -77.1 | 0.71 | -13.0 / -6.6 | — | 207 / 300 | pass (excused check) |
@@ -57,6 +58,7 @@ Off-grid columns are dB re harmonics (lower is cleaner); clicks are dB over the 
 | `synth.drummachine` | — | — | — | — | — | — | 1.00 | — / — | — | — | pass (excused check) |
 | `synth.additive` | -95.1 | -97.4 | -98.9 | -86.1 | 3.7 / 1.0 / 0.2 | -97.1 | 0.98 | -23.2 / -10.7 | 85 / 100 | 149 / 300 | pass |
 | `synth.cz` | -72.9 | -97.2 | -72.9 | -65.7 | 0.0 / -0.0 / -0.1 | -80.7 | 1.00 | -22.2 / -8.2 | — | — | pass |
+| `synth.slicer` | — | — | — | — | — | — | 1.00 | — / — | 0 / 100 | 0 / 300 | pass (excused check) |
 
 ## Effects
 
@@ -114,7 +116,7 @@ Subnormals: output samples below `f32::MIN_POSITIVE` in 6 s after an impulse wit
 | `fx.deesser` | Dynamics | 0.0 (`threshold`) | — / — | -0.4 | — | 1.00 | 0.0 | — | 116 | pass |
 | `fx.tape` | Saturation | 4.7 (`hf_loss`) | — / — | +2.3 | -87.3 | 1.00 | -0.0 | — | 0 | pass |
 | `fx.tape_echo` | Delay | 0.8 (`mix`) | — | -3.2 | -86.2 | 0.98 | -0.1 | — | 0 | pass |
-| `fx.exciter` | Enhancer | 0.4 (`bass_amount`) | -81.9 / -68.8 | +0.2 | — | 1.00 | 0.0 | — | 26220 | pass |
+| `fx.exciter` | Enhancer | 0.4 (`bass_amount`) | -83.2 / -70.2 | +0.2 | — | 1.00 | 0.0 | — | 26262 | pass |
 | `fx.amp` | Distortion | 0.4 (`mic`) | — / — | -0.1 | -112.2 | 1.00 | 0.0 | — | 461916 | pass |
 | `fx.multiband` | Dynamics | 5.7 (`output`) | — / — | -0.5 | — | 1.00 | 0.0 | — | 566840 | pass |
 | `fx.hall` | Reverb | 1.8 (`decay`) | — | -1.0 | -57.3 | 0.77 | -3.0 | 10.1 | 89 | pass |
@@ -198,6 +200,7 @@ Pitch of a held key with the detune and drift knobs at zero (the strongest of it
 | `synth.sh101` | +0.1 | -0.0 | -0.0 | +0.0 / +0.0 | 1.00 / 1.00 | pass |
 | `synth.wave` | +0.1 | -0.0 | -0.0 | +0.0 / -0.0 | 1.00 / 1.00 | pass |
 | `synth.vector` | +0.1 | -0.0 | -0.0 | -0.1 / +0.0 | 1.02 / 1.00 | pass |
+| `synth.sem` | +0.1 | -0.0 | -0.0 | -0.1 / +0.0 | 1.00 / 1.00 | pass |
 | `synth.gameboy` | +0.0 | -0.6 | +3.4 | +0.0 / +0.0 | 1.00 / 0.99 | pass |
 | `synth.jx8p` | +0.3 | -0.1 | -0.0 | -0.1 / -0.0 | 1.00 / 1.00 | pass |
 | `synth.amiga` | -0.3 | -0.6 | -1.4 | +0.0 / -0.0 | 1.00 / 0.99 | pass |
@@ -208,6 +211,7 @@ Pitch of a held key with the detune and drift knobs at zero (the strongest of it
 | `synth.drummachine` | — | — | — | — | — | pass |
 | `synth.additive` | +0.1 | -0.0 | -0.0 | -0.0 / +0.0 | 0.99 / 1.00 | pass |
 | `synth.cz` | +0.1 | -0.0 | -0.0 | +0.3 / +0.0 | 0.98 / 1.00 | pass |
+| `synth.slicer` | — | — | — | — | — | pass |
 
 ## Reverb and delay times
 
@@ -236,6 +240,7 @@ RT60 from an impulse response (wet, no predelay; Schroeder integration, T20 extr
 - `synth.chip` envelope timing: by design: the NES-style envelope steps volume in 1/15ths, so -40 dB comes early
 - `synth.gameboy` envelope timing: by design: the Game Boy envelope steps volume in 1/15ths at 64 Hz
 - `synth.amiga` envelope timing: by design: the Paula volume register is 6-bit, so the release floor comes early
+- `synth.slicer` envelope timing: not measurable here: the bench times C4, and the default loop's slices sit on notes 36..43, so C4 is silent (its attack and release are tested in the slicer's own tests)
 - `fx.bitcrush` `bits` zipper: by design: bit depth is a whole number of bits, each step is audible
 - `fx.gate` `lookahead` zipper: a lookahead change moves the latency; hosts compensate it, it is not automated
 - `fx.limiter` `lookahead` zipper: a lookahead change moves the latency; hosts compensate it, it is not automated

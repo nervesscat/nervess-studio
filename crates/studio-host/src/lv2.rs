@@ -117,6 +117,8 @@ pub(crate) struct PortSpec {
     pub min_size: usize,
     /// An audio input that is not signal: a sidechain or a CV input (by property or name).
     pub side: bool,
+    /// An atom input that takes `time:Position` (the transport: tempo, bar, beat, playing).
+    pub time: bool,
 }
 
 impl PortSpec {
@@ -394,6 +396,10 @@ fn port(g: &Graph, node: &Node) -> Option<PortSpec> {
     };
     choices.sort_by(|a, b| a.0.total_cmp(&b.0));
     choices.dedup_by(|a, b| a.0 == b.0);
+    let time = input
+        && matches!(kind, PortKind::Atom { .. })
+        && g.objects(node, &format!("{ATOM}supports"))
+            .any(|o| o.iri() == Some("http://lv2plug.in/ns/ext/time#Position"));
     let min_size = g
         .object(node, "http://lv2plug.in/ns/ext/resize-port#minimumSize")
         .and_then(Node::number)
@@ -407,6 +413,7 @@ fn port(g: &Graph, node: &Node) -> Option<PortSpec> {
                     .any(|w| matches!(w, "cv" | "sidechain" | "sc"))
             }));
     Some(PortSpec {
+        time,
         side,
         index,
         symbol,

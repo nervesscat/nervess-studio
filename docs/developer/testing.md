@@ -37,7 +37,7 @@ Unit tests live next to the code, in `#[cfg(test)] mod tests` at the bottom of e
 | `studio-log` | Append, read back, rotation, sequence continuity; queries, replay, taste | In each module |
 | `studio-mcp` | Every tool through `handle`, the way a client calls it | `testing::Studio` (`call`, `ok`, `rpc`), see [adding-an-mcp-tool.md](adding-an-mcp-tool.md) |
 | `studio-files` | Save/open round trips, migrations, MIDI import/export, bounce | In each module |
-| `studio-host` | CLAP and VST3 hosting against in-process fake plugins (`clap/fake.rs`, `vst3/fake.rs`) | No plugin files needed |
+| `studio-host` | CLAP and VST3 hosting against in-process fake plugins (`clap/fake.rs`, `vst3/fake.rs`); CLAP and LV2 against the in-tree test plugins (`studio-clap-test`, `studio-lv2-test`, built by the tests into their own target dirs), in process and through the sandbox host | No plugin files needed |
 | `studio-server` | Routes and options, a real server on a free port | `crates/studio-server/src/tests.rs`, `lib.rs` (`start` with `port: 0`) |
 
 ### `studio-e2e`

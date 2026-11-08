@@ -10,7 +10,7 @@
 //! its faders and automated device params go back to their own (manual) values.
 
 use studio_core::{AutomationTarget, Id, Project};
-use studio_device::DeviceInfo;
+use studio_device::{DeviceInfo, Unit};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Slot {
@@ -38,6 +38,8 @@ struct Lane {
     points: Vec<Point>,
     /// For device lanes: the value last given to the device, if automation gave it one.
     applied: Option<f32>,
+    /// A choice or a switch: the lane moves from one whole value to the next, never between.
+    discrete: bool,
 }
 
 impl Lane {
@@ -92,6 +94,7 @@ impl Automation {
             if !lane.enabled || lane.points.is_empty() {
                 continue;
             }
+            let mut discrete = false;
             let (slot, (min, max)) = match &lane.target {
                 AutomationTarget::TrackVolume { track: t } => {
                     let Some(i) = track(*t) else { continue };
@@ -110,6 +113,7 @@ impl Automation {
                         continue;
                     };
                     let base = d.params.get(p.id).copied().unwrap_or(p.default);
+                    discrete = matches!(p.unit, Unit::Choice | Unit::Toggle);
                     let slot = Slot::Device {
                         device: *device,
                         param: p.id,
@@ -147,6 +151,7 @@ impl Automation {
                 slot,
                 points,
                 applied: None,
+                discrete,
             });
         }
         a
@@ -203,7 +208,10 @@ impl Automation {
             };
             match beat {
                 Some(b) => {
-                    let v = lane.value_at(b);
+                    let mut v = lane.value_at(b);
+                    if lane.discrete {
+                        v = v.round();
+                    }
                     if lane.applied != Some(v) {
                         set(device, param, v);
                         lane.applied = Some(v);
@@ -260,6 +268,7 @@ mod tests {
                 .map(|&(beat, value, curve)| Point { beat, value, curve })
                 .collect(),
             applied: None,
+            discrete: false,
         }
     }
 
@@ -296,5 +305,47 @@ mod tests {
         assert_eq!(a.master_volume(0.0), Some(24.0));
         p.automation[0].enabled = false;
         assert_eq!(Automation::plan(&p, |_| None).master_volume(0.0), None);
+    }
+
+    #[test]
+    fn choice_and_switch_lanes_move_in_whole_steps() {
+        use studio_core::{Actor, Command, Session, Source, TrackKind};
+        let mut s = Session::new(Project::default());
+        let me = Actor::agent("test");
+        let mut run = |c| s.execute(&me, Source::Api, c).unwrap().created;
+        let t = run(Command::AddTrack {
+            name: "T".into(),
+            kind: TrackKind::Instrument,
+            color: None,
+            index: None,
+        })[0];
+        let d = run(Command::SetInstrument {
+            track: t,
+            kind: "synth.basic".into(),
+            name: None,
+        })[0];
+        let at = |beat, value| AutomationPoint {
+            beat,
+            value,
+            curve: 0.0,
+        };
+        run(Command::AddAutomationLane {
+            target: AutomationTarget::DeviceParam {
+                device: d,
+                param: "wave".into(),
+            },
+            points: vec![at(0.0, 0.0), at(4.0, 3.0)],
+        });
+        let p = s.project().clone();
+        let info = studio_synths::create("synth.basic", 48_000.0)
+            .unwrap()
+            .info();
+        let mut a = Automation::plan(&p, |_| Some(info));
+        let mut seen = Vec::new();
+        for i in 0..=40 {
+            a.apply_devices(Some(i as f64 / 10.0), |_, _, v| seen.push(v));
+        }
+        assert!(seen.iter().all(|v| v.fract() == 0.0), "{seen:?}");
+        assert_eq!(seen, vec![0.0, 1.0, 2.0, 3.0]);
     }
 }

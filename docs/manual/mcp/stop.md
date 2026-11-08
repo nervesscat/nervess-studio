@@ -2,7 +2,7 @@
 
 # `stop`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Transport · `crates/studio-mcp/src/tools/transport.rs`
 
 Stop playback; the playhead stays where it stopped. Logged as a stop event. Returns the transport status.
 
@@ -23,4 +23,27 @@ None.
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {},
+  "name": "stop"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "loop": {
+    "bars": 4.0,
+    "from": "1.1",
+    "to": "5.1"
+  },
+  "playing": false,
+  "position": "5.1",
+  "position_beats": 16.0
+}
+```
+

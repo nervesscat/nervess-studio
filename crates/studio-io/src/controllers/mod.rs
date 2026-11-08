@@ -10,6 +10,7 @@ pub mod mcu;
 pub mod pickup;
 pub mod profile;
 pub mod surface;
+pub mod velocity;
 
 #[cfg(test)]
 mod tests;
@@ -21,3 +22,4 @@ pub use profile::{
     Protocol, StripButton, SurfaceAction, Trigger,
 };
 pub use surface::{Focus, Outcome, Surface, SurfaceView, TransportAction};
+pub use velocity::VelocityCurve;

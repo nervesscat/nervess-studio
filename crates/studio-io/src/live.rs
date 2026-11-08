@@ -95,6 +95,25 @@ pub enum LiveEvent {
     Transport(TransportAction),
     /// The status changed (a port came or went, a recording started or stopped).
     Status,
+    /// The clock master's MIDI Time Code: the transport follows it (`set_timecode_follow`).
+    Timecode { event: crate::sync::TimecodeEvent },
+    /// The clock master started, stopped or moved its locator; `bpm` is its tempo as heard
+    /// (once known). The studio's transport follows.
+    Sync {
+        event: crate::sync::ClockEvent,
+        bpm: Option<f64>,
+    },
+}
+
+/// The clock master the studio follows.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ClockInStatus {
+    pub port: String,
+    pub running: bool,
+    /// The master's MIDI Time Code is followed instead of its clock (`set_timecode_follow`).
+    pub timecode: bool,
+    pub bpm: Option<f64>,
+    pub beat: f64,
 }
 
 /// The selected recording input.
@@ -143,6 +162,12 @@ pub struct IoStatus {
     pub capture_notes: usize,
     /// The MIDI output the studio sends its clock to.
     pub clock_out: Option<String>,
+    /// The MIDI Time Code rate the studio sends with its clock ("24", "25", "29.97", "30").
+    pub clock_out_mtc: Option<String>,
+    /// The MIDI input the studio follows as clock master, and what it hears from it.
+    pub clock_in: Option<ClockInStatus>,
+    /// The latency audio recordings compensate.
+    pub latency: RecordLatency,
 }
 
 /// One connected controller.
@@ -153,6 +178,8 @@ pub struct ControllerStatus {
     pub script: Option<String>,
     /// Whether the script was chosen by hand rather than detected.
     pub assigned: bool,
+    /// How its keys and pads respond.
+    pub velocity: controllers::VelocityCurve,
     pub view: Option<SurfaceView>,
 }
 
@@ -192,7 +219,6 @@ struct OpenInput {
     choice: AudioInputChoice,
     input: Input,
     /// Kept open while selected; dropped outside the lock.
-    #[allow(dead_code)]
     stream: Box<dyn AudioStream>,
 }
 
@@ -215,6 +241,14 @@ struct Inner {
     hook: Option<LiveAudioControl>,
     /// The MIDI output that gets the studio's clock, if any.
     clock_port: Option<String>,
+    /// The MIDI Time Code rate sent with it, if any.
+    clock_mtc: Option<crate::sync::MtcRate>,
+    /// The MIDI input whose clock the transport follows, if any.
+    clock_in: Option<String>,
+    /// Follow the master's MIDI Time Code rather than its clock.
+    timecode_follow: bool,
+    timecode: crate::sync::TimecodeFollower,
+    follower: crate::sync::ClockFollower,
     click: ClickControl,
     monitoring: bool,
     project: Arc<Project>,
@@ -235,6 +269,8 @@ struct Inner {
     huis: HashMap<String, HuiSurface>,
     /// Scripts chosen by hand, by port id (`None`: no script, plain MIDI).
     assigned: HashMap<String, Option<String>>,
+    /// Velocity curves chosen by hand, by port id (else the script's).
+    velocity: HashMap<String, controllers::VelocityCurve>,
     surface_focus: controllers::Focus,
     step: Option<Stepper>,
     /// Outputs back to the connected controllers, by input port id, with what they show.
@@ -252,6 +288,17 @@ struct Inner {
     routes: BTreeMap<String, InputRoute>,
     /// The thru lanes of inputs that echo to an output port.
     thru: BTreeMap<String, studio_device::midi_out::MidiOut>,
+    /// The output engine's monitor and sample rate, for its latency.
+    output: Option<(studio_engine::Monitor, u32)>,
+}
+
+/// The latency audio recordings compensate, as the devices report it (`None`: not reported).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct RecordLatency {
+    pub input_ms: Option<f64>,
+    pub output_ms: Option<f64>,
+    /// What a recording is moved earlier by: input plus output.
+    pub compensation_ms: f64,
 }
 
 /// The studio's live input. Cheap to clone; every clone is the same input.
@@ -292,6 +339,11 @@ impl Live {
             pending_monitor: None,
             hook: None,
             clock_port: None,
+            clock_mtc: None,
+            clock_in: None,
+            timecode_follow: false,
+            timecode: crate::sync::TimecodeFollower::new(),
+            follower: crate::sync::ClockFollower::new(),
             click: ClickControl::default(),
             monitoring: false,
             project: Arc::new(Project::default()),
@@ -306,6 +358,7 @@ impl Live {
             mcus: HashMap::new(),
             huis: HashMap::new(),
             assigned: HashMap::new(),
+            velocity: HashMap::new(),
             surface_focus: controllers::Focus::default(),
             step: None,
             outputs: Box::new(NoMidiOut),
@@ -318,6 +371,7 @@ impl Live {
             monitor: MidiMonitor::new(),
             routes: BTreeMap::new(),
             thru: BTreeMap::new(),
+            output: None,
         })));
         let _ = live.rescan();
         (live, rx)
@@ -386,8 +440,18 @@ impl Live {
         }
         control.set_monitor_gain(if i.monitoring { 1.0 } else { 0.0 });
         control.clock.set_port(i.clock_port.as_deref());
+        control.clock.set_mtc(i.clock_mtc);
         i.hook = Some(control);
         Box::new(hook)
+    }
+
+    /// Follows the MIDI clock, Start / Stop / Continue and Song Position from input `port` (a
+    /// drum machine or sequencer as master), or stops following (`None`).
+    pub fn set_clock_in(&self, port: Option<String>) {
+        let mut i = self.lock();
+        i.follower = crate::sync::ClockFollower::new();
+        i.clock_in = port;
+        let _ = i.tx.send(LiveEvent::Status);
     }
 
     /// Sends MIDI clock (and Start / Stop / Song Position) to the output port `port`, or stops
@@ -398,6 +462,37 @@ impl Live {
             h.clock.set_port(port.as_deref());
         }
         i.clock_port = port;
+    }
+
+    /// Sends MIDI Time Code at `rate` with the clock, or stops it (`None`). Only while the clock
+    /// goes out (`set_clock_out`).
+    pub fn set_clock_out_mtc(&self, rate: Option<crate::sync::MtcRate>) {
+        let mut i = self.lock();
+        if let Some(h) = i.hook.as_ref() {
+            h.clock.set_mtc(rate);
+        }
+        i.clock_mtc = rate;
+    }
+
+    /// Follows the clock master's MIDI Time Code (quarter frames and full frames) instead of its
+    /// MIDI clock, so the transport runs where the master's timecode says. Needs a clock input
+    /// (`set_clock_in`).
+    pub fn set_timecode_follow(&self, on: bool) {
+        let mut i = self.lock();
+        i.timecode = crate::sync::TimecodeFollower::new();
+        i.timecode_follow = on;
+        let _ = i.tx.send(LiveEvent::Status);
+    }
+
+    /// Notices that the master's timecode has stopped (called on the server's tick).
+    pub fn poll_timecode(&self) {
+        let mut i = self.lock();
+        if !i.timecode_follow || i.clock_in.is_none() {
+            return;
+        }
+        if let Some(event) = i.timecode.poll(crate::sync::monotonic_micros()) {
+            let _ = i.tx.send(LiveEvent::Timecode { event });
+        }
     }
 
     /// Lists the ports again (devices plugged in or out), MIDI and audio.
@@ -470,9 +565,9 @@ impl Live {
         let slot = i.monitor.port_index(&id);
         let conn = i.midi.connect(
             port,
-            Box::new(move |_micros, bytes| {
+            Box::new(move |micros, bytes| {
                 if let Some(inner) = weak.upgrade() {
-                    Live(inner).on_midi_bytes(&id, slot, bytes);
+                    Live(inner).on_midi_bytes(&id, slot, micros, bytes);
                 }
             }),
         )?;
@@ -693,6 +788,16 @@ impl Live {
         Ok(())
     }
 
+    /// Chooses how a port's keys and pads respond: `Some` that curve, `None` the script's.
+    pub fn set_velocity_curve(&self, port: &str, curve: Option<controllers::VelocityCurve>) {
+        let mut i = self.lock();
+        match curve {
+            Some(c) => i.velocity.insert(port.into(), c),
+            None => i.velocity.remove(port),
+        };
+        let _ = i.tx.send(LiveEvent::Status);
+    }
+
     /// Points the controllers' knobs at a device (the UI's selection) or a track's first one.
     pub fn set_focus(&self, track: Option<Id>, device: Option<Id>) {
         let mut i = self.lock();
@@ -722,6 +827,7 @@ impl Live {
                     port: p.id.clone(),
                     script: s.map(|s| s.profile.id.clone()).or(mcu),
                     assigned: i.assigned.contains_key(&p.id),
+                    velocity: i.velocity_curve(&p.id),
                     view: s.map(|s| s.view(&i.surface_focus, &i.project, &lookup)),
                 }
             })
@@ -759,8 +865,36 @@ impl Live {
 
     /// What a port's callback does with its bytes: keeps them for the monitor (`slot` from
     /// `MidiMonitor::port_index`) and acts on what parses, under one lock.
-    fn on_midi_bytes(&self, port: &str, slot: u16, bytes: &[u8]) {
+    fn on_midi_bytes(&self, port: &str, slot: u16, micros: u64, bytes: &[u8]) {
         let mut i = self.lock();
+        let status = bytes.first().copied().unwrap_or(0);
+        // Clock and transport messages: to the clock follower when this port is the master;
+        // otherwise they play nothing. Clock ticks (24 a beat) stay out of the monitor.
+        // Timecode from the master, when the transport follows it: quarter frames (not shown in
+        // the monitor, they come four to a frame) and full frames.
+        let timecode =
+            status == crate::sync::QUARTER_FRAME || (status == 0xf0 && bytes.get(1) == Some(&0x7f));
+        if timecode && i.timecode_follow && i.clock_in.as_deref() == Some(port) {
+            if status == 0xf0 {
+                i.monitor.record(slot, bytes);
+            }
+            if let Some(event) = i.timecode.feed(crate::sync::monotonic_micros(), bytes) {
+                let _ = i.tx.send(LiveEvent::Timecode { event });
+            }
+            return;
+        }
+        if matches!(status, 0xf8 | 0xfa | 0xfb | 0xfc | 0xf2) {
+            if status != 0xf8 {
+                i.monitor.record(slot, bytes);
+            }
+            if i.clock_in.as_deref() == Some(port) && !i.timecode_follow {
+                if let Some(event) = i.follower.feed(micros, bytes) {
+                    let bpm = i.follower.bpm_display();
+                    let _ = i.tx.send(LiveEvent::Sync { event, bpm });
+                }
+            }
+            return;
+        }
         // The monitor shows what arrived; the route decides what plays.
         i.monitor.record(slot, bytes);
         // Mackie Control surfaces get the bytes whole (sysex included).
@@ -881,7 +1015,7 @@ impl Live {
                 if seq > 0 || path.exists() {
                     path = i.recordings_dir.join(format!("{name}-{stamp}-{seq}.wav"));
                 }
-                let rec = AudioRecording::start(
+                let mut rec = AudioRecording::start(
                     &open.input,
                     audio_tracks[0],
                     &path,
@@ -891,6 +1025,8 @@ impl Live {
                     settings,
                     loop_region,
                 )?;
+                let ms = i.latency().compensation_ms;
+                rec.set_latency((ms * open.input.sample_rate as f64 / 1000.0).round() as u64);
                 audio = Some((rec, audio_tracks));
             }
         }
@@ -1136,7 +1272,25 @@ impl Live {
             step_input: i.step.as_ref().map(|s| s.input),
             capture_notes: i.heard.phrase_len(i.clock.seconds()),
             clock_out: i.clock_port.clone(),
+            clock_out_mtc: i.clock_mtc.map(|r| r.name().to_string()),
+            clock_in: i.clock_in.clone().map(|port| ClockInStatus {
+                port,
+                running: if i.timecode_follow {
+                    i.timecode.running()
+                } else {
+                    i.follower.running()
+                },
+                timecode: i.timecode_follow,
+                bpm: i.follower.bpm_display(),
+                beat: i.follower.beat(),
+            }),
+            latency: i.latency(),
         }
+    }
+
+    /// The output engine whose latency recordings add to the input's (again after it reopens).
+    pub fn set_output(&self, monitor: studio_engine::Monitor, sample_rate: u32) {
+        self.lock().output = Some((monitor, sample_rate.max(1)));
     }
 }
 
@@ -1180,8 +1334,35 @@ impl Inner {
         }
     }
 
+    fn latency(&self) -> RecordLatency {
+        let input_ms = self.input.as_ref().and_then(|o| {
+            o.stream
+                .latency_frames()
+                .map(|f| f as f64 * 1000.0 / o.input.sample_rate.max(1) as f64)
+        });
+        let output_ms = self
+            .output
+            .as_ref()
+            .and_then(|(m, rate)| m.output_latency_ms(*rate));
+        RecordLatency {
+            input_ms,
+            output_ms,
+            compensation_ms: input_ms.unwrap_or(0.0) + output_ms.unwrap_or(0.0),
+        }
+    }
+
     fn lookup(&self) -> impl Fn(&str) -> Option<&'static studio_device::DeviceInfo> + '_ {
         |k| (self.devices)(k)
+    }
+
+    /// The velocity curve of a port: chosen by hand, else its script's.
+    fn velocity_curve(&self, port: &str) -> controllers::VelocityCurve {
+        self.velocity.get(port).copied().unwrap_or_else(|| {
+            self.surfaces
+                .get(port)
+                .map(|s| s.profile.velocity)
+                .unwrap_or_default()
+        })
     }
 
     /// Gives a newly connected port its controller script.
@@ -1383,6 +1564,18 @@ impl Inner {
     }
 
     fn on_midi(&mut self, port: &str, msg: MidiMessage) {
+        let msg = match msg {
+            MidiMessage::NoteOn {
+                channel,
+                pitch,
+                velocity,
+            } => MidiMessage::NoteOn {
+                channel,
+                pitch,
+                velocity: self.velocity_curve(port).apply(velocity),
+            },
+            other => other,
+        };
         let _ = self.tx.send(LiveEvent::Midi {
             port: port.into(),
             message: msg,

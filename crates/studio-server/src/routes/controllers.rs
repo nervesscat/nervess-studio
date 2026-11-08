@@ -8,6 +8,8 @@
 //! - `GET /api/io/controllers/scripts/{id}` → a script in full; `POST /api/io/controllers/scripts
 //!   {script}` adds or replaces one and saves it with the user's scripts (`<data>/controllers`).
 //!   The socket pushes `{type:"controllers", ...}` (the same as `GET`) when anything changes.
+//! - `POST /api/io/controllers/velocity {port, curve}`: `"linear"`, `"soft"`, `"hard"`,
+//!   `{"fixed": 1-127}`, or `null` for the script's own.
 //! - `POST /api/io/focus {track?, device?}`: the device the knobs control (the UI's selection).
 
 use super::error;
@@ -27,10 +29,12 @@ pub fn router() -> Router<AppState> {
         .route("/api/io/controllers/assign", post(assign))
         .route("/api/io/controllers/scripts", post(save_script))
         .route("/api/io/controllers/scripts/{id}", get(get_script))
+        .route("/api/io/controllers/velocity", post(velocity))
         .route("/api/io/focus", post(focus))
 }
 
-fn status(st: &AppState) -> Value {
+/// `{scripts, focus, controllers}`, as `GET /api/io/controllers` answers (and the MCP tools).
+pub(crate) fn status(st: &AppState) -> Value {
     let live = &st.io.live;
     let mut v = serde_json::to_value(live.controllers()).unwrap_or(Value::Null);
     v["scripts"] = serde_json::to_value(live.controller_scripts()).unwrap_or(Value::Null);
@@ -109,5 +113,22 @@ async fn save_script(State(st): State<AppState>, Json(b): Json<ScriptBody>) -> R
     );
     let msg = st.io.controllers_msg();
     st.broadcast(&msg);
+    Json(status(&st)).into_response()
+}
+
+#[derive(Deserialize)]
+struct VelocityBody {
+    port: String,
+    curve: Option<studio_io::controllers::VelocityCurve>,
+}
+
+async fn velocity(State(st): State<AppState>, Json(b): Json<VelocityBody>) -> Response {
+    st.io.live.set_velocity_curve(&b.port, b.curve);
+    st.studio.lock().unwrap().session.note_event(
+        &Actor::human(),
+        Source::Ui,
+        "controller_velocity",
+        json!({ "port": b.port, "curve": b.curve }),
+    );
     Json(status(&st)).into_response()
 }

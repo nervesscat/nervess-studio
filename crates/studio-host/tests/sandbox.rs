@@ -4,6 +4,7 @@
 
 use std::time::{Duration, Instant};
 use studio_device::Effect;
+use studio_host::live;
 use studio_host::sandbox::{self, testdev};
 use studio_host::state::STATE_KEY;
 
@@ -124,11 +125,14 @@ fn a_crash_bypasses_the_effect_and_a_reload_brings_it_back() {
     let st = status(103);
     assert!(!st.crashed);
     assert_ne!(st.pid, pid);
-    assert_eq!(
-        fx.take_data(),
-        vec![(STATE_KEY.to_string(), "s1+loaded".to_string())],
-        "so does the state"
-    );
+    // The host reports its state on an idle, as well as on request, so whichever asks first
+    // gets it: the state is checked as the studio holds it (a full save of every instance; only
+    // this test uses the value "s1"), once it has arrived.
+    let t0 = Instant::now();
+    while !live::save_all().contains(&(STATE_KEY.to_string(), "s1+loaded".to_string())) {
+        assert!(t0.elapsed() < Duration::from_secs(5), "so does the state");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[test]
@@ -169,7 +173,13 @@ fn dropping_a_device_ends_its_host() {
     let fx = gain(105);
     let pid = status(105).pid;
     drop(fx);
-    assert!(sandbox::status().iter().all(|s| s.tag != 105));
+    // The instance leaves the list once its last reference is gone. Another test's status call
+    // may hold one for a moment, so this waits for it rather than asking once.
+    let t0 = Instant::now();
+    while sandbox::status().iter().any(|s| s.tag == 105) {
+        assert!(t0.elapsed() < Duration::from_secs(5), "still listed");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     #[cfg(target_os = "linux")]
     {
         let t0 = Instant::now();
@@ -185,4 +195,56 @@ fn dropping_a_device_ends_its_host() {
         }
     }
     let _ = pid;
+}
+
+#[test]
+fn edits_made_in_the_hosts_editor_reach_the_studio() {
+    let mut fx = gain(106);
+    // As if the user turned the gain to 2 in the plugin's editor, inside the host.
+    fx.set_param("gain", testdev::EDIT_IN_EDITOR);
+    let (mut l, mut r) = (vec![1.0f32; 64], vec![1.0f32; 64]);
+    fx.process(&mut l, &mut r);
+    assert!(l.iter().all(|s| *s == 2.0));
+    // The host reports the edit on its next idle; the studio's idle takes it in, and it comes
+    // out as edits from in-process plugins do.
+    let t0 = Instant::now();
+    let mut seen = Vec::new();
+    while t0.elapsed() < Duration::from_secs(3) && seen.is_empty() {
+        studio_host::live::idle();
+        seen = studio_host::live::take_param_edits()
+            .into_iter()
+            .filter(|e| e.tag == 106)
+            .collect();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert_eq!((seen[0].param.as_str(), seen[0].value), ("7", 2.0));
+    assert!(!status(106).crashed);
+}
+
+#[test]
+fn chosen_kinds_run_sandboxed_and_the_choice_is_kept() {
+    setup();
+    let dir = std::env::temp_dir().join(format!("nervess-sandbox-list-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::env::set_var("NERVESS_STUDIO_PLUGIN_CACHE", dir.join("plugins.json"));
+    std::env::remove_var(sandbox::SANDBOX_ENV);
+    let kind = "vst3:0123456789ABCDEF0123456789ABCDEF";
+    assert!(!sandbox::enabled_for(kind));
+    assert_eq!(
+        sandbox::set_sandboxed(kind, true).unwrap(),
+        vec![kind.to_string()]
+    );
+    assert!(sandbox::enabled_for(kind));
+    assert!(!sandbox::enabled_for("clap:other"), "only the chosen kind");
+    assert_eq!(
+        sandbox::sandboxed_kinds(),
+        vec![kind.to_string()],
+        "read back from disk"
+    );
+    sandbox::set_sandboxed(kind, true).unwrap();
+    assert_eq!(sandbox::sandboxed_kinds().len(), 1, "no duplicates");
+    assert!(sandbox::set_sandboxed(kind, false).unwrap().is_empty());
+    assert!(!sandbox::enabled_for(kind));
+    std::fs::remove_dir_all(&dir).unwrap();
 }

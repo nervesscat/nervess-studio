@@ -291,7 +291,7 @@ async fn agents_audition_and_read_the_meters_over_mcp() {
         .iter()
         .filter_map(|t| t["name"].as_str())
         .collect();
-    for t in ["get_meters", "audition", "create_track"] {
+    for t in ["get_meters", "audition", "get_audio_status", "create_track"] {
         assert!(names.contains(&t), "{t}: {names:?}");
     }
     let call = |id: u64, name: &'static str, args: Value| {
@@ -323,6 +323,13 @@ async fn agents_audition_and_read_the_meters_over_mcp() {
     let t = &m["tracks"][0];
     assert_eq!(t["track"], track, "{m}");
     assert!(t["peak_db"].as_f64().unwrap() > -40.0, "{m}");
+
+    let audio = call(5, "get_audio_status", json!({})).await["structuredContent"].clone();
+    assert!(audio["sample_rate"].as_u64().unwrap() > 0, "{audio}");
+    assert!(
+        audio["xruns"].is_u64() && audio["advice"].is_array(),
+        "{audio}"
+    );
 
     let bad = call(9, "audition", json!({ "track": 424242, "pitches": [60] })).await;
     assert_eq!(bad["isError"], true, "{bad}");

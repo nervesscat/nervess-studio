@@ -11,7 +11,7 @@ use crate::chipseq::{
 };
 use studio_device::{DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
 use studio_dsp::sid_osc::{NOISE, PULSE, SAW, TRI};
-use studio_dsp::{Adsr, DcBlocker, SidOsc, Svf, TAU};
+use studio_dsp::{Adsr, DcBlocker, Oversampler, SidOsc, Svf, TAU};
 
 const WAVES: [&str; 8] = [
     "Off",
@@ -153,6 +153,8 @@ struct Voice {
     filter: Svf,
     /// The C64's output coupling capacitor: combined waveforms and pulse carry an offset.
     dc: DcBlocker,
+    /// The filter input stage saturates; 2x oversampled so its harmonics do not fold back.
+    os: Oversampler,
     env: Adsr,
     last_env: f32,
     t: f32,
@@ -199,6 +201,7 @@ impl Sid {
                 osc: Default::default(),
                 filter: Svf::default(),
                 dc: DcBlocker::new(5.0, sample_rate),
+                os: Oversampler::new(2),
                 env: Adsr::default(),
                 last_env: 0.0,
                 t: 0.0,
@@ -464,8 +467,10 @@ impl Instrument for Sid {
                         if p.level <= 0.0 || p.wave == 0 {
                             continue;
                         }
-                        if p.sync && rose[(k + 2) % 3] {
-                            v.osc[k].reset();
+                        let m = (k + 2) % 3;
+                        if p.sync && rose[m] {
+                            let past = v.osc[m].rise_past();
+                            v.osc[k].sync(past);
                         }
                         let y = v.osc[k].output(msb[k]) * p.level;
                         if p.filter {
@@ -474,7 +479,7 @@ impl Instrument for Sid {
                             dry += y;
                         }
                     }
-                    let x = (wet * 0.4 * drive).tanh() / drive;
+                    let x = v.os.process(wet, |w| (w * 0.4 * drive).tanh() / drive);
                     let f = v.filter.process(x);
                     let filtered = match self.filter_mode {
                         1 => f.band,
@@ -511,6 +516,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 6.0),
             ("release", 2.0),
             ("voices", 1.0),
+            ("gain", -3.0),
         ],
     },
     Preset {
@@ -528,6 +534,7 @@ static PRESETS: &[Preset] = &[
             ("decay", 8.0),
             ("sustain", 5.0),
             ("release", 3.0),
+            ("gain", -3.0),
         ],
     },
     Preset {
@@ -650,6 +657,7 @@ static PRESETS: &[Preset] = &[
             ("decay", 6.0),
             ("sustain", 0.0),
             ("release", 6.0),
+            ("gain", 0.0),
         ],
     },
     Preset {
@@ -663,6 +671,7 @@ static PRESETS: &[Preset] = &[
             ("env_amount", 4.5),
             ("decay", 8.0),
             ("sustain", 4.0),
+            ("gain", 2.0),
         ],
     },
     Preset {

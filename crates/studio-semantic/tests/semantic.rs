@@ -399,6 +399,24 @@ fn computed_devices_follow_their_state() {
     let ds = info("synth.drumsampler");
     let p = plan(ds, &empty, Adjective::Wider, 1.0);
     assert!(p.changes.len() >= 8, "{p:?}");
+    // Drum machine: darker closes only the low-pass filters that are on, and tunes down.
+    let dm = info("synth.drummachine");
+    let mut lp = BTreeMap::new();
+    lp.insert("p3_filter".to_string(), 1.0);
+    let p = plan(dm, &lp, Adjective::Darker, 1.0);
+    assert!(
+        p.changes
+            .iter()
+            .any(|c| c.param == "p3_cutoff" && c.to < c.from),
+        "{p:?}"
+    );
+    assert!(!p.changes.iter().any(|c| c.param == "p1_cutoff"), "{p:?}");
+    assert!(
+        p.changes
+            .iter()
+            .any(|c| c.param == "p7_tune" && c.to < c.from),
+        "{p:?}"
+    );
     // A negative fine detune widens further negative.
     let v = plan(info("synth.vector"), &empty, Adjective::Wider, 1.0);
     let d = v.changes.iter().find(|c| c.param == "d_fine").unwrap();
@@ -537,4 +555,58 @@ fn plan_to_moves_a_device_to_a_position_on_an_axis() {
     // Already there: nothing to do.
     assert!(plan_to(hall, &empty, Adjective::MoreSpace, start).is_empty());
     assert!(plan_to(info("synth.mono"), &empty, Adjective::Wider, 1.0).is_empty());
+}
+
+#[test]
+fn more_space_moves_sends_to_reverb_returns_only() {
+    use studio_core::{apply, Project, TrackKind};
+    use studio_semantic::sends::send_moves;
+    let mut p = Project::default();
+    let add = |p: &mut Project, name: &str, kind: TrackKind| {
+        apply(
+            p,
+            &Command::AddTrack {
+                name: name.into(),
+                kind,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0]
+    };
+    let lead = add(&mut p, "Lead", TrackKind::Instrument);
+    let hall = add(&mut p, "Hall", TrackKind::Return);
+    let comp = add(&mut p, "Comp", TrackKind::Return);
+    for (t, kind) in [(hall, "fx.hall"), (comp, "fx.compressor")] {
+        apply(
+            &mut p,
+            &Command::AddEffect {
+                track: Some(t),
+                kind: kind.into(),
+                name: None,
+                index: None,
+            },
+        )
+        .unwrap();
+    }
+    for target in [hall, comp] {
+        apply(
+            &mut p,
+            &Command::SetSend {
+                track: lead,
+                target,
+                level_db: -1.0,
+                pre_fader: false,
+            },
+        )
+        .unwrap();
+    }
+    let lookup = |k: &str| all_infos().into_iter().find(|i| i.kind == k);
+    let m = send_moves(&p, lead, &[(Adjective::MoreSpace, 1.0)], &lookup);
+    assert_eq!(m.len(), 1, "only the reverb return: {m:?}");
+    assert_eq!((m[0].target, m[0].to_db), (hall, 0.0), "stops at 0 dB");
+    let d = send_moves(&p, lead, &[(Adjective::MoreSpace, -2.0)], &lookup);
+    assert_eq!(d[0].to_db, -5.0);
+    assert!(send_moves(&p, lead, &[(Adjective::Brighter, 1.0)], &lookup).is_empty());
 }

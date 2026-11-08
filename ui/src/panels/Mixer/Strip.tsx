@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { meters } from "../../api/client";
 import type { Bus, Device, DeviceInfo, Id, Project, Send, Track } from "../../api/types";
-import { Fader, Learnable, PanKnob, Toggle, memoLatest } from "../../components";
+import { CpuShare, Fader, Learnable, PanKnob, Toggle, memoLatest } from "../../components";
 import { Dsp } from "./Dsp";
 import { useStudio } from "../../store";
 import { clickMode, insertDropCommands, levelFrom, slotName, type ClickMode } from "./helpers";
@@ -52,6 +52,10 @@ export interface StripProps {
   onSolo?: (mode: ClickMode) => void;
   /** The track, for its input monitor switch (shown on armed audio tracks). */
   monitorTrack?: Track;
+  /** Where the track goes (absent for master): the group it feeds, or null for master, and the
+   * groups it may feed. A return always goes to the master and shows it disabled. */
+  output?: { group: Id | null; targets: readonly { id: Id; name: string }[] };
+  onOutput?: (group: Id | null) => void;
   /** Strip drag-and-drop: `after` = dropped on the right half. */
   onDropStrip?: (dragged: Id, after: boolean) => void;
   /** The track itself and the project, for the console row (trim, polarity, width, link, VCA). */
@@ -300,6 +304,7 @@ function StripView(p: StripProps) {
         <Peak meterKey={key} resetToken={p.peakReset} />
         {isMaster && <Clip resetToken={p.peakReset} />}
         {p.track !== null && <Dsp track={p.track} />}
+        <CpuShare scope={{ track: key }} className="mx-cpu" />
       </div>
       <div className="mx-fader">
         <Learnable target={p.track === null ? { type: "master_volume" } : { type: "track_volume", track: p.track }}>
@@ -322,6 +327,24 @@ function StripView(p: StripProps) {
         />
         <MeterScale mode={mode} height={p.faderHeight} labels={!p.narrow} />
       </div>
+      {p.output && (
+        <select
+          className="mx-output"
+          aria-label={`${p.name} output`}
+          title={p.isReturn ? "Output: returns always go to the master" : "Output: the master, or a group track"}
+          value={p.output.group === null ? "" : String(p.output.group)}
+          disabled={p.isReturn}
+          onChange={(e) => p.onOutput?.(e.target.value === "" ? null : Number(e.target.value))}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <option value="">Master</option>
+          {p.output.targets.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.name}
+            </option>
+          ))}
+        </select>
+      )}
     </div>
   );
 }

@@ -42,6 +42,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a76abbdb2907f6fd97fb6bc0b7be96b77d328f2dd9669d1075cc03369ed22154"
 
 [[package]]
+name = "claxon"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4bfbf56724aa9eca8afa4fcfadeb479e722935bb2a0900c2d37e0cc477af0688"
+
+[[package]]
 name = "com-scrape-types"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -110,6 +116,7 @@ checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
 dependencies = [
  "crc32fast",
  "miniz_oxide",
+ "zlib-rs",
 ]
 
 [[package]]
@@ -327,6 +334,7 @@ name = "studio-engine"
 version = "0.1.0"
 dependencies = [
  "hound",
+ "libc",
  "rtrb",
  "serde",
  "studio-core",
@@ -338,9 +346,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-export"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "studio-core",
+ "studio-engine",
+ "thiserror",
+]
+
+[[package]]
 name = "studio-files"
 version = "0.1.0"
 dependencies = [
+ "claxon",
+ "flate2",
  "hound",
  "midly",
  "roxmltree",
@@ -379,6 +400,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-library"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "studio-device",
+ "studio-engine",
+ "studio-files",
+ "studio-fx",
+ "studio-synths",
+]
+
+[[package]]
 name = "studio-log"
 version = "0.1.0"
 dependencies = [
@@ -397,9 +431,11 @@ dependencies = [
  "studio-device",
  "studio-dsp",
  "studio-engine",
+ "studio-export",
  "studio-files",
  "studio-fx",
  "studio-host",
+ "studio-library",
  "studio-log",
  "studio-music",
  "studio-semantic",
@@ -426,7 +462,9 @@ dependencies = [
 name = "studio-synths"
 version = "0.1.0"
 dependencies = [
+ "claxon",
  "hound",
+ "rtrb",
  "studio-device",
  "studio-dsp",
 ]
@@ -596,6 +634,12 @@ dependencies = [
  "memchr",
  "zopfli",
 ]
+
+[[package]]
+name = "zlib-rs"
+version = "0.6.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b268e58e7c693d7c271f93ffc4ba3b380412554231c85bf61ca7af91042a4112"
 
 [[package]]
 name = "zmij"

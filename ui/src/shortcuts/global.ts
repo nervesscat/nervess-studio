@@ -5,6 +5,7 @@ import { applyWorkspace } from "../layout/workspaceController";
 import { nextTheme } from "../layout/theme";
 import { beatsPerBar } from "../lib/time";
 import { newProject, openImport } from "../panels/Transport/actions";
+import { captureMidi } from "../panels/Transport/RecordControls";
 import { currentBeat, useStudio, type BottomTab } from "../store";
 import { nudgeTempo, songEndBeat, stepBar } from "./nudge";
 import type { Shortcut } from "./registry";
@@ -26,6 +27,7 @@ export function globalShortcuts(): Shortcut[] {
     { keys: "Ctrl+ArrowRight", label: "Playhead forward one bar", group: "Transport", repeat: true, run: () => stepPlayhead(1) },
     { keys: "Ctrl+L", label: "Loop on / off", group: "Transport", run: () => void st().toggleLoop() },
     { keys: ["Shift+R", "*", "Ctrl+R"], label: "Record / stop recording", group: "Transport", run: () => void st().toggleRecord() },
+    { keys: "Shift+Alt+R", label: "Capture MIDI (what was just played)", group: "Transport", run: () => void captureMidi() },
     { keys: "Ctrl+M", label: "Metronome on / off", group: "Transport", run: () => void st().toggleMetronome() },
     { keys: "Ctrl+ArrowUp", label: "Tempo +1 BPM", group: "Transport", repeat: true, run: () => tempoBy(1) },
     { keys: "Ctrl+ArrowDown", label: "Tempo −1 BPM", group: "Transport", repeat: true, run: () => tempoBy(-1) },
@@ -52,7 +54,7 @@ export function globalShortcuts(): Shortcut[] {
     { keys: "Ctrl+O", label: "Open project…", group: "File", inInputs: true, run: () => st().setDialog("open") },
     { keys: "Ctrl+S", label: "Save project", group: "File", inInputs: true, run: () => void st().saveProject() },
     { keys: "Ctrl+Shift+S", label: "Save as…", group: "File", inInputs: true, run: () => st().setDialog("saveAs") },
-    { keys: "Ctrl+I", label: "Import MIDI or audio…", group: "File", run: openImport },
+    { keys: "Ctrl+I", label: "Import MIDI, audio or a project (DAWproject, FL Studio)…", group: "File", run: openImport },
     { keys: "Ctrl+Shift+E", label: "Export audio (WAV)…", group: "File", run: () => st().setDialog("export") },
 
     // View (FL's F-keys)
@@ -61,6 +63,7 @@ export function globalShortcuts(): Shortcut[] {
     { keys: ["F6", "Alt+3"], label: "Device rack", group: "View", run: () => showTab("rack") },
     { keys: ["F7", "Alt+1"], label: "Piano roll", group: "View", run: () => showTab("pianoroll") },
     { keys: "Alt+4", label: "Presets", group: "View", run: () => showTab("presets") },
+    { keys: "Alt+9", label: "Taste profile", group: "View", run: () => showTab("taste") },
     { keys: ["F8", "Ctrl+B"], label: "Browser", group: "View", run: () => st().setUi({ browserOpen: !st().ui.browserOpen }) },
     { keys: ["F9", "Alt+2"], label: "Mixer", group: "View", run: () => showTab("mixer") },
     { keys: ["F10", "Ctrl+Shift+L"], label: "Action log", group: "View", run: () => st().setUi({ logOpen: !st().ui.logOpen }) },

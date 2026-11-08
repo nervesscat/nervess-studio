@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fileSafe, isAudioFile, isMidiFile } from "./files";
+import { dawProjectSummary, fileSafe, isAudioFile, isDawProjectFile, isMidiFile, isOtherProjectFile } from "./files";
 
 describe("files", () => {
   it("recognises MIDI files", () => {
@@ -9,6 +9,17 @@ describe("files", () => {
     expect(isAudioFile({ name: "drums.WAV", type: "" } as File)).toBe(true);
     expect(isAudioFile({ name: "x", type: "audio/x-wav" } as File)).toBe(true);
     expect(isAudioFile({ name: "song.mp3", type: "audio/mpeg" } as File)).toBe(false);
+  });
+  it("recognises DAWproject files and sums up an import", () => {
+    expect(isDawProjectFile({ name: "Song.DAWproject", type: "" } as File)).toBe(true);
+    expect(isDawProjectFile({ name: "song.zip", type: "application/zip" } as File)).toBe(false);
+    expect(isOtherProjectFile({ name: "Beat 3.FLP", type: "" } as File)).toBe(true);
+    expect(isOtherProjectFile({ name: "beat.dawproject", type: "" } as File)).toBe(false);
+    const r = { tracks: 1, clips: 3, notes: 9, plugins: [], warnings: ["2 automation lane(s) are not imported"], application: "Bitwig Studio 5.0" };
+    expect(dawProjectSummary("song.dawproject", r)).toBe(
+      "song.dawproject from Bitwig Studio 5.0: 1 track, 3 clips. Not brought over: 2 automation lane(s) are not imported",
+    );
+    expect(dawProjectSummary("a.dawproject", { ...r, warnings: [], application: null, tracks: 2, clips: 1 })).toBe("a.dawproject: 2 tracks, 1 clip.");
   });
   it("makes file names safe", () => {
     expect(fileSafe('My: "song"?')).toBe("My song");

@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Taste · `crates/studio-mcp/src/tools/taste.rs`
 
-Concrete starting points from the human's taste, before you add a part or set up a device: for a role (bass, lead, pad, drums, keys...) the instruments, effect chains, level, pan and note range they use; for a device kind where its parameters settle and which presets they keep; with neither, tempo, time signature, key and the scale the human writes in (pass it as the key) for a new project. Each value comes with its evidence and confidence (low, medium, high), plus what to avoid (devices they remove, kinds of agent edit they undo, what they said they dislike) and their own words on it. Markdown by default; format json for the figures.
+Concrete starting points from the human's taste (their pins first), before you add a part or set up a device: for a role (bass, lead, pad, drums, keys...) the instruments, effect chains, level, pan and note range they use; for a device kind where its parameters settle and which presets they keep; with neither, tempo, time signature, key and the scale the human writes in (pass it as the key) for a new project. Each value comes with its evidence and confidence (low, medium, high), plus what to avoid (devices they remove, kinds of agent edit they undo, what they said they dislike) and their own words on it. Markdown by default; format json for the figures.
 
 ## Arguments
 
@@ -44,4 +44,81 @@ Concrete starting points from the human's taste, before you add a part or set up
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "format": "json",
+    "role": "bass"
+  },
+  "name": "suggest_from_taste"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "avoid": [
+    {
+      "confidence": "medium",
+      "what": "set_params",
+      "why": "agent set_params edits: 1 of 3 kept (2 adjusted, 0 reverted, 0 undone): check with the human or stay close to their values"
+    }
+  ],
+  "chains": [],
+  "device": {
+    "kept_ratio": 1.0,
+    "kind": "synth.fm4",
+    "most_tweaked": [
+      "feedback"
+    ],
+    "params": {
+      "algorithm": {
+        "confidence": "low",
+        "evidence": 1,
+        "max": 0.0,
+        "min": 0.0,
+        "value": 0.0
+      },
+      "arp": {
+        "confidence": "low",
+        "evidence": 1,
+        "max": 0.0,
+        "min": 0.0,
+        "value": 0.0
+      },
+      "arp_gate": {
+        "confidence": "low",
+        "evidence": 1,
+        "max": 0.5,
+        "min": 0.5,
+        "value": 0.5
+      },
+      "arp_hold": {
+        "confidence": "low",
+        "evidence": 1,
+        "max": 0.0,
+        "min": 0.0,
+        "value": 0.0
+      },
+      "arp_range": {
+        "confidence": "low",
+        "evidence": 1,
+        "max": 0.0,
+        "min": 0.0,
+        "value": 0.0
+      },
+      "arp_rate": {
+        "confidence": "low",
+        "evidence": 1,
+        "max": 3.0,
+        "min": 3.0,
+        "value": 3.0
+      },
+      "bend_range": {
+        "confidence": "low",
+… (420 more lines)
+```
+

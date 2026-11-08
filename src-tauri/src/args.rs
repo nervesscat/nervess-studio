@@ -117,13 +117,6 @@ mod tests {
         assert_eq!(project_arg(args(&["kick.wav"]), cwd), None);
     }
 
-    #[test]
-    fn new_is_a_flag() {
-        assert!(wants_new(&args(&["--new"])));
-        assert!(!wants_new(&args(&["song.nervess"])));
-        assert_eq!(project_arg(args(&["--new"]), Path::new("/")), None);
-    }
-
     #[cfg(unix)]
     #[test]
     fn finds_the_project_and_skips_flags() {

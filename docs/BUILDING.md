@@ -183,11 +183,26 @@ FUSE is missing, run the AppImage with `--appimage-extract-and-run`.
   Cancel. Quitting (or SIGTERM at logout) autosaves unsaved changes and logs `session_end`.
 - The window's size, position, maximized and full-screen state come back at the next launch
   (under Wayland the compositor places it).
-- Media keys (Linux): the app is an MPRIS player, so play/pause, stop and previous keys drive
-  the transport and status bars show the project. GNOME and KDE route the keys themselves; on
-  Hyprland bind them to `playerctl` (`bindl = , XF86AudioPlay, exec, playerctl play-pause`,
-  likewise `XF86AudioStop` → `playerctl stop`, `XF86AudioPrev` → `playerctl previous`), on Sway
-  with `bindsym --locked`.
+- Media keys (Linux): the app is an MPRIS player, so play/pause and stop drive the transport,
+  next and previous jump between the project's markers, and status bars show the project.
+  GNOME and KDE route the keys themselves; on Hyprland bind them to `playerctl`
+  (`bindl = , XF86AudioPlay, exec, playerctl play-pause`, likewise `XF86AudioStop` →
+  `playerctl stop`, `XF86AudioNext` → `playerctl next`, `XF86AudioPrev` → `playerctl previous`),
+  on Sway with `bindsym --locked`.
+- While it plays or records, the screen stays awake and the machine does not suspend (the XDG
+  portal's inhibit, or `org.freedesktop.ScreenSaver`, which hypridle honours).
+- Files dropped from the file manager: a `.nervess` project opens; audio and MIDI files land
+  where they are dropped (the playlist highlights the spot while dragging), elsewhere at the
+  playhead. "Open With" on a MIDI or WAV file imports it at the playhead too.
+- File › Show Project in Folder; Open Recent › Clear Recent Projects. Opened and saved projects
+  also go on the desktop's recent list (GTK's `recently-used.xbel`).
+- The launcher icon's **New Project** action (`--new`) starts a new project in the running
+  window. `--no-audio` plays on a silent clock; `--data <dir>` keeps everything in `<dir>`.
+- What the app prints is also written to `<data dir>/logs/desktop.log` (the previous run's in
+  `desktop.log.1`); **Help › Show Log File** opens it.
+- The window's Wayland `app_id` (and X11 `WM_CLASS`) is `nervess-studio`, matching the desktop
+  entry, so docks and bars show its icon and window rules can name it
+  (`windowrulev2 = …, class:^(nervess-studio)$` on Hyprland).
 - HiDPI under Wayland follows the output's scale (GTK 3 draws a fractional scale such as 1.5 at 2×
   and the compositor scales it down); under X11 set `GDK_SCALE=2`.
 

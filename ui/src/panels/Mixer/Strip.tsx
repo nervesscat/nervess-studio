@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { meters } from "../../api/client";
-import type { Bus, Device, DeviceInfo, Id, Send, Track } from "../../api/types";
+import type { Bus, Device, DeviceInfo, Id, Project, Send, Track } from "../../api/types";
 import { CpuShare, Fader, Learnable, PanKnob, Toggle, memoLatest } from "../../components";
 import { Dsp } from "./Dsp";
 import { useStudio } from "../../store";
@@ -8,6 +8,9 @@ import { clickMode, insertDropCommands, levelFrom, slotName, type ClickMode } fr
 import { modeTicks, rmsFrom, scaleTitle, type MeterMode } from "./meterModes";
 import { ModeMeter } from "./ModeMeter";
 import { Clip } from "./Clip";
+import { ConsoleRow } from "./ConsoleRow";
+import { Icon, ICON_NAMES, ICONS, trackIcon } from "./icons";
+import { linkLetter } from "./console";
 import { Monitor } from "./Monitor";
 import { Peak } from "./Peak";
 import { Sends } from "./Sends";
@@ -30,6 +33,8 @@ export interface StripProps {
   isReturn?: boolean;
   /** No sends of its own but others have them: keep the fader level with theirs. */
   alignSends?: boolean;
+  /** Master: leave room level with the tracks' console rows. */
+  alignConsole?: boolean;
   /** The first return strip (a divider before it). */
   firstReturn?: boolean;
   /** This track's sends and the returns it can send to (none for master and returns). */
@@ -49,6 +54,13 @@ export interface StripProps {
   monitorTrack?: Track;
   /** Strip drag-and-drop: `after` = dropped on the right half. */
   onDropStrip?: (dragged: Id, after: boolean) => void;
+  /** The track itself and the project, for the console row (trim, polarity, width, link, VCA). */
+  model?: { track: Track; project: Project };
+  /** Solo safe: shown on the solo button; Shift-click toggles it. */
+  soloSafe?: boolean;
+  onSoloSafe?: (safe: boolean) => void;
+  /** A fader move; defaults to setting this strip's own volume (links move a group). */
+  onVolume?: (db: number) => void;
 }
 
 const STRIP_TYPE = "application/x-nervess-strip";
@@ -159,9 +171,14 @@ function StripView(p: StripProps) {
           title={isMaster ? "Master" : `${p.name}: drag to reorder, double-click to rename`}
           onDoubleClick={() => !isMaster && setRenaming(p.name)}
         >
+          {p.model && <IconPick track={p.model.track} />}
           {p.name}
+          {p.model?.track.link != null && <span className="mx-link-badge" title={`Link group ${linkLetter(p.model.track.link)}`}>{linkLetter(p.model.track.link)}</span>}
         </div>
       )}
+
+      {p.model && <ConsoleRow track={p.model.track} project={p.model.project} narrow={p.narrow} />}
+      {isMaster && p.alignConsole && <div className="mx-console-spacer" />}
 
       <div
         className="mx-inserts"
@@ -253,7 +270,15 @@ function StripView(p: StripProps) {
               <Toggle on={!!p.mute} label="M" color="var(--accent)" title="Mute (Ctrl/Cmd-click: mute all others, Alt-click: all tracks)" onChange={(_, e) => p.onMute?.(clickMode(e))} />
             </Learnable>
             <Learnable target={{ type: "track_solo", track: p.track }} altClick={false}>
-              <Toggle on={!!p.solo} label="S" color="var(--accent-2)" title="Solo (Ctrl/Cmd-click: solo only this, Alt-click: all tracks)" onChange={(_, e) => p.onSolo?.(clickMode(e))} />
+              <span className={`mx-solo${p.soloSafe ? " is-safe" : ""}`}>
+                <Toggle
+                  on={!!p.solo}
+                  label="S"
+                  color="var(--accent-2)"
+                  title={`Solo (Ctrl/Cmd-click: solo only this, Alt-click: all tracks, Shift-click: solo safe${p.soloSafe ? ", now on" : ""})`}
+                  onChange={(_, e) => (e.shiftKey ? p.onSoloSafe?.(!p.soloSafe) : p.onSolo?.(clickMode(e)))}
+                />
+              </span>
             </Learnable>
             {!p.isReturn && (
               <Learnable target={{ type: "track_armed", track: p.track }} altClick={false}>
@@ -284,7 +309,7 @@ function StripView(p: StripProps) {
             height={p.faderHeight}
             label={p.name}
             onCommit={(volume_db) =>
-              void run(isMaster ? { type: "set_master_volume", volume_db } : { type: "set_track_volume", track: p.track, volume_db })
+              p.onVolume ? p.onVolume(volume_db) : void run(isMaster ? { type: "set_master_volume", volume_db } : { type: "set_track_volume", track: p.track, volume_db })
             }
           />
         </Learnable>
@@ -299,6 +324,30 @@ function StripView(p: StripProps) {
         <MeterScale mode={mode} height={p.faderHeight} labels={!p.narrow} />
       </div>
     </div>
+  );
+}
+
+/** A strip's icon; its menu picks another, or Auto (guessed from the track). */
+function IconPick({ track }: { track: Track }) {
+  const run = useStudio((s) => s.run);
+  const shown = trackIcon(track);
+  return (
+    <label className={`mx-icon${track.icon ? " is-set" : ""}`} title={`Icon: ${ICONS[shown].label}${track.icon ? "" : " (auto)"}`} onDoubleClick={(e) => e.stopPropagation()}>
+      <Icon name={shown} />
+      <select
+        aria-label={`${track.name} icon`}
+        value={track.icon ?? ""}
+        onKeyDown={(e) => e.stopPropagation()}
+        onChange={(e) => void run({ type: "set_track_icon", track: track.id, icon: e.target.value || null })}
+      >
+        <option value="">Auto</option>
+        {ICON_NAMES.map((n) => (
+          <option key={n} value={n}>
+            {ICONS[n].label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

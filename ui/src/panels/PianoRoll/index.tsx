@@ -11,6 +11,7 @@ import { currentBeat, useStudio } from "../../store";
 import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
+import { applyLength } from "./lengths";
 import { fitView } from "./fit";
 import { insertSpace, removeSpace, repeatToFill } from "./timeOps";
 import { loopSpan, toggleLoop } from "./loopRange";
@@ -595,6 +596,10 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     time: (op) => void runTime(op),
     loop: () => loopSelection(),
     transform: (t) => void runTransform(t),
+    length: (op) => {
+      const targets = selected.size ? selectedNotes() : shown;
+      if (targets.length) updateNotes(targets, applyLength(op, targets, shown));
+    },
   };
 
   const zoomToFit = () => {

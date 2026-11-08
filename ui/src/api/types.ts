@@ -365,6 +365,36 @@ export interface SceneStrip {
   sends?: Send[];
 }
 
+/** A VCA fader: adds its level to (and its mute mutes) the tracks assigned to it, without moving their faders. */
+export interface Vca {
+  id: Id;
+  name: string;
+  color: string;
+  volume_db: number;
+  mute: boolean;
+}
+
+/** A mixer scene: every strip's settings at one moment (studio-core `MixerScene`). */
+export interface MixerScene {
+  id: Id;
+  name: string;
+  master_db: number;
+  strips: SceneStrip[];
+  vcas?: { vca: Id; volume_db: number; mute: boolean }[];
+}
+
+export interface SceneStrip {
+  track: Id;
+  volume_db: number;
+  pan: number;
+  mute: boolean;
+  solo: boolean;
+  trim_db: number;
+  phase_invert: boolean;
+  width: number;
+  sends?: Send[];
+}
+
 /** How pan knobs share a channel between left and right (studio-core `PanLaw`). */
 export type PanLaw = "compensated" | "minus3" | "minus4_5" | "minus6" | "balance";
 
@@ -834,7 +864,7 @@ export interface MasterAnalysis {
   bands: number[];
 }
 
-/** Loudness of the master (BS.1770). Not sent yet: absent until the engine measures it. */
+/** Loudness of the master (BS.1770), measured live by the engine (studio-engine `live_loudness`); absent while nothing has played. */
 export interface LoudnessReadout {
   /** LUFS over 400 ms; null below the gate / when silent. */
   momentary: number | null;
@@ -844,6 +874,8 @@ export interface LoudnessReadout {
   integrated: number | null;
   /** Oversampled peak, dBTP. */
   true_peak: number | null;
+  /** Loudness range since the reset, LU. */
+  range?: number | null;
 }
 
 export interface MeterFrame {
@@ -944,7 +976,7 @@ export interface ProjectImportOptions {
 
 /** What a project import brought in (studio-files `interchange::Summary`). */
 export interface ProjectImportResult extends DawProjectImportResult {
-  format: "daw_project" | "flp";
+  format: "daw_project" | "flp" | "musicxml";
 }
 
 /** POST /api/export/musicxml body. */
@@ -1611,6 +1643,22 @@ export interface AdjectiveResult {
   sends?: { to: string; from_db: number; to_db: number }[];
 }
 
+/** A `.vstpreset` file installed for a VST3 plugin (`GET /api/plugins/{device}/vst3-presets`). */
+export interface Vst3Preset {
+  /** The file name without `.vstpreset`. */
+  name: string;
+  path: string;
+  /** Sub-folders between the plugin's folder and the file, e.g. "Bass". */
+  folder: string;
+}
+
+/** The VST3 presets for a device's plugin, and the folder the user's own presets go in. */
+export interface Vst3Presets {
+  plugin: string;
+  presets: Vst3Preset[];
+  user_folder: string | null;
+}
+
 /** Which plugin kinds run in a host process of their own (`GET /api/plugins/sandboxed`). */
 export interface SandboxChoice {
   kinds: string[];
@@ -1678,6 +1726,8 @@ export interface BrowserEntry {
   tags: string[];
   /** The user's own tags (studio-library `Entry::user_tags`). */
   user_tags?: string[];
+  /** From GET /api/browser/similar: how unlike the sample asked about (0 = alike). */
+  distance?: number;
   category: string;
   favourite: boolean;
 }

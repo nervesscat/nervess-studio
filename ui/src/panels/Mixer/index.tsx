@@ -21,7 +21,7 @@ import {
 import { MasterSection } from "./MasterSection";
 import { addVcaCommand, clearSoloCommands, isHeard, linkedMuteCommands, linkedSoloCommands, linkedVolumeCommands, PAN_LAWS, spillTracks } from "./console";
 import { loadMeterMode, METER_MODES, saveMeterMode, type MeterMode } from "./meterModes";
-import { Scenes } from "./Scenes";
+import { sceneKeys, Scenes } from "./Scenes";
 import { Strip } from "./Strip";
 import { VcaStrip } from "./VcaStrip";
 import { hiddenCount, loadView, saveView, viewTracks, type MixerView } from "./views";
@@ -133,6 +133,8 @@ export function Mixer() {
       { keys: "S", label: "Solo the selected track", run: () => project && selectedTrack !== null && solo(project, selectedTrack, "single") },
       { keys: "ArrowLeft", label: "Previous track", repeat: true, run: () => step(-1) },
       { keys: "ArrowRight", label: "Next track", repeat: true, run: () => step(1) },
+      ...sceneKeys(project?.scenes ?? []).map((k) => ({ keys: k.keys, label: k.label, run: () => void run(k.command) })),
+      { keys: "Shift+0", label: "Store the console as a new scene", run: () => project && void run({ type: "save_mixer_scene", name: null, scene: null }) },
       // One run per press: each nudge is its own undo step.
       { keys: "ArrowUp", label: "Fader up 1 dB", repeat: true, run: () => nudge(1) },
       { keys: "ArrowDown", label: "Fader down 1 dB", repeat: true, run: () => nudge(-1) },

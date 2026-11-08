@@ -233,9 +233,19 @@ fn convert_reads_a_musicxml_score_back_as_a_project() {
     let dir = tempfile::tempdir().unwrap();
     let project = song(dir.path());
     let score = dir.path().join("score.musicxml");
-    nervess().arg("convert").arg(&project).arg(&score).assert().success();
+    nervess()
+        .arg("convert")
+        .arg(&project)
+        .arg(&score)
+        .assert()
+        .success();
     let out = dir.path().join("from-score.nervess");
-    nervess().arg("convert").arg(&score).arg(&out).assert().success();
+    nervess()
+        .arg("convert")
+        .arg(&score)
+        .arg(&out)
+        .assert()
+        .success();
     let v = json_out(nervess().arg("validate").arg(&out));
     assert_eq!(v["validation"]["ok"], true, "{v}");
 }

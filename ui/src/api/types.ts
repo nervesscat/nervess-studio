@@ -1127,7 +1127,9 @@ export type ServerMessage =
   | ({ type: "transport" } & TransportState)
   | ({ type: "meters" } & MeterFrame)
   | ({ type: "io" } & IoStatus)
-  | ({ type: "midi_in" } & MidiInEvent);
+  | ({ type: "midi_in" } & MidiInEvent)
+  /** The studio is stopping (it autosaved first); the socket closes next. */
+  | { type: "shutdown" };
 
 // User presets, chains and templates (studio-files `presets.rs`) and their HTTP replies.
 

@@ -37,6 +37,89 @@ const UI_ACTIONS: &[(&str, &str, &str)] = &[
     ("view-log", "Action Log", "Action log"),
     ("view-palette", "Command Palette…", "Command palette"),
     ("help-keys", "Keyboard Map", "Keyboard map"),
+    (
+        "view-workspace-arrange",
+        "Arrange Workspace",
+        "Layout: arrange",
+    ),
+    ("view-workspace-edit", "Edit Workspace", "Layout: edit"),
+    ("view-workspace-mix", "Mix Workspace", "Layout: mix"),
+    // Insert (the track kinds are the page's own menu actions, see ui/src/desktop.ts)
+    (
+        "insert-instrument",
+        "Instrument Track",
+        "Add track: Instrument",
+    ),
+    ("insert-audio", "Audio Track", "Add track: Audio"),
+    ("insert-return", "Return Bus", "Add track: Return bus"),
+    ("insert-group", "Group Track", "Add track: Group"),
+    (
+        "insert-marker",
+        "Marker at Playhead",
+        "Add a marker at the playhead",
+    ),
+    (
+        "insert-time",
+        "Insert Time",
+        "Insert time: a gap the loop's length at its start (else a bar at the playhead)",
+    ),
+    (
+        "duplicate-time",
+        "Duplicate Time",
+        "Duplicate time: repeat the loop region (else the section) after itself",
+    ),
+    (
+        "remove-time",
+        "Remove Time",
+        "Remove time: the loop region (else the section at the playhead)",
+    ),
+    // Track
+    (
+        "track-duplicate",
+        "Duplicate Track",
+        "Duplicate the selected track (devices, clips and mixer)",
+    ),
+    (
+        "track-group",
+        "Group",
+        "Group the selected track (or the selected clips' tracks)",
+    ),
+    (
+        "track-ungroup",
+        "Ungroup",
+        "Ungroup: dissolve a group, or take a track out of one",
+    ),
+    ("track-mute", "Mute", "Mute selected track"),
+    ("track-solo", "Solo", "Solo selected track"),
+    (
+        "track-delete",
+        "Delete Track…",
+        "Delete the selected track…",
+    ),
+    // Transport
+    ("transport-play", "Play / Stop", "Play / stop"),
+    ("transport-start", "Go to Start", "Go to start"),
+    ("transport-end", "Go to Song End", "Go to the song end"),
+    ("transport-loop", "Loop", "Loop on / off"),
+    ("transport-metronome", "Metronome", "Metronome on / off"),
+    ("transport-record", "Record", "Record / stop recording"),
+    (
+        "transport-prev-marker",
+        "Previous Marker",
+        "Previous marker",
+    ),
+    ("transport-next-marker", "Next Marker", "Next marker"),
+    ("transport-tap", "Tap Tempo", "Tap tempo"),
+];
+
+/// Where the UI defines the labels above: its global and panel shortcuts, and the menu actions
+/// of its own (checked by a test, so a renamed shortcut cannot leave a dead menu item).
+#[cfg(test)]
+const UI_SOURCES: &[&str] = &[
+    include_str!("../../ui/src/shortcuts/global.ts"),
+    include_str!("../../ui/src/panels/Playlist/index.tsx"),
+    include_str!("../../ui/src/panels/Transport/index.tsx"),
+    include_str!("../../ui/src/desktop.ts"),
 ];
 
 fn ui_label(id: &str) -> Option<&'static str> {
@@ -128,6 +211,10 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .separator()
         .item(&ui("view-palette")?)
         .separator()
+        .item(&ui("view-workspace-arrange")?)
+        .item(&ui("view-workspace-edit")?)
+        .item(&ui("view-workspace-mix")?)
+        .separator()
         .item(
             &MenuItemBuilder::with_id("zoom-in", "Zoom In")
                 .accelerator("CmdOrCtrl+=")
@@ -159,6 +246,45 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         website: Some(DOCS.into()),
         ..Default::default()
     };
+    let insert = SubmenuBuilder::new(app, "Insert")
+        .item(&ui("insert-instrument")?)
+        .item(&ui("insert-audio")?)
+        .item(&ui("insert-return")?)
+        .item(&ui("insert-group")?)
+        .separator()
+        .item(&ui("insert-marker")?)
+        .separator()
+        .item(&ui("insert-time")?)
+        .item(&ui("duplicate-time")?)
+        .item(&ui("remove-time")?)
+        .build()?;
+
+    let track = SubmenuBuilder::new(app, "Track")
+        .item(&ui("track-duplicate")?)
+        .item(&ui("track-group")?)
+        .item(&ui("track-ungroup")?)
+        .separator()
+        .item(&ui("track-mute")?)
+        .item(&ui("track-solo")?)
+        .separator()
+        .item(&ui("track-delete")?)
+        .build()?;
+
+    let transport = SubmenuBuilder::new(app, "Transport")
+        .item(&ui("transport-play")?)
+        .item(&ui("transport-start")?)
+        .item(&ui("transport-end")?)
+        .separator()
+        .item(&ui("transport-loop")?)
+        .item(&ui("transport-metronome")?)
+        .item(&ui("transport-record")?)
+        .separator()
+        .item(&ui("transport-prev-marker")?)
+        .item(&ui("transport-next-marker")?)
+        .separator()
+        .item(&ui("transport-tap")?)
+        .build()?;
+
     let help = SubmenuBuilder::new(app, "Help")
         .item(&ui("help-keys")?)
         .item(&MenuItemBuilder::with_id("agents", "Connect an Agent (MCP)…").build(app)?)
@@ -173,7 +299,7 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .build()?;
 
     MenuBuilder::new(app)
-        .items(&[&file, &edit, &view, &help])
+        .items(&[&file, &edit, &view, &insert, &track, &transport, &help])
         .build()
 }
 
@@ -389,11 +515,12 @@ mod tests {
 
     #[test]
     fn ui_actions_name_real_ui_shortcuts() {
-        let global = include_str!("../../ui/src/shortcuts/global.ts");
         for (id, _, label) in UI_ACTIONS {
+            // As the UI writes it: `label: "…"` (JSON quoting matches the TS string for these).
+            let needle = format!("label: {label:?}");
             assert!(
-                global.contains(&format!("label: {label:?}")),
-                "menu item {id}: the UI has no shortcut labelled {label:?}"
+                UI_SOURCES.iter().any(|src| src.contains(&needle)),
+                "menu item {id}: the UI has no shortcut or menu action labelled {label:?}"
             );
         }
     }

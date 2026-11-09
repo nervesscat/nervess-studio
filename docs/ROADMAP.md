@@ -152,7 +152,9 @@ authoritative lists of instruments, effects and agent tools.
 - [x] Keyboard map with rebinding; themes (Graphite, Midnight, Ember, Daylight)
 - [x] A menu bar (File, Edit, View, Insert, Track, Transport, Help); a start page with recent
       projects, genre templates and the demo songs; previous versions of a project to restore
-- [ ] A first-run welcome with a guided tour, and the manual's pages in the Help menu
+- [x] A first-run welcome (audio output status, demo songs, the start page) with a five-step
+      tour, reopened from Help → Show welcome screen again
+- [ ] The manual's pages in the Help menu, and choosing the audio device from the welcome
 - [ ] Audio output settings in the UI (device and buffer size; inputs are in the Input tab)
 - [ ] Screen-reader support beyond accessible names; a UI scale setting
 

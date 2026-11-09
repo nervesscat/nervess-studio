@@ -3,7 +3,11 @@
 //! highest sample value in each bucket of `frames_per_bucket` frames (`per_second` buckets per
 //! second, default 100, fewer for very long samples). A relative path resolves next to the
 //! project's file, or inside `<data>/projects` while it has none. Peaks are kept in memory by
-//! file and modification time, so a sample is decoded once.
+//! file and modification time, so a sample is decoded once: asking for one of the UI's zoom
+//! levels ([`LEVELS`]) computes all of them from that one read.
+//!
+//! `&format=bin` answers the same peaks as compact bytes (`application/octet-stream`, see
+//! `studio_files::samples::Peaks::to_bytes`): an eighth of the JSON, read without parsing.
 
 use super::error;
 use crate::routes::files::resolve;
@@ -18,7 +22,7 @@ use serde::Deserialize;
 use serde_json::json;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
 use studio_files::samples;
 
@@ -28,19 +32,25 @@ pub fn router() -> Router<AppState> {
 
 /// Default buckets per second: 10 ms each.
 const PER_SECOND: u32 = 100;
-/// Samples whose peaks are kept; the cache starts over beyond that.
-const CACHE_ENTRIES: usize = 64;
+/// Peak resolutions kept (and what the cache holds); the cache starts over beyond that.
+const CACHE_ENTRIES: usize = 128;
+/// The resolutions the UI zooms between (ui/src/panels/Playlist/waveform.ts `PEAK_LEVELS`):
+/// any of them is computed with the others, from one read of the file.
+pub const LEVELS: [u32; 2] = [100, 1000];
 
 #[derive(Deserialize)]
 struct PeaksQuery {
     path: String,
     per_second: Option<u32>,
+    /// `bin` for [`samples::Peaks::to_bytes`]; JSON otherwise.
+    format: Option<String>,
 }
 
 type Key = (PathBuf, u32);
-/// Serialised replies by (file, buckets per second), with the file's mtime when computed.
-fn cache() -> &'static Mutex<HashMap<Key, (SystemTime, Bytes)>> {
-    static CACHE: OnceLock<Mutex<HashMap<Key, (SystemTime, Bytes)>>> = OnceLock::new();
+/// Peaks by (file, buckets per second), with the file's mtime when computed.
+fn cache() -> &'static Mutex<HashMap<Key, (SystemTime, Arc<samples::Peaks>)>> {
+    static CACHE: OnceLock<Mutex<HashMap<Key, (SystemTime, Arc<samples::Peaks>)>>> =
+        OnceLock::new();
     CACHE.get_or_init(Default::default)
 }
 
@@ -73,14 +83,21 @@ async fn get_peaks(State(st): State<AppState>, Query(q): Query<PeaksQuery>) -> R
         .unwrap()
         .get(&key)
         .filter(|(t, _)| *t == mtime)
-        .map(|(_, body)| body.clone());
-    let body = match hit {
-        Some(body) => body,
+        .map(|(_, p)| p.clone());
+    let peaks = match hit {
+        Some(p) => p,
         None => {
+            // One of the UI's levels: all of them from this one read.
+            let levels: Vec<u32> = if LEVELS.contains(&per_second) {
+                LEVELS.to_vec()
+            } else {
+                vec![per_second]
+            };
             let file = path.clone();
+            let wanted = levels.clone();
             let computed =
-                tokio::task::spawn_blocking(move || samples::peaks(&file, per_second)).await;
-            let peaks = match computed {
+                tokio::task::spawn_blocking(move || samples::peak_levels(&file, &wanted)).await;
+            let all = match computed {
                 Ok(Ok(p)) => p,
                 Ok(Err(e @ studio_files::Error::Io { .. })) => {
                     return error(StatusCode::NOT_FOUND, e)
@@ -88,18 +105,38 @@ async fn get_peaks(State(st): State<AppState>, Query(q): Query<PeaksQuery>) -> R
                 Ok(Err(e)) => return error(StatusCode::UNPROCESSABLE_ENTITY, e),
                 Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, e),
             };
-            let mut v = json!(peaks);
-            v["path"] = json!(path);
-            let body = Bytes::from(v.to_string());
             let mut c = cache().lock().unwrap();
-            if c.len() >= CACHE_ENTRIES {
+            if c.len() + levels.len() > CACHE_ENTRIES {
                 c.clear();
             }
-            c.insert(key, (mtime, body.clone()));
-            body
+            let mut asked = None;
+            for (level, p) in levels.into_iter().zip(all) {
+                let p = Arc::new(p);
+                if level == per_second {
+                    asked = Some(p.clone());
+                }
+                c.insert((path.clone(), level), (mtime, p));
+            }
+            match asked {
+                Some(p) => p,
+                None => return error(StatusCode::INTERNAL_SERVER_ERROR, "peaks went missing"),
+            }
         }
     };
-    ([(header::CONTENT_TYPE, "application/json")], body).into_response()
+    if q.format.as_deref() == Some("bin") {
+        return (
+            [(header::CONTENT_TYPE, "application/octet-stream")],
+            Bytes::from(peaks.to_bytes()),
+        )
+            .into_response();
+    }
+    let mut v = json!(*peaks);
+    v["path"] = json!(path);
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        Bytes::from(v.to_string()),
+    )
+        .into_response()
 }
 
 #[cfg(test)]

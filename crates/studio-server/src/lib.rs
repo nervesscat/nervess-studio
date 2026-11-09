@@ -76,6 +76,8 @@ pub struct Options {
     pub log_level: String,
     /// Where the rotating log files go (`--log-dir`); `None` is `logs` in the data dir.
     pub log_dir: Option<PathBuf>,
+    /// Daily log files kept (`--log-keep-days`).
+    pub log_keep_days: usize,
     /// The config file [`Options::load`] read, when there was one.
     pub config_file: Option<PathBuf>,
 }
@@ -107,6 +109,7 @@ impl Default for Options {
             max_body_mb: 64,
             log_level: "info".into(),
             log_dir: None,
+            log_keep_days: logging::KEEP_FILES,
             config_file: None,
         }
     }
@@ -206,6 +209,9 @@ impl Options {
         if c.log.dir.is_some() {
             self.log_dir = c.log.dir.clone();
         }
+        if let Some(k) = c.log.keep_days {
+            self.log_keep_days = k;
+        }
     }
 
     /// `--port <n>`, `--bind <ip>`, `--data <dir>`, `--project <file>`, `--ui <dir>`,
@@ -301,6 +307,11 @@ impl Options {
                     }
                 }
                 "--log-dir" => a.log_dir = value(&mut bad).map(PathBuf::from),
+                "--log-keep-days" => {
+                    if let Some(k) = parsed(&arg, value(&mut bad), &mut bad) {
+                        a.log_keep_days = k;
+                    }
+                }
                 "--token" => a.auth_token = value(&mut bad).filter(|t| !t.is_empty()),
                 "--token-file" => {
                     if let Some(f) = value(&mut bad) {
@@ -579,8 +590,56 @@ pub async fn run(
     }
     let running = start(opts).await?;
     on_ready(running.addr);
+    let reload = tokio::spawn(reload_on_hangup());
     shutdown.await;
+    reload.abort();
     running.shutdown().await
+}
+
+/// What re-reading the config file changes while running: the log level now; for other keys
+/// that differ from `running`, a note that they apply at the next start. Returns the notes.
+pub fn reload_config(running: &config::Config, now: &config::Config) -> Vec<String> {
+    let mut notes = Vec::new();
+    if let Some(level) = &now.log.level {
+        match logging::set_level(level) {
+            Ok(()) => {}
+            Err(e) => notes.push(format!("log.level: {e}")),
+        }
+    }
+    let mut same_but_level = now.clone();
+    same_but_level.log.level = running.log.level.clone();
+    if &same_but_level != running {
+        notes.push("other changes apply at the next start".into());
+    }
+    notes
+}
+
+/// SIGHUP (Unix) re-reads the config file: the log level changes at once (see
+/// [`reload_config`]). Elsewhere it waits forever.
+pub async fn reload_on_hangup() {
+    #[cfg(unix)]
+    {
+        let Ok(mut hup) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())
+        else {
+            return std::future::pending().await;
+        };
+        let file = config::active_file();
+        let mut running = config::Config::load(&file, false).unwrap_or_default();
+        while hup.recv().await.is_some() {
+            match config::Config::load(&file, false) {
+                Ok(now) => {
+                    for note in reload_config(&running, &now) {
+                        tracing::warn!("config {}: {note}", file.display());
+                    }
+                    tracing::info!("reloaded config {}", file.display());
+                    running = now;
+                }
+                Err(e) => tracing::error!("reload: {e:#}; keeping the running config"),
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    std::future::pending::<()>().await
 }
 
 /// Ctrl-C, or SIGTERM on Unix; on Windows also Ctrl-Break, closing the console, logoff and
@@ -856,5 +915,20 @@ mod lib_tests {
         );
         first.shutdown().await.unwrap();
         start(&opts).await.unwrap().shutdown().await.unwrap();
+    }
+
+    #[test]
+    fn reloading_says_what_waits_for_a_restart() {
+        let running = config::Config::parse("port = 1\n[log]\nlevel = \"info\"").unwrap();
+        let same = running.clone();
+        // The level may not apply (no logger installed in tests); the notes say so.
+        let notes = reload_config(&running, &same);
+        assert!(!notes.iter().any(|n| n.contains("next start")), "{notes:?}");
+        let moved = config::Config::parse("port = 2\n[log]\nlevel = \"debug\"").unwrap();
+        let notes = reload_config(&running, &moved);
+        assert!(notes.iter().any(|n| n.contains("next start")), "{notes:?}");
+        let bad = config::Config::parse("[log]\nlevel = \"loud\"").unwrap();
+        let notes = reload_config(&running, &bad);
+        assert!(notes.iter().any(|n| n.contains("log.level")), "{notes:?}");
     }
 }

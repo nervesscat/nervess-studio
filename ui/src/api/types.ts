@@ -1013,6 +1013,8 @@ export interface ScoreExportOptions {
   tracks?: Id[];
   /** Grid steps per quarter note: 4 = sixteenths. */
   grid?: number;
+  /** The compressed `.mxl` (a zip holding the score) rather than plain `.musicxml`. */
+  compressed?: boolean;
 }
 
 /** POST /api/import/audio query. */
@@ -1046,8 +1048,9 @@ export interface SamplePeaks {
   channels: number;
   frames: number;
   frames_per_bucket: number;
-  min: number[];
-  max: number[];
+  /** Rust `Vec<f32>`: an array from the JSON reply, a Float32Array from the binary one. */
+  min: ArrayLike<number>;
+  max: ArrayLike<number>;
 }
 
 /** A stored sample as GET /api/samples lists it (studio-files `SampleEntry`). */
@@ -1287,7 +1290,12 @@ export interface KnobView {
   label: string;
   /** Where the value sits, 0..1. */
   position: number;
+  /** Turning the hardware knob moves the value now; false while soft takeover waits for it. */
+  following: boolean;
 }
+
+/** Soft takeover for knobs and faders (studio_io::controllers::Takeover). */
+export type Takeover = "jump" | "pickup" | "scale";
 
 /** What a controller controls now (studio_io::controllers::SurfaceView). */
 export interface SurfaceView {
@@ -1298,6 +1306,7 @@ export interface SurfaceView {
   /** 0-based. */
   page: number;
   pages: number;
+  takeover: Takeover;
   knobs: KnobView[];
   /** Track names under the faders. */
   faders: string[];
@@ -1310,6 +1319,8 @@ export interface ControllerStatus {
   script: string | null;
   /** Chosen by hand rather than detected by the port's name. */
   assigned: boolean;
+  /** How its keys and pads respond: the port's own curve, else its script's. */
+  velocity: VelocityCurve;
   view: SurfaceView | null;
 }
 
@@ -1322,6 +1333,62 @@ export interface ControllersStatus {
 
 /** `POST /api/io/controllers/assign`: a script id, null for none (plain MIDI), or "auto". */
 export type ControllerScriptChoice = string | null;
+
+/** How hard a key must be hit for how loud a note (studio_io::controllers::VelocityCurve). */
+export type VelocityCurve = "linear" | "soft" | "hard" | { fixed: number };
+
+/** How an encoder sends its value (studio_io::controllers::EncoderMode). */
+export type EncoderMode = "absolute" | "relative_offset" | "relative_twos" | "relative_signed";
+
+/** A row of knobs, faders or strip buttons: one CC each (studio_io::controllers::ControlBank). */
+export interface ControlBank {
+  cc: number[];
+  /** 1-16; any channel when left out. */
+  channel?: number;
+  /** "absolute" when left out. */
+  mode?: EncoderMode;
+}
+
+/** Drum pads: one note each (studio_io::controllers::PadBank). */
+export interface PadBank {
+  notes: number[];
+  channel: number;
+}
+
+/** What a button sends (studio_io::controllers::Trigger). */
+export interface ControllerTrigger {
+  cc?: number;
+  note?: number;
+  channel?: number;
+}
+
+/**
+ * A full controller script (studio_io::controllers::ControllerProfile):
+ * `GET /api/io/controllers/scripts/{id}`, saved with `POST /api/io/controllers/scripts`.
+ */
+export interface ControllerProfile {
+  id: string;
+  name: string;
+  vendor?: string;
+  notes?: string;
+  /** Words a port's name must contain for the script to be picked. */
+  match?: string[];
+  exclude?: string[];
+  protocol?: Protocol;
+  knobs?: ControlBank;
+  faders?: ControlBank;
+  pads?: PadBank;
+  solo?: ControlBank;
+  mute?: ControlBank;
+  arm?: ControlBank;
+  select?: ControlBank;
+  buttons?: Partial<Record<ControllerButton, ControllerTrigger>>;
+  leds?: boolean;
+  motorized?: boolean;
+  /** The first strip this unit works (a Mackie extender beside the main unit: 8). */
+  strip_offset?: number;
+  velocity?: VelocityCurve;
+}
 
 
 /**
@@ -1530,6 +1597,7 @@ export type ServerMessage =
   | ({ type: "meters" } & MeterFrame)
   | ({ type: "io" } & IoStatus)
   | ({ type: "midi_in" } & MidiInEvent)
+  | ({ type: "controllers" } & ControllersStatus)
   | ExportMessage
   /** The studio is stopping (it autosaved first); the socket closes next. */
   | { type: "shutdown" };

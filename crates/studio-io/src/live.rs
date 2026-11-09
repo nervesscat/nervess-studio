@@ -18,7 +18,9 @@ use crate::audio::{
 };
 use crate::capture::{self, CaptureBuffer};
 use crate::controllers::feedback::{self, Feedback, TransportLights};
-use crate::controllers::{self, Library, Outcome, Surface, SurfaceView, TransportAction};
+use crate::controllers::hui::HuiSurface;
+use crate::controllers::mcu::McuSurface;
+use crate::controllers::{self, Library, Outcome, Protocol, Surface, SurfaceView, TransportAction};
 use crate::hook::{live_audio, LiveAudioControl};
 use crate::input_route::{InputRoute, Routed};
 use crate::learn::{self, DeviceLookup};
@@ -176,6 +178,8 @@ pub struct ControllerStatus {
     pub script: Option<String>,
     /// Whether the script was chosen by hand rather than detected.
     pub assigned: bool,
+    /// How its keys and pads respond.
+    pub velocity: controllers::VelocityCurve,
     pub view: Option<SurfaceView>,
 }
 
@@ -259,8 +263,16 @@ struct Inner {
     /// Controller scripts, the connected controllers by port id, and what they control.
     library: Library,
     surfaces: HashMap<String, Surface>,
+    /// Mackie Control surfaces, by port id.
+    mcus: HashMap<String, McuSurface>,
+    /// HUI surfaces, by port id.
+    huis: HashMap<String, HuiSurface>,
     /// Scripts chosen by hand, by port id (`None`: no script, plain MIDI).
     assigned: HashMap<String, Option<String>>,
+    /// Soft takeover chosen by hand, by port id (else pickup, or jump for motorised faders).
+    takeovers: HashMap<String, controllers::Takeover>,
+    /// Velocity curves chosen by hand, by port id (else the script's).
+    velocity: HashMap<String, controllers::VelocityCurve>,
     surface_focus: controllers::Focus,
     step: Option<Stepper>,
     /// Outputs back to the connected controllers, by input port id, with what they show.
@@ -345,7 +357,11 @@ impl Live {
             learn: None,
             library: Library::default(),
             surfaces: HashMap::new(),
+            mcus: HashMap::new(),
+            huis: HashMap::new(),
             assigned: HashMap::new(),
+            velocity: HashMap::new(),
+            takeovers: HashMap::new(),
             surface_focus: controllers::Focus::default(),
             step: None,
             outputs: Box::new(NoMidiOut),
@@ -573,6 +589,8 @@ impl Live {
             let at = i.connections.iter().position(|(p, _)| p.id == port);
             let conn = at.map(|at| i.connections.remove(at));
             i.surfaces.remove(port);
+            i.mcus.remove(port);
+            i.huis.remove(port);
             i.feedback.remove(port);
             let _ = i.tx.send(LiveEvent::Status);
             conn
@@ -710,6 +728,42 @@ impl Live {
         errors
     }
 
+    /// Adds (or replaces, by id) a controller script and saves it as `<id>.json` in `dir`, so
+    /// it is there next time; connected controllers pick their scripts again.
+    pub fn save_controller_script(
+        &self,
+        dir: &std::path::Path,
+        script: controllers::ControllerProfile,
+    ) -> Result<(), IoError> {
+        script.validate().map_err(IoError::Invalid)?;
+        let file: String = script
+            .id
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let json =
+            serde_json::to_string_pretty(&script).map_err(|e| IoError::Invalid(e.to_string()))?;
+        std::fs::create_dir_all(dir)
+            .and_then(|_| std::fs::write(dir.join(format!("{file}.json")), json))
+            .map_err(|e| IoError::Device(e.to_string()))?;
+        let mut i = self.lock();
+        i.library.add(script);
+        i.reattach_surfaces();
+        let _ = i.tx.send(LiveEvent::Status);
+        Ok(())
+    }
+
+    /// A controller script by id, in full (to edit it).
+    pub fn controller_script(&self, id: &str) -> Option<controllers::ControllerProfile> {
+        self.lock().library.get(id).cloned()
+    }
+
     /// The controller scripts known.
     pub fn controller_scripts(&self) -> Vec<controllers::ProfileSummary> {
         self.lock().library.summaries()
@@ -737,6 +791,28 @@ impl Live {
         Ok(())
     }
 
+    /// Chooses what a port's knobs and faders do when they sit away from the value they control:
+    /// `Some` that, `None` the default (pickup; jump for motorised faders).
+    pub fn set_takeover(&self, port: &str, takeover: Option<controllers::Takeover>) {
+        let mut i = self.lock();
+        match takeover {
+            Some(t) => i.takeovers.insert(port.into(), t),
+            None => i.takeovers.remove(port),
+        };
+        i.reattach_surfaces();
+        let _ = i.tx.send(LiveEvent::Status);
+    }
+
+    /// Chooses how a port's keys and pads respond: `Some` that curve, `None` the script's.
+    pub fn set_velocity_curve(&self, port: &str, curve: Option<controllers::VelocityCurve>) {
+        let mut i = self.lock();
+        match curve {
+            Some(c) => i.velocity.insert(port.into(), c),
+            None => i.velocity.remove(port),
+        };
+        let _ = i.tx.send(LiveEvent::Status);
+    }
+
     /// Points the controllers' knobs at a device (the UI's selection) or a track's first one.
     pub fn set_focus(&self, track: Option<Id>, device: Option<Id>) {
         let mut i = self.lock();
@@ -757,10 +833,16 @@ impl Live {
             .iter()
             .map(|(p, _)| {
                 let s = i.surfaces.get(&p.id);
+                let mcu = i
+                    .mcus
+                    .get(&p.id)
+                    .map(|m| m.profile.id.clone())
+                    .or_else(|| i.huis.get(&p.id).map(|h| h.profile.id.clone()));
                 ControllerStatus {
                     port: p.id.clone(),
-                    script: s.map(|s| s.profile.id.clone()),
+                    script: s.map(|s| s.profile.id.clone()).or(mcu),
                     assigned: i.assigned.contains_key(&p.id),
+                    velocity: i.velocity_curve(&p.id),
                     view: s.map(|s| s.view(&i.surface_focus, &i.project, &lookup)),
                 }
             })
@@ -830,6 +912,15 @@ impl Live {
         }
         // The monitor shows what arrived; the route decides what plays.
         i.monitor.record(slot, bytes);
+        // Mackie Control surfaces get the bytes whole (sysex included).
+        if i.mcus.contains_key(port) {
+            i.mcu(port, bytes);
+            return;
+        }
+        if i.huis.contains_key(port) {
+            i.hui(port, bytes);
+            return;
+        }
         let mut buf = [0u8; 3];
         let mut changed = None;
         if let Some(r) = i.routes.get(port) {
@@ -1279,6 +1370,16 @@ impl Inner {
         |k| (self.devices)(k)
     }
 
+    /// The velocity curve of a port: chosen by hand, else its script's.
+    fn velocity_curve(&self, port: &str) -> controllers::VelocityCurve {
+        self.velocity.get(port).copied().unwrap_or_else(|| {
+            self.surfaces
+                .get(port)
+                .map(|s| s.profile.velocity)
+                .unwrap_or_default()
+        })
+    }
+
     /// Gives a newly connected port its controller script.
     fn attach_surface(&mut self, port: &MidiPortInfo) {
         if let Some((_, fb)) = self.feedback.get_mut(&port.id) {
@@ -1289,14 +1390,26 @@ impl Inner {
             Some(None) => None,
             None => self.library.detect(&port.name),
         };
+        self.surfaces.remove(&port.id);
+        self.mcus.remove(&port.id);
+        self.huis.remove(&port.id);
         match profile {
+            Some(p) if p.protocol == Protocol::Hui => {
+                self.huis
+                    .insert(port.id.clone(), HuiSurface::new(p.clone()));
+            }
+            Some(p) if p.protocol == Protocol::Mackie => {
+                self.mcus
+                    .insert(port.id.clone(), McuSurface::new(p.clone()));
+            }
             Some(p) => {
-                self.surfaces
-                    .insert(port.id.clone(), Surface::new(p.clone()));
+                let mut s = Surface::new(p.clone());
+                if let Some(t) = self.takeovers.get(&port.id) {
+                    s.takeover = *t;
+                }
+                self.surfaces.insert(port.id.clone(), s);
             }
-            None => {
-                self.surfaces.remove(&port.id);
-            }
+            None => {}
         }
     }
 
@@ -1322,7 +1435,21 @@ impl Inner {
             playing: self.clock.now().playing,
             recording: self.recording.is_some(),
         };
+        let devices = &self.devices;
+        let lookup = |k: &str| devices(k);
         for (port, (out, fb)) in self.feedback.iter_mut() {
+            if let Some(m) = self.mcus.get_mut(port) {
+                for msg in m.feedback(&self.surface_focus, &self.project, lights, &lookup) {
+                    let _ = out.send(&msg);
+                }
+                continue;
+            }
+            if let Some(h) = self.huis.get_mut(port) {
+                for msg in h.feedback(&self.surface_focus, &self.project, lights, &lookup) {
+                    let _ = out.send(&msg);
+                }
+                continue;
+            }
             let Some(s) = self.surfaces.get(port) else {
                 continue;
             };
@@ -1363,6 +1490,12 @@ impl Inner {
         let devices = &self.devices;
         let lookup = |k: &str| devices(k);
         let outcomes = surface.handle(action, &mut self.surface_focus, &project, &lookup);
+        self.run_outcomes(outcomes);
+        true
+    }
+
+    /// Carries out what a controller asked for.
+    fn run_outcomes(&mut self, outcomes: Vec<Outcome>) {
         for o in outcomes {
             match o {
                 Outcome::Command { command, gesture } => {
@@ -1388,7 +1521,43 @@ impl Inner {
                 }
             }
         }
-        true
+    }
+
+    /// One message from a HUI surface.
+    fn hui(&mut self, port: &str, bytes: &[u8]) {
+        let project = self.project.clone();
+        let devices = &self.devices;
+        let lookup = |k: &str| devices(k);
+        let Some(h) = self.huis.get_mut(port) else {
+            return;
+        };
+        let outcomes = h.handle(bytes, &mut self.surface_focus, &project, &lookup);
+        let focus_moved = outcomes.contains(&Outcome::Focus);
+        self.run_outcomes(outcomes);
+        if !focus_moved {
+            self.send_feedback();
+        }
+    }
+
+    /// One message from a Mackie Control surface.
+    fn mcu(&mut self, port: &str, bytes: &[u8]) {
+        let project = self.project.clone();
+        let devices = &self.devices;
+        let lookup = |k: &str| devices(k);
+        let Some(m) = self.mcus.get_mut(port) else {
+            return;
+        };
+        let (outcomes, replies) = m.handle(bytes, &mut self.surface_focus, &project, &lookup);
+        if let Some((out, _)) = self.feedback.get_mut(port) {
+            for r in replies {
+                let _ = out.send(&r);
+            }
+        }
+        let focus_moved = outcomes.contains(&Outcome::Focus);
+        self.run_outcomes(outcomes);
+        if !focus_moved {
+            self.send_feedback();
+        }
     }
 
     fn armed_instruments(&self) -> Vec<Id> {
@@ -1413,6 +1582,18 @@ impl Inner {
     }
 
     fn on_midi(&mut self, port: &str, msg: MidiMessage) {
+        let msg = match msg {
+            MidiMessage::NoteOn {
+                channel,
+                pitch,
+                velocity,
+            } => MidiMessage::NoteOn {
+                channel,
+                pitch,
+                velocity: self.velocity_curve(port).apply(velocity),
+            },
+            other => other,
+        };
         let _ = self.tx.send(LiveEvent::Midi {
             port: port.into(),
             message: msg,

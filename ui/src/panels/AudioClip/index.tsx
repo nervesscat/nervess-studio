@@ -440,6 +440,8 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
           onPitch={(change) => void run({ type: "set_audio_pitch", clip: clip.id, ...change })}
           onFit={fitToSample}
           onSongTempo={(v) => void run({ type: "set_tempo", bpm: v })}
+          onDetect={() => void runAudioTool("warp_clip", { clip: clip.id, warp: true, detect: true }, { select: false })}
+          onQuantize={() => void runAudioTool("quantize_audio", { clip: clip.id, grid: 0.25 }, { select: false })}
           onClearMarkers={() => void run(...markers.map((m) => ({ type: "remove_warp_marker", clip: clip.id, marker: m.id })))}
         />
       )}

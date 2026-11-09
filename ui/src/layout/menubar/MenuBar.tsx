@@ -10,6 +10,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useStudio } from "../../store";
 import { focusArea } from "../focus";
 import { buildMenus, menuForMnemonic, stepMenu, type MenuActions, type MenuShortcut, type TopMenu } from "./model";
+import { About, openAbout } from "./About";
 import "./menubar.css";
 
 const DOCS = "https://github.com/nervesscat/nervess-studio#readme";
@@ -47,6 +48,8 @@ const actions: MenuActions = {
     if (track && window.confirm(`Remove track "${track.name}" and its clips?`)) void s.run({ type: "remove_track", track: track.id });
   },
   openDocs: () => void window.open(DOCS, "_blank", "noopener"),
+  openUrl: (url) => void window.open(url, "_blank", "noopener"),
+  about: openAbout,
   openRecent: (path) => void api.files.open(path).catch(fail),
   saveTemplate: () => st().setDialog("saveTemplate"),
   unsavedWork: () => st().setDialog("unsaved"),
@@ -87,9 +90,10 @@ const actions: MenuActions = {
       fail(e);
     }
   },
-  exportScore: async () => {
+  exportScore: async (compressed = false) => {
     try {
-      download(await api.exportMusicXml(), `${fileSafe(st().project?.name ?? "")}.musicxml`);
+      const ext = compressed ? "mxl" : "musicxml";
+      download(await api.exportMusicXml({ compressed }), `${fileSafe(st().project?.name ?? "")}.${ext}`);
       st().note("musicxml_export", null);
     } catch (e) {
       fail(e);
@@ -231,41 +235,44 @@ export function MenuBar() {
   }, []);
 
   return (
-    <nav className="menubar" role="menubar" aria-label="Main menu">
-      {menus().map((m) => (
-        <button
-          key={m.id}
-          ref={(el) => {
-            titles.current[m.id] = el;
-          }}
-          type="button"
-          role="menuitem"
-          aria-haspopup="menu"
-          aria-expanded={open === m.id}
-          className={`menubar-title${open === m.id ? " is-open" : ""}`}
-          title={`${m.label} (Alt+${m.mnemonic})`}
-          // Pointer-down opens, like a native bar; the menu's outside-click handler has already
-          // closed any open one by the time this runs.
-          onPointerDown={(e) => {
-            if (e.button !== 0) return;
-            e.preventDefault();
-            if (open === m.id) {
-              closeContextMenu();
-              setOpen(null);
-            } else show(m.id);
-          }}
-          onPointerEnter={() => open && open !== m.id && show(m.id)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") {
+    <>
+      <nav className="menubar" role="menubar" aria-label="Main menu">
+        {menus().map((m) => (
+          <button
+            key={m.id}
+            ref={(el) => {
+              titles.current[m.id] = el;
+            }}
+            type="button"
+            role="menuitem"
+            aria-haspopup="menu"
+            aria-expanded={open === m.id}
+            className={`menubar-title${open === m.id ? " is-open" : ""}`}
+            title={`${m.label} (Alt+${m.mnemonic})`}
+            // Pointer-down opens, like a native bar; the menu's outside-click handler has already
+            // closed any open one by the time this runs.
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
               e.preventDefault();
-              show(m.id);
-            }
-          }}
-        >
-          <Mnemonic label={m.label} letter={m.mnemonic} />
-        </button>
-      ))}
-    </nav>
+              if (open === m.id) {
+                closeContextMenu();
+                setOpen(null);
+              } else show(m.id);
+            }}
+            onPointerEnter={() => open && open !== m.id && show(m.id)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") {
+                e.preventDefault();
+                show(m.id);
+              }
+            }}
+          >
+            <Mnemonic label={m.label} letter={m.mnemonic} />
+          </button>
+        ))}
+      </nav>
+      <About />
+    </>
   );
 }
 

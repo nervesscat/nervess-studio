@@ -1,7 +1,7 @@
 // The Controllers tab's pure helpers: the script picker's choices, a script's controls in
 // brief, and the recent messages of one port.
 
-import type { ControllerScriptChoice, ControllerStatus, MidiInEvent, ProfileSummary, SurfaceView } from "../../api/types";
+import type { ControllerProfile, ControllerScriptChoice, ControllerStatus, MidiInEvent, ProfileSummary, SurfaceView, VelocityCurve } from "../../api/types";
 import type { SelectOption } from "../../components";
 
 /** The picker's value for "no script, plain MIDI" (a script id can't be empty). */
@@ -65,4 +65,65 @@ export function recentFor<E extends MidiInEvent>(recent: readonly E[], port: str
 export function knobsTitle(v: SurfaceView): string {
   if (v.device === null) return "Track pans (no device focused)";
   return v.pages > 1 ? `${v.device} · page ${v.page + 1}/${v.pages}` : v.device;
+}
+
+/** The velocity picker's value for "the script's curve" (no curve of the port's own). */
+export const SCRIPT_CURVE = "script";
+/** The fixed velocity a "Fixed" pick starts at. */
+export const FIXED_DEFAULT = 100;
+
+export type CurvePick = typeof SCRIPT_CURVE | "linear" | "soft" | "hard" | "fixed";
+
+const CURVE_NAMES: Record<Exclude<CurvePick, typeof SCRIPT_CURVE>, string> = { linear: "Linear", soft: "Soft", hard: "Hard", fixed: "Fixed" };
+
+/** A curve in words: "Soft", "Fixed 100". */
+export function curveLabel(c: VelocityCurve): string {
+  return typeof c === "string" ? CURVE_NAMES[c] : `Fixed ${c.fixed}`;
+}
+
+/** The picker's value for a curve. */
+export function curvePick(c: VelocityCurve): CurvePick {
+  return typeof c === "string" ? c : "fixed";
+}
+
+/** The velocity picker's options; the first names the curve the controller has now. */
+export function curveOptions(now: VelocityCurve): SelectOption<CurvePick>[] {
+  return [
+    { value: SCRIPT_CURVE, label: `Script default (${curveLabel(now)})` },
+    ...(["linear", "soft", "hard", "fixed"] as const).map((v) => ({ value: v, label: CURVE_NAMES[v] })),
+  ];
+}
+
+/** The `velocity` body's `curve` for a pick: null for the script's, a fixed velocity clamped to 1-127. */
+export function curveOf(pick: CurvePick, fixed: number = FIXED_DEFAULT): VelocityCurve | null {
+  if (pick === SCRIPT_CURVE) return null;
+  if (pick === "fixed") return { fixed: clampVelocity(fixed) };
+  return pick;
+}
+
+export function clampVelocity(v: number): number {
+  return Number.isFinite(v) ? Math.max(1, Math.min(127, Math.round(v))) : FIXED_DEFAULT;
+}
+
+/** A script as the editor shows it. */
+export function scriptText(p: ControllerProfile): string {
+  return JSON.stringify(p, null, 2);
+}
+
+/**
+ * The editor's text as a script to save, or why it isn't one. Only the JSON and the id and name
+ * are checked here; the studio checks the rest (and says what is wrong).
+ */
+export function parseScript(text: string): { script: ControllerProfile } | { error: string } {
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch (e) {
+    return { error: `Not valid JSON: ${e instanceof Error ? e.message : e}` };
+  }
+  if (!v || typeof v !== "object" || Array.isArray(v)) return { error: "A script is a JSON object." };
+  const p = v as Partial<ControllerProfile>;
+  if (typeof p.id !== "string" || !p.id.trim()) return { error: "The script needs an id." };
+  if (typeof p.name !== "string" || !p.name.trim()) return { error: "The script needs a name." };
+  return { script: p as ControllerProfile };
 }

@@ -19,8 +19,15 @@ pub fn router() -> Router<AppState> {
     Router::new().route("/ws", get(ws))
 }
 
+/// The largest message a client may send. The socket is server-to-client (clients only ping
+/// and close), so anything bigger is a client misbehaving, not a reason to buffer megabytes.
+pub const MAX_CLIENT_MESSAGE: usize = 64 * 1024;
+
 async fn ws(State(st): State<AppState>, upgrade: WebSocketUpgrade) -> Response {
-    upgrade.on_upgrade(move |socket| session(st, socket))
+    upgrade
+        .max_message_size(MAX_CLIENT_MESSAGE)
+        .max_frame_size(MAX_CLIENT_MESSAGE)
+        .on_upgrade(move |socket| session(st, socket))
 }
 
 async fn send(socket: &mut WebSocket, text: String) -> bool {

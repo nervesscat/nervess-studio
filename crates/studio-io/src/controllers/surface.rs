@@ -36,6 +36,8 @@ pub enum TransportAction {
     MarkerSet,
     MarkerPrev,
     MarkerNext,
+    /// The jog wheel turned this many steps (positive: forwards).
+    Jog(i8),
 }
 
 /// What handling an action asks the studio to do.
@@ -148,6 +150,9 @@ pub struct KnobView {
     pub label: String,
     /// Where the value sits, 0..1.
     pub position: f32,
+    /// Whether turning the hardware knob moves the value now; false while soft takeover waits
+    /// for the knob to reach it (turn it towards `position`).
+    pub following: bool,
 }
 
 /// What a controller controls now, for the settings page and scribble strips.
@@ -157,6 +162,7 @@ pub struct SurfaceView {
     pub device: Option<String>,
     pub page: usize,
     pub pages: usize,
+    pub takeover: Takeover,
     pub knobs: Vec<KnobView>,
     /// Track names under the faders.
     pub faders: Vec<String>,
@@ -484,6 +490,22 @@ impl Surface {
         (*focus != before).then_some(Outcome::Focus)
     }
 
+    /// Whether knob `index` moves `target` when turned now (relative encoders and jump always
+    /// do; with pickup or scale, once it has caught the value).
+    fn following(&self, index: usize, target: &MappingTarget) -> bool {
+        let relative = self
+            .profile
+            .knobs
+            .as_ref()
+            .is_some_and(|k| k.mode != super::profile::EncoderMode::Absolute);
+        relative
+            || self.takeover == Takeover::Jump
+            || self
+                .knobs
+                .get(index)
+                .is_some_and(|(on, p)| on.as_ref() == Some(target) && p.engaged())
+    }
+
     /// What the controller controls now.
     pub fn view(&self, focus: &Focus, project: &Project, devices: DeviceLookup) -> SurfaceView {
         let n = self.knob_count();
@@ -500,6 +522,14 @@ impl Surface {
                         p,
                         d.params.get(p.id).copied().unwrap_or(p.default),
                     ),
+                    following: matches!(p.unit, Unit::Toggle | Unit::Choice)
+                        || self.following(
+                            index,
+                            &MappingTarget::Param {
+                                device: d.id,
+                                param: p.id.into(),
+                            },
+                        ),
                 })
                 .collect(),
             _ => (0..n)
@@ -509,6 +539,7 @@ impl Surface {
                         index: i,
                         label: format!("{} pan", t.name),
                         position: (t.bus.pan + 1.0) / 2.0,
+                        following: self.following(i, &MappingTarget::TrackPan { track: t.id }),
                     })
                 })
                 .collect(),
@@ -518,6 +549,7 @@ impl Surface {
             device: dev.map(|d| d.name.clone()),
             page: focus.page,
             pages: info.map_or(1, |i| page_count(i, n)),
+            takeover: self.takeover,
             knobs,
             faders: (0..self.strip_count())
                 .filter_map(|i| project.tracks.get(focus.bank + i).map(|t| t.name.clone()))

@@ -51,6 +51,8 @@ pub struct Io {
     /// Sends what external instruments play to the MIDI output ports.
     pub midi_out: studio_io::OutputPump,
     events: Mutex<Option<Receiver<LiveEvent>>>,
+    /// Where the user's controller scripts are kept.
+    pub scripts_dir: std::path::PathBuf,
 }
 
 impl Io {
@@ -85,10 +87,12 @@ impl Io {
             recordings_dir: data_dir.join("recordings"),
             hardware,
         });
-        for e in live.load_controller_scripts(&data_dir.join("controllers")) {
+        let scripts_dir = data_dir.join("controllers");
+        for e in live.load_controller_scripts(&scripts_dir) {
             eprintln!("controller script: {e}");
         }
         let io = Self {
+            scripts_dir,
             live,
             midi_out: studio_io::OutputPump::start(Box::new(studio_io::midi_out::NoMidiOut)),
             events: Mutex::new(Some(events)),
@@ -100,6 +104,8 @@ impl Io {
     /// Puts the metronome and input monitoring on the engine's audio thread; again after the
     /// output is reopened (a new engine starts without them).
     pub fn install_hook(&self, audio: &Shared<Audio>) {
+        // The inputs follow the output's audio API (it may have changed with this open).
+        let _ = self.live.rescan();
         let (rate, monitor) = {
             let a = audio.lock().unwrap();
             (a.sample_rate(), a.monitor())
@@ -118,6 +124,15 @@ impl Io {
     pub fn status_msg(&self) -> Value {
         let mut v = serde_json::to_value(self.live.status()).unwrap_or(Value::Null);
         v["type"] = json!("io");
+        v
+    }
+
+    /// The `{type:"controllers"}` socket message: the scripts, the focus and the connected
+    /// controllers (as `GET /api/io/controllers`).
+    pub fn controllers_msg(&self) -> Value {
+        let mut v = serde_json::to_value(self.live.controllers()).unwrap_or(Value::Null);
+        v["scripts"] = serde_json::to_value(self.live.controller_scripts()).unwrap_or(Value::Null);
+        v["type"] = json!("controllers");
         v
     }
 
@@ -324,6 +339,7 @@ pub async fn run(st: AppState) {
     let mut n = 0u64;
     let mut seen_playing = false;
     let mut rescan_error: Option<String> = None;
+    let mut moved = false;
     loop {
         tick.tick().await;
         n += 1;
@@ -331,13 +347,23 @@ pub async fn run(st: AppState) {
         st.io.live.poll_timecode();
         loop {
             match events.try_recv() {
-                Ok(e) => dirty |= handle(&st, e),
+                Ok(e) => {
+                    moved |= matches!(e, LiveEvent::Control { .. });
+                    dirty |= handle(&st, e);
+                }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return,
             }
         }
         if dirty {
             st.broadcast(&st.io.status_msg());
+            st.broadcast(&st.io.controllers_msg());
+            moved = false;
+        }
+        // What the knobs show follows controller moves, a few times a second.
+        if moved && n % 20 == 0 {
+            st.broadcast(&st.io.controllers_msg());
+            moved = false;
         }
         if land_if_stopped(&st, &mut seen_playing) {
             st.broadcast(&st.io.status_msg());

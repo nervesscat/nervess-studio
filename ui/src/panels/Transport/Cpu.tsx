@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { AudioInfo } from "../../api/types";
 import { publishAudio, subscribeAudio } from "../../api/audioPoll";
+import { useStudio } from "../../store";
 import { cpuBand, describeAudio, formatCpu, smoothLoad } from "./cpu";
 
 /** The transport's DSP load gauge: render time against the audio deadline, plus dropouts. */
@@ -46,10 +47,14 @@ export function CpuMeter() {
       aria-label={`DSP load ${formatCpu(load)}`}
       disabled={reopening}
       onClick={reopen}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        useStudio.getState().setDialog("audio");
+      }}
     >
       <span className="tp-unit">CPU</span>
       <span className="tp-cpu-bar">
-        <span className="tp-cpu-fill" style={{ width: `${pct}%` }} />
+        <span className="tp-cpu-fill" style={{ transform: `scaleX(${pct / 100})` }} />
       </span>
       <span className="tp-cpu-val">{info ? formatCpu(load) : "—"}</span>
       {info && info.xruns > 0 && <span className="tp-cpu-xruns">{info.xruns}</span>}

@@ -27,7 +27,7 @@ pub fn tools() -> Vec<Tool> {
                 "key": { "type": "string" },
                 "place": { "type": "string" },
                 "favourites": { "type": "boolean" },
-                "sort": { "type": "string", "enum": ["name", "bpm", "key", "seconds", "modified", "path"] },
+                "sort": { "type": "string", "enum": ["name", "bpm", "key", "seconds", "modified", "path", "taste"], "description": "\"taste\": most like the human's favourites and recently used samples first" },
                 "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
                 "offset": { "type": "integer", "minimum": 0 },
             } }),
@@ -55,6 +55,16 @@ pub fn tools() -> Vec<Tool> {
             call: place_sample,
         },
         Tool {
+            name: "sample_places",
+            description: "The sample browser's places: the built-in Library, Imported samples, and the user's own folders. With no `add`/`remove`, lists them with how many files each holds and the index's status (files, scanning, library generation). `add`: a folder path (absolute, or starting with ~) to index, with an optional `name`; `remove`: a user place's name (its files stay on disk). Use it when the human points you at their sample folder.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "add": { "type": "string", "description": "Folder to add as a place" },
+                "name": { "type": "string", "description": "Name for the added place (default: the folder's name)" },
+                "remove": { "type": "string", "description": "Name of a user place to remove" },
+            } }),
+            call: sample_places,
+        },
+        Tool {
             name: "similar_samples",
             description: "Samples that sound like the one at `path` (from search_samples): close in character (brightness, attack, sustain), length, loop or one-shot, tempo (half/double time counts) and category, sharing tags. Answers up to `limit` (default 10) entries, closest first, each with a `distance` (0 = alike). Use it to find alternatives: \"a kick like this but from another kit\".",
             input_schema: || json!({ "type": "object", "properties": {
@@ -75,6 +85,45 @@ pub fn tools() -> Vec<Tool> {
             call: tag_sample,
         },
     ]
+}
+
+fn sample_places(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let index = the_index(ctx);
+    let mut done = Value::Null;
+    if let Some(path) = args::opt_str(a, "add")?
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
+        let path = match (path.strip_prefix('~'), std::env::var_os("HOME")) {
+            (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
+                PathBuf::from(home).join(rest.trim_start_matches('/'))
+            }
+            _ => PathBuf::from(path),
+        };
+        let place = index.add_place(&path, args::opt_str(a, "name")?)?;
+        // Index it now, so a search right after sees its files.
+        index.scan();
+        done = json!({ "added": place.name, "path": place.path });
+    }
+    if let Some(name) = args::opt_str(a, "remove")? {
+        index.remove_place(name)?;
+        done = json!({ "removed": name });
+    }
+    let places: Vec<Value> = index
+        .places()
+        .into_iter()
+        .map(|p| {
+            let files = index
+                .search(&index::Query {
+                    place: Some(p.name.clone()),
+                    limit: Some(0),
+                    ..Default::default()
+                })
+                .total;
+            json!({ "name": p.name, "path": p.path, "builtin": p.builtin, "files": files })
+        })
+        .collect();
+    Ok(json!({ "places": places, "status": index.status(), "done": done }))
 }
 
 fn similar_samples(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
@@ -411,9 +460,10 @@ fn place_sample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             let device = resolve::device_arg(p, a, "device")?;
             let kind = p.device(device).map(|d| d.kind.clone()).unwrap_or_default();
             let key = if target == "pad" {
-                if kind != "synth.drumsampler" {
+                if !studio_library::KIT_KINDS.contains(&kind.as_str()) {
                     return Err(format!(
-                        "device {device} is {kind}; pads are on synth.drumsampler"
+                        "device {device} is {kind}; pads are on {}",
+                        studio_library::KIT_KINDS.join(" or ")
                     ));
                 }
                 let pad = match args::opt_u64(a, "pad")? {
@@ -424,7 +474,7 @@ fn place_sample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
                 format!("pad.{pad}")
             } else {
                 if kind != "synth.sampler" {
-                    return Err(format!("device {device} is {kind}; target \"sampler\" takes synth.sampler (use \"pad\" for synth.drumsampler)"));
+                    return Err(format!("device {device} is {kind}; target \"sampler\" takes synth.sampler (use \"pad\" for a drum sampler or drum machine)"));
                 }
                 "sample".to_string()
             };
@@ -545,6 +595,50 @@ mod tests {
         assert!(placed["source"].as_str().unwrap().contains("samples"));
         s.ok("undo", json!({}));
         assert!(s.project().tracks.is_empty(), "one undo step");
+        let _ = std::fs::remove_dir_all(&s.data_dir);
+    }
+
+    #[test]
+    fn lists_adds_and_removes_places() {
+        let s0 = Studio::new();
+        let mut s = s0;
+        let extra = s.data_dir.join("extra");
+        std::fs::create_dir_all(&extra).unwrap();
+        studio_engine::flac::write(
+            &extra.join("Clap.flac"),
+            &studio_engine::Stereo {
+                sample_rate: 48_000,
+                left: vec![0.5; 4800],
+                right: vec![0.5; 4800],
+            },
+            16,
+        )
+        .unwrap();
+        let r = s.ok("sample_places", json!({}));
+        assert_eq!(r["places"][0]["name"], "Library");
+        let r = s.ok("sample_places", json!({ "add": extra, "name": "Extra" }));
+        assert_eq!(r["done"]["added"], "Extra");
+        let extra_place = r["places"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == "Extra")
+            .unwrap()
+            .clone();
+        assert_eq!(extra_place["files"], 1);
+        assert!(
+            s.call("sample_places", json!({ "add": extra })).is_err(),
+            "already a place"
+        );
+        let r = s.ok("sample_places", json!({ "remove": "Extra" }));
+        assert!(r["places"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["name"] != "Extra"));
+        assert!(s
+            .call("sample_places", json!({ "remove": "Library" }))
+            .is_err());
         let _ = std::fs::remove_dir_all(&s.data_dir);
     }
 

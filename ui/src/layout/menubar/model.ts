@@ -4,6 +4,7 @@
 // is not mounted). A few items with no key run an action of their own.
 
 import { SEPARATOR, tidyEntries, type MenuEntry, type MenuItem } from "../../overlays/ContextMenu/menu";
+import { HELP_LINKS, manualUrl } from "./help";
 import { undoText } from "../../lib/undoLabel";
 
 /** A shortcut as the bar needs it: what it is called, its keys in effect, and how to run it. */
@@ -41,12 +42,15 @@ export interface MenuActions {
   addTrack: (kind: "instrument" | "audio" | "return" | "group") => void;
   deleteTrack: () => void;
   openDocs: () => void;
+  /** Opens an address outside the studio (a manual page). */
+  openUrl?: (url: string) => void;
+  about?: () => void;
   openRecent: (path: string) => void;
   exportMidi: () => void;
   /** Downloads the project as a .dawproject (Bitwig, Studio One, Cubase). */
   exportDawProject: () => void;
   /** Downloads the MIDI clips as a MusicXML score. */
-  exportScore: () => void;
+  exportScore: (compressed?: boolean) => void;
   /** File's sheets with no key: save as template, unsaved work and autosave. */
   saveTemplate: () => void;
   unsavedWork: () => void;
@@ -126,7 +130,8 @@ export function buildMenus(
         "Export…",
         { label: "Export MIDI", disabled: noProject, run: actions.exportMidi },
         { label: "Export DAWproject (Bitwig, Studio One, Cubase)", disabled: noProject, run: actions.exportDawProject },
-        { label: "Export score (MusicXML)", disabled: noProject, run: actions.exportScore },
+        { label: "Export score (MusicXML)", disabled: noProject, run: () => actions.exportScore() },
+        { label: "Export score (compressed MXL)", disabled: noProject, run: () => actions.exportScore(true) },
         SEPARATOR,
         "Preferences…",
       ]),
@@ -168,11 +173,14 @@ export function buildMenus(
         sc("Browser", { checked: state.browserOpen }),
         sc("Action log", { checked: state.logOpen }),
         sc("Hide / show side panes", { label: "Hide / show side panes" }),
+        sc("Focus the next panel", { label: "Next panel" }),
+        sc("Focus the previous panel", { label: "Previous panel" }),
         SEPARATOR,
         sc("Layout: arrange", { label: "Workspace: Arrange" }),
         sc("Layout: edit", { label: "Workspace: Edit" }),
         sc("Layout: mix", { label: "Workspace: Mix" }),
         sc("Layout: sound design", { label: "Workspace: Sound design" }),
+        sc("Maximise / restore the editor area", { label: "Maximise editor area" }),
         sc("Swap the side panes (browser ⇄ log)", { label: "Swap side panes" }),
         sc("Reset layout", { label: "Reset layout" }),
         SEPARATOR,
@@ -257,6 +265,10 @@ export function buildMenus(
         "Ask the agent…",
         sc("Connect an agent…", { label: "Connect an agent (MCP)…" }),
         { label: "Documentation", run: actions.openDocs },
+        SEPARATOR,
+        ...HELP_LINKS.map((l): MenuItem | null => (actions.openUrl ? { label: l.label, run: () => actions.openUrl?.(manualUrl(l.page)) } : null)),
+        SEPARATOR,
+        actions.about && { label: "About nervess studio", run: actions.about },
       ]),
     },
   ];

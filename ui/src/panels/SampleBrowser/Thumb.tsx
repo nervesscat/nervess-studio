@@ -5,12 +5,12 @@ import type { BrowserThumb } from "../../api/types";
 const BUCKETS = 48;
 const cache = new Map<string, Promise<BrowserThumb | null>>();
 
-/** A thumbnail's data, fetched once per file and modification time. */
-function thumbOf(path: string, modified: number): Promise<BrowserThumb | null> {
-  const key = `${path}\u0000${modified}`;
+/** A thumbnail's data, fetched once per file, modification time and size. */
+function thumbOf(path: string, modified: number, buckets: number): Promise<BrowserThumb | null> {
+  const key = `${path}\u0000${modified}\u0000${buckets}`;
   let p = cache.get(key);
   if (!p) {
-    p = browserApi.thumb(path, BUCKETS).catch(() => null);
+    p = browserApi.thumb(path, buckets).catch(() => null);
     if (cache.size > 2000) cache.clear();
     cache.set(key, p);
   }
@@ -18,7 +18,7 @@ function thumbOf(path: string, modified: number): Promise<BrowserThumb | null> {
 }
 
 /** A row's small waveform, drawn once it scrolls into view. */
-export function Thumb({ path, modified, progress }: { path: string; modified: number; progress?: number | null }) {
+export function Thumb({ path, modified, progress, buckets = BUCKETS, className = "sb-thumb" }: { path: string; modified: number; progress?: number | null; buckets?: number; className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [visible, setVisible] = useState(typeof IntersectionObserver === "undefined");
   const [data, setData] = useState<BrowserThumb | null>(null);
@@ -39,11 +39,11 @@ export function Thumb({ path, modified, progress }: { path: string; modified: nu
   useEffect(() => {
     if (!visible) return;
     let live = true;
-    void thumbOf(path, modified).then((t) => live && setData(t));
+    void thumbOf(path, modified, buckets).then((t) => live && setData(t));
     return () => {
       live = false;
     };
-  }, [visible, path, modified]);
+  }, [visible, path, modified, buckets]);
 
   useEffect(() => {
     const c = ref.current;
@@ -69,5 +69,5 @@ export function Thumb({ path, modified, progress }: { path: string; modified: nu
     }
   }, [data, progress]);
 
-  return <canvas ref={ref} className="sb-thumb" aria-hidden />;
+  return <canvas ref={ref} className={className} aria-hidden />;
 }

@@ -5,7 +5,7 @@
 import { SEPARATOR, tidyEntries, type MenuEntry } from "../../overlays/ContextMenu/menu";
 import { FUNCTIONS, type NoteFunction } from "./tools";
 import { SELECT_ENTRIES, type SelectEntry } from "./selectBy";
-import { TRANSFORMS, type Transform } from "./transforms";
+import { GENERATORS, TRANSFORMS, type Transform } from "./transforms";
 import { LENGTH_ENTRIES, type LengthOp } from "./lengths";
 
 export interface NoteActions {
@@ -29,6 +29,8 @@ export interface NoteActions {
   selectBy?: (entry: SelectEntry) => void;
   /** Runs a music tool on the whole clip (the Transform submenu). */
   transform?: (t: Transform) => void;
+  /** Mutes the selection (unmutes it when it is all muted). */
+  mute: () => void;
   /** The Length submenu. */
   length?: (op: LengthOp) => void;
 }
@@ -55,6 +57,7 @@ export function noteMenu(count: number, canPaste: boolean, act: () => NoteAction
       label: "Velocity",
       items: VELOCITIES.map((v) => ({ label: `${Math.round(v * 100)}%`, run: () => act().velocity(v) })),
     },
+    !none && { label: "Mute / Unmute", keys: "Shift+M", run: () => act().mute() },
     { label: none ? "Quantise all" : "Quantise", keys: "Q", run: () => act().quantise(false) },
     {
       label: "Time",
@@ -75,6 +78,10 @@ export function noteMenu(count: number, canPaste: boolean, act: () => NoteAction
     {
       label: "Transform clip",
       items: TRANSFORMS.map((g) => ({ label: g.label, items: g.items.map((t) => ({ label: t.label, run: () => act().transform?.(t) })) })),
+    },
+    {
+      label: "Generate (replaces the notes)",
+      items: GENERATORS.map((g) => ({ label: g.label, items: g.items.map((t) => ({ label: t.label, run: () => act().transform?.(t) })) })),
     },
     SEPARATOR,
     !none && { label: `Delete ${notes}`, keys: "Del", danger: true, run: () => act().remove() },

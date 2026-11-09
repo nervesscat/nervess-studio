@@ -11,16 +11,19 @@ pub mod browser;
 pub mod clips;
 pub mod comping;
 pub mod consolidate;
+pub mod control_surfaces;
 pub mod controllers;
 pub mod copy;
 pub mod cpu;
 pub mod describe;
+pub mod dev_errors;
 pub mod devices;
 pub mod drums;
 pub mod edit_ops;
 pub mod export;
 pub mod fades;
 pub mod files;
+pub mod fills;
 pub mod freeze;
 pub mod gainstage;
 pub mod groups;
@@ -120,6 +123,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(music::tools());
     v.extend(music_gen::tools());
     v.extend(music_groove::tools());
+    v.extend(fills::tools());
     v.extend(music_harmony::tools());
     v.extend(arrange::tools());
     v.extend(song::tools());
@@ -164,6 +168,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(recording::tools());
     v.extend(comping::tools());
     v.extend(record_settings::tools());
+    v.extend(control_surfaces::tools());
     v.extend(inputs::tools());
     v.extend(midi_io::tools());
     v.extend(analysis::tools());
@@ -184,5 +189,6 @@ pub fn all() -> Vec<Tool> {
     v.extend(taste_brief::tools());
     v.extend(mastering::tools());
     v.extend(inbox::tools());
+    v.extend(dev_errors::tools());
     v
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { searchParams } from "../../api/browser";
-import { fmtSeconds, splitTags, keyShift, parseKey, previewPlan, queryFor, secondsToNextBar, subfolders } from "./model";
+import { fmtSeconds, listStep, splitTags, tempoRange, keyShift, parseKey, previewPlan, queryFor, secondsToNextBar, subfolders } from "./model";
 
 describe("sample browser model", () => {
   it("reads keys and finds the shortest shift between them", () => {
@@ -50,6 +50,22 @@ describe("sample browser model", () => {
     expect(fmtSeconds(65)).toBe("1:05");
     expect(secondsToNextBar(3, 120, 4)).toBeCloseTo(0.5);
     expect(secondsToNextBar(4, 120, 4)).toBe(0);
+    expect(tempoRange(125)).toEqual([117.5, 132.5]);
     expect(splitTags("Verse, keeper,, too bright , verse")).toEqual(["verse", "keeper", "too bright"]);
+  });
+
+  it("moves the list cursor with the arrows, Home, End and the page keys, within the list", () => {
+    expect(listStep("ArrowDown", -1, 5)).toBe(0);
+    expect(listStep("ArrowDown", 4, 5)).toBe(4);
+    expect(listStep("ArrowUp", 0, 5)).toBe(0);
+    expect(listStep("Home", 3, 5)).toBe(0);
+    expect(listStep("End", 1, 5)).toBe(4);
+    expect(listStep("PageDown", 2, 30, 10)).toBe(12);
+    expect(listStep("PageDown", 25, 30, 10)).toBe(29);
+    expect(listStep("PageDown", -1, 30, 10)).toBe(10);
+    expect(listStep("PageUp", 4, 30, 10)).toBe(0);
+    expect(listStep("PageUp", 15, 30, 10)).toBe(5);
+    expect(listStep("Enter", 2, 5)).toBeNull();
+    expect(listStep("End", 0, 0)).toBeNull();
   });
 });

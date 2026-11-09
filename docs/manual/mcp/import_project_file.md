@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-Import another DAW's project file as one undoable step, its format from the extension: .dawproject (Bitwig, Studio One, Cubase; as import_dawproject) or .flp (FL Studio: channels with notes on the playlist become instrument tracks, placed patterns become MIDI clips per channel, audio clips come along, with tempo, time signature and playlist markers; FL plugins, the mixer and automation clips are reported, not brought over). Into an empty project (or with `whole_project`) it also takes the name, tempo and markers. `path` is absolute or relative to the data directory; `at` shifts the clips (beats or "bar.beat"). Returns the format, the application that saved it, counts, the new tracks, plugins used and `warnings`.
+Import another DAW's project file as one undoable step, its format from the extension: .dawproject (Bitwig, Studio One, Cubase; as import_dawproject) or .flp (FL Studio: channels with notes on the playlist become instrument tracks, placed patterns become MIDI clips per channel, audio clips come along, with tempo, time signature and playlist markers; FL plugins, the mixer and automation clips are reported, not brought over) or .als (an Ableton Live set) or .rpp (a REAPER project: positions in seconds through its tempo map, folders as groups) or .musicxml / .mxl (a score from MuseScore, Sibelius, Dorico or Finale: one instrument track and one MIDI clip per part, with its key, tempo and rehearsal marks). Into an empty project (or with `whole_project`) it also takes the name, tempo and markers. `path` is absolute or relative to the data directory; `at` shifts the clips (beats or "bar.beat"). Returns the format, the application that saved it, counts, the new tracks, plugins used and `warnings`.
 
 ## Arguments
 

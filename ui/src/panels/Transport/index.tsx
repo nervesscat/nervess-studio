@@ -9,6 +9,7 @@ import { CpuMeter } from "./Cpu";
 import { ExportDialog } from "../Export";
 import { FileDialog } from "./FileDialog";
 import { SaveTemplateDialog } from "./SaveTemplateDialog";
+import { AudioSettingsDialog } from "./AudioSettings";
 import { RecoverDialog } from "./RecoverDialog";
 import { ImportInput } from "./ImportInput";
 import { VersionsDialog } from "./VersionsDialog";
@@ -230,6 +231,7 @@ export function TransportBar() {
           bipolar={false}
           disabled={!project}
           title="Master volume"
+          ariaLabel="Master volume"
           onCommit={(volume_db) => run({ type: "set_master_volume", volume_db })}
         />
         <Meter getLevel={masterLevel} height={34} width={16} title="Master level" />
@@ -244,6 +246,7 @@ export function TransportBar() {
       <StartPage />
       <ProjectInfoDialog />
       <MediaDialog />
+      <AudioSettingsDialog />
       <ExportDialog />
     </div>
   );

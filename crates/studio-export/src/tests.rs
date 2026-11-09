@@ -145,9 +145,9 @@ const GOLDEN: &str = "
     Wav Int16 Shaped 622c709b22bf1d0d
     Wav Int24 Tpdf 7d41fe25a0261d22
     Wav Float32 Tpdf ff3e1e6e83bafd44
-    Flac Int16 Tpdf 8e13fc4db7787def
-    Flac Int16 Shaped 113a40f26b743080
-    Flac Int24 None e4f53252bd2294f8
+    Flac Int16 Tpdf 135dabe2cfa0fe05
+    Flac Int16 Shaped fc61fbb62cf3b8f5
+    Flac Int24 None 978427e03d952ffe
 ";
 
 #[test]
@@ -373,5 +373,65 @@ fn lossy_formats_export_with_their_bit_rates_and_rates() {
     };
     assert!(export_mix(&p, &d.join("x"), &bad, None, &mut quiet()).is_err());
     assert_eq!(formats().len(), 5);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn wrap_folds_the_tail_onto_the_start() {
+    let mut x = vec![1.0, 2.0, 3.0, 10.0, 20.0, 30.0, 100.0];
+    wrap(&mut x, 3);
+    assert_eq!(x, vec![111.0, 22.0, 33.0]);
+    let mut short = vec![1.0, 2.0];
+    wrap(&mut short, 3);
+    assert_eq!(short, vec![1.0, 2.0]);
+}
+
+#[test]
+fn a_wrapped_loop_is_exactly_the_loop_long_and_sections_follow_markers() {
+    let d = dir("sections");
+    let mut p = two_tracks();
+    p.loop_region = Some((0.0, 2.0));
+    let opts = ExportOptions {
+        range: Range::Loop,
+        tail_seconds: 1.0,
+        wrap_tail: true,
+        bit_depth: BitDepth::Float32,
+        ..Default::default()
+    };
+    let e = export_mix(&p, &d.join("loop"), &opts, None, &mut quiet()).unwrap();
+    // 2 beats at 240 bpm.
+    assert_eq!(hound::WavReader::open(&e.path).unwrap().duration(), 24_000);
+
+    assert!(export_sections(&p, &d, &ExportOptions::default(), None, &mut quiet()).is_err());
+    for (beat, name) in [(0.0, "Intro"), (2.0, "")] {
+        apply(
+            &mut p,
+            &Command::AddMarker {
+                beat,
+                name: Some(name.into()),
+                color: None,
+            },
+        )
+        .unwrap();
+    }
+    let opts = ExportOptions {
+        tail_seconds: 0.0,
+        ..Default::default()
+    };
+    let files = export_sections(&p, &d, &opts, None, &mut quiet()).unwrap();
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0].path, d.join("01 Intro.wav"));
+    assert_eq!(files[1].path, d.join("02 Section 2.wav"));
+    // Beats 0-2 and 2-4 (the end of the song) at 240 bpm: 0.5 s each.
+    assert!(
+        files.iter().all(|f| (f.seconds - 0.5).abs() < 1e-3),
+        "{files:?}"
+    );
+    let marker = p.markers[1].id;
+    assert_eq!(
+        span(&p, &Range::Marker { id: marker }, 0.0).unwrap(),
+        (2.0, 0.5)
+    );
+    assert!(span(&p, &Range::Marker { id: 9_999 }, 0.0).is_err());
     let _ = std::fs::remove_dir_all(&d);
 }

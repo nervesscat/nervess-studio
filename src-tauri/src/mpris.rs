@@ -208,16 +208,10 @@ impl Player {
 
     #[zbus(property)]
     fn metadata(&self) -> HashMap<String, OwnedValue> {
-        let name = self
-            .state
-            .studio
-            .lock()
-            .unwrap()
-            .session
-            .project()
-            .name
-            .clone();
-        metadata(&name)
+        let s = self.state.studio.lock().unwrap();
+        let project = s.session.project();
+        let length_us = (project.beats_to_seconds(project.length_beats()) * 1e6) as i64;
+        metadata(&project.name, length_us)
     }
 
     /// Microseconds from the start of the song, through the tempo map.
@@ -302,7 +296,8 @@ fn next_mark(sorted: &[f64], at: f64) -> Option<f64> {
     sorted.iter().copied().find(|&m| m > at + 1e-6)
 }
 
-fn metadata(name: &str) -> HashMap<String, OwnedValue> {
+/// The track's title and length (microseconds), for a status bar or a lock screen.
+fn metadata(name: &str, length_us: i64) -> HashMap<String, OwnedValue> {
     let mut m = HashMap::new();
     let mut put = |k: &str, v: Value<'_>| {
         if let Ok(v) = OwnedValue::try_from(v) {
@@ -312,6 +307,7 @@ fn metadata(name: &str) -> HashMap<String, OwnedValue> {
     if let Ok(path) = ObjectPath::try_from(TRACK_ID) {
         put("mpris:trackid", Value::from(path));
     }
+    put("mpris:length", Value::from(length_us));
     put("xesam:title", Value::from(name));
     put("xesam:artist", Value::from(vec!["nervess studio"]));
     m
@@ -342,9 +338,11 @@ mod tests {
 
     #[test]
     fn metadata_names_the_project() {
-        let m = metadata("Song");
-        assert_eq!(m.len(), 3);
+        let m = metadata("Song", 90_000_000);
+        assert_eq!(m.len(), 4);
         let title: String = m["xesam:title"].try_clone().unwrap().try_into().unwrap();
         assert_eq!(title, "Song");
+        let length: i64 = m["mpris:length"].try_clone().unwrap().try_into().unwrap();
+        assert_eq!(length, 90_000_000);
     }
 }

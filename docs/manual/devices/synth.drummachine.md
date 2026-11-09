@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.drummachine` · category Drums
 
-16-pad drum machine with a built-in 16-step pattern sequencer that plays while the transport runs. Pads on GM drum notes 36..51 (kick 36, rim 37, snare 38, clap 39, hats 42/44/46, toms 41..50, crash 49, ride 51); each plays a factory sample or an 808/909 synth voice (Source), with Tune, Decay, a low/high/band-pass Filter, Pan, Level, Choke group and Velocity. Data `pad.<n>` = a WAV path or factory:<name>, `kit` = a folder of WAVs. Patterns in data `pattern.A`..`pattern.H`, one line per pad: `<pad>:<steps>` with . rest, x hit, X accent, f flam, 1-9 = 10..90 % chance, plus settings `length=1..64 rate=1/8|1/16|1/32 (t = triplet) swing=50..75 accent=0..100 flam=ms`, lines split by newlines or `;`. Data `chain` = `A A B C` plays patterns in turn; empty plays the Pattern param's.
+16-pad drum machine with a built-in 16-step pattern sequencer that plays while the transport runs. Pads on GM drum notes 36..51 (kick 36, rim 37, snare 38, clap 39, hats 42/44/46, toms 41..50, crash 49, ride 51); each plays a factory sample or an 808/909 synth voice (Source), with Tune, Decay, a low/high/band-pass Filter, Pan, Level, Choke group and Velocity. Data `pad.<n>` = a WAV path or factory:<name>, `kit` = a folder of WAVs. Patterns in data `pattern.A`..`pattern.H`, one line per pad: `<pad>:<steps>` with . rest, x hit, X accent, f flam, r ratchet, 1-9 = 10..90 % chance, plus settings `length=1..64 rate=1/8|1/16|1/32 (t = triplet) swing=50..75 accent=0..100 flam=ms`, lines split by newlines or `;`. Data `chain` = `A A B C` plays patterns in turn; empty plays the Pattern param's.
 
 ## Using it
 

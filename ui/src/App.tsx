@@ -32,6 +32,7 @@ import { Welcome } from "./overlays/Welcome";
 import { Presets } from "./panels/Presets";
 import { receiveExportMessage } from "./panels/Export/job";
 import { Taste } from "./panels/Taste";
+import { Routing } from "./panels/Routing";
 
 /** The window title: project name and an unsaved-changes mark. Its own component, so the first
  *  edit of a saved project (which flips the mark) does not re-render the whole studio. */
@@ -88,7 +89,7 @@ export function App() {
         transport={<TransportBar />}
         browser={<Browser />}
         playlist={<Playlist />}
-        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack />, presets: <Presets />, taste: <Taste />, input: <InputPanel />, controllers: <ControllersPanel />, midimon: <MidiMonitor /> }}
+        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack />, presets: <Presets />, taste: <Taste />, input: <InputPanel />, controllers: <ControllersPanel />, midimon: <MidiMonitor />, routing: <Routing /> }}
         log={
           <div className="side-stack">
             <Inbox />

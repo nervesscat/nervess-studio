@@ -1,0 +1,20 @@
+.routing { height: 100%; overflow: auto; outline: none; font-size: 11px; }
+.rt-empty { padding: 12px; color: var(--text-dim); }
+.rt-table { border-collapse: collapse; white-space: nowrap; }
+.rt-table th, .rt-table td { border: 1px solid var(--line); padding: 1px 6px; height: 20px; }
+.rt-table thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; font-weight: 600; }
+.rt-table thead tr:nth-child(2) th { top: 22px; }
+.rt-group-head { text-align: center; color: var(--text-dim); text-transform: uppercase; font-size: 10px; letter-spacing: .04em; }
+.rt-col { min-width: 52px; text-align: center; }
+.rt-name { position: sticky; left: 0; background: var(--panel); text-align: left; font-weight: 500; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.rt-swatch { display: inline-block; width: 6px; height: 10px; margin-right: 4px; border-radius: 1px; vertical-align: -1px; }
+.rt-cell { text-align: center; cursor: pointer; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.rt-cell:hover { background: var(--hover, rgba(127, 127, 127, .12)); }
+.rt-cell.is-on { color: var(--accent); font-weight: 600; }
+.rt-send.is-pre { color: var(--accent-2); }
+.rt-send sup { font-size: 8px; margin-left: 1px; }
+.rt-cell.is-off { cursor: default; background: transparent; }
+.rt-row.is-group .rt-name { font-weight: 700; }
+.rt-row.is-return .rt-name { font-style: italic; }
+.rt-row.is-master .rt-name { font-weight: 700; }
+.rt-keys { color: var(--text-dim); max-width: 220px; overflow: hidden; text-overflow: ellipsis; }

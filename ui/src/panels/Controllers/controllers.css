@@ -1,0 +1,37 @@
+/* The Controllers tab; the shared column, row and head styles are the Input tab's (io-*). */
+.ctl { overflow: auto; }
+.ctl-cards { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: auto; }
+.ctl-cards > .io-empty { padding: 8px; }
+.ctl-card { flex: none; border-bottom: 1px solid var(--line); }
+.ctl-card .io-head > span:first-child { text-transform: none; letter-spacing: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctl-body { display: grid; grid-template-columns: minmax(180px, 1fr) 190px minmax(240px, 2fr); min-height: 0; }
+.ctl-body > * { padding: 6px 8px; min-width: 0; border-right: 1px solid var(--line); }
+.ctl-body > *:last-child { border-right: 0; }
+.ctl-line { display: flex; align-items: baseline; gap: 6px; }
+.ctl-script { font-weight: 600; font-size: var(--fs-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctl-proto { font: var(--fs-tiny) var(--mono); color: var(--accent-2); text-transform: uppercase; }
+.ctl-counts { margin-top: 3px; font-size: var(--fs-tiny); color: var(--muted); }
+.ctl-buttons { margin-top: 2px; font-size: var(--fs-tiny); color: var(--dim); }
+.ctl-notes { margin-top: 4px; font-size: var(--fs-tiny); color: var(--dim); line-height: 1.35; }
+.ctl-sub { font-size: var(--fs-tiny); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctl-sub:not(:first-child) { margin-top: 6px; }
+.ctl-log .io-empty { padding: 0; }
+.ctl-msg { font: 9.5px/14px var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctl-msg:first-of-type { color: var(--text); }
+.ctl-msg.is-new { color: var(--ok); }
+.ctl-knobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 3px 8px; }
+.ctl-knobs .io-empty { padding: 0; }
+.ctl-knob { display: grid; grid-template-columns: 12px 1fr; grid-template-rows: auto 3px; column-gap: 4px; align-items: center; min-width: 0; }
+.ctl-knob-n { grid-row: span 2; font: 9.5px var(--mono); color: var(--dim); }
+.ctl-knob-label { font-size: var(--fs-tiny); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctl-bar { height: 3px; background: var(--panel-3); border-radius: 1px; overflow: hidden; }
+.ctl-bar > span { display: block; height: 100%; background: var(--accent-2); }
+.ctl-faders { display: flex; flex-wrap: wrap; gap: 3px; }
+.ctl-fader { font-size: var(--fs-tiny); padding: 0 5px; height: 16px; line-height: 16px; border: 1px solid var(--line-2); border-radius: 2px; background: var(--panel-2); max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctl-vel { display: inline-flex; align-items: center; gap: 3px; margin-right: 4px; }
+.ctl-vel-n { width: 44px; height: 18px; font: var(--fs-tiny) var(--mono); background: var(--panel-2); color: var(--text); border: 1px solid var(--line-2); border-radius: 2px; padding: 0 3px; }
+.ctl-card .io-head .io-btn { margin-right: 4px; }
+.ctl-edit { padding: 6px 8px; border-top: 1px solid var(--line); }
+.ctl-edit-text { display: block; width: 100%; box-sizing: border-box; resize: vertical; font: 10px/14px var(--mono); background: var(--panel-2); color: var(--text); border: 1px solid var(--line-2); border-radius: 2px; padding: 4px; }
+.ctl-edit-error { margin-top: 4px; font-size: var(--fs-tiny); color: var(--danger); white-space: pre-wrap; }
+.ctl-edit-actions { display: flex; gap: 4px; margin-top: 4px; }

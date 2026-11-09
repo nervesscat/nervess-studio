@@ -2,7 +2,7 @@
 
 # `import_sample`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Projects, MIDI, bounces, samples · `crates/studio-mcp/src/tools/files.rs`
 
 Import a WAV file into the studio's sample library (copied to <data>/samples, named by content so the same file is stored once). `path` is absolute or relative to the data directory. With `track` (an audio track's id or name) it also places the sample as an audio clip there, one undoable step: at `start` (beats or "bar.beat", default after the track's last clip), as long as the sample at the current tempo unless `length` (beats). Returns the stored sample {path, seconds, sample_rate, channels, bits_per_sample} and, when placed, the clip id. The stored path is what add_clip's `source` and synth.sampler's "sample" data take.
 
@@ -59,4 +59,29 @@ Import a WAV file into the studio's sample library (copied to <data>/samples, na
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "path": "bounces/night-drive.wav"
+  },
+  "name": "import_sample"
+}
+```
+
+Result shape (measured numbers depend on the sound and the DSP, so they are shown as their type and lists are cut to their first item):
+
+```json
+{
+  "revision": "<integer>",
+  "sample": {
+    "bits_per_sample": "<integer>",
+    "channels": "<integer>",
+    "path": "<data dir>/samples/night-drive-6af3939980358f1d.wav",
+    "sample_rate": "<integer>",
+    "seconds": "<number>"
+  }
+}
+```
+

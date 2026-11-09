@@ -1,0 +1,19 @@
+# Deep house, 124 BPM in A minor: a loop of drums, bass, chords and a lead, arranged into a club form with an FX track, mixed, mastered and bounced.
+{"name":"set_song","arguments":{"name":"Night Shift","tempo":124}}
+{"name":"write_drums","arguments":{"genre":"house","bars":4,"preset":"909 House"}}
+{"name":"write_bassline","arguments":{"track":"Bass","instrument":"mono","preset":"Bouncy Bass","key":"A minor","progression":"house","style":"offbeat"}}
+{"name":"write_chords","arguments":{"track":"Chords","instrument":"poly","preset":"House Stab","key":"A minor","progression":"house","rhythm":"stabs"}}
+{"name":"write_melody","arguments":{"track":"Lead","instrument":"poly","preset":"Glass Pluck","key":"A minor","progression":"house","seed":3,"density":0.55}}
+{"name":"create_track","arguments":{"name":"FX","instrument":"synth.drums"}}
+{"name":"add_clip","arguments":{"track":"FX","start":"1.1","grid":{"crash":"x..............."},"name":"Crash"}}
+{"name":"arrange","arguments":{"sections":[{"name":"Intro","bars":8,"tracks":["Drums"]},{"name":"Build","bars":8,"tracks":["Drums","Bass",{"track":"Chords","velocity":0.6}]},{"name":"Drop","bars":16,"tracks":"all"},{"name":"Break","bars":8,"tracks":["Chords",{"track":"Lead","velocity":0.7}]},{"name":"Drop 2","bars":16,"tracks":"all"},{"name":"Outro","bars":8,"tracks":["Drums"]}]}}
+{"expect":{"ends":"65.1"}}
+{"name":"list_sections","arguments":{}}
+{"expect":{"sections.length":6}}
+{"name":"mix","arguments":{"tracks":[{"track":"Drums","volume_db":-2},{"track":"Bass","volume_db":-5},{"track":"Chords","volume_db":-10},{"track":"Lead","volume_db":-6},{"track":"FX","volume_db":-12}]}}
+{"name":"place_in_stereo","arguments":{}}
+{"name":"master_chain","arguments":{"style":"club"}}
+{"name":"analyze_mix","arguments":{}}
+{"expect":{"master.clipped_samples":0,"master.loudness_lufs":[-14,-5],"master.true_peak_dbtp":[-6,0]}}
+{"name":"bounce","arguments":{}}
+{"expect":{"files.0.silent":false}}

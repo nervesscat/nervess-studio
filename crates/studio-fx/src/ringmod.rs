@@ -171,7 +171,7 @@ pub struct RingMod {
     bias: Smoother,
     stereo: f32,
     lfo_depth: f32,
-    drive: f32,
+    drive: Smoother,
     mix: Smoother,
     lfo: Lfo,
     lfo_rate: f32,
@@ -196,7 +196,7 @@ impl RingMod {
             bias: Smoother::new(0.0, 20.0, sample_rate),
             stereo: 0.0,
             lfo_depth: 0.0,
-            drive: 0.0,
+            drive: Smoother::new(0.0, 20.0, sample_rate),
             mix: Smoother::new(1.0, 20.0, sample_rate),
             lfo,
             lfo_rate: 0.5,
@@ -268,7 +268,7 @@ impl Effect for RingMod {
                 self.update_lfo();
             }
             "lfo_depth" => self.lfo_depth = value.clamp(0.0, 1.0),
-            "drive" => self.drive = value.clamp(0.0, 1.0),
+            "drive" => self.drive.target = value.clamp(0.0, 1.0),
             "low_cut" => {
                 let hz = value.clamp(20.0, 2_000.0);
                 for f in &mut self.low_cut {
@@ -288,9 +288,6 @@ impl Effect for RingMod {
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         let fine = (self.fine / 1200.0).exp2();
-        let pre = 1.0 + self.drive * 9.0;
-        // Keep the driven level near the clean one.
-        let post = 1.0 / pre.tanh();
         let nyquist = self.sr * 0.45;
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             let lfo = self.lfo.next();
@@ -300,14 +297,21 @@ impl Effect for RingMod {
             self.phase -= self.phase.floor();
             let bias = self.bias.next();
             let mix = self.mix.next();
+            // Drive glides, so automating it does not step the level.
+            let drive = self.drive.next();
+            let pre = 1.0 + drive * 9.0;
+            // Keep the driven level near the clean one.
+            let post = 1.0 / pre.tanh();
             let phases = [self.phase, (self.phase + self.stereo * 0.5).fract()];
             for (k, x) in [l, r].into_iter().enumerate() {
                 let c = self.carrier(phases[k]);
                 // Bias 0: ring (c); bias 1: AM, carrier lifted to 0..1.
                 let m = c * (1.0 - 0.5 * bias) + 0.5 * bias;
                 let input = *x;
-                let driven = if self.drive > 0.0 {
-                    (input * pre).tanh() * post
+                // The shaper fades in over the first tenth of Drive: at full strength its
+                // level match differs from the clean signal, so switching it in would jump.
+                let driven = if drive > 1e-6 {
+                    input + ((input * pre).tanh() * post - input) * (drive * 10.0).min(1.0)
                 } else {
                     input
                 };
@@ -324,6 +328,7 @@ impl Effect for RingMod {
         self.lfo.set_phase(0.0);
         self.frequency.snap();
         self.bias.snap();
+        self.drive.snap();
         self.mix.snap();
         for f in self.low_cut.iter_mut().chain(self.high_cut.iter_mut()) {
             f.reset();

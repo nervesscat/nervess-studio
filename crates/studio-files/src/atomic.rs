@@ -29,13 +29,38 @@ pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         .unwrap_or(Path::new("."));
     fs::create_dir_all(dir)?;
     let tmp = tmp_path(&path);
-    let result = write_tmp(&tmp, bytes, &path).and_then(|()| fs::rename(&tmp, &path));
+    let result = write_tmp(&tmp, bytes, &path).and_then(|()| replace(&tmp, &path));
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
     }
     result?;
     sync_dir(dir);
     Ok(())
+}
+
+/// Renames `tmp` over `path`. On Windows that fails with "access denied" for as long as
+/// another writer's rename onto the same file is in flight, or a reader (a virus scanner, a
+/// backup or sync tool) has it open without delete sharing: those pass within milliseconds, so
+/// it is retried for up to about a second before the error is given back (at once when the
+/// target is a folder, which no wait fixes).
+fn replace(tmp: &Path, path: &Path) -> io::Result<()> {
+    let mut wait = std::time::Duration::from_millis(1);
+    let mut waited = std::time::Duration::ZERO;
+    loop {
+        match fs::rename(tmp, path) {
+            Err(e)
+                if cfg!(windows)
+                    && e.kind() == io::ErrorKind::PermissionDenied
+                    && !path.is_dir()
+                    && waited < std::time::Duration::from_secs(1) =>
+            {
+                std::thread::sleep(wait);
+                waited += wait;
+                wait = (wait * 2).min(std::time::Duration::from_millis(50));
+            }
+            result => return result,
+        }
+    }
 }
 
 /// The temporary files writers left behind next to `path` (a crash between writing and

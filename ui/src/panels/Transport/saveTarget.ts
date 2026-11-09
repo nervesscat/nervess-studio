@@ -22,3 +22,11 @@ export function replaces(recent: readonly FileEntry[], projectsDir: string, targ
   if (path === current) return null;
   return recent.find((f) => f.path === path) ?? null;
 }
+
+/** A name typed in Save as, in the folder the dialog shows: absolute paths stay as they are. */
+export function inFolder(folder: string, typed: string): string {
+  const t = typed.trim();
+  if (!folder || isAbsolute(t)) return t;
+  const sep = folder.includes("\\") && !folder.includes("/") ? "\\" : "/";
+  return `${folder.replace(/[\\/]+$/, "")}${sep}${t}`;
+}

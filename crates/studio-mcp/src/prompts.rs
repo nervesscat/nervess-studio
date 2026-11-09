@@ -42,6 +42,15 @@ pub fn all() -> Vec<Prompt> {
             render: mix_check,
         },
         Prompt {
+            name: "mix_against_reference",
+            description: "Bring the mix closer to a reference track: compare loudness, tonal balance, width and dynamics with compare_to_reference, fix the biggest differences in small undoable steps, tame resonances, and re-compare.",
+            arguments: &[
+                PromptArg { name: "path", description: "The reference WAV: absolute, under the data directory, or a name from list_references", required: true },
+                PromptArg { name: "section", description: "Which part to compare, e.g. \"chorus\" (a marker) or \"bars 17-24\"; the whole song if absent", required: false },
+            ],
+            render: mix_against_reference,
+        },
+        Prompt {
             name: "continue_track",
             description: "Extend the current project in the style the human has set up: read it and their recent actions, then add the next section.",
             arguments: &[
@@ -129,9 +138,9 @@ fn make_a_track(args: &Value) -> Result<String, String> {
     Ok(format!(
         "Make a complete {genre}{mood} track of {bars} bars in nervess-studio, using only its MCP tools.
 
-1. Orient: describe_project (and read_actions or taste_profile if the human has worked here, so the result fits their taste). Set the name and the tempo ({tempo}) with set_song.
+1. Orient: describe_project, and get_taste if the human has worked here (a few lines: their tempo, key, sounds, mix and what they pinned, which holds over anything else), so the result fits their taste. Set the name and the tempo ({tempo}) with set_song.
 2. Pick sounds: find_devices / list_presets for drums, bass, chords and lead instruments; prefer presets that suit {genre}{mood}.
-3. Write the parts, each with create_track (instrument + preset) then a writer, in {key}:
+3. Write the parts, each with create_track (instrument + preset, or apply_taste: true to start from the instrument, level and settings the human uses for that part) then a writer, in {key}:
    - Drums: {drums}, a 4-bar loop with a fill on its last bar.
    - Chords: progression_info to choose a progression, then write_chords with a rhythm that suits the genre.
    - Bass: write_bassline over the same progression, a style that locks with the kick.
@@ -141,6 +150,27 @@ fn make_a_track(args: &Value) -> Result<String, String> {
 4. Mix: set volumes and pans with mix (drums and bass centred, chords and lead spread), an effect or two where they help (reverb or delay on the lead, a limiter on the master).
 5. Check without ears: render_and_analyze (peak below -1 dBFS, no clipped samples, loudness about -14 LUFS), analyze_mix (every track audible, no band dominating), describe_project (the arrangement reads as intended). Fix and re-check until it is right.
 6. Report the key, tempo, progression, sounds, structure by bar, and the final loudness and peak. Everything you did is undoable."
+    ))
+}
+
+fn mix_against_reference(args: &Value) -> Result<String, String> {
+    let path = arg(args, "path").ok_or("`path` (the reference WAV) is required")?;
+    let section = match arg(args, "section") {
+        Some(s) => format!(
+            "Compare the same part of both: find where \"{s}\" is in the project (describe_project lists markers and bars) and pass its from_beats/seconds, and pick the matching stretch of the reference with ref_from_seconds/ref_seconds."
+        ),
+        None => "Compare the whole song unless a section clearly matters more (a chorus against the reference's chorus is a fairer test than a whole song with a quiet intro).".to_string(),
+    };
+    Ok(format!(
+        "Mix the current nervess-studio project toward the reference {path:?}. You cannot hear, so measure:
+
+1. compare_to_reference with path {path:?}. {section} Read `differences` and the ranked `suggestions`.
+2. Loudness first: level-match before judging tone (louder always seems better). Follow the loudness suggestion with mix (master_volume_db) or the master limiter (set_params), then compare again.
+3. Tone: work through the tonal suggestions biggest first. Prefer fixing the tracks the suggestion names (their faders, an EQ on them with add_effect/set_params) over a master EQ when one or two tracks carry the band; use at most a few dB per move.
+4. find_resonances on the master and on the tracks named in tonal suggestions; tame_resonances on any harsh, boxy or muddy ring that stands out by more than about 5 dB.
+5. Width and dynamics: act on those suggestions only when they are large (more than about 3 dB), and keep the low end centred.
+6. compare_to_reference again after each step and keep a change only if its difference shrank; undo it otherwise.
+7. Report what you changed, the differences before and after, and what is left that is a matter of taste (the human may want to keep it)."
     ))
 }
 
@@ -226,7 +256,7 @@ fn sound_design(args: &Value) -> Result<String, String> {
     Ok(format!(
         "Design this sound in nervess-studio: {sound}. Work on {target}.
 
-1. Choose the source: find_devices and list_presets with words from the description; taste_for_device on the candidates, since the human's usual parameter ranges are a better start than the defaults. Pick the instrument whose architecture fits (FM for bells and metallic tones, analog subtractive for warm pads and basses, sampler or drum machine for acoustic hits) and the closest preset.
+1. Choose the source: find_devices and list_presets with words from the description; taste_for_device on the candidates, since the human's usual parameter ranges are a better start than the defaults (add_effect with apply_taste: true starts an effect there). Pick the instrument whose architecture fits (FM for bells and metallic tones, analog subtractive for warm pads and basses, sampler or drum machine for acoustic hits) and the closest preset.
 2. Read the device with get_device: every parameter with its range and unit. Shape the sound with set_params in a few grouped moves (oscillators, filter and envelope, modulation), not one parameter at a time; for words in the description (\"warm\", \"bright\", \"wide\", \"punchy\"), apply_adjective moves the device along its own musical mapping and can listen before and after.
 3. Add effects only where the description asks for them (add_effect: chorus or unison for width, saturation for grit, reverb or delay for space), and keep the dry sound strong.
 4. Check without ears: render_track on this track alone; spectrum for where its energy sits (a bass should be strong below 150 Hz, a bell bright above 2 kHz, a pad wide and soft in attack); snapshot_render before a change and compare_renders after it to see what each move did. Adjust until the numbers match the description.
@@ -430,6 +460,22 @@ mod tests {
             json!({ "name": "mix_check", "arguments": { "target_lufs": "loud" } }),
         );
         assert!(bad["error"].is_object());
+        let r = s.rpc(
+            "prompts/get",
+            json!({ "name": "mix_against_reference", "arguments": { "path": "ref.wav", "section": "chorus" } }),
+        );
+        let text = r["result"]["messages"][0]["content"]["text"]
+            .as_str()
+            .unwrap();
+        assert!(
+            text.contains("compare_to_reference") && text.contains("\"chorus\""),
+            "{text}"
+        );
+        let none = s.rpc(
+            "prompts/get",
+            json!({ "name": "mix_against_reference", "arguments": {} }),
+        );
+        assert!(none["error"].is_object());
         let ok = s.rpc(
             "prompts/get",
             json!({ "name": "mix_check", "arguments": { "fix": "no" } }),

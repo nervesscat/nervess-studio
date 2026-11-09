@@ -6,7 +6,7 @@
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::biquad::{Biquad, Shape};
 use studio_dsp::oversample::Oversampler;
-use studio_dsp::OnePole;
+use studio_dsp::{OnePole, Smoother};
 
 const LOW_FREQS: &[&str] = &["20 Hz", "30 Hz", "60 Hz", "100 Hz"];
 const LOW_HZ: [f32; 4] = [20.0, 30.0, 60.0, 100.0];
@@ -154,7 +154,8 @@ pub struct VintageEq {
     atten_freq: usize,
     high_atten: f32,
     drive: f32,
-    output: f32,
+    /// Linear output gain, smoothed per sample so automating it does not step per block.
+    output: Smoother,
     chains: [Chain; 2],
     dc_block: [OnePole; 2],
     os: [Oversampler; 2],
@@ -173,7 +174,7 @@ impl VintageEq {
             atten_freq: 1,
             high_atten: 0.0,
             drive: 0.2,
-            output: 1.0,
+            output: Smoother::new(1.0, 10.0, sample_rate),
             chains: [Chain::default(); 2],
             dc_block: [
                 OnePole::new(8.0, sample_rate),
@@ -182,6 +183,7 @@ impl VintageEq {
             os: [Oversampler::new(2), Oversampler::new(2)],
         };
         eq.update();
+        eq.output.snap();
         eq
     }
 
@@ -244,7 +246,7 @@ impl Effect for VintageEq {
             "atten_freq" => self.atten_freq = idx(ATTEN_HZ.len()),
             "high_atten" => self.high_atten = value.clamp(0.0, 10.0),
             "drive" => self.drive = value.clamp(0.0, 1.0),
-            "output" => self.output = db_to_gain(value.clamp(-18.0, 18.0)),
+            "output" => self.output.target = db_to_gain(value.clamp(-18.0, 18.0)),
             "oversampling" => {
                 let f = 1 << (value.round().clamp(0.0, 2.0) as usize);
                 self.os.iter_mut().for_each(|o| o.set_factor(f));
@@ -256,8 +258,11 @@ impl Effect for VintageEq {
     }
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let (drive, out) = (self.drive, self.output);
+        let drive = self.drive;
+        // Each channel runs through the block on its own, along the same gain glide.
+        let start = self.output.clone();
         for (c, buf) in [&mut *left, &mut *right].into_iter().enumerate() {
+            let mut out = start.clone();
             let ch = &mut self.chains[c];
             let dc = &mut self.dc_block[c];
             let os = &mut self.os[c];
@@ -271,8 +276,9 @@ impl Effect for VintageEq {
                 if drive > 0.0 {
                     x = dc.highpass(x);
                 }
-                *s = x * out;
+                *s = x * out.next();
             }
+            self.output = out;
         }
     }
 
@@ -285,6 +291,7 @@ impl Effect for VintageEq {
         }
         self.dc_block.iter_mut().for_each(OnePole::reset);
         self.os.iter_mut().for_each(Oversampler::reset);
+        self.output.snap();
     }
 
     fn latency(&self) -> usize {

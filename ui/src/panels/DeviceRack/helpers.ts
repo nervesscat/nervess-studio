@@ -198,3 +198,8 @@ export function filterGroups(groups: readonly ParamGroup[], query: string): Para
     }))
     .filter((g) => g.params.length > 0);
 }
+
+/** A third-party plugin device (`clap:<id>`, `vst3:<id>`): it may have an editor of its own. */
+export function isHostedKind(kind: string): boolean {
+  return /^(clap|vst3):./.test(kind);
+}

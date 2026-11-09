@@ -2,6 +2,7 @@
 // transpose and scales. Beats are relative to the clip start. No React, no canvas.
 
 import type { Id, Note } from "../../api/types";
+import { pitchAtRow, rowOf, type RowMap } from "./rows";
 
 export const RULER_H = 20;
 export const KEYS_W = 52;
@@ -20,8 +21,12 @@ export interface View {
   keyH: number;
   /** Beat at the grid's left edge. */
   scrollBeat: number;
-  /** Pitch of the row at the grid's top edge (fractional while scrolling). */
+  /** Pitch of the row at the grid's top edge (fractional while scrolling); folded, a row number. */
   topPitch: number;
+  /** Folded views: only these pitches have rows (see rows.ts). Absent: one row per pitch. */
+  rows?: RowMap | null;
+  /** Drum map: notes draw as fixed-width hits at their start. */
+  drums?: boolean;
   /** Canvas size in CSS pixels. */
   width: number;
   height: number;
@@ -32,10 +37,22 @@ export const gridBottom = (v: View): number => v.height - VEL_H;
 
 export const beatToX = (beat: number, v: View): number => KEYS_W + (beat - v.scrollBeat) * v.beatPx;
 export const xToBeat = (x: number, v: View): number => v.scrollBeat + (x - KEYS_W) / v.beatPx;
-/** Top of the row of `pitch`. */
-export const pitchToY = (pitch: number, v: View): number => RULER_H + (v.topPitch - pitch) * v.keyH;
+/** The row of `pitch` (the pitch itself unfolded; NaN for a pitch a folded view hides). */
+export const rowOfPitch = (pitch: number, v: View): number => (v.rows ? rowOf(v.rows, pitch) : pitch);
+/** The pitch of a row. */
+export const pitchOfRow = (row: number, v: View): number => (v.rows ? pitchAtRow(v.rows, row) : row);
+/** The top row's number (127 unfolded). */
+export const topRow = (v: View): number => (v.rows ? Math.max(0, v.rows.pitches.length - 1) : MAX_PITCH);
+/** Top of the row of `pitch` (NaN for a pitch a folded view hides). */
+export const pitchToY = (pitch: number, v: View): number => RULER_H + (v.topPitch - rowOfPitch(pitch, v)) * v.keyH;
+/** The row under `y` (unfolded, its pitch). */
+export const yToRow = (y: number, v: View): number => Math.ceil(v.topPitch - (y - RULER_H) / v.keyH);
 /** The pitch of the row under `y`. */
-export const yToPitch = (y: number, v: View): number => Math.ceil(v.topPitch - (y - RULER_H) / v.keyH);
+export const yToPitch = (y: number, v: View): number => (v.rows ? pitchAtRow(v.rows, yToRow(y, v)) : yToRow(y, v));
+/** Width of a drum map hit, in pixels. */
+export const drumW = (v: View): number => Math.max(6, v.keyH - 1);
+/** Right end of a note on screen (drum hits have a fixed width). */
+export const noteEndX = (n: Note, v: View): number => (v.drums ? beatToX(n.start, v) + drumW(v) : beatToX(n.start + n.length, v));
 
 export type Region = "ruler" | "keys" | "grid" | "velocity" | "corner";
 
@@ -57,8 +74,9 @@ export function hitNote(notes: readonly Note[], x: number, y: number, v: View): 
     const n = notes[i];
     if (n.pitch !== pitch) continue;
     const x0 = beatToX(n.start, v);
-    const x1 = beatToX(n.start + n.length, v);
+    const x1 = noteEndX(n, v);
     if (x < x0 || x > x1) continue;
+    if (v.drums) return { note: n, zone: "body" };
     const edge = Math.min(EDGE_PX, (x1 - x0) / 3);
     return { note: n, zone: x >= x1 - edge ? "end" : "body" };
   }
@@ -135,7 +153,7 @@ export function notesInRect(notes: readonly Note[], r: Rect, v: View): Id[] {
   return notes
     .filter((n) => {
       const x0 = beatToX(n.start, v);
-      const x1 = beatToX(n.start + n.length, v);
+      const x1 = noteEndX(n, v);
       const y0 = pitchToY(n.pitch, v);
       return x1 >= l && x0 <= rt && y0 + v.keyH >= t && y0 <= b;
     })
@@ -209,7 +227,7 @@ export function overlayCaughtUp(overlay: ReadonlyMap<Id, Note>, notes: readonly 
   for (const o of overlay.values()) {
     if (o.id < 0) continue;
     const n = byId.get(o.id);
-    if (n && !(n.pitch === o.pitch && near(n.start, o.start) && near(n.length, o.length) && near(n.velocity, o.velocity))) return false;
+    if (n && !(n.pitch === o.pitch && near(n.start, o.start) && near(n.length, o.length) && near(n.velocity, o.velocity) && !!n.muted === !!o.muted)) return false;
   }
   return true;
 }
@@ -250,11 +268,12 @@ export function inScale(pitch: number, root: number, scale: string): boolean {
 
 // ---- View and commands -----------------------------------------------------------------------
 
-/** Keeps the view inside 0..127 and at or after beat 0. */
+/** Keeps the view inside 0..127 (or the folded rows) and at or after beat 0. */
 export function clampView(v: View): View {
   const rows = Math.max(1, (gridBottom(v) - RULER_H) / v.keyH);
-  const lo = Math.min(rows - 1, MAX_PITCH);
-  return { ...v, topPitch: Math.min(MAX_PITCH, Math.max(lo, v.topPitch)), scrollBeat: Math.max(0, v.scrollBeat) };
+  const top = topRow(v);
+  const lo = Math.min(rows - 1, top);
+  return { ...v, topPitch: Math.min(top, Math.max(lo, v.topPitch)), scrollBeat: Math.max(0, v.scrollBeat) };
 }
 
 /** One `update_note` per note that changed, with only the fields that changed. */

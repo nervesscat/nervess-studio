@@ -1,0 +1,16 @@
+.welcome { width: min(640px, 94vw); }
+.welcome section { display: flex; flex-direction: column; gap: 6px; }
+.welcome-warn { color: var(--danger); }
+.welcome-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.welcome-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+.welcome-grid button { height: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 8px; text-align: left; }
+.welcome-grid span { color: var(--muted); font-size: var(--fs-tiny); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+
+.tour { position: fixed; inset: 0; z-index: 110; }
+.tour-spot { position: fixed; border: 2px solid var(--accent); border-radius: 6px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .55); pointer-events: none; transition: all .18s ease; }
+.tour-card { position: fixed; width: 320px; background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; padding: 10px 12px; box-shadow: 0 12px 40px var(--shadow); display: flex; flex-direction: column; gap: 6px; }
+.tour-count { font: var(--fs-tiny) var(--mono); color: var(--dim); }
+.tour-title { font-weight: 600; color: var(--text-bright); }
+.tour-body { color: var(--text); line-height: 1.4; }
+.tour-foot { display: flex; gap: 6px; margin-top: 4px; }
+.tour-fill { flex: 1; }

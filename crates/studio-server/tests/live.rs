@@ -124,9 +124,21 @@ async fn playing_streams_the_playhead_and_real_meters() {
     assert!(lvl > 0.01 && lvl <= 1.0, "track meter {lvl}: {m}");
     assert!(m["master"][0].as_f64().unwrap() > 0.01, "{m}");
     assert!(m["master_rms"][0].as_f64().unwrap() > 0.0, "{m}");
+    let rms = m["track_rms"][&key][0].as_f64().unwrap();
+    assert!(rms > 0.0 && rms <= lvl, "track rms {rms}: {m}");
     let a = &m["master_analysis"];
     assert!(a["correlation"].as_f64().unwrap() > 0.5, "{m}");
     assert_eq!(a["bands"].as_array().unwrap().len(), 31, "{m}");
+    // A second of a synth on the master: momentary loudness and a true peak.
+    let lufs = m["loudness"]["momentary"].as_f64().expect("momentary LUFS");
+    assert!((-70.0..0.0).contains(&lufs), "{m}");
+    assert!(m["loudness"]["true_peak"].as_f64().unwrap() < 6.0, "{m}");
+    let reset = c
+        .post(format!("{}/api/loudness/reset", r.url()))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(reset.status(), 204);
 
     let s = post(&c, &r, "/api/transport", json!({ "action": "stop" })).await;
     assert_eq!(s["playing"], false);
@@ -291,7 +303,7 @@ async fn agents_audition_and_read_the_meters_over_mcp() {
         .iter()
         .filter_map(|t| t["name"].as_str())
         .collect();
-    for t in ["get_meters", "audition", "create_track"] {
+    for t in ["get_meters", "audition", "get_audio_status", "create_track"] {
         assert!(names.contains(&t), "{t}: {names:?}");
     }
     let call = |id: u64, name: &'static str, args: Value| {
@@ -323,6 +335,13 @@ async fn agents_audition_and_read_the_meters_over_mcp() {
     let t = &m["tracks"][0];
     assert_eq!(t["track"], track, "{m}");
     assert!(t["peak_db"].as_f64().unwrap() > -40.0, "{m}");
+
+    let audio = call(5, "get_audio_status", json!({})).await["structuredContent"].clone();
+    assert!(audio["sample_rate"].as_u64().unwrap() > 0, "{audio}");
+    assert!(
+        audio["xruns"].is_u64() && audio["advice"].is_array(),
+        "{audio}"
+    );
 
     let bad = call(9, "audition", json!({ "track": 424242, "pitches": [60] })).await;
     assert_eq!(bad["isError"], true, "{bad}");

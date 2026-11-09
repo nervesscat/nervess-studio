@@ -2,7 +2,7 @@
 
 # `new_project`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Projects, MIDI, bounces, samples · `crates/studio-mcp/src/tools/files.rs`
 
 Start a new, empty project (120 bpm, 4/4 unless given) and make it current. Like open_project this replaces the session and clears undo history; the replaced project, if not empty, is autosaved first (`previous_autosave`). The new project has no file until save_project. Returns its name, tempo and revision.
 
@@ -35,4 +35,26 @@ Start a new, empty project (120 bpm, 4/4 unless given) and make it current. Like
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "name": "Sketch",
+    "tempo_bpm": 90
+  },
+  "name": "new_project"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "name": "Sketch",
+  "previous_autosave": "<data dir>/autosave/night-drive.nervess",
+  "revision": 51,
+  "tempo_bpm": 90.0
+}
+```
+

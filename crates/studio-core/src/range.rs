@@ -58,6 +58,7 @@ fn point(beat: Beats, value: f32) -> AutomationPoint {
         beat,
         value,
         curve: 0.0,
+        shape: CurveShape::Linear,
     }
 }
 
@@ -92,6 +93,7 @@ fn copy_points(points: &[AutomationPoint], a: Beats, b: Beats, to: Beats) -> Vec
         // The segment into `b` keeps its shape only if `b` was a point; otherwise it is cut.
         if !points.iter().any(|q| q.beat == b) && last.beat < b {
             last.curve = 0.0;
+            last.shape = CurveShape::Linear;
         }
     }
     out.push(point(b, value_at(points, b).unwrap()));
@@ -433,6 +435,7 @@ mod tests {
                         beat: *beat,
                         value: *value,
                         curve: 0.0,
+                        shape: CurveShape::Linear,
                     })
                     .collect(),
             },

@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-Create a target's automation lane or replace all its points, in one undoable step. `points` is a list of {beat (beats or "bar.beat"), value (target units; for params also "50%", "2kHz"...), curve (-1..1, 0 straight, >0 starts slow)} or [beat, value] pairs; two points at the same beat make a step. Values out of the target's range are rejected with the range. Before the first point and after the last the lane holds its value.
+Create a target's automation lane or replace all its points, in one undoable step. `points` is a list of {beat (beats or "bar.beat"), value (target units; for params also "50%", "2kHz"...), curve (-1..1 tension, 0 plain), shape (the segment to the next point: linear (default; curve >0 starts slow), exponential, s_curve, step, bezier)} or [beat, value] pairs; two points at the same beat make a step. Values out of the target's range are rejected with the range. Before the first point and after the last the lane holds its value.
 
 ## Arguments
 

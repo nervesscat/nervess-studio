@@ -248,9 +248,15 @@ export interface AutomationPoint {
   beat: Beats;
   /** In the target's own units. */
   value: number;
-  /** Shape of the segment to the next point: 0 straight (default), >0 slow then fast, <0 the reverse; -1..1. */
+  /** Tension of the segment to the next point, -1..1 (0 default): for `linear`, >0 slow then fast, <0 the reverse. */
   curve?: number;
+  /** How the segment to the next point moves (model.rs `CurveShape`). Absent: `linear`. */
+  shape?: CurveShape;
 }
+
+/** linear: a line bent by `curve`; exponential: fast then settling; s_curve: eases out and in;
+ * step: holds, then jumps at the next point; bezier: a cubic ease whose `curve` is its tension. */
+export type CurveShape = "linear" | "exponential" | "s_curve" | "step" | "bezier";
 
 /** `return`: an effect bus other tracks send to. `group`: a folder track; the tracks in it mix
  * through its bus. Neither holds clips. */

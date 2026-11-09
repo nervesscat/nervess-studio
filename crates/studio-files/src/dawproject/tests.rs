@@ -320,6 +320,7 @@ fn rich_project(dir: &Path) -> Project {
                 beat,
                 value,
                 curve: 0.0,
+                shape: studio_core::CurveShape::Linear,
             })
             .collect();
         run(p, Command::AddAutomationLane { target, points });

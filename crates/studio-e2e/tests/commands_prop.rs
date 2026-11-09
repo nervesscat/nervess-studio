@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 116;
+const VARIANTS: usize = 118;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -143,6 +143,8 @@ fn variant_index(c: &Command) -> usize {
         BounceToTrack { .. } => 110,
         SetNotesMuted { .. } => 111,
         SetTrackDelay { .. } => 112,
+        WriteAutomation { .. } => 116,
+        ThinAutomation { .. } => 117,
     }
 }
 
@@ -1317,6 +1319,39 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 }
             }
         }
+        116 => {
+            let (from, to) = (b0.min(b1), b0.max(b1));
+            let mut points = auto_points(s);
+            // Mostly within the pass (else outside it, which must fail).
+            if s.flag {
+                for q in &mut points {
+                    if q.beat.is_finite() && from.is_finite() && to.is_finite() {
+                        q.beat = q.beat.clamp(from, to);
+                    }
+                }
+            }
+            WriteAutomation {
+                target: match s.index % 4 {
+                    0 => AutomationTarget::TrackVolume { track },
+                    1 => AutomationTarget::TrackPan { track },
+                    2 => AutomationTarget::MasterVolume,
+                    _ => AutomationTarget::DeviceParam {
+                        device,
+                        param: s.text.clone(),
+                    },
+                },
+                from,
+                to,
+                points,
+                thin: opt(s.some[1], s.level / 100.0),
+            }
+        }
+        117 => ThinAutomation {
+            lane,
+            from: opt(s.some[0], b0.min(b1)),
+            to: opt(s.some[1], b0.max(b1)),
+            tolerance: if s.flag { 0.01 } else { s.level },
+        },
         _ => unreachable!(),
     }
 }

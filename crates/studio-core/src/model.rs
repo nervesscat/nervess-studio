@@ -605,6 +605,43 @@ pub struct Clip {
     /// A MIDI clip's controller curves (pitch bend, aftertouch, CCs), one lane per controller.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub controllers: Vec<ControllerLane>,
+    /// Clip envelopes: automation that belongs to the clip and plays while it does, at most
+    /// one per target. Targets are the clip's own track (volume, pan) or that track's devices.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub envelopes: Vec<ClipEnvelope>,
+}
+
+impl Clip {
+    /// The clip's envelope for `target`, if it has one.
+    pub fn envelope(&self, target: &AutomationTarget) -> Option<&ClipEnvelope> {
+        self.envelopes.iter().find(|e| &e.target == target)
+    }
+}
+
+/// Automation carried by a clip (like a lane, but it moves, copies and cuts with the clip and
+/// plays only while the transport is inside the clip).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClipEnvelope {
+    /// The clip's own track's volume or pan, or a param of one of that track's devices.
+    pub target: AutomationTarget,
+    /// Sorted by beat, relative to the clip's start (0 is the clip's first beat). The value
+    /// holds before the first point and after the last, like a lane's.
+    pub points: Vec<AutomationPoint>,
+    pub mode: ClipEnvelopeMode,
+}
+
+/// How a clip envelope combines with what the target would play without it (its arrangement
+/// lane, else its own manual value).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClipEnvelopeMode {
+    /// The envelope's value replaces the lane or manual value while the clip plays.
+    #[default]
+    Absolute,
+    /// The envelope's value (in the target's units: dB, pan, the param's own units) is added
+    /// to the lane or manual value; the sum is kept in the target's range.
+    #[serde(alias = "relative")]
+    Modulate,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

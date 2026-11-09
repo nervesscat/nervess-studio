@@ -10,6 +10,7 @@ pub mod audio_host;
 mod automation;
 pub mod channel;
 pub mod clip_audio;
+mod clip_envelopes;
 pub mod crossfade;
 pub mod flac;
 pub mod latency;

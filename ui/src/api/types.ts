@@ -441,6 +441,8 @@ export interface Clip {
   link?: Id;
   /** A MIDI clip's controller curves (pitch bend, aftertouch, CCs), one lane per controller. */
   controllers?: ControllerLane[];
+  /** Clip envelopes: automation that plays while the clip does, at most one per target. */
+  envelopes?: ClipEnvelope[];
 }
 
 /** What a controller lane drives (studio_core::Controller). */
@@ -457,6 +459,19 @@ export interface ControllerLane {
   controller: Controller;
   points: ControlPoint[];
 }
+
+/** Automation a clip carries (model.rs `ClipEnvelope`): it moves, copies and cuts with the clip. */
+export interface ClipEnvelope {
+  /** The clip's own track's volume or pan, or a param of one of that track's devices. */
+  target: AutomationTarget;
+  /** Sorted by beat, relative to the clip's start; held before the first and after the last. */
+  points: AutomationPoint[];
+  mode: ClipEnvelopeMode;
+}
+
+/** absolute: replaces the lane (or manual) value while the clip plays; modulate: adds to it
+ * (in the target's units), kept in the target's range. */
+export type ClipEnvelopeMode = "absolute" | "modulate";
 
 export interface Take {
   id: Id;
@@ -644,6 +659,12 @@ export type AutomationCommand =
 
 /** Points every audio clip playing `from` at `to` instead (one undo step). */
 export type RelinkAudioCommand = { type: "relink_audio"; from: string; to: string };
+
+/** The clip envelope commands (command.rs), typed. Each is a `Command`. */
+export type ClipEnvelopeCommand =
+  /** Adds or replaces the clip's envelope for `target`; no points removes it. `mode` defaults to absolute. */
+  | { type: "set_clip_envelope"; clip: Id; target: AutomationTarget; points: AutomationPoint[]; mode?: ClipEnvelopeMode }
+  | { type: "remove_clip_envelope"; clip: Id; target: AutomationTarget };
 
 export type Unit =
   | "normal" | "hz" | "db" | "ms" | "seconds" | "semitones" | "cents"

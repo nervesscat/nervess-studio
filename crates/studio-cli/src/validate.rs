@@ -417,6 +417,7 @@ mod tests {
             active_take: None,
             link: None,
             controllers: Vec::new(),
+            envelopes: Vec::new(),
         });
         p.next_id += 1;
         let f = fixes(&p);
@@ -448,6 +449,7 @@ mod tests {
             active_take: None,
             link: None,
             controllers: Vec::new(),
+            envelopes: Vec::new(),
         });
         clip.track = 999;
         p.clips.push(clip);

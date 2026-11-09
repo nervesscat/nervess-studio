@@ -282,6 +282,35 @@ impl Automation {
         }
     }
 
+    /// The lane for a device param, if one is planned: its value at `beat` and what it last
+    /// gave the device (see [`Automation::apply_devices`]). Does not allocate.
+    pub(crate) fn device_lane(
+        &self,
+        device: Id,
+        param: &str,
+        beat: f64,
+    ) -> Option<(f32, Option<f32>)> {
+        self.lanes.iter().find_map(|l| match l.slot {
+            Slot::Device {
+                device: d,
+                param: k,
+                ..
+            } if d == device && k == param => Some((l.value_at(beat), l.applied)),
+            _ => None,
+        })
+    }
+
+    /// Someone else set a device param this plan automates: the next block sets it again.
+    pub(crate) fn touched(&mut self, device: Id, param: &str) {
+        for l in &mut self.lanes {
+            if matches!(l.slot, Slot::Device { device: d, param: k, .. } if d == device && k == param)
+                && l.applied.is_some()
+            {
+                l.applied = Some(f32::NAN);
+            }
+        }
+    }
+
     /// What each device lane last gave its param (tests).
     #[cfg(test)]
     pub(crate) fn applied(&self) -> Vec<Option<f32>> {
@@ -384,12 +413,31 @@ impl Fader<'_> {
         self.fixed.is_none()
     }
 
+    /// The gains when nothing moves this block (`None`: a lane moves them).
+    pub(crate) fn fixed(&self) -> Option<(f32, f32)> {
+        self.fixed
+    }
+
     /// The (left, right) gains at frame `i` of the block. Call with rising `i`.
     #[inline]
     pub(crate) fn gains(&mut self, i: usize) -> (f32, f32) {
         if let Some(g) = self.fixed {
             return g;
         }
+        let (vol, pan) = self.values(i);
+        self.gains_of(vol, pan)
+    }
+
+    /// The (left, right) gains of a volume (dB) and pan on this fader (its pan law).
+    #[inline]
+    pub(crate) fn gains_of(&self, volume_db: f32, pan: f32) -> (f32, f32) {
+        gains(self.stereo, self.law, pan, volume_db)
+    }
+
+    /// The (volume dB, pan) at frame `i` of the block, before they become gains (clip
+    /// envelopes start from these). Call with rising `i`.
+    #[inline]
+    pub(crate) fn values(&mut self, i: usize) -> (f32, f32) {
         let beat = self.start + i as f64 * self.beats_per_frame;
         let vol = match &mut self.vol {
             Some((l, c)) => l.value_from(c, beat),
@@ -399,7 +447,7 @@ impl Fader<'_> {
             Some((l, c)) => l.value_from(c, beat),
             None => self.pan_value,
         };
-        gains(self.stereo, self.law, pan, vol)
+        (vol, pan)
     }
 }
 

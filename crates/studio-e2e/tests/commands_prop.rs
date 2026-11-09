@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 114;
+const VARIANTS: usize = 116;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -133,6 +133,8 @@ fn variant_index(c: &Command) -> usize {
         SetVcaMute { .. } => 103,
         SetTrackVca { .. } => 104,
         SetAutomationMode { .. } => 113,
+        SetClipEnvelope { .. } => 114,
+        RemoveClipEnvelope { .. } => 115,
         SaveMixerScene { .. } => 105,
         RecallMixerScene { .. } => 106,
         RenameMixerScene { .. } => 107,
@@ -1272,6 +1274,49 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 AutomationMode::Trim,
             ][s.index % 6],
         },
+        114 | 115 => {
+            // Mostly the clip's own track or one of its devices (else another's, which fails).
+            let own = p.clip(clip).and_then(|c| p.track(c.track));
+            let own_track = own.map_or(track, |t| t.id);
+            let own_device = own
+                .and_then(|t| t.instrument.as_ref().or(t.bus.effects.first()))
+                .map_or(device, |d| d.id);
+            let target = match s.index % 5 {
+                0 => AutomationTarget::TrackVolume { track: own_track },
+                1 => AutomationTarget::TrackPan { track: own_track },
+                2 => AutomationTarget::MasterVolume,
+                3 => AutomationTarget::DeviceParam {
+                    device: own_device,
+                    param: s.text.clone(),
+                },
+                _ => AutomationTarget::DeviceParam {
+                    device,
+                    param: "gain".into(),
+                },
+            };
+            if s.variant % VARIANTS == 114 {
+                SetClipEnvelope {
+                    clip,
+                    target,
+                    points: auto_points(s),
+                    mode: if s.flag {
+                        ClipEnvelopeMode::Modulate
+                    } else {
+                        ClipEnvelopeMode::Absolute
+                    },
+                }
+            } else {
+                // An envelope some clip has, most of the time.
+                let has = p.clips.iter().find(|c| !c.envelopes.is_empty());
+                match has {
+                    Some(c) if s.some[0] => RemoveClipEnvelope {
+                        clip: c.id,
+                        target: c.envelopes[0].target.clone(),
+                    },
+                    _ => RemoveClipEnvelope { clip, target },
+                }
+            }
+        }
         _ => unreachable!(),
     }
 }
@@ -1418,6 +1463,42 @@ fn check_project(p: &Project) -> Result<(), String> {
                 if !fits {
                     bad(format!("clip {} does not fit track {}", c.id, t.id));
                 }
+            }
+        }
+        // Clip envelopes: one per target, on the clip's own track, finite sorted points.
+        for (i, e) in c.envelopes.iter().enumerate() {
+            let on_track = match &e.target {
+                AutomationTarget::TrackVolume { track } | AutomationTarget::TrackPan { track } => {
+                    *track == c.track
+                }
+                AutomationTarget::MasterVolume => false,
+                AutomationTarget::DeviceParam { device, .. } => p.track(c.track).is_some_and(|t| {
+                    t.instrument.as_ref().is_some_and(|d| d.id == *device)
+                        || t.bus.effects.iter().any(|d| d.id == *device)
+                }),
+            };
+            if !on_track {
+                bad(format!(
+                    "clip {} envelope off its track: {:?}",
+                    c.id, e.target
+                ));
+            }
+            if c.envelopes[..i].iter().any(|o| o.target == e.target) {
+                bad(format!(
+                    "clip {} has two envelopes for {:?}",
+                    c.id, e.target
+                ));
+            }
+            let ok = !e.points.is_empty()
+                && e.points.iter().all(|q| {
+                    q.beat.is_finite()
+                        && q.beat >= 0.0
+                        && q.value.is_finite()
+                        && q.curve.is_finite()
+                })
+                && e.points.windows(2).all(|w| w[0].beat <= w[1].beat);
+            if !ok {
+                bad(format!("clip {} envelope points {:?}", c.id, e.points));
             }
         }
         match &c.content {
@@ -1638,6 +1719,29 @@ fn furnished() -> Project {
                     velocity: 0.8,
                 })
                 .collect(),
+        },
+    );
+    // A clip envelope, so clip edits meet one.
+    run(
+        &mut s,
+        SetClipEnvelope {
+            clip,
+            target: AutomationTarget::TrackVolume { track: lead },
+            points: vec![
+                AutomationPoint {
+                    beat: 0.0,
+                    value: 0.0,
+                    curve: 0.0,
+                    shape: Default::default(),
+                },
+                AutomationPoint {
+                    beat: 4.0,
+                    value: -6.0,
+                    curve: 0.3,
+                    shape: Default::default(),
+                },
+            ],
+            mode: ClipEnvelopeMode::Modulate,
         },
     );
     // A second pattern on the lead, so clips have a neighbour to join.

@@ -237,6 +237,8 @@ fn comp_audio(
             link: None,
             // Audio takes: no controller lanes.
             controllers: Vec::new(),
+            // Each piece plays the clip envelopes over its own span.
+            envelopes: crate::envelopes::slice(&original.envelopes, s.start, s.end),
         });
     }
     p.clips.splice(index..=index, pieces);

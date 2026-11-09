@@ -690,6 +690,22 @@ pub enum Command {
         track: Option<Id>,
         mode: AutomationMode,
     },
+
+    // Clip envelopes (automation that belongs to a clip; beats relative to the clip's start)
+    /// Adds or replaces the clip's envelope for `target` (its own track's volume or pan, or a
+    /// param of one of that track's devices); no points removes it. `Absolute` replaces the
+    /// lane or manual value while the clip plays, `Modulate` adds to it.
+    SetClipEnvelope {
+        clip: Id,
+        target: AutomationTarget,
+        points: Vec<AutomationPoint>,
+        #[serde(default)]
+        mode: ClipEnvelopeMode,
+    },
+    RemoveClipEnvelope {
+        clip: Id,
+        target: AutomationTarget,
+    },
 }
 
 /// What [`Command::TransformNotes`] does to the notes it is given.
@@ -772,6 +788,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
     check_json(cmd)?;
     let out = apply_edit(p, cmd)?;
     crate::links::follow(p, cmd, &out);
+    crate::envelopes::prune(p);
     Ok(out)
 }
 
@@ -1397,6 +1414,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 active_take: None,
                 link: None,
                 controllers: Vec::new(),
+                envelopes: Vec::new(),
             });
             if *mute_sources {
                 for t in tracks {
@@ -1616,6 +1634,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 active_take: None,
                 link: None,
                 controllers: Vec::new(),
+                envelopes: Vec::new(),
             });
             out.created.push(id);
         }
@@ -1653,6 +1672,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 active_take: None,
                 link: None,
                 controllers: Vec::new(),
+                envelopes: Vec::new(),
             });
             out.created.push(id);
         }
@@ -1661,7 +1681,10 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             if let Some(t) = track {
                 let c = clip_mut(p, *clip)?.clone();
                 check_fits(p, &c, *t)?;
-                clip_mut(p, *clip)?.track = *t;
+                let envelopes = crate::envelopes::moved(p, &c.envelopes, c.track, *t);
+                let c = clip_mut(p, *clip)?;
+                c.track = *t;
+                c.envelopes = envelopes;
             }
             clip_mut(p, *clip)?.start = *start;
         }
@@ -1725,6 +1748,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 }
                 lanes
             };
+            c.envelopes = crate::envelopes::slice(&c.envelopes, d, end - c.start);
             c.start = start;
             c.length = end - start;
         }
@@ -1741,6 +1765,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             copy.id = id;
             copy.start = at;
             copy.track = track.unwrap_or(src.track);
+            copy.envelopes = crate::envelopes::moved(p, &src.envelopes, src.track, copy.track);
             if let ClipContent::Midi { notes } = &mut copy.content {
                 for n in notes.iter_mut() {
                     n.id = p.alloc_id();
@@ -1791,9 +1816,11 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 let keep = parts[0].id;
                 p.clips
                     .retain(|c| c.id == keep || !parts.iter().any(|x| x.id == c.id));
+                let envelopes = crate::envelopes::join(&parts, start);
                 let c = clip_mut(p, keep)?;
                 c.length = end - start;
                 c.content = content;
+                c.envelopes = envelopes;
                 return Ok(out);
             }
             if parts
@@ -1831,10 +1858,12 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let keep = parts[0].id;
             p.clips
                 .retain(|c| c.id == keep || !parts.iter().any(|x| x.id == c.id));
+            let envelopes = crate::envelopes::join(&parts, start);
             let c = clip_mut(p, keep)?;
             c.length = end - start;
             c.content = ClipContent::Midi { notes };
             c.controllers = controllers;
+            c.envelopes = envelopes;
             // The joined clip is a new whole: the first part's takes no longer fit it.
             c.takes.clear();
             c.active_take = None;
@@ -2325,6 +2354,13 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             Some(t) => track_mut(p, *t)?.automation_mode = *mode,
             None => p.master_automation_mode = *mode,
         },
+        SetClipEnvelope {
+            clip,
+            target,
+            points,
+            mode,
+        } => crate::envelopes::set(p, *clip, target, points, *mode)?,
+        RemoveClipEnvelope { clip, target } => crate::envelopes::remove(p, *clip, target)?,
     }
     if matches!(
         cmd,
@@ -2384,6 +2420,26 @@ fn duplicate_one(
     for mut c in clips {
         c.id = p.alloc_id();
         c.track = copy.id;
+        // Its envelopes follow the copy's track and devices.
+        c.envelopes.retain_mut(|e| {
+            e.target = match &e.target {
+                AutomationTarget::TrackVolume { .. } => {
+                    AutomationTarget::TrackVolume { track: copy.id }
+                }
+                AutomationTarget::TrackPan { .. } => AutomationTarget::TrackPan { track: copy.id },
+                AutomationTarget::DeviceParam { device, param } => {
+                    match devices.iter().find(|(old, _)| old == device) {
+                        Some((_, new)) => AutomationTarget::DeviceParam {
+                            device: *new,
+                            param: param.clone(),
+                        },
+                        None => return false,
+                    }
+                }
+                AutomationTarget::MasterVolume => return false,
+            };
+            true
+        });
         if let ClipContent::Midi { notes } = &mut c.content {
             for n in notes.iter_mut() {
                 n.id = p.alloc_id();
@@ -2634,7 +2690,7 @@ fn lane_mut(p: &mut Project, id: Id) -> Result<&mut AutomationLane, CommandError
 
 /// Validates points for a target and sorts them by beat (stable, so equal beats make a step).
 /// Volumes and pan are clamped like their faders; device params are clamped by the engine.
-fn automation_points(
+pub(crate) fn automation_points(
     target: &AutomationTarget,
     points: &[AutomationPoint],
 ) -> Result<Vec<AutomationPoint>, CommandError> {
@@ -2937,6 +2993,12 @@ pub(crate) fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Optio
             },
         },
     };
+    let whole = cut <= CUT_EPS && to >= c.start + c.length - CUT_EPS;
+    let envelopes = if whole {
+        c.envelopes.clone()
+    } else {
+        crate::envelopes::slice(&c.envelopes, cut, cut + length)
+    };
     // Only the whole clip, unchanged, still holds its pattern; a part of it is unique.
     let link = c.link.filter(|_| {
         cut <= CUT_EPS
@@ -2955,6 +3017,7 @@ pub(crate) fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Optio
         takes: Vec::new(),
         active_take: None,
         link,
+        envelopes,
         ..c.clone()
     }
 }

@@ -8,6 +8,7 @@ pub mod audio_clip;
 pub mod command;
 pub mod comp;
 pub mod controllers;
+mod envelopes;
 pub mod history;
 pub mod links;
 pub mod live;

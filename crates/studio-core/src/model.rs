@@ -699,8 +699,8 @@ pub struct AutomationLane {
 
 /// How a channel's automation plays and records, like the modes of a console. Every mode but
 /// `Off` and `Trim` plays the lanes as written; the recording modes differ only in what the
-/// control side records while the transport runs (each recorded pass is one command made
-/// there; the engine only plays):
+/// control side records while the transport runs (each recorded pass is one
+/// [`crate::Command::WriteAutomation`] made there; the engine only plays):
 /// - `Touch`: writes while a control is held, then returns to the lane's values;
 /// - `Latch`: writes from the first touch and keeps the last value until the transport stops;
 /// - `Write`: writes the controls' values over the whole pass, touched or not.

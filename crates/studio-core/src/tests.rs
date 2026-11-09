@@ -3138,6 +3138,215 @@ fn automation_modes_set_undo_and_stay_out_of_old_json() {
     assert_eq!(s.project().tracks[0].automation_mode, AutomationMode::Trim);
 }
 
+fn ramp(n: usize, from: f64, to: f64, a: f32, b: f32) -> Vec<AutomationPoint> {
+    (0..n)
+        .map(|i| {
+            let t = i as f64 / (n - 1) as f64;
+            pt(from + (to - from) * t, a + (b - a) * t as f32)
+        })
+        .collect()
+}
+
+#[test]
+fn a_dense_recorded_ramp_thins_to_its_ends() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let target = AutomationTarget::TrackVolume { track: t };
+    // A recorded pass makes the lane: 200 points of one straight fade.
+    let lane = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::WriteAutomation {
+                target: target.clone(),
+                from: 0.0,
+                to: 4.0,
+                points: ramp(200, 0.0, 4.0, 0.0, -24.0),
+                thin: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    assert_eq!(s.project().automation_lane(lane).unwrap().points.len(), 200);
+    let before = s.project().clone();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::ThinAutomation {
+            lane,
+            from: None,
+            to: None,
+            tolerance: 0.001,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        s.project().automation_lane(lane).unwrap().points,
+        vec![pt(0.0, 0.0), pt(4.0, -24.0)]
+    );
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+
+    // Thinning in the pass itself; a bend and a step survive, the dense lines do not.
+    let pan = AutomationTarget::TrackPan { track: t };
+    let mut points = ramp(50, 0.0, 1.0, -1.0, 0.0);
+    points.extend(ramp(50, 1.0, 2.0, 0.0, 0.0).into_iter().skip(1));
+    points.push(pt(2.0, 1.0));
+    points.push(pt(3.0, 1.0));
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::WriteAutomation {
+            target: pan.clone(),
+            from: 0.0,
+            to: 3.0,
+            points,
+            thin: Some(0.01),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        s.project().lane_for(&pan).unwrap().points,
+        vec![
+            pt(0.0, -1.0),
+            pt(1.0, 0.0),
+            pt(2.0, 0.0),
+            pt(2.0, 1.0),
+            pt(3.0, 1.0)
+        ]
+    );
+    // A tolerance that is not a number changes nothing.
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::ThinAutomation {
+                lane,
+                from: None,
+                to: None,
+                tolerance: f32::NAN,
+            },
+        )
+        .is_err());
+}
+
+#[test]
+fn a_pass_in_the_middle_leaves_the_outside_untouched_and_continuous() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let target = AutomationTarget::TrackVolume { track: t };
+    let lane = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddAutomationLane {
+                target: target.clone(),
+                points: vec![pt(0.0, 0.0), pt(8.0, -24.0)],
+            },
+        )
+        .unwrap()
+        .created[0];
+    let old = s.project().automation_lane(lane).unwrap().points.clone();
+    let before = s.project().clone();
+    // A touch pass from beat 2 to 4 that pulls the fader down to -30 dB.
+    let out = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::WriteAutomation {
+                target: target.clone(),
+                from: 2.0,
+                to: 4.0,
+                points: vec![pt(2.5, -30.0), pt(3.5, -30.0)],
+                thin: None,
+            },
+        )
+        .unwrap();
+    assert!(out.created.is_empty(), "the lane was there");
+    let new = s.project().automation_lane(lane).unwrap().points.clone();
+    for i in 0..=32 {
+        let b = i as f64 / 4.0;
+        if (2.0..=4.0).contains(&b) && b != 2.0 && b != 4.0 {
+            continue;
+        }
+        let (was, now) = (automation_value(&old, b), automation_value(&new, b));
+        assert!((was - now).abs() < 1e-4, "beat {b}: {was} -> {now}");
+    }
+    assert_eq!(automation_value(&new, 3.0), -30.0);
+    assert_eq!(new.len(), 6);
+
+    // A pass that starts and ends on the lane's own values needs no hold points.
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::WriteAutomation {
+            target: target.clone(),
+            from: 5.0,
+            to: 6.0,
+            points: vec![pt(5.0, -15.0), pt(5.5, -40.0), pt(6.0, -18.0)],
+            thin: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(s.project().automation_lane(lane).unwrap().points.len(), 9);
+    // Points outside the pass are refused.
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::WriteAutomation {
+                target: target.clone(),
+                from: 5.0,
+                to: 6.0,
+                points: vec![pt(7.0, 0.0)],
+                thin: None,
+            },
+        )
+        .is_err());
+    assert!(s.undo(&me, Source::Ui));
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+
+    // A step lane goes on holding on both sides of a pass, from the value before its edge.
+    let pan = AutomationTarget::TrackPan { track: t };
+    let step = |beat, value| AutomationPoint {
+        shape: CurveShape::Step,
+        ..pt(beat, value)
+    };
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddAutomationLane {
+            target: pan.clone(),
+            points: vec![
+                step(0.0, -1.0),
+                step(2.0, -1.0),
+                step(2.0, 0.5),
+                pt(8.0, 1.0),
+            ],
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::WriteAutomation {
+            target: pan.clone(),
+            from: 2.0,
+            to: 4.0,
+            points: vec![pt(3.0, 0.0)],
+            thin: None,
+        },
+    )
+    .unwrap();
+    let p = &s.project().lane_for(&pan).unwrap().points;
+    assert_eq!(automation_value(p, 1.9), -1.0);
+    assert_eq!(automation_value(p, 4.0), 0.5);
+    assert_eq!(automation_value(p, 7.9), 0.5);
+}
+
 #[test]
 fn removing_a_vanishing_span_at_the_start_leaves_no_clip_before_zero() {
     let mut s = session();

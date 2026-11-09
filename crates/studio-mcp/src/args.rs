@@ -54,12 +54,21 @@ pub fn u64(args: &Value, key: &str) -> Result<u64, String> {
     opt_u64(args, key)?.ok_or_else(|| missing(key, "integer"))
 }
 
+/// The largest integer a JSON number (an f64) holds exactly: 2^53.
+const MAX_EXACT: f64 = 9_007_199_254_740_992.0;
+
 pub fn opt_i64(args: &Value, key: &str) -> Result<Option<i64>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v
             .as_i64()
-            .or_else(|| v.as_f64().filter(|x| x.fract() == 0.0).map(|x| x as i64))
+            // A whole float, but only one that is exactly an integer: `as` would quietly turn
+            // 1e300 into i64::MAX, and arithmetic on that overflows.
+            .or_else(|| {
+                v.as_f64()
+                    .filter(|x| x.fract() == 0.0 && x.abs() <= MAX_EXACT)
+                    .map(|x| x as i64)
+            })
             .map(Some)
             .ok_or_else(|| wrong(key, "an integer", v)),
     }
@@ -116,6 +125,14 @@ pub fn in_range(key: &str, v: f64, lo: f64, hi: f64) -> Result<f64, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn integers_too_big_to_be_exact_are_refused_not_saturated() {
+        let a = json!({ "big": -1e300, "ok": 4.0, "max": 9_007_199_254_740_992.0 });
+        assert!(opt_i64(&a, "big").is_err());
+        assert_eq!(opt_i64(&a, "ok").unwrap(), Some(4));
+        assert_eq!(opt_i64(&a, "max").unwrap(), Some(1 << 53));
+    }
 
     #[test]
     fn errors_name_the_argument() {

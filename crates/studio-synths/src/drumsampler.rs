@@ -23,6 +23,8 @@ pub const FIRST_NOTE: u8 = 36;
 const VOICES: usize = 32;
 /// Choke and voice-steal fade, in seconds.
 const FADE: f32 = 0.004;
+/// A pitch drop (`p<n>_drop`) falls back to the pad's tune in about this many seconds (-60 dB).
+const DROP_SECS: f32 = 0.05;
 const CHUNK: usize = 1024;
 
 static CHOKES: &[&str] = &["None", "1", "2", "3", "4", "5", "6", "7", "8"];
@@ -49,13 +51,15 @@ macro_rules! params {
                     .group(concat!("Pad ", $n)),
                 ParamInfo::new(concat!("p", $n, "_reverse"), "Reverse", 0.0, 1.0, 0.0, Unit::Toggle)
                     .group(concat!("Pad ", $n)),
+                ParamInfo::new(concat!("p", $n, "_drop"), "Drop", 0.0, 24.0, 0.0, Unit::Semitones)
+                    .group(concat!("Pad ", $n)),
             )*
             $($g),*
         ]
     };
 }
 
-const PER_PAD: usize = 9;
+const PER_PAD: usize = 10;
 const GLOBALS: usize = 4;
 
 /// The 16 pads' default sounds follow the General MIDI drum map (kick 36, rim 37, snare 38,
@@ -91,7 +95,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
     description: "16-pad drum sampler on GM drum notes 36..51 (pad n = note 35+n: kick 36, rim \
                   37, snare 38, clap 39, toms 41/43/45/47/48/50, hats 42/44/46, crash 49, ride \
                   51). Each pad: factory Sound, Tune, Decay, Pan, Level, Choke group (pads in a \
-                  group cut each other), low-pass Cutoff, Start, Reverse. Data `pad.<n>` = a WAV \
+                  group cut each other), low-pass Cutoff, Start, Reverse and Drop (a pitch that \
+                  falls back to Tune, for kick punch). Data `pad.<n>` = a WAV \
                   path or factory:<name> replaces pad n's sound; `kit` = a folder of WAVs fills the \
                   pads by leading number (01..16) or name (kick, snare, clap, hat, open hat, tom, \
                   crash, ride, ...). Retro: SP-1200, MPC60, 8-bit, S950 or Mirage character.",
@@ -110,6 +115,8 @@ struct Pad {
     cutoff: f32,
     start: f32,
     reverse: bool,
+    /// Semitones above the tune at the hit, falling to it: a kick's punch.
+    drop: f32,
 }
 
 impl Default for Pad {
@@ -127,6 +134,7 @@ impl Default for Pad {
             cutoff: 20_000.0,
             start: 0.0,
             reverse: false,
+            drop: 0.0,
         }
     }
 }
@@ -148,6 +156,10 @@ struct Voice {
     reverse: bool,
     filter: bool,
     svf: [Svf; 2],
+    /// The pitch drop still to come: the read speed is `1 + bend` times the tuned speed.
+    bend: f32,
+    /// Per-sample multiplier that brings `bend` down to 0.
+    bend_k: f32,
 }
 
 pub struct DrumSampler {
@@ -257,7 +269,8 @@ impl DrumSampler {
                 left[j] += l * g * pl;
                 right[j] += r * g * pr;
                 v.env *= v.k;
-                v.pos += v.inc;
+                v.pos += v.inc * (1.0 + v.bend as f64);
+                v.bend *= v.bend_k;
                 if v.pos >= len || v.env < 1e-4 || (v.fade > 0.0 && v.fade_env <= 0.0) {
                     v.active = false;
                     break;
@@ -267,32 +280,33 @@ impl DrumSampler {
     }
 }
 
-impl DrumSampler {
-    fn load_kit(&mut self, dir: &str) -> Result<(), String> {
-        let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
-            .map_err(|e| format!("{dir}: {e}"))?
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")))
-            .collect();
-        files.sort();
-        let names: Vec<String> = files
-            .iter()
-            .map(|p| {
-                p.file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_default()
-            })
-            .collect();
-        for (pad, file) in kit_layout(&names).into_iter().enumerate() {
-            if let Some(f) = file {
-                match crate::sampler::load_wav(&files[f]) {
-                    Ok(b) => self.kit[pad] = Some(Arc::new(b)),
-                    Err(e) => eprintln!("synth.drumsampler: {}: {e}", files[f].display()),
-                }
+/// Loads a kit folder onto the pads (see [`kit_layout`]). Files that fail to load are reported
+/// (as `who`) and leave their pad empty. Off the audio thread: reads files and allocates.
+pub(crate) fn load_kit(dir: &str, who: &str) -> Result<[Option<Arc<SampleBuf>>; PADS], String> {
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
+        .map_err(|e| format!("{dir}: {e}"))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| crate::sampler::is_audio_file(p))
+        .collect();
+    files.sort();
+    let names: Vec<String> = files
+        .iter()
+        .map(|p| {
+            p.file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        })
+        .collect();
+    let mut kit: [Option<Arc<SampleBuf>>; PADS] = Default::default();
+    for (pad, file) in kit_layout(&names).into_iter().enumerate() {
+        if let Some(f) = file {
+            match crate::sampler::load_wav(&files[f]) {
+                Ok(b) => kit[pad] = Some(Arc::new(b)),
+                Err(e) => eprintln!("{who}: {}: {e}", files[f].display()),
             }
         }
-        Ok(())
     }
+    Ok(kit)
 }
 
 /// Which file (index into `names`, file stems in name order) each pad plays from a kit folder.
@@ -401,6 +415,7 @@ impl Instrument for DrumSampler {
                 "cutoff" => p.cutoff = value.clamp(20.0, 20_000.0),
                 "start" => p.start = value.clamp(0.0, 0.9),
                 "reverse" => p.reverse = value >= 0.5,
+                "drop" => p.drop = value.clamp(0.0, 24.0),
                 _ => {}
             }
             return;
@@ -461,6 +476,8 @@ impl Instrument for DrumSampler {
                 f.set(cut, 0.1, self.sr);
             }
         }
+        let bend = 2f32.powf(p.drop / 12.0) - 1.0;
+        let bend_k = 0.001f32.powf(1.0 / (DROP_SECS * self.sr));
         self.voices[i] = Voice {
             active: true,
             pad,
@@ -469,6 +486,8 @@ impl Instrument for DrumSampler {
             filter,
             svf,
             inc,
+            bend,
+            bend_k,
             gain: vel_gain * p.level * self.gain,
             k,
             env: 1.0,
@@ -522,8 +541,9 @@ impl Instrument for DrumSampler {
             }
             self.kit = Default::default();
             if !value.trim().is_empty() {
-                if let Err(e) = self.load_kit(value.trim()) {
-                    eprintln!("synth.drumsampler: kit: {e}");
+                match load_kit(value.trim(), INFO.kind) {
+                    Ok(kit) => self.kit = kit,
+                    Err(e) => eprintln!("synth.drumsampler: kit: {e}"),
                 }
             }
             return;
@@ -736,6 +756,23 @@ mod tests {
         let (up, _) = hit(&[("p3_tune", 12.0)]);
         let ratio = len(&up) as f32 / len(&base) as f32;
         assert!((0.4..0.6).contains(&ratio), "{ratio}");
+    }
+
+    #[test]
+    fn a_drop_starts_above_the_tune_and_settles_on_it() {
+        let mut s = DrumSampler::new(48_000.0);
+        s.set_param("p1_drop", 12.0);
+        s.note_on(FIRST_NOTE, 1.0);
+        let v = s.voices.iter().find(|v| v.active).expect("a voice");
+        assert!((v.bend - 1.0).abs() < 1e-4, "an octave up: {}", v.bend);
+        render(&mut s, 4_800);
+        let v = s.voices.iter().find(|v| v.active).expect("still sounding");
+        assert!(v.bend < 1e-3, "settled after 0.1 s: {}", v.bend);
+        let mut flat = DrumSampler::new(48_000.0);
+        flat.note_on(FIRST_NOTE, 1.0);
+        assert!(flat.voices.iter().all(|v| !v.active || v.bend == 0.0));
+        let (l, _) = render(&mut s, 4_800);
+        assert!(l.iter().all(|x| x.is_finite()) && peak(&l) > 0.01);
     }
 
     #[test]

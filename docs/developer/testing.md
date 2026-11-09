@@ -37,7 +37,7 @@ Unit tests live next to the code, in `#[cfg(test)] mod tests` at the bottom of e
 | `studio-log` | Append, read back, rotation, sequence continuity; queries, replay, taste | In each module |
 | `studio-mcp` | Every tool through `handle`, the way a client calls it | `testing::Studio` (`call`, `ok`, `rpc`), see [adding-an-mcp-tool.md](adding-an-mcp-tool.md) |
 | `studio-files` | Save/open round trips, migrations, MIDI import/export, bounce | In each module |
-| `studio-host` | CLAP and VST3 hosting against in-process fake plugins (`clap/fake.rs`, `vst3/fake.rs`) | No plugin files needed |
+| `studio-host` | CLAP and VST3 hosting against in-process fake plugins (`clap/fake.rs`, `vst3/fake.rs`); CLAP and LV2 against the in-tree test plugins (`studio-clap-test`, `studio-lv2-test`, built by the tests into their own target dirs), in process and through the sandbox host | No plugin files needed |
 | `studio-server` | Routes and options, a real server on a free port | `crates/studio-server/src/tests.rs`, `lib.rs` (`start` with `port: 0`) |
 
 ### `studio-e2e`
@@ -63,6 +63,24 @@ cycling through every built-in synth, with every built-in effect on a bus, and d
   fails the test if `render_block`, `render_idle`, `release_notes` or `panic` allocates or frees
   while rendering the stress project. This is how "audio-thread code does not allocate" is
   enforced for every registered device.
+- `tests/rt_guard.rs` runs the realtime callback (`Processor::process`) for every device and
+  preset at 44.1/48/96 kHz and buffer sizes 16..2048 under `studio_bench::rt::guarded`, which
+  counts allocations and (Linux x86_64) traps every system call with a seccomp filter: a lock
+  that waits, a sleep, I/O or `mmap` on the audio thread fails it, naming the call.
+- `tests/soak.rs` is the **soak test**: the realtime engine runs flat out (about 25x real time)
+  on a guarded audio thread while the control side fires random play/stop/seek/count-in/loop,
+  live notes, panic, monitoring and project edits (tracks, clips, notes, devices, parameters,
+  tempo, undo/redo) at it. It fails on a panic, an allocation or system call on the audio
+  thread, a non-finite block, a bad transport position or a silent run. `cargo test` runs it
+  for 4 s; `make soak` runs it for 10 minutes (an hour or more of audio) across five
+  rate/buffer pairs. `SOAK_SECONDS=3600 make soak` soaks longer; the seed is printed, and
+  `SOAK_SEED=<seed>` replays a failing run.
+- `crates/studio-e2e/tests/server_stress.rs` runs eight HTTP clients at once against a real
+  server: edits, undo/redo, transport changes and reads, as a human in the UI and a few agents
+  would. Every request must answer within the client's 10 s timeout (no deadlock), none may
+  fail with a 5xx, and afterwards the project reads back and an edit lands. `cargo test` runs
+  it for 4 s; `make soak` runs it for 2 minutes after the engine soak
+  (`SERVER_STRESS_SECONDS`).
 - `cargo run -p studio-bench --release --bin budget` prints the real-time factor and per-device
   costs as Markdown for [`../PERFORMANCE.md`](../PERFORMANCE.md); `cargo bench -p studio-bench`
   runs the criterion benches (`--bench devices`, `--bench renderer`). These are release builds:

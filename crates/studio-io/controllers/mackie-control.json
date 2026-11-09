@@ -1,0 +1,9 @@
+{
+  "id": "mackie.control",
+  "name": "Mackie Control",
+  "vendor": "Mackie",
+  "match": ["Mackie Control", "MCU", "X-Touch", "Platform M", "KeyLab DAW", "KeyLab mkII DAW", "MCU Pro", "P1-M", "V1-M"],
+  "exclude": ["Mini", "Extender", "XT"],
+  "protocol": "mackie",
+  "notes": "Mackie Control Universal protocol: motor faders, V-pots (Pan and Plugin modes), strip buttons, transport, bank/channel, jog wheel and scribble strips. Put the controller in its MCU / Mackie mode."
+}

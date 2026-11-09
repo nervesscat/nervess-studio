@@ -1,0 +1,8 @@
+{
+  "id": "mackie.hui",
+  "name": "Mackie HUI",
+  "vendor": "Mackie",
+  "match": ["HUI"],
+  "protocol": "hui",
+  "notes": "Mackie HUI protocol: touch-sensitive motor faders, V-pots (pan; the Pan button switches them to the focused device), select/mute/solo/rec switches, transport, bank/channel, arrows, jog and 4-character strip names. Put the controller in its HUI mode."
+}

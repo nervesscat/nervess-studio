@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { genres, grouped, keyLabel, parsePinValue, pinnable, scopeQuery, type Fact } from "./model";
+
+const fact = (key: string): Fact => ({ key, value: 1, text: "", evidence: 1, confidence: "low" });
+
+describe("taste panel model", () => {
+  it("groups facts by area in a fixed order, unknown keys last", () => {
+    const g = grouped(["agent:claude", "tempo", "param:fx.delay/mix", "mix:level", "device:fx.delay", "weird"].map(fact));
+    expect(g.map((x) => x.id)).toEqual(["project", "mix", "sounds", "agents", "other"]);
+    expect(g[2].facts.map((f) => f.key)).toEqual(["param:fx.delay/mix", "device:fx.delay"]);
+    expect(grouped([])).toEqual([]);
+  });
+
+  it("labels keys with device names", () => {
+    const names = new Map([["synth.mono", "Mono"]]);
+    expect(keyLabel("param:synth.mono/cutoff", names)).toBe("Mono › cutoff");
+    expect(keyLabel("device:synth.mono", names)).toBe("Mono");
+    expect(keyLabel("device:fx.eq")).toBe("fx.eq");
+    expect(keyLabel("mix:reverb")).toBe("Reverb amount");
+    expect(keyLabel("role:bass")).toBe("Bass");
+    expect(keyLabel("tempo")).toBe("Tempo");
+    expect(keyLabel("said:12")).toBe("#12");
+    expect(keyLabel("adjust:param:synth.mono/cutoff", names)).toBe("Agents' Mono › cutoff");
+    expect(keyLabel("adjust:mix:level")).toBe("Agents' levels");
+    expect(grouped([fact("adjust:tempo")])[0].id).toBe("agents");
+  });
+
+  it("pins numbers as numbers and words as words", () => {
+    expect(parsePinValue(" 124 ")).toBe(124);
+    expect(parsePinValue("-8.5")).toBe(-8.5);
+    expect(parsePinValue("A minor")).toBe("A minor");
+    expect(parsePinValue("1e3")).toBe("1e3");
+    expect(parsePinValue("  ")).toBeNull();
+    expect(pinnable("tempo") && !pinnable("said:3") && !pinnable("agent:claude")).toBe(true);
+  });
+
+  it("scopes and genres", () => {
+    expect(scopeQuery({ kind: "all" })).toBe("");
+    expect(scopeQuery({ kind: "project", project: "Night & Day" })).toBe("project=Night%20%26%20Day");
+    expect(scopeQuery({ kind: "genre", genre: "techno" })).toBe("genre=techno");
+    expect(genres({ pins: [], forgotten: [], genres: { a: "techno", b: "ambient", c: "techno", d: "" } })).toEqual(["ambient", "techno"]);
+    expect(genres(undefined)).toEqual([]);
+    expect(genres({ pins: [], forgotten: [], genres: { a: "techno" } }, { a: "techno", b: "house" })).toEqual(["house", "techno"]);
+  });
+});

@@ -10,13 +10,16 @@
 //! bind = "127.0.0.1"          # an address beyond localhost needs auth_token
 //! data_dir = "~/Music/nervess-studio"
 //! auth_token = "a long random string"
+//! auth_token_file = "~/.config/nervess-studio/token"   # or: the token in a file of its own
 //! allowed_origins = ["https://studio.example.com"]
 //! max_body_mb = 256
 //!
 //! [audio]
 //! enabled = true              # false: play on a silent clock
+//! host = "jack"               # alsa or jack (PipeWire's JACK: lowest latency); default: alsa
 //! device = "USB Audio"        # an output device by name; default: the system's
 //! buffer_size = 256           # frames; default: the device's
+//! sample_rate = 48000         # Hz; default: the device's
 //!
 //! [plugins]
 //! paths = ["~/plugins"]       # looked in before the standard CLAP/VST3 folders
@@ -27,12 +30,15 @@
 //!
 //! [log]
 //! level = "info"              # error, warn, info, debug, trace
-//! dir = "~/.local/state/nervess-studio/logs"
+//! dir = "~/.local/state/nervess-studio/logs"   # default: logs in the data dir
 //! ```
 
 use serde::Deserialize;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
+
+/// Sample rates the studio accepts asking for, in Hz.
+pub const RATE_RANGE: std::ops::RangeInclusive<u32> = 8_000..=384_000;
 
 /// The parsed file. `None` is "not set": the default (or the flag) applies.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -42,6 +48,8 @@ pub struct Config {
     pub bind: Option<IpAddr>,
     pub data_dir: Option<PathBuf>,
     pub auth_token: Option<String>,
+    /// A file holding the token (its first line), so it is in neither the config nor argv.
+    pub auth_token_file: Option<PathBuf>,
     pub allowed_origins: Option<Vec<String>>,
     pub max_body_mb: Option<u64>,
     pub audio: AudioConfig,
@@ -54,8 +62,10 @@ pub struct Config {
 #[serde(default, deny_unknown_fields)]
 pub struct AudioConfig {
     pub enabled: Option<bool>,
+    pub host: Option<String>,
     pub device: Option<String>,
     pub buffer_size: Option<u32>,
+    pub sample_rate: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -76,6 +86,8 @@ pub struct AutosaveConfig {
 pub struct LogConfig {
     pub level: Option<String>,
     pub dir: Option<PathBuf>,
+    /// Daily log files kept.
+    pub keep_days: Option<usize>,
 }
 
 impl Config {
@@ -85,8 +97,12 @@ impl Config {
         c.data_dir = c.data_dir.map(|p| expand_home(&p));
         c.plugins.paths = c.plugins.paths.iter().map(|p| expand_home(p)).collect();
         c.log.dir = c.log.dir.map(|p| expand_home(&p));
+        c.auth_token_file = c.auth_token_file.map(|p| expand_home(&p));
         if c.audio.buffer_size == Some(0) {
             anyhow::bail!("audio.buffer_size must be at least 1 frame");
+        }
+        if let Some(r) = c.audio.sample_rate.filter(|r| !RATE_RANGE.contains(r)) {
+            anyhow::bail!("audio.sample_rate {r} is outside 8000-384000 Hz");
         }
         Ok(c)
     }
@@ -137,9 +153,116 @@ pub fn default_config_path() -> PathBuf {
     .join("config.toml")
 }
 
+static ACTIVE: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
+
+/// Sets the file settings changed while running are written to (the one read at start, or
+/// the default path).
+pub fn set_active_file(path: PathBuf) {
+    *ACTIVE.write().unwrap_or_else(|e| e.into_inner()) = Some(path);
+}
+
+/// The file settings changed while running are written to.
+pub fn active_file() -> PathBuf {
+    ACTIVE
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or_else(default_config_path)
+}
+
+/// Sets (`Some`) or removes (`None`) `key` in `[table]` of the config file at `path`, keeping
+/// everything else in it as written (comments, order), creating the file and its folder when
+/// missing. Refuses (and changes nothing) when the result would not load.
+pub fn write_keys(
+    path: &Path,
+    table: &str,
+    keys: &[(&str, Option<toml_edit::Value>)],
+) -> anyhow::Result<()> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(anyhow::anyhow!("config {}: {e}", path.display())),
+    };
+    let mut doc: toml_edit::DocumentMut = text
+        .parse()
+        .map_err(|e| anyhow::anyhow!("config {}: {e}", path.display()))?;
+    let t = doc
+        .entry(table)
+        .or_insert_with(|| toml_edit::Item::Table(toml_edit::Table::new()))
+        .as_table_mut()
+        .ok_or_else(|| anyhow::anyhow!("config {}: {table} is not a table", path.display()))?;
+    for (k, v) in keys {
+        match v {
+            Some(v) => {
+                t.insert(k, toml_edit::Item::Value(v.clone()));
+            }
+            None => {
+                t.remove(k);
+            }
+        }
+    }
+    let out = doc.to_string();
+    Config::parse(&out)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, out)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// Writes the output device (`None`: the default) and buffer size (`None`: the device's) to
+/// `[audio]` in the config file, so the next start opens the same output.
+pub fn remember_audio(
+    path: &Path,
+    device: Option<&str>,
+    buffer_size: Option<u32>,
+) -> anyhow::Result<()> {
+    write_keys(
+        path,
+        "audio",
+        &[
+            ("device", device.map(toml_edit::Value::from)),
+            (
+                "buffer_size",
+                buffer_size.map(|n| toml_edit::Value::from(i64::from(n))),
+            ),
+        ],
+    )
+}
+
+/// Writes the audio API and sample rate (`None`: removed, the defaults) into `[audio]`.
+pub fn remember_backend(
+    path: &Path,
+    host: Option<&str>,
+    sample_rate: Option<u32>,
+) -> anyhow::Result<()> {
+    write_keys(
+        path,
+        "audio",
+        &[
+            ("host", host.map(toml_edit::Value::from)),
+            (
+                "sample_rate",
+                sample_rate.map(|n| toml_edit::Value::from(i64::from(n))),
+            ),
+        ],
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_host_and_rate_parse_and_are_checked() {
+        let c = Config::parse("[audio]\nhost = \"jack\"\nsample_rate = 96000").unwrap();
+        assert_eq!(c.audio.host.as_deref(), Some("jack"));
+        assert_eq!(c.audio.sample_rate, Some(96_000));
+        assert!(Config::parse("[audio]\nsample_rate = 100").is_err());
+        assert!(Config::parse("[audio]\nsample_rate = 1000000").is_err());
+    }
 
     #[test]
     fn parses_every_key() {
@@ -197,5 +320,38 @@ mod tests {
         assert_eq!(Config::load(&p, false).unwrap(), Config::default());
         assert!(Config::load(&p, true).is_err());
         assert!(default_config_path().ends_with("nervess-studio/config.toml"));
+    }
+
+    #[test]
+    fn remembering_the_audio_output_keeps_the_rest_of_the_file() {
+        let dir = std::env::temp_dir().join(format!("studio-remember-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("nested").join("config.toml");
+        remember_audio(&file, Some("USB Audio"), Some(256)).unwrap();
+        let c = Config::load(&file, true).unwrap();
+        assert_eq!(c.audio.device.as_deref(), Some("USB Audio"));
+        assert_eq!(c.audio.buffer_size, Some(256));
+
+        std::fs::write(
+            &file,
+            "# my studio\nport = 9000 # fixed\n\n[audio]\nenabled = true\ndevice = \"Old\"\n",
+        )
+        .unwrap();
+        remember_audio(&file, None, Some(128)).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            text.contains("# my studio") && text.contains("port = 9000 # fixed"),
+            "{text}"
+        );
+        let c = Config::parse(&text).unwrap();
+        assert_eq!(c.audio.device, None, "back to the default");
+        assert_eq!(c.audio.buffer_size, Some(128));
+        assert_eq!(c.audio.enabled, Some(true));
+
+        // A file that does not parse is left alone.
+        std::fs::write(&file, "port = [").unwrap();
+        assert!(remember_audio(&file, None, None).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "port = [");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

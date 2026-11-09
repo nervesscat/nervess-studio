@@ -3,9 +3,11 @@ import { useStudio, type BottomTab, type UiState } from "../store";
 import { BottomArea } from "./BottomArea";
 import { CommandPalette } from "./CommandPalette";
 import { HelpOverlay } from "./HelpOverlay";
+import { inDesktopShell, MenuBar } from "./menubar/MenuBar";
 import { SidePane } from "./SidePane";
 import { Splitter } from "./Splitter";
 import { StatusBar } from "./StatusBar";
+import { dockSide, useDock } from "./dock";
 import { dragSize, LIMITS } from "./sizes";
 import "./layout.css";
 
@@ -22,13 +24,17 @@ const CENTRE_MIN_W = 360;
 const CENTRE_MIN_H = 140;
 
 /**
- * The studio window: transport on top; browser | playlist over the editor tabs | action log;
+ * The studio window: the menu bar (the desktop shell has native menus instead), transport; browser | playlist over the editor tabs | action log;
  * a status line below. Splitters resize, double-click collapses; sizes persist per browser.
  */
 export function Shell({ transport, browser, playlist, editors, log }: Props) {
   const ui = useStudio((s) => s.ui);
   const setUi = useStudio((s) => s.setUi);
   const start = useRef(0);
+  // Browser left and log right, or swapped (row-reverse keeps the panes' order in the DOM).
+  const swapped = useDock((s) => s.swapped);
+  const br = dockSide("browser", swapped);
+  const lg = dockSide("log", swapped);
   const centre = useRef<HTMLDivElement>(null);
 
   const resize = (key: keyof typeof LIMITS, sign: 1 | -1, room: () => number) => ({
@@ -40,12 +46,13 @@ export function Shell({ transport, browser, playlist, editors, log }: Props) {
 
   return (
     <div className="studio">
+      {!inDesktopShell() && <MenuBar />}
       <header className="area-transport" data-scope="transport">
         {transport}
       </header>
-      <div className="studio-main">
+      <div className={`studio-main${swapped ? " is-swapped" : ""}`}>
         <SidePane
-          side="left"
+          side={br.side}
           open={ui.browserOpen}
           width={ui.browserWidth}
           label="Browser"
@@ -59,7 +66,7 @@ export function Shell({ transport, browser, playlist, editors, log }: Props) {
           <Splitter
             axis="x"
             title="Drag to resize, double-click to hide"
-            {...resize("browserWidth", 1, sideRoom(ui.logOpen ? ui.logWidth : 0))}
+            {...resize("browserWidth", br.grow, sideRoom(ui.logOpen ? ui.logWidth : 0))}
             onDoubleClick={() => setUi({ browserOpen: false })}
           />
         )}
@@ -83,12 +90,12 @@ export function Shell({ transport, browser, playlist, editors, log }: Props) {
           <Splitter
             axis="x"
             title="Drag to resize, double-click to hide"
-            {...resize("logWidth", -1, sideRoom(ui.browserOpen ? ui.browserWidth : 0))}
+            {...resize("logWidth", lg.grow, sideRoom(ui.browserOpen ? ui.browserWidth : 0))}
             onDoubleClick={() => setUi({ logOpen: false })}
           />
         )}
         <SidePane
-          side="right"
+          side={lg.side}
           open={ui.logOpen}
           width={ui.logWidth}
           label="Action log"

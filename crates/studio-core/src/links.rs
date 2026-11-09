@@ -77,6 +77,7 @@ pub(crate) fn sync_from(p: &mut Project, clip: Id) {
         return;
     }
     let content = p.clip(clip).unwrap().content.clone();
+    let controllers = p.clip(clip).unwrap().controllers.clone();
     for id in others {
         let old: Vec<Id> = match &p.clip(id).unwrap().content {
             ClipContent::Midi { notes } => notes.iter().map(|n| n.id).collect(),
@@ -91,7 +92,9 @@ pub(crate) fn sync_from(p: &mut Project, clip: Id) {
                 };
             }
         }
-        p.clip_mut(id).unwrap().content = new;
+        let c = p.clip_mut(id).unwrap();
+        c.content = new;
+        c.controllers = controllers.clone();
     }
 }
 
@@ -125,9 +128,16 @@ pub(crate) fn follow(p: &mut Project, cmd: &Command, out: &Outcome) {
         AddNotes { clip, .. }
         | UpdateNote { clip, .. }
         | RemoveNotes { clip, .. }
+        | SetNotesMuted { clip, .. }
         | SetNotes { clip, .. }
+        | SetControllerLane { clip, .. }
         | TransformNotes { clip, .. }
         | SetAudioClip { clip, .. }
+        | SetAudioWarp { clip, .. }
+        | SetAudioPitch { clip, .. }
+        | AddWarpMarker { clip, .. }
+        | MoveWarpMarker { clip, .. }
+        | RemoveWarpMarker { clip, .. }
         | SetAudioClipProps { clip, .. }
         | SetClipGainEnvelope { clip, .. }
         | SelectTake { clip, .. }
@@ -248,6 +258,57 @@ mod tests {
         let b = dup(&mut s, 4.0);
         let c = dup(&mut s, 8.0);
         (s, [a, b, c])
+    }
+
+    #[test]
+    fn linked_clips_share_their_controller_lanes() {
+        use crate::{ControlPoint, Controller};
+        let (mut s, [a, b, c]) = pattern();
+        run(&mut s, Command::LinkClips { clips: vec![a, b] });
+        run(
+            &mut s,
+            Command::SetControllerLane {
+                clip: a,
+                controller: Controller::PitchBend,
+                points: vec![ControlPoint {
+                    beat: 1.0,
+                    value: 0.5,
+                }],
+            },
+        );
+        let lanes = |id| s.project().clip(id).unwrap().controllers.clone();
+        assert_eq!(lanes(b), lanes(a));
+        assert_eq!(lanes(b).len(), 1);
+        assert!(lanes(c).is_empty(), "an unlinked copy keeps its own");
+    }
+
+    #[test]
+    fn muting_a_note_in_one_linked_clip_mutes_it_in_all() {
+        let (mut s, [a, b, c]) = pattern();
+        run(&mut s, Command::LinkClips { clips: vec![a, b] });
+        let muted = |s: &Session, id| match &s.project().clip(id).unwrap().content {
+            ClipContent::Midi { notes } => notes.iter().map(|n| n.muted).collect::<Vec<_>>(),
+            _ => unreachable!(),
+        };
+        let first = match &s.project().clip(a).unwrap().content {
+            ClipContent::Midi { notes } => notes[0].id,
+            _ => unreachable!(),
+        };
+        run(
+            &mut s,
+            Command::SetNotesMuted {
+                clip: a,
+                notes: vec![first],
+                muted: true,
+            },
+        );
+        assert_eq!(muted(&s, a), vec![true, false]);
+        assert_eq!(muted(&s, b), vec![true, false]);
+        assert_eq!(
+            muted(&s, c),
+            vec![false, false],
+            "an unlinked copy plays on"
+        );
     }
 
     #[test]

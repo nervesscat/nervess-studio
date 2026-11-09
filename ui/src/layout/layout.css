@@ -1,6 +1,7 @@
 .studio { display: flex; flex-direction: column; height: 100vh; background: var(--bg); }
 .area-transport { flex: none; height: var(--header-h); background: var(--panel-2); border-bottom: 1px solid var(--line); overflow: hidden; }
 .studio-main { flex: 1; display: flex; min-height: 0; }
+.studio-main.is-swapped { flex-direction: row-reverse; }
 .studio-centre { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .area-playlist { flex: 1; min-height: 0; overflow: hidden; background: var(--panel); }
 .area-editor { flex: none; min-height: 0; overflow: hidden; background: var(--panel); display: flex; flex-direction: column; }
@@ -19,7 +20,7 @@
 .splitter { flex: none; background: var(--line); position: relative; z-index: 3; }
 .splitter-x { width: var(--splitter); cursor: col-resize; }
 .splitter-y { height: var(--splitter); cursor: row-resize; }
-.splitter:hover, .splitter:active { background: var(--accent-2); }
+.splitter:hover, .splitter:active, .splitter:focus-visible { background: var(--accent-2); outline: none; }
 body.resizing-x, body.resizing-x * { cursor: col-resize !important; }
 body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
 
@@ -33,6 +34,14 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
 .tab kbd { opacity: .7; }
 .tabbar-fill { flex: 1; }
 .tabbar .icon-btn { height: auto; }
+/* On a 1280 px laptop the seven tabs did not fit and broke "Piano roll", "Device rack" and "MIDI
+   monitor" over two lines. Tabs never wrap; the key hints go first, then the bar scrolls. */
+.tab { white-space: nowrap; flex: none; }
+.tabbar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.tabbar .icon-btn { flex: none; }
+@media (max-width: 1340px) {
+  .tab kbd { display: none; }
+}
 .tab-body { flex: 1; min-height: 0; overflow: hidden; }
 .tab-body > * { height: 100%; }
 
@@ -72,7 +81,7 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
 .help-notice { color: var(--accent-2); }
 .help-reset-all { font-size: var(--fs-tiny); }
 .help-sheet kbd.is-shadowed { text-decoration: line-through; color: var(--dim); }
-.help-chip { flex: none; font: 600 9px/14px var(--font); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border: 1px solid var(--line-2); border-radius: 2px; padding: 0 4px; }
+.help-chip { flex: none; font: 600 var(--fs-micro)/14px var(--font); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border: 1px solid var(--line-2); border-radius: 2px; padding: 0 4px; }
 .help-chip.is-active { color: var(--text-bright); background: var(--sel); border-color: var(--accent-2); }
 .help-foot { flex: none; display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 5px 12px; border-top: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font-size: var(--fs-tiny); }
 .help-foot > span { display: inline-flex; align-items: center; gap: 4px; }
@@ -80,12 +89,12 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
 /* Status line hints */
 .status-hint { color: var(--dim); background: none; border: 0; height: auto; padding: 0; font-size: inherit; display: inline-flex; align-items: center; gap: 4px; }
 .status-hint:hover { color: var(--text); background: none; }
-.status-hint kbd { font-size: 9px; padding: 0 2px; line-height: 12px; }
+.status-hint kbd { font-size: var(--fs-micro); padding: 0 2px; line-height: 12px; }
 
 /* Command palette */
 .palette-overlay { align-items: flex-start; padding-top: 12vh; background: rgba(0, 0, 0, .35); }
 .palette { width: min(560px, 92vw); background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; box-shadow: 0 16px 48px rgba(0,0,0,.55); overflow: hidden; }
-.palette-input { width: 100%; height: 36px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; font-size: 14px; padding: 0 12px; background: var(--panel-2); }
+.palette-input { width: 100%; height: 36px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; font-size: var(--fs-large); padding: 0 12px; background: var(--panel-2); }
 .palette-list { max-height: 50vh; overflow: auto; padding: 4px 0; }
 .palette-item { display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 12px; cursor: pointer; }
 .palette-item.is-cursor { background: var(--sel); }

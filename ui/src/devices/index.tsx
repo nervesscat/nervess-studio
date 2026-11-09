@@ -13,8 +13,10 @@ import { delayLayout, reverbLayout } from "./echoes";
 import { EqView } from "./EqView";
 import { FilterView } from "./FilterView";
 import { ReverbView } from "./ReverbView";
+import { StepView } from "./StepView";
 import { compLayout, eqLayout, filterLayout, isDynamics } from "./layouts";
 import type { DeviceView, DeviceViewProps } from "./types";
+import { stepLayout } from "./steps";
 import { WaveView } from "./WaveView";
 import { waveLayout } from "./wavetables";
 import "./devices.css";
@@ -32,6 +34,7 @@ export const VIEWS: DeviceView[] = [
   { name: "filter", matches: (i) => isEffect(i) && filterLayout(i.params) !== null, component: FilterView },
   { name: "delay", matches: (i) => isEffect(i) && delayLayout(i.params) !== null, component: DelayView },
   { name: "reverb", matches: (i) => isEffect(i) && reverbLayout(i.params) !== null, component: ReverbView },
+  { name: "steps", matches: (i) => isEffect(i) && stepLayout(i.params) !== null, component: StepView },
   { name: "arp", matches: (i) => isInstrument(i) && arpLayout(i.params) !== null, component: ArpView },
   { name: "wavetable", matches: (i) => isInstrument(i) && waveLayout(i.params) !== null, component: WaveView },
 ];

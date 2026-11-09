@@ -13,6 +13,8 @@
 //! | `X` | accented hit |
 //! | `f` | flam (a soft grace hit, then the hit) |
 //! | `F` | accented flam |
+//! | `r` | ratchet (two quick hits in the step) |
+//! | `R` | accented ratchet |
 //! | `1`..`9` | hit with a probability of 10..90 % |
 //!
 //! Spaces and `|` inside the steps are ignored, so `x... x... x... x...` reads by beat. A line
@@ -22,7 +24,8 @@
 //! `1/16` (default), `1/16t`, `1/32` or `1/32t`, `swing=50..75` (% of a step pair the first step
 //! takes; 50 = straight, delays every second step), `accent=0..100` (how much louder an accent
 //! is: 100 = twice as loud, default 50) and `flam=1..100` (ms between a flam's two hits, default
-//! 20). Example: `length=16 swing=56; 1:x...x...x...x...; 3:....X.......X...; 7:x.x.x.x.x.x.x.x5`.
+//! 20) and `humanize=0..100` (how far hits drift from the grid and how much their velocity
+//! varies, in a fixed pattern of its own: the same text always plays the same). Example: `length=16 swing=56; 1:x...x...x...x...; 3:....X.......X...; 7:x.x.x.x.x.x.x.x5`.
 //!
 //! # Chain (`chain`)
 //!
@@ -50,14 +53,19 @@ pub enum Hit {
     Accent,
     Flam,
     AccentFlam,
+    Ratchet,
+    AccentRatchet,
 }
 
 impl Hit {
     pub fn accent(self) -> bool {
-        matches!(self, Hit::Accent | Hit::AccentFlam)
+        matches!(self, Hit::Accent | Hit::AccentFlam | Hit::AccentRatchet)
     }
     pub fn flam(self) -> bool {
         matches!(self, Hit::Flam | Hit::AccentFlam)
+    }
+    pub fn ratchet(self) -> bool {
+        matches!(self, Hit::Ratchet | Hit::AccentRatchet)
     }
     fn char(self) -> char {
         match self {
@@ -66,6 +74,8 @@ impl Hit {
             Hit::Accent => 'X',
             Hit::Flam => 'f',
             Hit::AccentFlam => 'F',
+            Hit::Ratchet => 'r',
+            Hit::AccentRatchet => 'R',
         }
     }
 }
@@ -110,6 +120,8 @@ pub struct Pattern {
     /// 0..=1: an accent's extra gain (1 = twice as loud).
     pub accent: f32,
     pub flam_ms: f32,
+    /// 0..=1: how far hits drift off the grid and vary in velocity (0 = exact).
+    pub humanize: f32,
 }
 
 impl Default for Pattern {
@@ -121,6 +133,7 @@ impl Default for Pattern {
             swing: 0.5,
             accent: 0.5,
             flam_ms: 20.0,
+            humanize: 0.0,
         }
     }
 }
@@ -197,13 +210,15 @@ pub fn parse(text: &str) -> Result<Pattern, String> {
                         'X' => step.hit = Hit::Accent,
                         'f' => step.hit = Hit::Flam,
                         'F' => step.hit = Hit::AccentFlam,
+                        'r' => step.hit = Hit::Ratchet,
+                        'R' => step.hit = Hit::AccentRatchet,
                         '1'..='9' => {
                             step.hit = Hit::Hit;
                             step.prob = (c as u8 - b'0') * 10;
                         }
                         _ => {
                             return Err(format!(
-                                "pad {}: step {} is {c:?}; use . x X f F or 1-9",
+                                "pad {}: step {} is {c:?}; use . x X f F r R or 1-9",
                                 pad + 1,
                                 k + 1
                             ))
@@ -267,9 +282,16 @@ pub fn parse(text: &str) -> Result<Pattern, String> {
                     }
                     p.flam_ms = f;
                 }
+                "humanize" => {
+                    let h = num()?;
+                    if !(0.0..=100.0).contains(&h) {
+                        return Err(format!("humanize={value}: 0..100 %"));
+                    }
+                    p.humanize = h / 100.0;
+                }
                 _ => {
                     return Err(format!(
-                        "{key}: settings are length, rate, swing, accent and flam"
+                        "{key}: settings are length, rate, swing, accent, flam and humanize"
                     ))
                 }
             }
@@ -308,6 +330,9 @@ pub fn format(p: &Pattern) -> String {
         (p.accent * 100.0).round(),
         p.flam_ms.round()
     );
+    if p.humanize > 0.0 {
+        let _ = write!(out, " humanize={}", (p.humanize * 100.0).round());
+    }
     for pad in 0..PADS {
         let steps = &p.steps[pad][..p.length];
         if steps.iter().all(|s| s.hit == Hit::Off) {
@@ -397,12 +422,14 @@ pub struct Trigger {
 }
 
 /// A deterministic coin for a step: the same step of the same pass always lands the same way.
-fn chance(seed: u32, cycle: i64, entry: usize, step: usize, pad: usize) -> u32 {
+/// A hash of one hit's place in the song, `salt` picking which of its random numbers it is.
+fn mix(seed: u32, cycle: i64, entry: usize, step: usize, pad: usize, salt: u64) -> u64 {
     let mut x = (seed as u64)
         ^ (cycle as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
         ^ ((entry as u64) << 40)
         ^ ((step as u64) << 20)
         ^ (pad as u64)
+        ^ salt.wrapping_mul(0xd1b5_4a32_d192_ed03)
         ^ 0x2545_f491_4f6c_dd1d;
     // xorshift64*, a few rounds to mix the inputs.
     for _ in 0..3 {
@@ -411,7 +438,16 @@ fn chance(seed: u32, cycle: i64, entry: usize, step: usize, pad: usize) -> u32 {
         x ^= x >> 27;
         x = x.wrapping_mul(0x2545_f491_4f6c_dd1d);
     }
-    ((x >> 33) % 100) as u32
+    x
+}
+
+fn chance(seed: u32, cycle: i64, entry: usize, step: usize, pad: usize) -> u32 {
+    ((mix(seed, cycle, entry, step, pad, 0) >> 33) % 100) as u32
+}
+
+/// A random number in -1..=1 for one hit (`salt` 1 for its timing, 2 for its velocity).
+fn unit(seed: u32, cycle: i64, entry: usize, step: usize, pad: usize, salt: u64) -> f64 {
+    (mix(seed, cycle, entry, step, pad, salt) >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
 }
 
 /// Calls `out` with every hit whose time is in `[from, to)` beats, in step order (not
@@ -456,7 +492,8 @@ pub fn triggers(
                 let flam = (p.flam_ms as f64 / 1000.0 * bpm / 60.0).min(0.5 * step);
                 for k in first..p.length {
                     let origin = start + k as f64 * step;
-                    if origin >= to {
+                    // A hit can drift a quarter step earlier than its origin, so look that far on.
+                    if origin >= to + 0.25 * step {
                         break;
                     }
                     let swing = if k % 2 == 1 {
@@ -478,6 +515,16 @@ pub fn triggers(
                         } else {
                             (HIT_VELOCITY, 1.0)
                         };
+                        let (t, velocity) = if p.humanize > 0.0 {
+                            let h = p.humanize as f64;
+                            let drift = (unit(seed, cycle, e, k, pad, 1) * h * 0.012 * bpm / 60.0)
+                                .clamp(-0.25 * step, 0.25 * step);
+                            let scale =
+                                1.0 + unit(seed, cycle, e, k, pad, 2) as f32 * p.humanize * 0.25;
+                            ((t + drift).max(0.0), (velocity * scale).min(1.0))
+                        } else {
+                            (t, velocity)
+                        };
                         let mut emit = |at: f64, velocity: f32| {
                             if at >= from && at < to {
                                 out(Trigger {
@@ -491,6 +538,9 @@ pub fn triggers(
                         if s.hit.flam() {
                             emit(t, velocity * GRACE);
                             emit(t + flam, velocity);
+                        } else if s.hit.ratchet() {
+                            emit(t, velocity);
+                            emit(t + 0.5 * step, velocity);
                         } else {
                             emit(t, velocity);
                         }

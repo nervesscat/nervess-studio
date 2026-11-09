@@ -117,6 +117,9 @@ const STAGES: usize = 24;
 /// Round-trip delays at tension 0 and 1, ms, and each spring's length relative to the first.
 const SLACK_MS: f32 = 55.0;
 const TIGHT_MS: f32 = 24.0;
+/// How much longer the loop gain alone must be set than the Decay knob for the tail's
+/// measured RT60 to match it.
+const DECAY_TRIM: f32 = 1.45;
 const LENGTHS: [f32; 3] = [1.0, 1.137, 1.291];
 /// Wobble of each spring's delay, samples at [`DESIGN_RATE`].
 const JITTER: f32 = 4.0;
@@ -263,8 +266,12 @@ impl SpringReverb {
         for (sp, len) in self.springs.iter_mut().zip(LENGTHS) {
             let ms = base_ms * len;
             sp.target = ms * 0.001 * self.sr;
-            // Each pass loses 60 dB over `decay` seconds.
-            sp.gain = 10f32.powf(-3.0 * ms * 0.001 / self.decay).min(0.97);
+            // Each pass loses 60 dB over `decay` seconds, measured: the damping filter and
+            // the dispersion chain take their own share each pass, so the loop gain alone is
+            // set for a proportionally longer time (studio-qa's RT60 check holds this).
+            sp.gain = 10f32
+                .powf(-3.0 * ms * 0.001 / (self.decay * DECAY_TRIM))
+                .min(0.985);
             for st in &mut sp.disperse {
                 st.set_coef(a);
             }

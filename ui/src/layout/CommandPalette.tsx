@@ -10,6 +10,7 @@ import { loadRecent, recordRecent, withRecentFirst } from "../commands/recent";
 import { devicePresetEntries, selectedPresetEntries, trackEntries, type PaletteEntry } from "../commands/paletteEntries";
 import { macroEntries } from "../commands/macroEntries";
 import { api } from "../api/client";
+import { helpEntries } from "./menubar/help";
 
 interface Entry {
   id: string;
@@ -61,6 +62,7 @@ export function CommandPalette() {
     out.push(...selectedPresetEntries(project, devices, selectedDevice).map(act));
     out.push(...trackEntries(project, selectedTrack).map(act));
     out.push(...macroEntries(project, selectedDevice, selectedTrack).map(act));
+    out.push(...helpEntries().map(act));
     for (const d of devices) {
       out.push({
         id: `dev:${d.kind}`,
@@ -163,6 +165,7 @@ export function CommandPalette() {
 async function runAct(e: PaletteEntry) {
   const st = useStudio.getState();
   const a = e.act;
+  if (a.do === "open") return void window.open(a.url, "_blank", "noopener");
   if (a.do === "addDevice") {
     await addDevice({ kind: a.kind, role: a.role, preset: a.preset }, defaultTarget(a.role));
     return;

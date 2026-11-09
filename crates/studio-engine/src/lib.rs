@@ -5,9 +5,15 @@
 //! audio thread. Offline rendering ([`render`]) and the realtime output drive the same renderer.
 
 pub mod analysis;
+#[cfg(feature = "realtime")]
+pub mod audio_host;
 mod automation;
+pub mod channel;
 pub mod clip_audio;
 pub mod crossfade;
+pub mod flac;
+pub mod latency;
+pub mod live_loudness;
 pub mod loudness;
 pub mod master_analysis;
 pub mod meters;
@@ -17,7 +23,12 @@ pub mod pdc;
 mod pool;
 pub mod realtime;
 pub mod renderer;
+pub mod rt;
+pub mod sample_paths;
 pub mod samples;
+pub mod silence;
+mod stretch_cache;
+pub mod strip;
 pub mod transients;
 pub mod wav;
 
@@ -165,6 +176,11 @@ pub fn render_with_progress(
     r.set_threads(default_threads());
     // Offline, nothing will be unmuted halfway: render only what can be heard.
     r.skip_unheard(true);
+    // What delay compensation holds back is rendered past the end and dropped from the start,
+    // so a bounce begins on the beat, whatever lookahead its devices have.
+    let skip = r.measure_latency();
+    let wanted = total;
+    let total = total + skip;
     let mut out = Stereo {
         sample_rate,
         left: vec![0.0; total],
@@ -190,6 +206,8 @@ pub fn render_with_progress(
         pos += n;
         beats += n as f64 * bpf;
     }
+    out.left.drain(..total - wanted);
+    out.right.drain(..total - wanted);
     progress(1.0).then_some(out)
 }
 
@@ -229,6 +247,56 @@ pub fn render_freeze(
     solo.master.volume_db = 0.0;
     Some(render_with(syncer, &solo, 0.0, None))
 }
+
+/// The longest release tail a bounce in place takes after its span, in seconds.
+pub const MAX_BOUNCE_TAIL_SECONDS: f64 = 60.0;
+
+/// Renders what bouncing `tracks` in place stores ([`studio_core::Command::BounceToTrack`]):
+/// those tracks soloed as the engine solos them (their groups' buses and the returns they send
+/// to stay open), through their effects, faders and pans but without the master chain or
+/// fader, from `from_beats` for `length_beats` plus `tail_seconds` (0..60), at the syncer's
+/// sample rate. The listed tracks play even when muted. `None` if `tracks` is empty, a track
+/// does not exist, or the span is not a positive one from 0 on.
+pub fn render_bounce(
+    syncer: &mut Syncer,
+    project: &Project,
+    tracks: &[studio_core::Id],
+    from_beats: f64,
+    length_beats: f64,
+    tail_seconds: f64,
+) -> Option<Stereo> {
+    if tracks.is_empty() || tracks.iter().any(|t| project.track(*t).is_none()) {
+        return None;
+    }
+    if !(from_beats.is_finite() && from_beats >= 0.0 && length_beats.is_finite())
+        || length_beats <= 0.0
+    {
+        return None;
+    }
+    let tail = if tail_seconds.is_finite() {
+        tail_seconds.clamp(0.0, MAX_BOUNCE_TAIL_SECONDS)
+    } else {
+        0.0
+    };
+    let mut solo = project.clone();
+    for t in &mut solo.tracks {
+        t.solo = tracks.contains(&t.id);
+        if t.solo {
+            t.mute = false;
+        }
+    }
+    solo.master = studio_core::Bus::default();
+    // The master fader's automation is part of the master too.
+    solo.automation
+        .retain(|l| l.target != studio_core::AutomationTarget::MasterVolume);
+    let seconds = project.beats_to_seconds(from_beats + length_beats)
+        - project.beats_to_seconds(from_beats)
+        + tail;
+    Some(render_with(syncer, &solo, from_beats, Some(seconds)))
+}
+
+#[cfg(test)]
+mod bounce_tests;
 
 #[cfg(test)]
 mod tests {
@@ -621,9 +689,10 @@ mod tests {
         };
         let limited = onset_with_only(&mut s, tracks[0]);
         let dry = onset_with_only(&mut s, tracks[1]);
-        // The note is at 0.25 s; both arrive 72 frames later.
+        // The note is at 0.25 s; both arrive together, on time: the bounce drops the 72 frames
+        // the limiter's lookahead holds everything back.
         assert_eq!(limited, dry);
-        assert!((12_000 + 70..12_000 + 80).contains(&dry), "{dry}");
+        assert!((12_000..12_000 + 8).contains(&dry), "{dry}");
     }
 
     #[test]

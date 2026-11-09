@@ -121,6 +121,7 @@ pub(crate) fn describe_entry(entry: Entry, path: &Path) -> Result<Vec<PluginDesc
             description: text(d.description),
             path: path.to_path_buf(),
             params,
+            presets: Vec::new(),
         });
     }
     Ok(out)

@@ -87,6 +87,8 @@ full list is `git log --oneline`. Add a line under **Unreleased** in the PR that
 - Sample-rate and buffer-size changes while running: every device sounds the same at every
   rate [#843].
 - `studio-dsp`: an offline time-stretch / pitch-shift engine [#694].
+- Per-device and per-track CPU meters: each instrument, effect, track and the master chain's
+  share of the block deadline, measured in the renderer and streamed with the meters.
 
 ### Instruments
 - `synth.basic` (reference subtractive), `synth.poly` (Juno-style, BBD chorus, OTA filter) [#13],
@@ -217,7 +219,8 @@ full list is `git log --oneline`. Add a line under **Unreleased** in the PR that
 - Mixing: sends in `mix`, a post-chain master fader, idempotent `unsolo_all` [#126].
 - Files: MIDI import/export, bounce and sample import [#109], kept in step with the open file
   [#264]. Transport: `play`, `stop`, `seek`, `transport_status` [#133]; live `get_meters` and
-  `audition` [#268].
+  `audition` [#268]; hardware controllers: `list_controllers`, `assign_controller`,
+  `focus_controllers` [#761].
 - Song: `set_song`, `arrange` [#145]; `set_sections`, `list_sections` [#209]; time edits [#309].
 - Music: `write_euclid`, `write_melody`, `melodic_transform` [#282]; `name_chords`, `harmonize`
   [#332]; chord spelling and the full quality list [#208]; `tempo_hint` [#270];
@@ -227,6 +230,7 @@ full list is `git log --oneline`. Add a line under **Unreleased** in the PR that
   actions as resources [#230]; the agent inbox for the human's requests [#245].
 - `analyze_mix` and `spectrum` measure tracks before the master chain [#147]; true peak and LRA
   [#242]; clearer, rounded replies [#149].
+- `get_cpu`: the heaviest devices and tracks right now, as a share of the audio deadline.
 - Fixes: parse errors answered over HTTP [#241] and stdio [#197]; MCP over stdio tested end to
   end [#180].
 - Live tools: metronome, controller mappings, takes and recordings [#190].
@@ -362,6 +366,7 @@ full list is `git log --oneline`. Add a line under **Unreleased** in the PR that
 - Themes: Graphite, Midnight, Ember, Daylight [#164]; rebindable shortcuts [#226]; context menus
   [#234]; an undo history overlay (Ctrl+Alt+Z) [#228]; toasts for every error and an Ask the
   agent box [#271, #334]; a CPU gauge with deadline load and dropouts [#292].
+- CPU per track in the mixer strips and per device on the rack's cards.
 - Accessible names on every dropdown [#162]. Fixes: the keyboard map's "+" key [#187]; a late
   note reply no longer overrides a newer selection [#368].
 - Presets panel for device presets, chains and templates [#249], as an editor tab (Alt+4)

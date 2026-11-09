@@ -156,7 +156,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
                   low/high/band-pass Filter, Pan, Level, Choke group and Velocity. Data \
                   `pad.<n>` = a WAV path or factory:<name>, `kit` = a folder of WAVs. Patterns \
                   in data `pattern.A`..`pattern.H`, one line per pad: `<pad>:<steps>` with . \
-                  rest, x hit, X accent, f flam, 1-9 = 10..90 % chance, plus settings \
+                  rest, x hit, X accent, f flam, r ratchet, 1-9 = 10..90 % chance, plus settings \
                   `length=1..64 rate=1/8|1/16|1/32 (t = triplet) swing=50..75 accent=0..100 \
                   flam=ms`, lines split by newlines or `;`. Data `chain` = `A A B C` plays \
                   patterns in turn; empty plays the Pattern param's.",

@@ -2,7 +2,7 @@
 
 # `get_meters`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Live meters and auditions · `crates/studio-mcp/src/tools/live.rs`
 
 The realtime engine's meters right now: peak and RMS in dBFS per track and for the master (null while silent), whether the transport plays, and whether the master clipped since the last get_meters. Meaningful while playing (play) or while notes sound; for a measured mix, render instead (analyze_mix). Only available when the MCP server runs inside the studio.
 
@@ -23,4 +23,26 @@ None.
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {},
+  "name": "get_meters"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "clipped": false,
+  "master": {
+    "peak_db": null,
+    "rms_db": null
+  },
+  "playing": true,
+  "tracks": []
+}
+```
+

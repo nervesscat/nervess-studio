@@ -2,7 +2,7 @@
 
 # `bounce`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Projects, MIDI, bounces, samples · `crates/studio-mcp/src/tools/files.rs`
 
 Render the project offline to stereo WAV files: the mix, and with `stems: true` one file per track (that track alone through its effects and, unless `master_fx` is false, the master chain) in a "<name> stems" folder next to the mix. `path` is the mix file: absolute or relative to the data directory, ".wav" added when it has no extension; default <data>/bounces/<project name>.wav. Range: `from_beats` (default 0) to `to_beats` (default the end of the last clip plus `tail_seconds`, default 2). Defaults: 48000 Hz, 32-bit float. Not an edit. Returns each file: absolute path, track id (null for the mix), name, seconds, peak_db, rms_db, loudness_lufs, clipped_samples, and `silent` when it peaks below -90 dB.
 
@@ -89,4 +89,36 @@ Render the project offline to stereo WAV files: the mix, and with `stems: true` 
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "path": "bounces/night-drive.wav",
+    "tail_seconds": 0,
+    "to_beats": 8
+  },
+  "name": "bounce"
+}
+```
+
+Result shape (measured numbers depend on the sound and the DSP, so they are shown as their type and lists are cut to their first item):
+
+```json
+{
+  "files": [
+    {
+      "clipped_samples": "<integer>",
+      "loudness_lufs": "<number>",
+      "name": "Night Drive",
+      "path": "<data dir>/bounces/night-drive.wav",
+      "peak_db": "<number>",
+      "rms_db": "<number>",
+      "seconds": "<number>",
+      "silent": false,
+      "track": null
+    }
+  ]
+}
+```
+

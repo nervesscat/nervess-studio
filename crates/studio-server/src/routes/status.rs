@@ -18,7 +18,7 @@ async fn get_disk(State(st): State<AppState>) -> Json<Value> {
     let dir = st.studio.lock().unwrap().sample_dir();
     let (path, space) = tokio::task::spawn_blocking(move || {
         // An absolute path for the tooltip, when the folder exists.
-        let path = std::fs::canonicalize(&dir).unwrap_or(dir);
+        let path = studio_files::paths::canonical(&dir);
         let space = disk_space(&nearest_existing(&path));
         (path, space)
     })

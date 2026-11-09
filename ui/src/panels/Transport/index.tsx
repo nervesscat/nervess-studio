@@ -4,6 +4,7 @@ import type { Command } from "../../api/types";
 import { Knob, Meter, NumberDrag, Select } from "../../components";
 import { SNAP_OPTIONS, type SnapId } from "../../lib/time";
 import { formatCombo, GLOBAL, useShortcuts } from "../../shortcuts";
+import { bindKeys, TRANSPORT_KEYS } from "../../shortcuts/keymap";
 import { useStudio } from "../../store";
 import { CpuMeter } from "./Cpu";
 import { ExportDialog } from "../Export";
@@ -63,7 +64,7 @@ export function TransportBar() {
   };
   const tapped = tapBpm(taps);
   // Tap tempo lives with its taps; global, so it works wherever focus is (a panel's T wins).
-  useShortcuts(GLOBAL, [{ keys: "T", label: "Tap tempo", group: "Transport", run: () => project && tap() }]);
+  useShortcuts(GLOBAL, bindKeys(TRANSPORT_KEYS, { "Tap tempo": () => project && tap() }));
 
   const rename = () => {
     const name = renaming?.trim();

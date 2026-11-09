@@ -11,7 +11,7 @@ export interface SendsProps {
 }
 
 /**
- * A strip's sends: one row per return track, a level knob and a pre/post switch. A return
+ * A strip's sends: one row per return or group track, a level knob and a pre/post switch. A target
  * with no send shows its knob dimmed at the bottom; turning it up adds the send, turning it
  * all the way down (or Alt-clicking the row) removes it. Each change is one command.
  */

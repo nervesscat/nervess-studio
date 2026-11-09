@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Mixer · `crates/studio-mcp/src/tools/mixer.rs`
 
-Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo, sends}; `sends` is a list of {to (a return track's id or name), level_db (-144..24; null removes the send), pre_fader (default false)}, and a return track is made with create_track kind "return"; `master_volume_db` sets the master fader (after the master effects, so a limiter there does not catch a boost); `unsolo_all: true` clears every solo first. Each track entry also takes the channel strip's own stages: `trim_db` (-24..24, input gain before the effects), `phase_invert` (flip polarity before the effects), `width` (0 mono .. 1 as is .. 2, after the effects) and `mono` (sum to mono after the width); `master: {mono}` puts the whole mix in mono, a mono compatibility check. A track entry's `delay_ms` (-100..100) nudges it in time: later when positive, earlier when negative (delay compensation holds the rest back), e.g. to line up a sample that speaks late.
+Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo, sends}; `sends` is a list of {to (a return or group track's id or name), level_db (-144..24; null removes the send), pre_fader (default false)}, and a return track is made with create_track kind "return"; `master_volume_db` sets the master fader (after the master effects, so a limiter there does not catch a boost); `unsolo_all: true` clears every solo first. Each track entry also takes the channel strip's own stages: `trim_db` (-24..24, input gain before the effects), `phase_invert` (flip polarity before the effects), `width` (0 mono .. 1 as is .. 2, after the effects) and `mono` (sum to mono after the width); `master: {mono}` puts the whole mix in mono, a mono compatibility check. A track entry's `delay_ms` (-100..100) nudges it in time: later when positive, earlier when negative (delay compensation holds the rest back), e.g. to line up a sample that speaks late.
 
 ## Arguments
 
@@ -66,7 +66,7 @@ Set several channel strips in one undoable step: `tracks` is a list of {track (i
                   "type": "boolean"
                 },
                 "to": {
-                  "description": "Return track id or name",
+                  "description": "Return or group track id or name",
                   "type": [
                     "integer",
                     "string"

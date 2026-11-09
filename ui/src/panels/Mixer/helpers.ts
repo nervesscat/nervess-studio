@@ -103,6 +103,13 @@ export function sendCommand(track: Id, target: Id, levelDb: number, preFader: bo
   return { type: "set_send", track, target, level_db: Math.min(SEND_MAX_DB, levelDb), pre_fader: preFader };
 }
 
+/** Where a channel can send: every return, then every group other than itself (feedback routes are refused by the studio). */
+export function sendTargets(tracks: readonly Track[], self: Id): { id: Id; name: string }[] {
+  const returns = tracks.filter((t) => t.kind === "return");
+  const groups = tracks.filter((t) => t.kind === "group" && t.id !== self);
+  return [...returns, ...groups].map((t) => ({ id: t.id, name: t.name }));
+}
+
 /** Tracks, then returns (the mixer shows returns after the tracks, before the master). */
 export function splitReturns(tracks: readonly Track[]): { tracks: Track[]; returns: Track[] } {
   return { tracks: tracks.filter((t) => t.kind !== "return"), returns: tracks.filter((t) => t.kind === "return") };

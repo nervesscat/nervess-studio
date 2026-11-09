@@ -137,6 +137,9 @@ struct TrackState {
     send_lines: Vec<DelayLine>,
     /// For a return track: its input buffer in [`Renderer::returns`].
     return_slot: Option<usize>,
+    /// For a group track: the buffer in [`Renderer::returns`] that sends to it are summed
+    /// into (added to what its own tracks play).
+    send_slot: Option<usize>,
     /// This track's sends, resolved to return buffers.
     sends: Vec<SendRoute>,
     /// Index of the group track this one's output goes to (`None`: the master).
@@ -279,6 +282,7 @@ impl TrackState {
             input_line: DelayLine::default(),
             send_lines: Vec::new(),
             return_slot: None,
+            send_slot: None,
             sends: Vec::new(),
             audio: Vec::new(),
             parent: None,
@@ -374,11 +378,20 @@ impl TrackState {
             t.clips.sort_by(|a, b| a.start.total_cmp(&b.start));
             t.controls.reserve(MAX_CONTROLS_KEPT);
         }
+        // Send buffers, in project order: each return track's input and each group's send
+        // buffer (`Renderer::returns`). Sends resolve to them by target.
         let mut return_slots = HashMap::new();
         for (t, state) in project.tracks.iter().zip(&mut tracks) {
-            if t.kind == TrackKind::Return {
-                state.return_slot = Some(return_slots.len());
-                return_slots.insert(t.id, return_slots.len());
+            match t.kind {
+                TrackKind::Return => {
+                    state.return_slot = Some(return_slots.len());
+                    return_slots.insert(t.id, return_slots.len());
+                }
+                TrackKind::Group => {
+                    state.send_slot = Some(return_slots.len());
+                    return_slots.insert(t.id, return_slots.len());
+                }
+                _ => {}
             }
         }
         for (t, state) in project.tracks.iter().zip(&mut tracks) {
@@ -729,7 +742,7 @@ impl Syncer {
             returns: project
                 .tracks
                 .iter()
-                .filter(|t| t.kind == TrackKind::Return)
+                .filter(|t| matches!(t.kind, TrackKind::Return | TrackKind::Group))
                 .map(|_| std::array::from_fn(|_| vec![0.0; BLOCK]))
                 .collect(),
             sidechains: Sidechains::for_project(project),
@@ -1728,9 +1741,16 @@ impl Renderer {
                 let t0 = Instant::now();
                 let mut t = t0;
                 if track.kind == TrackKind::Group {
-                    // A group plays what its tracks sent it this block.
+                    // A group plays what its tracks sent it this block, and what other
+                    // tracks send to it.
                     tl[..frames].copy_from_slice(&state.input[0][..frames]);
                     tr[..frames].copy_from_slice(&state.input[1][..frames]);
+                    if let Some([sl, sr]) = state.send_slot.and_then(|s| self.returns.get(s)) {
+                        for i in 0..frames {
+                            tl[i] += sl[i];
+                            tr[i] += sr[i];
+                        }
+                    }
                 } else {
                     tl[..frames].fill(0.0);
                     tr[..frames].fill(0.0);

@@ -14,7 +14,7 @@ Remove a lane's points from `from` to `to` (inclusive; either end may be left op
 | `from` | number or string |  | First beat to clear: beats, or "bar.beat" like "5.1" |
 | `lane` | integer |  | An existing lane's id (from list_automation) |
 | `param` | string |  | Parameter id or name of the device |
-| `target` | string: "volume", "pan", "master_volume" |  |  |
+| `target` | string |  | "volume", "pan", "master_volume", or "send:<return track>" (the track's send to that return, in dB) |
 | `to` | number or string |  | Last beat to clear: beats, or "bar.beat" like "5.1" |
 | `track` | integer or string |  | Track id or name (or "master" with target volume) |
 
@@ -46,11 +46,7 @@ Remove a lane's points from `from` to `to` (inclusive; either end may be left op
       "type": "string"
     },
     "target": {
-      "enum": [
-        "volume",
-        "pan",
-        "master_volume"
-      ],
+      "description": "\"volume\", \"pan\", \"master_volume\", or \"send:<return track>\" (the track's send to that return, in dB)",
       "type": "string"
     },
     "to": {

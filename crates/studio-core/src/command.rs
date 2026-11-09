@@ -1512,6 +1512,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     "track {track} has no send to {target}"
                 )));
             }
+            prune_automation(p);
         }
 
         SetInstrument { track, kind, name } => {
@@ -2513,7 +2514,9 @@ fn duplicate_one(
                         None => return false,
                     }
                 }
-                AutomationTarget::MasterVolume => return false,
+                AutomationTarget::MasterVolume | AutomationTarget::SendLevel { .. } => {
+                    return false
+                }
             };
             true
         });
@@ -2526,7 +2529,7 @@ fn duplicate_one(
         out.created.push(c.id);
         p.clips.push(c);
     }
-    // The track's lanes (volume, pan, its devices' params) are copied onto the copy.
+    // The track's lanes (volume, pan, sends, its devices' params) are copied onto the copy.
     let new_track = copy.id;
     let lanes: Vec<AutomationLane> = p
         .automation
@@ -2538,6 +2541,12 @@ fn duplicate_one(
                 }
                 AutomationTarget::TrackPan { track: t } if *t == track => {
                     AutomationTarget::TrackPan { track: new_track }
+                }
+                AutomationTarget::SendLevel { track: t, target } if *t == track => {
+                    AutomationTarget::SendLevel {
+                        track: new_track,
+                        target: *target,
+                    }
                 }
                 AutomationTarget::DeviceParam { device, param } => {
                     let (_, new) = devices.iter().find(|(old, _)| old == device)?;
@@ -2758,7 +2767,13 @@ fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> 
     })
 }
 
-/// Checks that an automation target's track or device exists.
+/// Whether `track` (which must exist) sends to `target`.
+fn has_send(p: &Project, track: Id, target: Id) -> Result<bool, CommandError> {
+    let t = p.track(track).ok_or(CommandError::NoTrack(track))?;
+    Ok(t.sends.iter().any(|s| s.target == target))
+}
+
+/// Checks that an automation target's track, device or send exists.
 fn check_target(p: &mut Project, target: &AutomationTarget) -> Result<(), CommandError> {
     match target {
         AutomationTarget::TrackVolume { track } | AutomationTarget::TrackPan { track } => {
@@ -2769,6 +2784,14 @@ fn check_target(p: &mut Project, target: &AutomationTarget) -> Result<(), Comman
             device_mut(p, *device)?;
             if param.is_empty() {
                 return Err(CommandError::Invalid("no parameter given".into()));
+            }
+        }
+        AutomationTarget::SendLevel { track, target } => {
+            track_index(p, *target)?;
+            if !has_send(p, *track, *target)? {
+                return Err(CommandError::Invalid(format!(
+                    "track {track} has no send to {target}"
+                )));
             }
         }
     }
@@ -2791,7 +2814,8 @@ fn lane_mut(p: &mut Project, id: Id) -> Result<&mut AutomationLane, CommandError
 }
 
 /// Validates points for a target and sorts them by beat (stable, so equal beats make a step).
-/// Volumes and pan are clamped like their faders; device params are clamped by the engine.
+/// Volumes, send levels and pan are clamped like their faders and `SetSend`; device params are
+/// clamped by the engine.
 pub(crate) fn automation_points(
     target: &AutomationTarget,
     points: &[AutomationPoint],
@@ -2802,9 +2826,9 @@ pub(crate) fn automation_points(
         check_finite(q.value)?;
         check_finite(q.curve)?;
         let value = match target {
-            AutomationTarget::TrackVolume { .. } | AutomationTarget::MasterVolume => {
-                q.value.clamp(-144.0, 24.0)
-            }
+            AutomationTarget::TrackVolume { .. }
+            | AutomationTarget::MasterVolume
+            | AutomationTarget::SendLevel { .. } => q.value.clamp(-144.0, 24.0),
             AutomationTarget::TrackPan { .. } => q.value.clamp(-1.0, 1.0),
             AutomationTarget::DeviceParam { .. } => q.value,
         };
@@ -2819,7 +2843,7 @@ pub(crate) fn automation_points(
     Ok(out)
 }
 
-/// Drops the lanes whose track or device is gone.
+/// Drops the lanes whose track, device or send is gone.
 fn prune_automation(p: &mut Project) {
     let lanes = std::mem::take(&mut p.automation);
     p.automation = lanes
@@ -2830,6 +2854,9 @@ fn prune_automation(p: &mut Project) {
             }
             AutomationTarget::MasterVolume => true,
             AutomationTarget::DeviceParam { device, .. } => p.device(*device).is_some(),
+            AutomationTarget::SendLevel { track, target } => p
+                .track(*track)
+                .is_some_and(|t| t.sends.iter().any(|s| s.target == *target)),
         })
         .collect();
 }

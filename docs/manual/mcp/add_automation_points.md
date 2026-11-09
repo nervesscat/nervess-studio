@@ -14,7 +14,7 @@ Add points to a target's lane (created if it has none), keeping the others; a po
 | `lane` | integer |  | An existing lane's id (from list_automation) |
 | `param` | string |  | Parameter id or name of the device |
 | `points` | array | yes |  |
-| `target` | string: "volume", "pan", "master_volume" |  |  |
+| `target` | string |  | "volume", "pan", "master_volume", or "send:<return track>" (the track's send to that return, in dB) |
 | `track` | integer or string |  | Track id or name (or "master" with target volume) |
 
 <details><summary>Input schema</summary>
@@ -41,11 +41,7 @@ Add points to a target's lane (created if it has none), keeping the others; a po
       "type": "array"
     },
     "target": {
-      "enum": [
-        "volume",
-        "pan",
-        "master_volume"
-      ],
+      "description": "\"volume\", \"pan\", \"master_volume\", or \"send:<return track>\" (the track's send to that return, in dB)",
       "type": "string"
     },
     "track": {

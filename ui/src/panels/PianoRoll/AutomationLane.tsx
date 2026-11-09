@@ -46,7 +46,7 @@ export function AutomationLane({ clip, track, view, grid }: Props) {
   const [drag, setDrag] = useState<DragState | null>(null);
   const svg = useRef<SVGSVGElement>(null);
 
-  const targets = useMemo(() => (track ? laneTargets(track, devices) : []), [track, devices]);
+  const targets = useMemo(() => (track ? laneTargets(track, devices, project?.tracks) : []), [track, devices, project?.tracks]);
   const automated = project ? automatedKeys(project, targets) : new Set<string>();
   // The picked target, else the first one already automated, else volume.
   const target = targets.find((t) => t.key === picked) ?? targets.find((t) => automated.has(t.key)) ?? targets[0];

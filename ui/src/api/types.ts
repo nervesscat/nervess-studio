@@ -239,12 +239,14 @@ export interface AutomationLane {
   enabled: boolean;
 }
 
-/** Volumes in dB (-144..24), pan -1..1, device params in their ParamInfo min..max. */
+/** Volumes and send levels in dB (-144..24), pan -1..1, device params in their ParamInfo
+ * min..max. `send_level`: the send from `track` to the return track `target` (it must exist). */
 export type AutomationTarget =
   | { type: "track_volume"; track: Id }
   | { type: "track_pan"; track: Id }
   | { type: "master_volume" }
-  | { type: "device_param"; device: Id; param: string };
+  | { type: "device_param"; device: Id; param: string }
+  | { type: "send_level"; track: Id; target: Id };
 
 export interface AutomationPoint {
   beat: Beats;
@@ -293,7 +295,7 @@ export interface Track {
   vca?: Id | null;
   /** The icon it shows, by name; absent: the UI picks one from its kind and instrument. */
   icon?: string | null;
-  /** How the track's lanes (volume, pan, its devices) play and record. Absent: `read`. */
+  /** How the track's lanes (volume, pan, sends, its devices) play and record. Absent: `read`. */
   automation_mode?: AutomationMode;
 }
 

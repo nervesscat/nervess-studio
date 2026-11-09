@@ -18,7 +18,7 @@ A fade or sweep: the target goes from `from_value` at `from` to `to_value` at `t
 | `length` | number or string |  | Instead of `to`: beats or "4 bars" |
 | `param` | string |  | Parameter id or name of the device |
 | `shape` | any: "linear", "exponential", "s_curve", "step", "bezier" |  |  |
-| `target` | string: "volume", "pan", "master_volume" |  |  |
+| `target` | string |  | "volume", "pan", "master_volume", or "send:<return track>" (the track's send to that return, in dB) |
 | `to` | number or string |  | End: beats, or "bar.beat" like "5.1" |
 | `to_value` | number or string | yes |  |
 | `track` | integer or string |  | Track id or name (or "master" with target volume) |
@@ -78,11 +78,7 @@ A fade or sweep: the target goes from `from_value` at `from` to `to_value` at `t
       ]
     },
     "target": {
-      "enum": [
-        "volume",
-        "pan",
-        "master_volume"
-      ],
+      "description": "\"volume\", \"pan\", \"master_volume\", or \"send:<return track>\" (the track's send to that return, in dB)",
       "type": "string"
     },
     "to": {

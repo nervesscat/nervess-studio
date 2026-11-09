@@ -1,5 +1,5 @@
 // Automation, as pure functions shared by the playlist's lanes and the piano roll's lane: which
-// targets a track offers (volume, pan, every param of its instrument and effects), the lane for
+// targets a track offers (volume, pan, its sends, every param of its instrument and effects), the lane for
 // one, how its values map to a lane's height, and the commands an edit sends. Lanes live in
 // arrangement time; the piano roll shows them in the clip's time (beat 0 = the clip's start).
 
@@ -29,19 +29,27 @@ export const targetKey = (t: AutomationTarget): string => {
       return "master";
     case "device_param":
       return `dev:${t.device}:${t.param}`;
+    case "send_level":
+      return `send:${t.track}:${t.target}`;
   }
 };
 
 const volumeScale = { toNorm: dbToFader, fromNorm: (n: number) => Math.max(SILENT_DB, faderToDb(n)), format: formatDb };
 
-/** Volume, pan, then each device's params (instrument first, then the chain in order). */
-export function laneTargets(track: Track, infos: readonly DeviceInfo[]): LaneTarget[] {
+/** Volume, pan, each send (in dB, named by its return from `tracks`), then each device's params
+ * (instrument first, then the chain in order). */
+export function laneTargets(track: Track, infos: readonly DeviceInfo[], tracks: readonly Track[] = []): LaneTarget[] {
   const vol: AutomationTarget = { type: "track_volume", track: track.id };
   const pan: AutomationTarget = { type: "track_pan", track: track.id };
   const out: LaneTarget[] = [
     { key: targetKey(vol), label: "Volume", target: vol, ...volumeScale, current: track.bus.volume_db },
     { key: targetKey(pan), label: "Pan", target: pan, toNorm: (v) => (v + 1) / 2, fromNorm: (n) => n * 2 - 1, format: formatPan, current: track.bus.pan },
   ];
+  for (const send of track.sends ?? []) {
+    const target: AutomationTarget = { type: "send_level", track: track.id, target: send.target };
+    const name = tracks.find((t) => t.id === send.target)?.name ?? `track ${send.target}`;
+    out.push({ key: targetKey(target), label: `Send → ${name}`, target, ...volumeScale, current: send.level_db });
+  }
   const devices = [...(track.instrument ? [track.instrument] : []), ...track.bus.effects];
   out.push(...deviceTargets(devices, infos));
   return out;
@@ -186,7 +194,7 @@ export function describeLane(project: Project, infos: readonly DeviceInfo[], lan
   const m = masterTargets(project.master, infos).find((t) => t.key === key);
   if (m) return { track: null, target: m };
   for (const track of project.tracks) {
-    const t = laneTargets(track, infos).find((x) => x.key === key);
+    const t = laneTargets(track, infos, project.tracks).find((x) => x.key === key);
     if (t) return { track, target: t };
   }
   return null;
@@ -194,7 +202,7 @@ export function describeLane(project: Project, infos: readonly DeviceInfo[], lan
 
 /** Lanes of one track (null: the master), in the order its targets are listed. */
 export function lanesOf(project: Project, infos: readonly DeviceInfo[], track: Track | null): { lane: AutomationLane; target: LaneTarget }[] {
-  const targets = track ? laneTargets(track, infos) : masterTargets(project.master, infos);
+  const targets = track ? laneTargets(track, infos, project.tracks) : masterTargets(project.master, infos);
   return targets.flatMap((target) => {
     const lane = laneOf(project, target.target);
     return lane ? [{ lane, target }] : [];

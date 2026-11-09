@@ -25,9 +25,9 @@ fn check_tracks(p: &Project, tracks: &[Id]) -> Result<(), CommandError> {
 /// Whether a lane's target belongs to `track`: its fader, its pan or one of its devices.
 fn on_track(p: &Project, target: &AutomationTarget, track: Id) -> bool {
     match target {
-        AutomationTarget::TrackVolume { track: t } | AutomationTarget::TrackPan { track: t } => {
-            *t == track
-        }
+        AutomationTarget::TrackVolume { track: t }
+        | AutomationTarget::TrackPan { track: t }
+        | AutomationTarget::SendLevel { track: t, .. } => *t == track,
         AutomationTarget::MasterVolume => false,
         AutomationTarget::DeviceParam { device, .. } => p.track(track).is_some_and(|t| {
             t.instrument.as_ref().is_some_and(|d| d.id == *device)
@@ -219,6 +219,10 @@ fn mapped_target(
     match target {
         AutomationTarget::TrackVolume { .. } => Some(AutomationTarget::TrackVolume { track: to }),
         AutomationTarget::TrackPan { .. } => Some(AutomationTarget::TrackPan { track: to }),
+        AutomationTarget::SendLevel { target, .. } => Some(AutomationTarget::SendLevel {
+            track: to,
+            target: *target,
+        }),
         AutomationTarget::MasterVolume => None,
         AutomationTarget::DeviceParam { device, param } => {
             let (f, t) = (p.track(from)?, p.track(to)?);
@@ -244,6 +248,12 @@ fn manual_value(p: &Project, target: &AutomationTarget) -> Option<f32> {
         AutomationTarget::TrackVolume { track } => p.track(*track).map(|t| t.bus.volume_db),
         AutomationTarget::TrackPan { track } => p.track(*track).map(|t| t.bus.pan),
         AutomationTarget::MasterVolume => Some(p.master.volume_db),
+        AutomationTarget::SendLevel { track, target } => p
+            .track(*track)?
+            .sends
+            .iter()
+            .find(|s| s.target == *target)
+            .map(|s| s.level_db),
         AutomationTarget::DeviceParam { device, param } => {
             p.device(*device).and_then(|d| d.params.get(param).copied())
         }

@@ -88,7 +88,7 @@ impl ClipEnvelopes {
                 let ok = match &e.target {
                     AutomationTarget::TrackVolume { track }
                     | AutomationTarget::TrackPan { track } => *track == c.track,
-                    AutomationTarget::MasterVolume => false,
+                    AutomationTarget::MasterVolume | AutomationTarget::SendLevel { .. } => false,
                     AutomationTarget::DeviceParam { .. } => true,
                 };
                 let end = c.start + c.length;
@@ -160,7 +160,7 @@ impl ClipEnvelopes {
                         out.pan[i] = range;
                     }
                 }
-                AutomationTarget::MasterVolume => {}
+                AutomationTarget::MasterVolume | AutomationTarget::SendLevel { .. } => {}
                 AutomationTarget::DeviceParam { device, param } => {
                     let (Some(info), Some(d)) = (info(device), project.device(device)) else {
                         continue;
@@ -353,7 +353,9 @@ fn range(
     info: &impl Fn(Id) -> Option<&'static DeviceInfo>,
 ) -> Option<(f32, f32)> {
     match target {
-        AutomationTarget::TrackVolume { .. } | AutomationTarget::MasterVolume => Some(VOLUME),
+        AutomationTarget::TrackVolume { .. }
+        | AutomationTarget::MasterVolume
+        | AutomationTarget::SendLevel { .. } => Some(VOLUME),
         AutomationTarget::TrackPan { .. } => Some(PAN),
         AutomationTarget::DeviceParam { device, param } => {
             project.device(*device)?;

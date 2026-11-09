@@ -64,7 +64,7 @@ fn check_target(p: &Project, track: Id, target: &AutomationTarget) -> Result<(),
         AutomationTarget::TrackVolume { track: t } | AutomationTarget::TrackPan { track: t } => {
             *t == track
         }
-        AutomationTarget::MasterVolume => false,
+        AutomationTarget::MasterVolume | AutomationTarget::SendLevel { .. } => false,
         AutomationTarget::DeviceParam { device, param } => {
             if param.is_empty() {
                 return Err(CommandError::Invalid("no parameter given".into()));
@@ -110,7 +110,9 @@ fn points_for(
             };
             let mut out = crate::command::automation_points(&free, points)?;
             let span = match target {
-                AutomationTarget::TrackVolume { .. } | AutomationTarget::MasterVolume => 168.0,
+                AutomationTarget::TrackVolume { .. }
+                | AutomationTarget::MasterVolume
+                | AutomationTarget::SendLevel { .. } => 168.0,
                 AutomationTarget::TrackPan { .. } => 2.0,
                 AutomationTarget::DeviceParam { .. } => f32::MAX,
             };

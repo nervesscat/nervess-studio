@@ -390,6 +390,27 @@ struct Ids {
     mappings: Vec<Id>,
 }
 
+/// An automation target from a seed: each kind, with ids that may or may not exist (a send
+/// target is mostly a return the track may or may not send to).
+fn auto_target(s: &Seed, ids: &Ids, track: Id, device: Id) -> AutomationTarget {
+    match s.index % 5 {
+        0 => AutomationTarget::TrackVolume { track },
+        1 => AutomationTarget::TrackPan { track },
+        2 => AutomationTarget::MasterVolume,
+        3 => AutomationTarget::SendLevel {
+            track,
+            target: resolve(
+                &s.picks[1],
+                if s.some[3] { &ids.tracks } else { &ids.returns },
+            ),
+        },
+        _ => AutomationTarget::DeviceParam {
+            device,
+            param: s.text.clone(),
+        },
+    }
+}
+
 /// Points for an automation lane from a seed: some valid, some out of order or not finite.
 fn auto_points(s: &Seed) -> Vec<AutomationPoint> {
     s.notes
@@ -941,15 +962,7 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             },
         },
         66 => AddAutomationLane {
-            target: match s.index % 4 {
-                0 => AutomationTarget::TrackVolume { track },
-                1 => AutomationTarget::TrackPan { track },
-                2 => AutomationTarget::MasterVolume,
-                _ => AutomationTarget::DeviceParam {
-                    device,
-                    param: s.text.clone(),
-                },
-            },
+            target: auto_target(s, &ids, track, device),
             points: auto_points(s),
         },
         67 => RemoveAutomationLane { lane },
@@ -1331,15 +1344,7 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 }
             }
             WriteAutomation {
-                target: match s.index % 4 {
-                    0 => AutomationTarget::TrackVolume { track },
-                    1 => AutomationTarget::TrackPan { track },
-                    2 => AutomationTarget::MasterVolume,
-                    _ => AutomationTarget::DeviceParam {
-                        device,
-                        param: s.text.clone(),
-                    },
-                },
+                target: auto_target(s, &ids, track, device),
                 from,
                 to,
                 points,
@@ -1506,7 +1511,7 @@ fn check_project(p: &Project) -> Result<(), String> {
                 AutomationTarget::TrackVolume { track } | AutomationTarget::TrackPan { track } => {
                     *track == c.track
                 }
-                AutomationTarget::MasterVolume => false,
+                AutomationTarget::MasterVolume | AutomationTarget::SendLevel { .. } => false,
                 AutomationTarget::DeviceParam { device, .. } => p.track(c.track).is_some_and(|t| {
                     t.instrument.as_ref().is_some_and(|d| d.id == *device)
                         || t.bus.effects.iter().any(|d| d.id == *device)
@@ -1611,6 +1616,18 @@ fn check_project(p: &Project) -> Result<(), String> {
         }
         if group.iter().any(|x| bare(x) != bare(c)) {
             bad(format!("linked clip {} differs from its group", c.id));
+        }
+    }
+
+    // A send lane goes when its send does.
+    for l in &p.automation {
+        if let AutomationTarget::SendLevel { track, target } = l.target {
+            let sends = p
+                .track(track)
+                .is_some_and(|t| t.sends.iter().any(|s| s.target == target));
+            if !sends {
+                bad(format!("lane {} automates a send that is gone", l.id));
+            }
         }
     }
 

@@ -180,6 +180,7 @@ export function buildMenus(
         sc("Layout: edit", { label: "Workspace: Edit" }),
         sc("Layout: mix", { label: "Workspace: Mix" }),
         sc("Layout: sound design", { label: "Workspace: Sound design" }),
+        sc("Maximise / restore the editor area", { label: "Maximise editor area" }),
         sc("Swap the side panes (browser ⇄ log)", { label: "Swap side panes" }),
         sc("Reset layout", { label: "Reset layout" }),
         SEPARATOR,

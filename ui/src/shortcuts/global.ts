@@ -9,6 +9,7 @@ import { newProject, openImport } from "../panels/Transport/actions";
 import { captureMidi } from "../panels/Transport/RecordControls";
 import { currentBeat, useStudio, type BottomTab } from "../store";
 import { nudgeTempo, songEndBeat, stepBar } from "./nudge";
+import { openContextMenuForFocus } from "./contextKey";
 import type { Shortcut } from "./registry";
 
 const st = () => useStudio.getState();
@@ -48,6 +49,8 @@ export function globalShortcuts(): Shortcut[] {
         else st().select({ selectedClips: [], selectedClip: null });
       },
     },
+
+    { keys: ["Shift+F10", "ContextMenu"], label: "Open the menu of the focused item", group: "Edit", run: () => void openContextMenuForFocus() },
 
     // File
     // Browsers keep Ctrl+N for a new window; Ctrl+Alt+N always reaches the studio.

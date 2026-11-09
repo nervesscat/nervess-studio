@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, midiIn } from "../../api/client";
-import type { ControllersStatus, ControllerStatus, IoStatus, MidiPort, ProfileSummary, SurfaceView } from "../../api/types";
+import { api, controllersPush, midiIn } from "../../api/client";
+import type { ControllersStatus, ControllerStatus, IoStatus, MidiPort, ProfileSummary, SurfaceView, VelocityCurve } from "../../api/types";
 import { onFrame, Select, Toggle } from "../../components";
 import { useStudio } from "../../store";
 import { describeMidiIn } from "../Input";
-import { buttonNames, controlCounts, knobsTitle, recentFor, scriptChoice, scriptLabel, scriptOptions, scriptValue } from "./model";
+import {
+  buttonNames, clampVelocity, controlCounts, curveOf, curveOptions, curvePick, FIXED_DEFAULT, knobsTitle, parseScript, recentFor, SCRIPT_CURVE,
+  scriptChoice, scriptLabel, scriptOptions, scriptText, scriptValue, type CurvePick,
+} from "./model";
 import "./controllers.css";
 
 const st = useStudio.getState;
 
-/** While shown, how often to re-read what the controllers control (knob positions move). */
-const POLL_MS = 1000;
-/** After controller activity, re-read at most this often. */
+/**
+ * While shown, re-read the status this often when the socket has pushed none for as long (the
+ * studio pushes it on changes and while controllers move things; older studios never do).
+ */
+const POLL_MS = 5000;
+/** After controller activity with no socket pushes (an older studio), re-read at most this often. */
 const ACTIVITY_MS = 150;
 /** Messages shown in each controller's test log. */
 const LOG_ROWS = 10;
@@ -28,6 +34,8 @@ export function ControllersPanel() {
   const project = useStudio((s) => s.project);
   const [status, setStatus] = useState<ControllersStatus | null>(null);
   const [missing, setMissing] = useState(false);
+  /** Ports given a velocity curve of their own here (the status only says the curve in effect). */
+  const [ownCurve, setOwnCurve] = useState<ReadonlySet<string>>(new Set());
   const busy = useRef(false);
   const lastLoad = useRef(0);
 
@@ -52,10 +60,18 @@ export function ControllersPanel() {
 
   useEffect(() => {
     if (!shown || !ioAvailable) return;
-    const timer = setInterval(() => void load(), POLL_MS);
+    const timer = setInterval(() => {
+      if (performance.now() - Math.max(controllersPush.at, lastLoad.current) >= POLL_MS) void load();
+    }, POLL_MS);
     let seen = midiIn.at;
+    let pushed = controllersPush.at;
     const stop = onFrame((now) => {
-      if (midiIn.at !== seen && now - lastLoad.current > ACTIVITY_MS) {
+      if (controllersPush.at !== pushed) {
+        pushed = controllersPush.at;
+        if (controllersPush.latest) setStatus(controllersPush.latest);
+        setMissing(false);
+      }
+      if (controllersPush.at === 0 && midiIn.at !== seen && now - lastLoad.current > ACTIVITY_MS) {
         seen = midiIn.at;
         void load();
       }
@@ -75,6 +91,21 @@ export function ControllersPanel() {
     }
   };
 
+  const setVelocity = async (port: string, curve: VelocityCurve | null) => {
+    try {
+      setStatus(await api.io.setVelocity(port, curve));
+      setOwnCurve((s) => {
+        const next = new Set(s);
+        if (curve === null) next.delete(port);
+        else next.add(port);
+        return next;
+      });
+      st().setError(null);
+    } catch (e) {
+      st().setError(`Velocity curve: ${e instanceof Error ? e.message : e}`);
+    }
+  };
+
   return (
     <div className="panel ctl" data-testid="controllers-panel">
       {ioAvailable === false && <div className="io-note">This studio has no live input (an older server): hardware controllers are unavailable.</div>}
@@ -85,7 +116,13 @@ export function ControllersPanel() {
         <div className="ctl-cards">
           {io && status && status.controllers.length === 0 && <div className="io-empty">Connect a MIDI input to pick its script and test it.</div>}
           {status?.controllers.map((c) => (
-            <ControllerCard key={c.port} c={c} scripts={status.scripts} port={io?.midi_inputs.find((p) => p.id === c.port)} onAssign={(v) => void assign(c.port, v)} />
+            <ControllerCard
+              key={c.port}
+              c={c} scripts={status.scripts} port={io?.midi_inputs.find((p) => p.id === c.port)} onAssign={(v) => void assign(c.port, v)}
+              ownCurve={ownCurve.has(c.port)}
+              onVelocity={(curve) => void setVelocity(c.port, curve)}
+              onSaved={setStatus}
+            />
           ))}
         </div>
       </div>
@@ -131,13 +168,32 @@ export function Ports({ io, status }: { io: IoStatus; status: ControllersStatus 
   );
 }
 
-export function ControllerCard({ c, scripts, port, onAssign }: { c: ControllerStatus; scripts: ProfileSummary[]; port?: MidiPort; onAssign: (value: string) => void }) {
+export interface ControllerCardProps {
+  c: ControllerStatus;
+  scripts: ProfileSummary[];
+  port?: MidiPort;
+  onAssign: (value: string) => void;
+  /** The port has a velocity curve of its own (else it follows its script's). */
+  ownCurve?: boolean;
+  onVelocity?: (curve: VelocityCurve | null) => void;
+  /** A script was saved: the status the studio replied with. */
+  onSaved?: (status: ControllersStatus) => void;
+}
+
+export function ControllerCard({ c, scripts, port, onAssign, ownCurve = false, onVelocity, onSaved }: ControllerCardProps) {
   const script = c.script ? scripts.find((s) => s.id === c.script) : undefined;
+  const [editing, setEditing] = useState(false);
   return (
     <section className="ctl-card" data-testid="ctl-card">
       <div className="io-head">
         <span title={c.port}>{port?.name ?? c.port}</span>
         <span className="tabbar-fill" />
+        {c.velocity !== undefined && <VelocityPicker curve={c.velocity} own={ownCurve} onChange={(curve) => onVelocity?.(curve)} />}
+        {script && (
+          <button className="io-btn" title="Open this script's JSON to change it and save it as your own" onClick={() => setEditing((e) => !e)}>
+            Edit script
+          </button>
+        )}
         <Select<string> value={scriptValue(c)} options={scriptOptions(scripts, c)} width={220} label="Controller script" title="The script that maps this controller's knobs, faders, pads and buttons" onChange={onAssign} />
       </div>
       <div className="ctl-body">
@@ -160,7 +216,103 @@ export function ControllerCard({ c, scripts, port, onAssign }: { c: ControllerSt
         <TestLog port={c.port} />
         {c.view && <Controls view={c.view} />}
       </div>
+      {editing && script && <ScriptEditor id={script.id} onClose={() => setEditing(false)} onSaved={(s) => onSaved?.(s)} />}
     </section>
+  );
+}
+
+/** A controller's velocity curve: its script's, or one of its own (a fixed one with its velocity). */
+export function VelocityPicker({ curve, own, onChange }: { curve: VelocityCurve; own: boolean; onChange: (curve: VelocityCurve | null) => void }) {
+  const pick: CurvePick = own ? curvePick(curve) : SCRIPT_CURVE;
+  const fixed = typeof curve === "object" ? curve.fixed : FIXED_DEFAULT;
+  const [draft, setDraft] = useState(String(fixed));
+  useEffect(() => setDraft(String(fixed)), [fixed]);
+  const commit = () => {
+    const v = clampVelocity(Number(draft));
+    setDraft(String(v));
+    if (v !== fixed || pick !== "fixed") onChange(curveOf("fixed", v));
+  };
+  return (
+    <span className="ctl-vel">
+      <Select<CurvePick> value={pick} options={curveOptions(curve)} width={150} label="Velocity curve" title="How hard a key or pad must be hit for how loud a note" onChange={(p) => onChange(curveOf(p, fixed))} />
+      {pick === "fixed" && (
+        <input
+          className="ctl-vel-n"
+          type="number"
+          min={1}
+          max={127}
+          value={draft}
+          aria-label="Fixed velocity"
+          title="Every note at this velocity (1-127)"
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") commit();
+          }}
+        />
+      )}
+    </span>
+  );
+}
+
+/** A script's JSON to edit and save as a user script (a new id keeps the original as it is). */
+function ScriptEditor({ id, onClose, onSaved }: { id: string; onClose: () => void; onSaved: (s: ControllersStatus) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.io.script(id).then(
+      (p) => live && setText(scriptText(p)),
+      (e) => live && setError(`Could not read the script: ${e instanceof Error ? e.message : e}`),
+    );
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  const save = async () => {
+    if (text === null) return;
+    const parsed = parseScript(text);
+    if ("error" in parsed) return setError(parsed.error);
+    setSaving(true);
+    try {
+      onSaved(await api.io.saveScript(parsed.script));
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return <ScriptEditorView text={text} error={error} saving={saving} onChange={(t) => (setText(t), setError(null))} onSave={() => void save()} onCancel={onClose} />;
+}
+
+export function ScriptEditorView({ text, error, saving, onChange, onSave, onCancel }: {
+  text: string | null;
+  error: string | null;
+  saving: boolean;
+  onChange: (text: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="ctl-edit" data-testid="ctl-edit">
+      <div className="ctl-sub">Script JSON · change the id and name to save it as your own</div>
+      {text === null && !error && <div className="io-empty">Loading…</div>}
+      {text !== null && (
+        <textarea className="ctl-edit-text" spellCheck={false} value={text} rows={14} aria-label="Script JSON" onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
+      )}
+      {error && <div className="ctl-edit-error" role="alert">{error}</div>}
+      <div className="ctl-edit-actions">
+        <button className="io-btn" disabled={text === null || saving} title="Check and save the script; a saved script with this id is replaced" onClick={onSave}>
+          {saving ? "Saving…" : "Save script"}
+        </button>
+        <button className="io-btn" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
   );
 }
 

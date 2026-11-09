@@ -69,6 +69,8 @@ import type {
   ServerMessage,
   ControllersStatus,
   ControllerScriptChoice,
+  ControllerProfile,
+  VelocityCurve,
   TransportAction,
   TransportState,
   AudioInputRequest,
@@ -460,6 +462,15 @@ export const api = {
     /** Picks a port's script: an id, null for none (plain MIDI), or "auto" to detect it by name. */
     assignController: (port: string, script: ControllerScriptChoice) =>
       post("/api/io/controllers/assign", { port, script }).then((r) => json<ControllersStatus>(r)),
+    /** Sets a port's velocity curve; null goes back to its script's. */
+    setVelocity: (port: string, curve: VelocityCurve | null) =>
+      post("/api/io/controllers/velocity", { port, curve }).then((r) => json<ControllersStatus>(r)),
+    /** A controller script in full. */
+    script: (id: string) =>
+      fetch(`/api/io/controllers/scripts/${encodeURIComponent(id)}`).then((r) => json<ControllerProfile>(r)),
+    /** Checks and saves a user script (replacing one with its id); throws the server's reason if invalid. */
+    saveScript: (script: ControllerProfile) =>
+      post("/api/io/controllers/scripts", { script }).then((r) => json<ControllersStatus>(r)),
     /** Points the controllers' knobs at a device (the UI's selection); a track alone, its first device. */
     focus: (track: Id | null, device: Id | null) =>
       post("/api/io/focus", { track, device }).then((r) => json<ControllersStatus>(r)),
@@ -519,6 +530,8 @@ export const midiIn: { latest: MidiInEvent | null; at: number; recent: (MidiInEv
   recent: [],
 };
 
+/** The last controller status pushed on the socket (WS `controllers`); `at` is `performance.now()`. */
+export const controllersPush: { latest: ControllersStatus | null; at: number } = { latest: null, at: 0 };
 const midiListeners = new Set<(e: MidiInEvent) => void>();
 /** Hears every controller message (WS `midi_in`) until the returned function is called. */
 export function onMidiIn(listener: (e: MidiInEvent) => void): () => void {
@@ -532,6 +545,7 @@ export interface StudioHandlers {
   meters?: (m: MeterFrame) => void;
   io?: (s: IoStatus) => void;
   midiIn?: (e: MidiInEvent) => void;
+  controllers?: (s: ControllersStatus) => void;
   export?: (m: ExportMessage) => void;
   connection?: (connected: boolean) => void;
   /** The studio said it is stopping; reconnecting continues until it is back. */
@@ -571,6 +585,13 @@ export function dispatchMessage(msg: ServerMessage, handlers: StudioHandlers) {
       if (midiIn.recent.length > MIDI_IN_RECENT) midiIn.recent.splice(0, midiIn.recent.length - MIDI_IN_RECENT);
       handlers.midiIn?.(e);
       for (const l of midiListeners) l(e);
+      break;
+    }
+    case "controllers": {
+      const { type, ...status } = msg;
+      controllersPush.latest = status;
+      controllersPush.at = performance.now();
+      handlers.controllers?.(status);
       break;
     }
     case "export":

@@ -187,3 +187,72 @@ fn plugin_mode_turns_the_focused_device_and_buttons_run_the_transport() {
     reply.push(0xf7);
     assert!(r.sent().contains(&reply));
 }
+
+#[test]
+fn an_extender_works_the_next_eight_tracks_and_writes_its_own_display() {
+    const XT_IN: &str = "X-Touch Extender MIDI In";
+    const XT_OUT: &str = "X-Touch Extender MIDI Out";
+    let midi = FakeMidi::with_ports(&[IN, XT_IN]);
+    let out = FakeMidiOut::new(&[OUT, XT_OUT]);
+    let (live, events) = Live::new(LiveConfig {
+        midi: Box::new(midi.clone()),
+        audio: Box::new(FakeAudio::new("Mic", 2, 48_000)),
+        notes: Box::new(NoNotes),
+        clock: Arc::new(Still),
+        devices: Box::new(studio_engine::device_info),
+        recordings_dir: std::env::temp_dir(),
+        hardware: false,
+    });
+    let mut session = Session::new(Project::default());
+    let tracks: Vec<Id> = (1..=10)
+        .map(|n| {
+            run(
+                &mut session,
+                Command::AddTrack {
+                    name: format!("T{n}"),
+                    kind: TrackKind::Audio,
+                    color: None,
+                    index: None,
+                },
+            )[0]
+        })
+        .collect();
+    live.set_project(session.project());
+    live.set_midi_outputs(Box::new(out.clone()));
+    live.connect_midi(IN).unwrap();
+    live.connect_midi(XT_IN).unwrap();
+    let scripts: Vec<_> = live
+        .controllers()
+        .controllers
+        .into_iter()
+        .map(|c| c.script)
+        .collect();
+    assert_eq!(
+        scripts,
+        // Sorted by port name.
+        vec![
+            Some("mackie.extender".into()),
+            Some("mackie.control".into())
+        ]
+    );
+    // The extender's first strip is track 9, on the extender's own display (unit 0x15).
+    let xt = out.take(XT_OUT);
+    assert!(xt.contains(&mackie::lcd_on(mackie::McuUnit::Extender, 0, "T9     ")));
+    assert!(
+        !xt.iter().any(|m| m[0] == 0xe8),
+        "no master fader on an extender"
+    );
+    assert!(out.take(OUT).contains(&mackie::scribble_strip(0, 0, "T1")));
+    // Its fader 1 moves track 9.
+    assert!(midi.send(XT_IN, &mackie::fader(0, 16383)));
+    while let Ok(e) = events.try_recv() {
+        if let LiveEvent::Control { command, gesture } = e {
+            session
+                .execute_gesture(&Actor::human(), Source::Ui, command, &gesture)
+                .unwrap();
+        }
+    }
+    let p = session.project();
+    assert!((p.track(tracks[8]).unwrap().bus.volume_db - 6.0).abs() < 1e-3);
+    assert_eq!(p.track(tracks[0]).unwrap().bus.volume_db, 0.0);
+}

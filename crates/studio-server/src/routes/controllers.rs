@@ -10,6 +10,8 @@
 //!   The socket pushes `{type:"controllers", ...}` (the same as `GET`) when anything changes.
 //! - `POST /api/io/controllers/velocity {port, curve}`: `"linear"`, `"soft"`, `"hard"`,
 //!   `{"fixed": 1-127}`, or `null` for the script's own.
+//! - `POST /api/io/controllers/takeover {port, mode}`: `"pickup"`, `"scale"`, `"jump"`, or
+//!   `null` for the default.
 //! - `POST /api/io/focus {track?, device?}`: the device the knobs control (the UI's selection).
 
 use super::error;
@@ -30,6 +32,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/io/controllers/scripts", post(save_script))
         .route("/api/io/controllers/scripts/{id}", get(get_script))
         .route("/api/io/controllers/velocity", post(velocity))
+        .route("/api/io/controllers/takeover", post(takeover))
         .route("/api/io/focus", post(focus))
 }
 
@@ -130,5 +133,16 @@ async fn velocity(State(st): State<AppState>, Json(b): Json<VelocityBody>) -> Re
         "controller_velocity",
         json!({ "port": b.port, "curve": b.curve }),
     );
+    Json(status(&st)).into_response()
+}
+
+#[derive(Deserialize)]
+struct TakeoverBody {
+    port: String,
+    mode: Option<studio_io::controllers::Takeover>,
+}
+
+async fn takeover(State(st): State<AppState>, Json(b): Json<TakeoverBody>) -> Response {
+    st.io.live.set_takeover(&b.port, b.mode);
     Json(status(&st)).into_response()
 }

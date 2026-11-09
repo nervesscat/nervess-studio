@@ -9,7 +9,8 @@ import type { Command } from "../api/types";
 export type PaletteAct =
   | { do: "run"; commands: Command[]; selectCreated?: "track"; taste?: { what: string; detail: Record<string, unknown> } }
   | { do: "addDevice"; kind: string; role: "instrument" | "effect"; preset?: string }
-  | { do: "adjective"; target: AdjectiveTarget; adjective: AdjectiveId; amount: number };
+  | { do: "adjective"; target: AdjectiveTarget; adjective: AdjectiveId; amount: number }
+  | { do: "open"; url: string };
 
 export interface PaletteEntry {
   id: string;

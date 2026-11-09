@@ -22,7 +22,7 @@ Draw an LFO into a target's lane between `from` and `to` (or `length`), replacin
 | `rate` | number or string | yes | Beats per cycle, or "1/8", "1 bar" |
 | `seed` | integer |  |  |
 | `shape` | string: "sine", "triangle", "saw_up", "saw_down", "square", "random" | yes |  |
-| `target` | string: "volume", "pan", "master_volume" |  |  |
+| `target` | string |  | "volume", "pan", "master_volume", or "send:<return track>" (the track's send to that return, in dB) |
 | `to` | number or string |  | End: beats, or "bar.beat" like "5.1" |
 | `track` | integer or string |  | Track id or name (or "master" with target volume) |
 
@@ -104,11 +104,7 @@ Draw an LFO into a target's lane between `from` and `to` (or `length`), replacin
       "type": "string"
     },
     "target": {
-      "enum": [
-        "volume",
-        "pan",
-        "master_volume"
-      ],
+      "description": "\"volume\", \"pan\", \"master_volume\", or \"send:<return track>\" (the track's send to that return, in dB)",
       "type": "string"
     },
     "to": {

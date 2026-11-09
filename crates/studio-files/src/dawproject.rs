@@ -607,6 +607,8 @@ impl<'a> Exporter<'a> {
                 AutomationTarget::TrackVolume { track: id }
                 | AutomationTarget::TrackPan { track: id } => track.is_some_and(|t| t.id == *id),
                 AutomationTarget::MasterVolume => track.is_none(),
+                // Send lanes are not exported (DAWproject sends are not written yet).
+                AutomationTarget::SendLevel { .. } => false,
                 AutomationTarget::DeviceParam { device, .. } => devices.contains(device),
             })
             .filter(|l| !l.points.is_empty())
@@ -628,6 +630,7 @@ impl<'a> Exporter<'a> {
             AutomationTarget::MasterVolume => {
                 ("master-volume".into(), "linear", Box::new(db_to_linear))
             }
+            AutomationTarget::SendLevel { .. } => return,
             AutomationTarget::DeviceParam { device, param } => {
                 let Some(d) = p.device(*device) else { return };
                 if d.kind.contains(':') {

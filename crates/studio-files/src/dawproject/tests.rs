@@ -535,6 +535,7 @@ fn round_trip_keeps_the_project() {
                     AutomationTarget::TrackVolume { track } => format!("vol {}", back[track]),
                     AutomationTarget::TrackPan { track } => format!("pan {}", back[track]),
                     AutomationTarget::MasterVolume => "master".into(),
+                    AutomationTarget::SendLevel { .. } => "send".into(),
                     AutomationTarget::DeviceParam { device, param } => {
                         format!("{} {param}", back[device])
                     }

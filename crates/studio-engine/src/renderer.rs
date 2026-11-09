@@ -1884,6 +1884,13 @@ impl Renderer {
             let (fl, fr) = (&mut tl[..frames], &mut tr[..frames]);
             bridge_step(state, self.declick_decay, fl, fr);
             store_key(&mut sc.keys, key, fl, fr);
+            let sends = Sends {
+                automation: &self.automation,
+                track: ti,
+                start,
+                beats_per_frame,
+                frames,
+            };
             if sending {
                 add_sends(
                     state,
@@ -1894,7 +1901,7 @@ impl Renderer {
                     &mut self.returns,
                     tl,
                     tr,
-                    frames,
+                    &sends,
                 );
             }
             // Still fading out (just muted, or soloed away): the fader and the mix go on until
@@ -1932,7 +1939,7 @@ impl Renderer {
                     &mut self.returns,
                     tl,
                     tr,
-                    frames,
+                    &sends,
                 );
             }
             state
@@ -2446,6 +2453,17 @@ fn store_key(keys: &mut [[Vec<f32>; 2]], slot: Option<usize>, left: &[f32], righ
     }
 }
 
+/// One track's sends for one block: their gains, automated or not.
+struct Sends<'a> {
+    automation: &'a Automation,
+    /// The track's index in the project.
+    track: usize,
+    /// `None`: transport stopped, so each send plays its own level.
+    start: Option<f64>,
+    beats_per_frame: f64,
+    frames: usize,
+}
+
 /// Adds a track's pre- or post-fader sends into the return buffers, each delayed to line up
 /// with the rest of what reaches its return (the track's output is `lat_out` late).
 #[allow(clippy::too_many_arguments)]
@@ -2458,8 +2476,9 @@ fn add_sends(
     returns: &mut [[Vec<f32>; 2]],
     tl: &[f32],
     tr: &[f32],
-    frames: usize,
+    ctx: &Sends,
 ) {
+    let frames = ctx.frames;
     let [sl, sr] = &mut sc.scratch;
     if sl.len() < frames || sr.len() < frames {
         return;
@@ -2479,9 +2498,28 @@ fn add_sends(
         sl[..frames].copy_from_slice(&tl[..frames]);
         sr[..frames].copy_from_slice(&tr[..frames]);
         line.process(delay, &mut sl[..frames], &mut sr[..frames]);
-        for i in 0..frames {
-            rl[i] += sl[i] * s.gain;
-            rr[i] += sr[i] * s.gain;
+        let mut g = ctx.automation.send(
+            ctx.track,
+            s.target_id,
+            s.gain,
+            ctx.start,
+            ctx.beats_per_frame,
+            frames,
+        );
+        match g.fixed() {
+            Some(g) => {
+                for i in 0..frames {
+                    rl[i] += sl[i] * g;
+                    rr[i] += sr[i] * g;
+                }
+            }
+            None => {
+                for i in 0..frames {
+                    let g = g.gain(i);
+                    rl[i] += sl[i] * g;
+                    rr[i] += sr[i] * g;
+                }
+            }
         }
     }
 }
@@ -4538,5 +4576,93 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Golden: a send lane fades the return in and out frame by frame. With an empty return
+    /// at unity and the post-fader send's track at 0 dB, the master is the track's own render
+    /// times 1 + the send's gain at that frame. Off plays the send's own level; Trim adds it.
+    #[test]
+    fn a_send_lane_fades_the_return_in_and_out_sample_accurately() {
+        use studio_core::{AutomationMode, AutomationTarget};
+        let (mut s, t, _) = held_note();
+        let plain = crate::render(s.project(), 48_000, 0.0, Some(1.0));
+        let ret = run(
+            &mut s,
+            Command::AddTrack {
+                name: "Return".into(),
+                kind: TrackKind::Return,
+                color: None,
+                index: None,
+            },
+        )[0];
+        let send = |s: &mut Session, level_db| {
+            run(
+                s,
+                Command::SetSend {
+                    track: t,
+                    target: ret,
+                    level_db,
+                    pre_fader: false,
+                },
+            );
+        };
+        send(&mut s, -6.0);
+        // In from silence, up to 0 dB, out again; points off the block grid.
+        lane(
+            &mut s,
+            AutomationTarget::SendLevel {
+                track: t,
+                target: ret,
+            },
+            &[(0.1, -60.0), (0.9, 0.0), (1.7, -60.0)],
+        );
+        let lane_db = |beat: f64| -> f32 {
+            let b = beat.clamp(0.1, 1.7);
+            if b <= 0.9 {
+                -60.0 + 60.0 * ((b - 0.1) / 0.8) as f32
+            } else {
+                -60.0 * ((b - 0.9) / 0.8) as f32
+            }
+        };
+        let check = |out: &crate::Stereo, db: &dyn Fn(f64) -> f32, what: &str| {
+            for i in (0..48_000).step_by(11) {
+                // 120 bpm: beat b is frame b * 24000.
+                let beat = i as f64 / 24_000.0;
+                let want = plain.left[i] * (1.0 + db_to_gain(db(beat)));
+                assert!(
+                    (out.left[i] - want).abs() <= 1e-5 + want.abs() * 1e-4,
+                    "{what} frame {i}: {} vs {want}",
+                    out.left[i]
+                );
+            }
+        };
+        let out = crate::render(s.project(), 48_000, 0.0, Some(1.0));
+        check(&out, &lane_db, "read");
+        let mode = |s: &mut Session, mode| {
+            run(
+                s,
+                Command::SetAutomationMode {
+                    track: Some(t),
+                    mode,
+                },
+            );
+        };
+        mode(&mut s, AutomationMode::Off);
+        let out = crate::render(s.project(), 48_000, 0.0, Some(1.0));
+        check(&out, &|_| -6.0, "off");
+        mode(&mut s, AutomationMode::Trim);
+        let out = crate::render(s.project(), 48_000, 0.0, Some(1.0));
+        check(&out, &|b| (lane_db(b) - 6.0).max(-144.0), "trim");
+        // Removing the send takes the lane with it.
+        run(
+            &mut s,
+            Command::RemoveSend {
+                track: t,
+                target: ret,
+            },
+        );
+        assert!(s.project().automation.is_empty());
+        let out = crate::render(s.project(), 48_000, 0.0, Some(1.0));
+        assert_eq!(out.left, plain.left);
     }
 }

@@ -32,6 +32,8 @@ export function targetKey(t: AutomationTarget): string {
       return `pan:${t.track}`;
     case "master_volume":
       return "master";
+    case "send_level":
+      return `send:${t.track}:${t.target}`;
     case "device_param":
       return `dev:${t.device}:${t.param}`;
   }
@@ -39,7 +41,7 @@ export function targetKey(t: AutomationTarget): string {
 
 /** The track a lane belongs to in the playlist (a device lane: the track holding the device). */
 export function laneTrack(project: Pick<Project, "tracks">, t: AutomationTarget): Id | null {
-  if (t.type === "track_volume" || t.type === "track_pan") return t.track;
+  if (t.type === "track_volume" || t.type === "track_pan" || t.type === "send_level") return t.track;
   if (t.type === "master_volume") return null;
   const owner = project.tracks.find((tr) => tr.instrument?.id === t.device || tr.bus.effects.some((d) => d.id === t.device));
   return owner?.id ?? null;

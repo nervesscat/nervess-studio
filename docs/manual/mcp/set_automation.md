@@ -15,7 +15,7 @@ Create a target's automation lane or replace all its points, in one undoable ste
 | `lane` | integer |  | An existing lane's id (from list_automation) |
 | `param` | string |  | Parameter id or name of the device |
 | `points` | array | yes |  |
-| `target` | string: "volume", "pan", "master_volume" |  |  |
+| `target` | string |  | "volume", "pan", "master_volume", or "send:<return track>" (the track's send to that return, in dB) |
 | `track` | integer or string |  | Track id or name (or "master" with target volume) |
 
 <details><summary>Input schema</summary>
@@ -45,11 +45,7 @@ Create a target's automation lane or replace all its points, in one undoable ste
       "type": "array"
     },
     "target": {
-      "enum": [
-        "volume",
-        "pan",
-        "master_volume"
-      ],
+      "description": "\"volume\", \"pan\", \"master_volume\", or \"send:<return track>\" (the track's send to that return, in dB)",
       "type": "string"
     },
     "track": {

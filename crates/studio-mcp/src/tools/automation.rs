@@ -1,10 +1,12 @@
-//! Automation: read and write the breakpoint lanes that move a track's volume or pan, the master
-//! volume or a device parameter over the arrangement, and draw LFO shapes and ramps into them.
+//! Automation: read and write the breakpoint lanes that move a track's volume, pan or send
+//! levels, the master volume or a device parameter over the arrangement, and draw LFO shapes and
+//! ramps into them.
 //!
-//! A target is named the way the other tools name things: `track` + `target` ("volume", "pan"),
-//! `"target": "master_volume"`, or `device` (or `track`, for its instrument) + `param`; an
-//! existing lane can also be given by its `lane` id. Values are in the target's own units: dB for
-//! volumes, -1..1 for pan, the parameter's range for device params.
+//! A target is named the way the other tools name things: `track` + `target` ("volume", "pan",
+//! or "send:<return>" for its send to a return track), `"target": "master_volume"`, or `device`
+//! (or `track`, for its instrument) + `param`; an existing lane can also be given by its `lane`
+//! id. Values are in the target's own units: dB for volumes and sends, -1..1 for pan, the
+//! parameter's range for device params.
 
 use crate::notation::{beats_per_bar, format_position, length_arg, num, parse_position};
 use crate::plan::{reply, Plan};
@@ -16,7 +18,7 @@ use studio_core::{
 };
 use studio_device::{ParamInfo, Unit};
 
-const TARGET_DOC: &str = "What to automate: `track` + `target` (\"volume\" in dB or \"pan\" -1..1), `target: \"master_volume\"`, or `device` (id or path like \"Bass/Filter\"; or `track` alone for its instrument) + `param` (id or name). An existing lane can be given by `lane` id instead.";
+const TARGET_DOC: &str = "What to automate: `track` + `target` (\"volume\" in dB, \"pan\" -1..1, or \"send:<return track name or id>\" for the level in dB of the track's send to that return), `target: \"master_volume\"`, or `device` (id or path like \"Bass/Filter\"; or `track` alone for its instrument) + `param` (id or name). An existing lane can be given by `lane` id instead.";
 
 /// Most points one call writes.
 const MAX_POINTS: usize = 4096;
@@ -24,7 +26,7 @@ const MAX_POINTS: usize = 4096;
 fn target_props() -> serde_json::Map<String, Value> {
     let v = json!({
         "track": { "type": ["integer", "string"], "description": "Track id or name (or \"master\" with target volume)" },
-        "target": { "type": "string", "enum": ["volume", "pan", "master_volume"] },
+        "target": { "type": "string", "description": "\"volume\", \"pan\", \"master_volume\", or \"send:<return track>\" (the track's send to that return, in dB)" },
         "device": { "type": ["integer", "string"], "description": "Device id, or \"Bass\" (its instrument), \"Bass/Reverb\", \"master/Limiter\"" },
         "param": { "type": "string", "description": "Parameter id or name of the device" },
         "lane": { "type": "integer", "description": "An existing lane's id (from list_automation)" },
@@ -179,6 +181,17 @@ fn describe(p: &Project, t: &AutomationTarget) -> Target {
             None,
         ),
         AutomationTarget::MasterVolume => ("master volume".into(), "db", -144.0, 24.0, None),
+        AutomationTarget::SendLevel { track, target } => (
+            format!(
+                "{} send → {}",
+                track_name(p, *track),
+                track_name(p, *target)
+            ),
+            "db",
+            -144.0,
+            24.0,
+            None,
+        ),
         AutomationTarget::DeviceParam { device, param: pid } => {
             let loc = resolve::locate(p, *device);
             let owner = loc.map_or("?".to_string(), |l| {
@@ -273,9 +286,25 @@ fn target_arg(p: &Project, a: &Value) -> Result<Target, String> {
                 AutomationTarget::TrackPan { track }
             }
         }
+        Some(k) if k.starts_with("send:") => {
+            let track = resolve::track_arg(p, a, "track")?;
+            // The name as given, after "send:" (names are matched as the other tools do).
+            let raw = args::opt_str(a, "target")?.unwrap_or_default();
+            let name = raw.trim()["send:".len()..].trim();
+            let ret = resolve::track(p, &json!(name))?;
+            let t = p.track(track).unwrap();
+            if !t.sends.iter().any(|s| s.target == ret) {
+                return Err(format!(
+                    "track {:?} has no send to {:?}; add one with set_send first",
+                    t.name,
+                    track_name(p, ret)
+                ));
+            }
+            AutomationTarget::SendLevel { track, target: ret }
+        }
         Some(k) => {
             return Err(format!(
-                "`target` is \"volume\", \"pan\" or \"master_volume\" (or give `device` + `param`), got {k:?}"
+                "`target` is \"volume\", \"pan\", \"send:<return track>\" or \"master_volume\" (or give `device` + `param`), got {k:?}"
             ))
         }
         None => return Err(format!("no target given. {TARGET_DOC}")),
@@ -441,23 +470,24 @@ fn list_automation(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         None
     };
     let with_points = args::bool_or(a, "points", true)?;
-    let lanes: Vec<Value> =
-        p.automation
-            .iter()
-            .filter(|l| {
-                let (lt, ld) = match &l.target {
-                    AutomationTarget::TrackVolume { track }
-                    | AutomationTarget::TrackPan { track } => (Some(*track), None),
-                    AutomationTarget::MasterVolume => (None, None),
-                    AutomationTarget::DeviceParam { device, .. } => (
-                        resolve::locate(p, *device).and_then(|x| x.track.map(|t| t.id)),
-                        Some(*device),
-                    ),
-                };
-                track.is_none_or(|t| lt == Some(t)) && device.is_none_or(|d| ld == Some(d))
-            })
-            .map(|l| lane_json(p, l, with_points))
-            .collect();
+    let lanes: Vec<Value> = p
+        .automation
+        .iter()
+        .filter(|l| {
+            let (lt, ld) = match &l.target {
+                AutomationTarget::TrackVolume { track }
+                | AutomationTarget::TrackPan { track }
+                | AutomationTarget::SendLevel { track, .. } => (Some(*track), None),
+                AutomationTarget::MasterVolume => (None, None),
+                AutomationTarget::DeviceParam { device, .. } => (
+                    resolve::locate(p, *device).and_then(|x| x.track.map(|t| t.id)),
+                    Some(*device),
+                ),
+            };
+            track.is_none_or(|t| lt == Some(t)) && device.is_none_or(|d| ld == Some(d))
+        })
+        .map(|l| lane_json(p, l, with_points))
+        .collect();
     Ok(json!({ "lanes": lanes, "revision": ctx.session.revision() }))
 }
 
@@ -1073,6 +1103,62 @@ mod tests {
         assert_eq!(s.project().automation.len(), 1);
         s.ok("undo", json!({}));
         assert!(s.project().automation.is_empty());
+    }
+
+    #[test]
+    fn a_send_is_a_target_by_its_return_name() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Pad", "instrument": "basic" }),
+        );
+        s.ok("create_track", json!({ "name": "Hall", "kind": "return" }));
+        // No send yet: the error says how to make one.
+        let e = s
+            .call(
+                "set_automation",
+                json!({ "track": "Pad", "target": "send:Hall", "points": [[0, -30]] }),
+            )
+            .unwrap_err();
+        assert!(e.contains("set_send"), "{e}");
+        s.ok(
+            "mix",
+            json!({ "tracks": [{ "track": "Pad", "sends": [{ "to": "Hall", "level_db": -8 }] }] }),
+        );
+        s.ok(
+            "automate_ramp",
+            json!({ "track": "Pad", "target": "send: hall", "from": 0, "to": 8, "from_value": -40, "to_value": 0 }),
+        );
+        let (pad, hall) = (s.project().tracks[0].id, s.project().tracks[1].id);
+        let lane = &s.project().automation[0];
+        assert_eq!(
+            lane.target,
+            AutomationTarget::SendLevel {
+                track: pad,
+                target: hall
+            }
+        );
+        assert_eq!(lane.points.first().unwrap().value, -40.0);
+        let l = s.ok("list_automation", json!({ "track": "Pad" }));
+        let t = &l["lanes"][0]["target"];
+        assert_eq!(t["type"], "send_level", "{l}");
+        assert_eq!(t["label"], "Pad send → Hall");
+        assert_eq!(t["unit"], "db");
+        assert!(s
+            .call(
+                "set_automation",
+                json!({ "track": "Pad", "target": "send:Hall", "points": [[0, 30]] })
+            )
+            .unwrap_err()
+            .contains("out of range"));
+        // Removing the send takes its lane; undo brings both back.
+        s.ok(
+            "mix",
+            json!({ "tracks": [{ "track": "Pad", "sends": [{ "to": "Hall", "level_db": null }] }] }),
+        );
+        assert!(s.project().automation.is_empty());
+        s.ok("undo", json!({}));
+        assert_eq!(s.project().automation.len(), 1);
     }
 
     #[test]

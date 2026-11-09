@@ -66,6 +66,7 @@ export function globalShortcuts(): Shortcut[] {
     "Piano roll": () => showTab("pianoroll"),
     Presets: () => showTab("presets"),
     "Taste profile": () => showTab("taste"),
+    "Routing matrix": () => showTab("routing"),
     Browser: () => st().setUi({ browserOpen: !st().ui.browserOpen }),
     Mixer: () => showTab("mixer"),
     "Action log": () => st().setUi({ logOpen: !st().ui.logOpen }),

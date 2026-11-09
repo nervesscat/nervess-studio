@@ -7,7 +7,7 @@ import { share } from "./lib/share";
 import { wakeFrames } from "./components/ticker";
 import { isWorkspaceId, type WorkspaceId } from "./layout/workspaces";
 
-export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "taste" | "input" | "controllers" | "midimon";
+export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "taste" | "input" | "controllers" | "midimon" | "routing";
 
 /** Layout and editing preferences; kept in localStorage per browser. */
 export interface UiState {

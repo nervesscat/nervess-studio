@@ -6,10 +6,15 @@
 //! renderer evaluates the plan per block without allocating: device params are set once per
 //! block (smoothing is the device's job), mixer gains are ramped across the block.
 //!
+//! Each channel's [`AutomationMode`] is resolved here too: a channel in `Off` contributes no
+//! lanes (its volume, pan and devices keep their manual values), and in `Trim` its volume
+//! lane's points are offsets that the plan adds to the fader's `volume_db` (a new fader value
+//! is a new snapshot, so a new plan). The renderer never looks at modes.
+//!
 //! Automation plays only while the transport does. With the transport stopped the mixer uses
 //! its faders and automated device params go back to their own (manual) values.
 
-use studio_core::{AutomationTarget, CurveShape, Id, PanLaw, Project};
+use studio_core::{AutomationMode, AutomationTarget, CurveShape, Id, PanLaw, Project};
 use studio_device::{DeviceInfo, Unit};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -131,16 +136,30 @@ impl Automation {
                 continue;
             }
             let mut discrete = false;
+            let mode = project.automation_mode_for(&lane.target);
+            if !mode.plays() {
+                continue;
+            }
+            // Trim: a volume lane is an offset in dB from the fader, added here once.
+            let trim = |volume_db: f32| match mode {
+                AutomationMode::Trim => volume_db,
+                _ => 0.0,
+            };
+            let mut offset = 0.0;
             let (slot, (min, max)) = match &lane.target {
                 AutomationTarget::TrackVolume { track: t } => {
                     let Some(i) = track(*t) else { continue };
+                    offset = trim(project.tracks[i].bus.volume_db);
                     (Slot::TrackVolume(i), VOLUME)
                 }
                 AutomationTarget::TrackPan { track: t } => {
                     let Some(i) = track(*t) else { continue };
                     (Slot::TrackPan(i), (-1.0, 1.0))
                 }
-                AutomationTarget::MasterVolume => (Slot::MasterVolume, VOLUME),
+                AutomationTarget::MasterVolume => {
+                    offset = trim(project.master.volume_db);
+                    (Slot::MasterVolume, VOLUME)
+                }
                 AutomationTarget::DeviceParam { device, param } => {
                     let (Some(info), Some(d)) = (info(*device), project.device(*device)) else {
                         continue;
@@ -164,7 +183,7 @@ impl Automation {
                 .filter(|p| p.beat.is_finite() && p.value.is_finite())
                 .map(|p| Point {
                     beat: p.beat,
-                    value: p.value.clamp(min, max),
+                    value: (p.value + offset).clamp(min, max),
                     curve: if p.curve.is_finite() {
                         p.curve.clamp(-1.0, 1.0)
                     } else {

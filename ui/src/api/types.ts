@@ -19,6 +19,8 @@ export interface Project {
   meter_changes?: MeterChange[];
   /** Automation lanes (at most one per target). Left out of the JSON when there are none. */
   automation?: AutomationLane[];
+  /** The master's automation mode (its volume lane and the master chain's devices). Absent: `read`. */
+  master_automation_mode?: AutomationMode;
   next_id: Id;
   /** Controller mappings made by MIDI learn (studio-core live.rs). */
   midi_mappings: MidiMapping[];
@@ -258,6 +260,11 @@ export interface AutomationPoint {
  * step: holds, then jumps at the next point; bezier: a cubic ease whose `curve` is its tension. */
 export type CurveShape = "linear" | "exponential" | "s_curve" | "step" | "bezier";
 
+/** A channel's automation mode (model.rs `AutomationMode`). off: lanes do not play (manual
+ * values); read/touch/latch/write: lanes play (they differ only in how a pass is recorded);
+ * trim: the volume lane is a dB offset added to the fader (0 = no change). */
+export type AutomationMode = "off" | "read" | "touch" | "latch" | "write" | "trim";
+
 /** `return`: an effect bus other tracks send to. `group`: a folder track; the tracks in it mix
  * through its bus. Neither holds clips. */
 export type TrackKind = "instrument" | "audio" | "return" | "group";
@@ -286,6 +293,8 @@ export interface Track {
   vca?: Id | null;
   /** The icon it shows, by name; absent: the UI picks one from its kind and instrument. */
   icon?: string | null;
+  /** How the track's lanes (volume, pan, its devices) play and record. Absent: `read`. */
+  automation_mode?: AutomationMode;
 }
 
 /** A send from a track to a return track or a group (bus) track. */
@@ -629,7 +638,9 @@ export type AutomationCommand =
   | { type: "add_automation_point"; lane: Id; point: AutomationPoint }
   /** Removes the points with from <= beat <= to. */
   | { type: "remove_automation_points"; lane: Id; from: Beats; to: Beats }
-  | { type: "set_automation_enabled"; lane: Id; enabled: boolean };
+  | { type: "set_automation_enabled"; lane: Id; enabled: boolean }
+  /** A track's mode, or the master's with `track` null or absent. */
+  | { type: "set_automation_mode"; track?: Id | null; mode: AutomationMode };
 
 /** Points every audio clip playing `from` at `to` instead (one undo step). */
 export type RelinkAudioCommand = { type: "relink_audio"; from: string; to: string };

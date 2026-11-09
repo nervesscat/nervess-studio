@@ -1,12 +1,54 @@
-// Bringing files in and out: MIDI and audio import (file menu, drops) and downloads.
+// Bringing files in and out: MIDI, audio and DAWproject import (file menu, drops) and downloads.
 
 import { api } from "../api/client";
-import type { Track } from "../api/types";
+import type { DawProjectImportResult, Track } from "../api/types";
 import { useStudio } from "../store";
 
 export const isMidiFile = (f: File) => /\.(mid|midi|smf)$/i.test(f.name) || f.type === "audio/midi" || f.type === "audio/x-midi";
 
 export const isAudioFile = (f: File) => /\.(wav|wave)$/i.test(f.name) || /^audio\/(x-)?wav/.test(f.type);
+
+export const isDawProjectFile = (f: File) => /\.dawproject$/i.test(f.name);
+
+/** Other DAWs' projects the studio reads besides DAWproject (FL Studio, Ableton Live, REAPER), and MusicXML scores. */
+export const isOtherProjectFile = (f: File) => /\.(flp|als|rpp|musicxml|mxl)$/i.test(f.name);
+
+/** Imports an FL Studio project at `at` beats (into an empty project: the whole song). */
+export async function importOtherProject(f: File, at = 0): Promise<boolean> {
+  const st = useStudio.getState();
+  try {
+    const r = await api.importProject(f, { at, name: f.name });
+    st.note("project_import", { file: f.name, format: r.format, at, tracks: r.tracks, clips: r.clips, warnings: r.warnings.length });
+    if (r.warnings.length) st.setError(dawProjectSummary(f.name, r));
+    return true;
+  } catch (e) {
+    st.setError(`${f.name}: ${e instanceof Error ? e.message : e}`);
+    return false;
+  }
+}
+
+/** One line on a DAWproject import: what came in, and what did not. */
+export function dawProjectSummary(file: string, r: DawProjectImportResult): string {
+  const from = r.application ? ` from ${r.application}` : "";
+  const counts = `${r.tracks} track${r.tracks === 1 ? "" : "s"}, ${r.clips} clip${r.clips === 1 ? "" : "s"}`;
+  const left = r.warnings.length ? ` Not brought over: ${r.warnings.join("; ")}` : "";
+  return `${file}${from}: ${counts}.${left}`;
+}
+
+/** Imports a DAWproject at `at` beats (into an empty project: the whole song). One undo step. */
+export async function importDawProject(f: File, at = 0): Promise<DawProjectImportResult | null> {
+  const st = useStudio.getState();
+  try {
+    const r = await api.importDawProject(f, { at, name: f.name.replace(/\.dawproject$/i, "") });
+    st.note("dawproject_import", { file: f.name, at, tracks: r.tracks, clips: r.clips, warnings: r.warnings.length });
+    // The warnings matter (a plugin left out, automation dropped): show them.
+    if (r.warnings.length) st.setError(dawProjectSummary(f.name, r));
+    return r;
+  } catch (e) {
+    st.setError(`${f.name}: ${e instanceof Error ? e.message : e}`);
+    return null;
+  }
+}
 
 /** True while files from the desktop are dragged over (their names are not readable yet). */
 export const isFileDrag = (dt: DataTransfer) => dt.types.includes("Files");
@@ -45,8 +87,16 @@ export async function importFiles(
       await importMidiFiles([f], where.midiAt);
       continue;
     }
+    if (isDawProjectFile(f)) {
+      await importDawProject(f, where.midiAt);
+      continue;
+    }
+    if (isOtherProjectFile(f)) {
+      await importOtherProject(f, where.midiAt);
+      continue;
+    }
     if (!isAudioFile(f)) {
-      st.setError(`${f.name}: import MIDI (.mid) or WAV (.wav) files`);
+      st.setError(`${f.name}: import MIDI (.mid), WAV (.wav), DAWproject (.dawproject), FL Studio (.flp), Ableton Live (.als), REAPER (.rpp) or MusicXML (.musicxml) files`);
       continue;
     }
     try {

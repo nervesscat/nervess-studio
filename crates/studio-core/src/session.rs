@@ -365,6 +365,16 @@ impl Session {
         moved
     }
 
+    /// What undo would undo: the newest undo step's label.
+    pub fn undo_label(&self) -> Option<&str> {
+        self.undo.last().map(|(_, s, _)| s.label.as_str())
+    }
+
+    /// What redo would redo: the next redo step's label.
+    pub fn redo_label(&self) -> Option<&str> {
+        self.redo.last().map(|(_, s, _)| s.label.as_str())
+    }
+
     /// Names the newest undo step (a tool that made it from several commands knows what it
     /// was: "Place tracks in stereo"). Returns false when there is none.
     pub fn label_step(&mut self, label: &str) -> bool {
@@ -587,6 +597,8 @@ mod gesture_tests {
         assert_eq!(s.project().track(t).unwrap().bus.volume_db, -3.0);
         assert_eq!(s.jump(&me, Source::Ui, 2), 0);
 
+        assert_eq!(s.undo_label(), Some("Set track volume ×3"));
+        assert_eq!(s.redo_label(), Some("Set track volume + 1 more"));
         assert!(s.label_step("Fader ride"));
         assert_eq!(s.history().steps[1].label, "Fader ride");
         // A named step keeps its name through undo and redo.

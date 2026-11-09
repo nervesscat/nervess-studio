@@ -4,6 +4,8 @@
 // is not mounted). A few items with no key run an action of their own.
 
 import { SEPARATOR, tidyEntries, type MenuEntry, type MenuItem } from "../../overlays/ContextMenu/menu";
+import { HELP_LINKS, manualUrl } from "./help";
+import { undoText } from "../../lib/undoLabel";
 
 /** A shortcut as the bar needs it: what it is called, its keys in effect, and how to run it. */
 export interface MenuShortcut {
@@ -25,6 +27,12 @@ export interface MenuState {
   hasProject: boolean;
   hasTrack: boolean;
   dirty: boolean;
+  /** The session has a step to undo / redo (Edit greys the item out otherwise). */
+  canUndo?: boolean;
+  canRedo?: boolean;
+  /** What the step undo would undo / redo would redo is called, if the studio says ("Set track volume"). */
+  undoLabel?: string | null;
+  redoLabel?: string | null;
   /** Recent projects, newest first (File menu). */
   recent: { name: string; path: string }[];
 }
@@ -34,11 +42,19 @@ export interface MenuActions {
   addTrack: (kind: "instrument" | "audio" | "return" | "group") => void;
   deleteTrack: () => void;
   openDocs: () => void;
+  /** Opens an address outside the studio (a manual page). */
+  openUrl?: (url: string) => void;
+  about?: () => void;
   openRecent: (path: string) => void;
   exportMidi: () => void;
+  /** Downloads the project as a .dawproject (Bitwig, Studio One, Cubase). */
+  exportDawProject: () => void;
+  /** Downloads the MIDI clips as a MusicXML score. */
+  exportScore: (compressed?: boolean) => void;
   /** File's sheets with no key: save as template, unsaved work and autosave. */
   saveTemplate: () => void;
   unsavedWork: () => void;
+  audioFiles: () => void;
   previousVersions: () => void;
   startPage: () => void;
   projectInfo: () => void;
@@ -51,7 +67,8 @@ export interface MenuActions {
 export interface TopMenu {
   id: string;
   label: string;
-  /** The letter underlined for Alt+letter (none of them a key a panel binds with Alt). */
+  /** The letter underlined for Alt+letter. Where focus is, a panel's own Alt shortcut for the same
+   * letter wins (MenuBar), so a menu letter never takes a panel's key. */
   mnemonic: string;
   items: MenuEntry[];
 }
@@ -101,6 +118,7 @@ export function buildMenus(
         sc("Save project", { label: state.dirty ? "Save project ●" : "Save project", disabled: noProject }),
         "Save as…",
         { label: "Save as template…", disabled: noProject, run: actions.saveTemplate },
+        { label: "Audio files (missing, relink)…", disabled: noProject, run: actions.audioFiles },
         { label: "Previous versions…", disabled: noProject, run: actions.previousVersions },
         { label: "Project info and notes…", disabled: noProject, run: actions.projectInfo },
         { label: "Save a copy…", disabled: noProject, run: actions.saveCopy },
@@ -108,9 +126,14 @@ export function buildMenus(
         { label: "Unsaved work and autosave…", run: actions.unsavedWork },
         { label: "Start page…", run: actions.startPage },
         SEPARATOR,
-        "Import MIDI or audio…",
-        "Export audio (WAV)…",
+        "Import MIDI, audio or DAWproject…",
+        "Export…",
         { label: "Export MIDI", disabled: noProject, run: actions.exportMidi },
+        { label: "Export DAWproject (Bitwig, Studio One, Cubase)", disabled: noProject, run: actions.exportDawProject },
+        { label: "Export score (MusicXML)", disabled: noProject, run: () => actions.exportScore() },
+        { label: "Export score (compressed MXL)", disabled: noProject, run: () => actions.exportScore(true) },
+        SEPARATOR,
+        "Preferences…",
       ]),
     },
     {
@@ -118,8 +141,8 @@ export function buildMenus(
       label: "Edit",
       mnemonic: "E",
       items: list([
-        "Undo",
-        "Redo",
+        sc("Undo", { label: undoText("Undo", state.undoLabel), disabled: state.canUndo === false }),
+        sc("Redo", { label: undoText("Redo", state.redoLabel), disabled: state.canRedo === false }),
         "Undo history",
         SEPARATOR,
         sc("Cut clips", { label: "Cut" }),
@@ -156,6 +179,8 @@ export function buildMenus(
         sc("Layout: arrange", { label: "Workspace: Arrange" }),
         sc("Layout: edit", { label: "Workspace: Edit" }),
         sc("Layout: mix", { label: "Workspace: Mix" }),
+        sc("Layout: sound design", { label: "Workspace: Sound design" }),
+        sc("Swap the side panes (browser ⇄ log)", { label: "Swap side panes" }),
         sc("Reset layout", { label: "Reset layout" }),
         SEPARATOR,
         sc("Zoom in"),
@@ -239,6 +264,10 @@ export function buildMenus(
         "Ask the agent…",
         sc("Connect an agent…", { label: "Connect an agent (MCP)…" }),
         { label: "Documentation", run: actions.openDocs },
+        SEPARATOR,
+        ...HELP_LINKS.map((l): MenuItem | null => (actions.openUrl ? { label: l.label, run: () => actions.openUrl?.(manualUrl(l.page)) } : null)),
+        SEPARATOR,
+        actions.about && { label: "About nervess studio", run: actions.about },
       ]),
     },
   ];

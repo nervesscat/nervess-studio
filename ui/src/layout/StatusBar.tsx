@@ -1,3 +1,4 @@
+import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { formatCombo } from "../shortcuts";
 import { useStudio } from "../store";
 import { cpuBand, formatCpu } from "../panels/Transport/cpu";
@@ -5,6 +6,7 @@ import { describeOutput, diskLevel, formatBuffer, formatBytes, formatRate, SAVE_
 import { useStatusInfo } from "./status/useStatusInfo";
 import { autosavedLabel, useAutosaved } from "./status/useAutosaved";
 import { useHoverHint } from "./status/hint";
+import { MidiLed } from "./status/MidiLed";
 import "./status/status.css";
 
 /**
@@ -74,6 +76,7 @@ export function StatusBar() {
           <b>{formatRate(audio.sample_rate)}</b> · {formatBuffer(audio.block_frames, audio.sample_rate)}
         </span>
       )}
+      <MidiLed />
       {audio && (
         <span className={`status-seg is-cpu-${cpuBand(audio.cpu_load)}`} title="DSP load: render time against the audio deadline">
           CPU <b>{formatCpu(audio.cpu_load)}</b>
@@ -91,6 +94,7 @@ export function StatusBar() {
       <button className="status-hint" title="Command palette" onClick={() => setDialog("palette")}>
         <kbd>{formatCombo("Ctrl+K")}</kbd> palette
       </button>
+      <WorkspaceSwitcher />
     </footer>
   );
 }

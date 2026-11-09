@@ -203,6 +203,12 @@ pub struct ControllerProfile {
     /// Whether the faders are motorised (they follow the project, no pickup needed).
     #[serde(default)]
     pub motorized: bool,
+    /// Strips before this unit's first: 8 for a Mackie Control extender beside a main unit.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub strip_offset: usize,
+    /// How the keys and pads respond (linear unless the script says otherwise).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub velocity: super::velocity::VelocityCurve,
 }
 
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {

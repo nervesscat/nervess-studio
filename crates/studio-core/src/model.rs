@@ -36,6 +36,9 @@ pub struct Project {
     /// Automation lanes: values that change over the arrangement (at most one lane per target).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub automation: Vec<AutomationLane>,
+    /// The master's automation mode (its volume lane and the master chain's device lanes).
+    #[serde(default, skip_serializing_if = "AutomationMode::is_read")]
+    pub master_automation_mode: AutomationMode,
     pub next_id: Id,
     /// Controller mappings made by MIDI learn.
     #[serde(default)]
@@ -153,6 +156,7 @@ impl Default for Project {
             markers: Vec::new(),
             tempo_changes: Vec::new(),
             automation: Vec::new(),
+            master_automation_mode: AutomationMode::Read,
             next_id: 1,
             midi_mappings: Vec::new(),
             metronome: Metronome::default(),
@@ -253,6 +257,30 @@ impl Project {
     /// The lane that automates `target`, if there is one.
     pub fn lane_for(&self, target: &AutomationTarget) -> Option<&AutomationLane> {
         self.automation.iter().find(|l| &l.target == target)
+    }
+
+    /// The automation mode of the channel `target` belongs to: its track's, or the master's for
+    /// the master volume and the master chain's devices (a device found nowhere: `Read`).
+    pub fn automation_mode_for(&self, target: &AutomationTarget) -> AutomationMode {
+        match target {
+            AutomationTarget::TrackVolume { track } | AutomationTarget::TrackPan { track } => self
+                .track(*track)
+                .map_or(AutomationMode::Read, |t| t.automation_mode),
+            AutomationTarget::MasterVolume => self.master_automation_mode,
+            AutomationTarget::DeviceParam { device, .. } => {
+                let on_track = |t: &&Track| {
+                    t.instrument.as_ref().is_some_and(|d| d.id == *device)
+                        || t.bus.effects.iter().any(|d| d.id == *device)
+                };
+                match self.tracks.iter().find(on_track) {
+                    Some(t) => t.automation_mode,
+                    None if self.master.effects.iter().any(|d| d.id == *device) => {
+                        self.master_automation_mode
+                    }
+                    None => AutomationMode::Read,
+                }
+            }
+        }
     }
 
     /// The groups a track sits in, innermost first (stops at a missing or repeated group).
@@ -451,6 +479,9 @@ pub struct Track {
     /// none means the UI picks one from the track's kind and instrument.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// How the track's lanes (its volume, pan and its devices' params) play and record.
+    #[serde(default, skip_serializing_if = "AutomationMode::is_read")]
+    pub automation_mode: AutomationMode,
 }
 
 /// A send from a track to a return track or a group (bus) track.
@@ -627,6 +658,41 @@ pub struct AutomationLane {
     pub points: Vec<AutomationPoint>,
     /// A disabled lane keeps its points but the target plays its own (manual) value.
     pub enabled: bool,
+}
+
+/// How a channel's automation plays and records, like the modes of a console. Every mode but
+/// `Off` and `Trim` plays the lanes as written; the recording modes differ only in what the
+/// control side records while the transport runs (each recorded pass is one command made
+/// there; the engine only plays):
+/// - `Touch`: writes while a control is held, then returns to the lane's values;
+/// - `Latch`: writes from the first touch and keeps the last value until the transport stops;
+/// - `Write`: writes the controls' values over the whole pass, touched or not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AutomationMode {
+    /// The lanes do not play: the channel's volume, pan and device params are its manual ones.
+    Off,
+    /// The lanes play.
+    #[default]
+    Read,
+    Touch,
+    Latch,
+    Write,
+    /// The volume lane plays relative to the fader: gain in dB is the fader's `volume_db` plus
+    /// the lane's value (0 = no change), so moving the fader rides the whole automated move.
+    /// Pan and device lanes play as in `Read`.
+    Trim,
+}
+
+impl AutomationMode {
+    pub fn is_read(&self) -> bool {
+        *self == AutomationMode::Read
+    }
+
+    /// Whether the channel's lanes play at all.
+    pub fn plays(self) -> bool {
+        self != AutomationMode::Off
+    }
 }
 
 /// What a lane automates.

@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 113;
+const VARIANTS: usize = 114;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -132,6 +132,7 @@ fn variant_index(c: &Command) -> usize {
         SetVcaVolume { .. } => 102,
         SetVcaMute { .. } => 103,
         SetTrackVca { .. } => 104,
+        SetAutomationMode { .. } => 113,
         SaveMixerScene { .. } => 105,
         RecallMixerScene { .. } => 106,
         RenameMixerScene { .. } => 107,
@@ -1259,6 +1260,17 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
         112 => SetTrackDelay {
             track,
             delay_ms: s.level,
+        },
+        113 => SetAutomationMode {
+            track: opt(!s.flag, track),
+            mode: [
+                AutomationMode::Off,
+                AutomationMode::Read,
+                AutomationMode::Touch,
+                AutomationMode::Latch,
+                AutomationMode::Write,
+                AutomationMode::Trim,
+            ][s.index % 6],
         },
         _ => unreachable!(),
     }

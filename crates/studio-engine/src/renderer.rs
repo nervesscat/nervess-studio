@@ -4396,4 +4396,94 @@ mod tests {
         let peak = r.master_level().peak[0];
         assert!((peak - second).abs() < 1e-6, "meter {peak} vs {second}");
     }
+
+    #[test]
+    fn a_channel_in_off_plays_its_manual_values() {
+        use studio_core::{AutomationMode, AutomationTarget};
+        let (mut s, t, d) = held_note();
+        let plain = crate::render(s.project(), 48_000, 0.0, Some(0.5));
+        lane(
+            &mut s,
+            AutomationTarget::TrackVolume { track: t },
+            &[(0.0, -60.0)],
+        );
+        lane(
+            &mut s,
+            AutomationTarget::TrackPan { track: t },
+            &[(0.0, 1.0)],
+        );
+        lane(
+            &mut s,
+            AutomationTarget::DeviceParam {
+                device: d,
+                param: "gain".into(),
+            },
+            &[(0.0, -48.0)],
+        );
+        lane(&mut s, AutomationTarget::MasterVolume, &[(0.0, -30.0)]);
+        let read = crate::render(s.project(), 48_000, 0.0, Some(0.5));
+        assert!(peak(&read.left) < peak(&plain.left) * 0.01);
+
+        let mode = |track, mode| Command::SetAutomationMode { track, mode };
+        run(&mut s, mode(Some(t), AutomationMode::Off));
+        // The track's lanes are off; the master's still plays (-30 dB).
+        let track_off = crate::render(s.project(), 48_000, 0.0, Some(0.5));
+        let g = db_to_gain(-30.0);
+        for i in (0..24_000).step_by(11) {
+            let want = plain.left[i] * g;
+            assert!((track_off.left[i] - want).abs() <= 1e-6 + want.abs() * 1e-4);
+        }
+        run(&mut s, mode(None, AutomationMode::Off));
+        let all_off = crate::render(s.project(), 48_000, 0.0, Some(0.5));
+        assert_eq!(all_off.left, plain.left);
+        assert_eq!(all_off.right, plain.right);
+        // Back to Read: the lanes play again.
+        run(&mut s, mode(Some(t), AutomationMode::Read));
+        run(&mut s, mode(None, AutomationMode::Read));
+        assert_eq!(
+            crate::render(s.project(), 48_000, 0.0, Some(0.5)).left,
+            read.left
+        );
+    }
+
+    #[test]
+    fn a_volume_lane_in_trim_rides_on_the_fader() {
+        use studio_core::{AutomationMode, AutomationTarget};
+        let (mut s, t, _) = held_note();
+        let plain = crate::render(s.project(), 48_000, 0.0, Some(1.0));
+        lane(
+            &mut s,
+            AutomationTarget::TrackVolume { track: t },
+            &[(0.0, 0.0), (1.0, -12.0)],
+        );
+        run(
+            &mut s,
+            Command::SetAutomationMode {
+                track: Some(t),
+                mode: AutomationMode::Trim,
+            },
+        );
+        for fader in [0.0f32, -6.0, 3.0] {
+            run(
+                &mut s,
+                Command::SetTrackVolume {
+                    track: t,
+                    volume_db: fader,
+                },
+            );
+            let out = crate::render(s.project(), 48_000, 0.0, Some(1.0));
+            // 120 bpm: beat b is frame b * 24000.
+            for i in (0..48_000).step_by(13) {
+                let beat = i as f64 / 24_000.0;
+                let lane_db = -12.0 * beat.min(1.0) as f32;
+                // The plain render played the fader at 0 dB.
+                let want = plain.left[i] * db_to_gain(fader + lane_db);
+                assert!(
+                    (out.left[i] - want).abs() <= 1e-5 + want.abs() * 1e-4,
+                    "fader {fader} frame {i}: {} vs {want}",
+                    out.left[i]
+                );
+            }
+        }
+    }
 }

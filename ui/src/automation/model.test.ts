@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AutomationCommand, AutomationLane, DeviceInfo, Project, Track } from "../api/types";
-import { copyRange, curveFromDrag, describeLane, lanesOf, laneTargets, masterTargets, pastePoints, removeRange, segmentAt, setCurve, writePoints } from "./model";
+import { copyRange, curveFromDrag, describeLane, ease, lanesOf, laneTargets, masterTargets, pastePoints, removeRange, segmentAt, setCurve, setShape, SEGMENT_SHAPES, valueAt, writePoints } from "./model";
 
 const info: DeviceInfo = {
   kind: "synth.x", name: "X", role: "instrument", category: "", description: "",
@@ -68,5 +68,45 @@ describe("shared automation model", () => {
     expect(pts[0]).toEqual({ beat: 4, value: -1 });
     expect(pts[pts.length - 1]).toEqual({ beat: 8, value: 1 });
     expect(writePoints(null, pan, [])).toBeNull();
+  });
+});
+
+describe("segment shapes", () => {
+  it("ease follows studio-core's CurveShape::ease", () => {
+    for (const { shape } of SEGMENT_SHAPES.filter((s) => s.shape !== "step")) {
+      for (const c of [-1, -0.4, 0, 0.5, 1]) {
+        expect(ease(shape, c, 0)).toBeCloseTo(0, 6);
+        expect(ease(shape, c, 1)).toBeCloseTo(1, 5);
+        let last = 0;
+        for (let i = 1; i <= 50; i++) {
+          const v = ease(shape, c, i / 50);
+          expect(v).toBeGreaterThanOrEqual(last - 1e-6);
+          last = v;
+        }
+      }
+    }
+    expect(ease("step", 0, 0.99)).toBe(0);
+    expect(ease("bezier", 0, 0.3)).toBeCloseTo(0.3, 6);
+    expect(ease("exponential", 0, 0.2)).toBeCloseTo((1 - Math.exp(-1)) / (1 - Math.exp(-5)), 6);
+    expect(ease("s_curve", 0.7, 0.5)).toBeCloseTo(0.5, 6);
+    expect(ease("linear", 0.5, 0.5)).toBeCloseTo(0.25, 6);
+  });
+
+  it("valueAt plays each segment's shape; a step holds until the next point", () => {
+    const pts = [
+      { beat: 0, value: 0, shape: "step" as const },
+      { beat: 2, value: 10, shape: "s_curve" as const },
+      { beat: 4, value: 20 },
+    ];
+    expect(valueAt(pts, 1.99, 0)).toBe(0);
+    expect(valueAt(pts, 2, 0)).toBe(10);
+    expect(valueAt(pts, 3, 0)).toBeCloseTo(15, 6);
+    expect(valueAt(pts, 2.5, 0)).toBeLessThan(12.5);
+  });
+
+  it("setShape sets one segment and keeps the shape out of the JSON when linear", () => {
+    const l = lane([[0, -6], [4, 0, 0.3]]);
+    expect(setShape(l, 0, "exponential")).toEqual({ type: "set_automation_points", lane: 9, points: [{ beat: 0, value: -6, shape: "exponential" }, l.points[1]] });
+    expect(setShape(l, 1, "linear")).toEqual({ type: "set_automation_points", lane: 9, points: [l.points[0], { beat: 4, value: 0, curve: 0.3 }] });
   });
 });

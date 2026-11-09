@@ -825,3 +825,71 @@ fn the_transport_follows_an_external_clock_master() {
         .iter()
         .any(|e| matches!(e, LiveEvent::Sync { .. })));
 }
+
+#[test]
+fn the_transport_follows_a_master_timecode_when_asked() {
+    use crate::sync::{mtc_quarter_frames, MtcRate, Timecode, TimecodeEvent};
+    let mut r = rig();
+    r.live.connect_midi("Knobs").unwrap();
+    r.live.set_clock_in(Some("Knobs".into()));
+    r.live.set_timecode_follow(true);
+    r.drain();
+    // A master at 25 fps, from 10 s: two cycles of quarter frames.
+    for cycle in 0..2 {
+        let tc = Timecode::from_seconds(10.0 + cycle as f64 * 0.08, MtcRate::Fps25);
+        for q in mtc_quarter_frames(&tc) {
+            r.midi.send("Knobs", &q);
+        }
+    }
+    let events: Vec<TimecodeEvent> = r
+        .drain()
+        .into_iter()
+        .filter_map(|e| match e {
+            LiveEvent::Timecode { event } => Some(event),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(events.first(), Some(TimecodeEvent::Started { seconds }) if (seconds - 10.08).abs() < 0.05),
+        "{events:?}"
+    );
+    assert!(r.live.status().clock_in.unwrap().timecode);
+    // The master's clock is not followed while its timecode is.
+    r.midi.send("Knobs", &[0xfa]);
+    assert!(!r
+        .drain()
+        .iter()
+        .any(|e| matches!(e, LiveEvent::Sync { .. })));
+    // Its quarter frames stop: the transport is told, once the stop window has passed.
+    std::thread::sleep(std::time::Duration::from_millis(350));
+    r.live.poll_timecode();
+    assert!(r.drain().iter().any(|e| matches!(
+        e,
+        LiveEvent::Timecode {
+            event: TimecodeEvent::Stopped { .. }
+        }
+    )));
+    // Following off: the clock is what counts again.
+    r.live.set_timecode_follow(false);
+    assert!(!r.live.status().clock_in.unwrap().timecode);
+}
+
+#[test]
+fn the_status_says_what_latency_recordings_compensate() {
+    let r = rig();
+    assert_eq!(r.live.status().latency, RecordLatency::default());
+    r.mic.set_latency(480);
+    r.live
+        .set_audio_input(Some(AudioInputChoice {
+            device: "Mic".into(),
+            first_channel: 0,
+            stereo: true,
+        }))
+        .unwrap();
+    let (c, _p) = studio_engine::realtime::channel(48_000.0);
+    r.live.set_output(c.monitor(), 48_000);
+    let l = r.live.status().latency;
+    assert_eq!(l.input_ms, Some(10.0));
+    assert_eq!(l.output_ms, None, "the output has not called back");
+    assert_eq!(l.compensation_ms, 10.0);
+}

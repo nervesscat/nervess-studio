@@ -6,6 +6,7 @@
 
 use crate::live;
 use crate::model::*;
+use crate::warp::{Warp, WarpMode};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -137,6 +138,12 @@ pub enum Command {
         track: Id,
         pan: f32,
     },
+    /// Nudges a track in time: `delay_ms` later (positive) or earlier (negative), within
+    /// ±[`MAX_TRACK_DELAY_MS`]. Earlier works through delay compensation.
+    SetTrackDelay {
+        track: Id,
+        delay_ms: f32,
+    },
     SetTrackMute {
         track: Id,
         mute: bool,
@@ -148,6 +155,66 @@ pub enum Command {
     SetTrackArmed {
         track: Id,
         armed: bool,
+    },
+    /// Solo safe: other tracks' solos never silence this one.
+    SetTrackSoloSafe {
+        track: Id,
+        safe: bool,
+    },
+    /// Makes a VCA fader at 0 dB and assigns `tracks` to it. Without a name it is "VCA <n>".
+    /// Creates the VCA's id.
+    AddVca {
+        name: Option<String>,
+        tracks: Vec<Id>,
+    },
+    /// Removes a VCA; its tracks keep their own faders.
+    RemoveVca {
+        vca: Id,
+    },
+    RenameVca {
+        vca: Id,
+        name: String,
+    },
+    SetVcaVolume {
+        vca: Id,
+        volume_db: f32,
+    },
+    SetVcaMute {
+        vca: Id,
+        mute: bool,
+    },
+    /// Assigns a track to a VCA, or takes it off with none.
+    SetTrackVca {
+        track: Id,
+        vca: Option<Id>,
+    },
+    /// Keeps the mixer as a scene: a new one (named "Scene <n>" without a name, creating its
+    /// id), or over `scene`, which keeps its name unless one is given.
+    SaveMixerScene {
+        name: Option<String>,
+        scene: Option<Id>,
+    },
+    /// Sets the mixer back to a scene: levels, pans, mutes, solos, trims, widths, polarity,
+    /// sends, VCAs and the master level. Tracks made since keep what they have.
+    RecallMixerScene {
+        scene: Id,
+    },
+    RenameMixerScene {
+        scene: Id,
+        name: String,
+    },
+    RemoveMixerScene {
+        scene: Id,
+    },
+    /// A track's icon by name (at most 32 characters), or none for the automatic one.
+    SetTrackIcon {
+        track: Id,
+        icon: Option<String>,
+    },
+    /// Puts a track into fader link group `link` (0-25, A-Z), or out of any with none.
+    SetTrackLink {
+        track: Id,
+        link: Option<u8>,
     },
     SetMasterVolume {
         volume_db: f32,
@@ -166,6 +233,12 @@ pub enum Command {
     SetTrackWidth {
         track: Id,
         width: f32,
+    },
+    /// Sums a channel to mono, after its width and before its pan (`track: None` is the
+    /// master: the whole mix in mono, a mono compatibility check).
+    SetChannelMono {
+        track: Option<Id>,
+        mono: bool,
     },
     /// The mixer's pan law, for every pan knob.
     SetPanLaw {
@@ -191,6 +264,22 @@ pub enum Command {
     /// Goes back to running the track's devices (a track that is not frozen stays as it is).
     UnfreezeTrack {
         track: Id,
+    },
+    /// Bounce in place: `source` (audio the caller rendered from `tracks` soloed, through their
+    /// effects, faders and groups but not the master chain) becomes a new audio track holding
+    /// one clip at `start` of `length` beats. The track goes right after the last of `tracks`
+    /// (after the whole group, when one sits in a group), outside any group; without a name it is
+    /// "<first track> bounce" (or "Bounce" for several). With `mute_sources` the tracks are
+    /// muted so the song sounds the same. Creates the track's id, then the clip's.
+    BounceToTrack {
+        tracks: Vec<Id>,
+        start: Beats,
+        length: Beats,
+        source: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        mute_sources: bool,
     },
 
     // Devices (instruments and effects)
@@ -395,6 +484,12 @@ pub enum Command {
         clip: Id,
         notes: Vec<Id>,
     },
+    /// Mutes or unmutes notes of a MIDI clip: muted notes stay in the clip but do not play.
+    SetNotesMuted {
+        clip: Id,
+        notes: Vec<Id>,
+        muted: bool,
+    },
     /// Replaces every note of a clip.
     SetNotes {
         clip: Id,
@@ -445,6 +540,46 @@ pub enum Command {
         from: String,
         to: String,
     },
+    /// Warping of an audio clip (see [`crate::warp`]): whether it follows the project's tempo,
+    /// the tempo its sample was played at, and how it is stretched. Fields left out stay as they
+    /// are. Turning warp on without an original tempo takes the project's tempo at the clip, so
+    /// nothing moves until the tempo changes.
+    SetAudioWarp {
+        clip: Id,
+        enabled: Option<bool>,
+        original_bpm: Option<f64>,
+        mode: Option<WarpMode>,
+    },
+    /// An audio clip's pitch, independent of its speed: semitones (-48..48), cents (-100..100),
+    /// and whether formants are kept. Fields left out stay as they are.
+    SetAudioPitch {
+        clip: Id,
+        transpose: Option<f32>,
+        cents: Option<f32>,
+        preserve_formants: Option<bool>,
+    },
+    /// Pins the moment `sample_seconds` into an audio clip's sample to `beat` (beats from the
+    /// clip's start; by default the beat it plays on now). `snap` rounds it so it lands on that
+    /// grid of the arrangement. It is kept between its neighbours. Creates the marker's id.
+    AddWarpMarker {
+        clip: Id,
+        sample_seconds: f64,
+        beat: Option<Beats>,
+        snap: Option<Beats>,
+    },
+    /// Moves a warp marker to `beat` (stretching the audio around it), and its sample point to
+    /// `sample_seconds` if given; `snap` as for [`Command::AddWarpMarker`].
+    MoveWarpMarker {
+        clip: Id,
+        marker: Id,
+        beat: Beats,
+        sample_seconds: Option<f64>,
+        snap: Option<Beats>,
+    },
+    RemoveWarpMarker {
+        clip: Id,
+        marker: Id,
+    },
     // Live input and recording (see `live.rs`)
     /// A MIDI recording on `track`, as one undo step. It lands in the MIDI clip under `start`
     /// (extended to fit) or in a new clip spanning `start..start + length`. Notes start relative
@@ -488,6 +623,16 @@ pub enum Command {
     CompTakes {
         clip: Id,
         segments: Vec<CompSegment>,
+    },
+    /// Renames one of a clip's takes.
+    RenameTake {
+        clip: Id,
+        take: Id,
+        name: String,
+    },
+    /// Commits what plays: the clip keeps its content and drops all its takes.
+    FlattenTakes {
+        clip: Id,
     },
     /// Maps a controller CC to a target (MIDI learn). A mapping for the same CC and channel is
     /// replaced. `min`/`max`: the part of the target's range swept, 0..1 (default 0 and 1).
@@ -626,6 +771,16 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
 fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
     use Command::*;
     let mut out = Outcome::default();
+    // A routing change may not close a loop (one already in an opened project is let be).
+    let reroutes = matches!(
+        cmd,
+        SetTrackGroup { .. }
+            | GroupTracks { .. }
+            | SetSend { .. }
+            | SetSidechain { .. }
+            | MoveEffectToTrack { .. }
+    );
+    let looped_before = reroutes && crate::routing::feedback(p).is_some();
     match cmd {
         SetProjectName { name } => p.name = name.clone(),
         SetProjectInfo {
@@ -826,6 +981,10 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 sends: Vec::new(),
                 group: None,
                 frozen: None,
+                solo_safe: false,
+                link: None,
+                vca: None,
+                icon: None,
             };
             let at = index.unwrap_or(p.tracks.len()).min(p.tracks.len());
             p.tracks.insert(at, track);
@@ -945,6 +1104,10 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 group: outer,
                 frozen: None,
                 sends: Vec::new(),
+                solo_safe: false,
+                link: None,
+                vca: None,
+                icon: None,
             };
             for t in &tops {
                 track_mut(p, *t)?.group = Some(id);
@@ -972,9 +1135,167 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             check_finite(*pan)?;
             track_mut(p, *track)?.bus.pan = pan.clamp(-1.0, 1.0)
         }
+        SetTrackDelay { track, delay_ms } => {
+            check_finite(*delay_ms)?;
+            track_mut(p, *track)?.bus.delay_ms =
+                delay_ms.clamp(-MAX_TRACK_DELAY_MS, MAX_TRACK_DELAY_MS);
+        }
         SetTrackMute { track, mute } => track_mut(p, *track)?.mute = *mute,
         SetTrackSolo { track, solo } => track_mut(p, *track)?.solo = *solo,
         SetTrackArmed { track, armed } => track_mut(p, *track)?.armed = *armed,
+        SetTrackSoloSafe { track, safe } => track_mut(p, *track)?.solo_safe = *safe,
+        SetTrackIcon { track, icon } => {
+            let icon = icon.as_deref().map(str::trim).filter(|s| !s.is_empty());
+            if icon.is_some_and(|s| s.chars().count() > 32) {
+                return Err(CommandError::Invalid(
+                    "an icon name is at most 32 characters".into(),
+                ));
+            }
+            track_mut(p, *track)?.icon = icon.map(str::to_string);
+        }
+        AddVca { name, tracks } => {
+            for t in tracks {
+                track_index(p, *t)?;
+            }
+            let id = p.alloc_id();
+            let n = p.vcas.len() + 1;
+            p.vcas.push(Vca {
+                id,
+                name: name.clone().unwrap_or_else(|| format!("VCA {n}")),
+                color: TRACK_COLORS[(n - 1) % TRACK_COLORS.len()].into(),
+                volume_db: 0.0,
+                mute: false,
+            });
+            for t in tracks {
+                track_mut(p, *t)?.vca = Some(id);
+            }
+            out.created.push(id);
+        }
+        RemoveVca { vca } => {
+            let i = vca_index(p, *vca)?;
+            p.vcas.remove(i);
+            for t in &mut p.tracks {
+                if t.vca == Some(*vca) {
+                    t.vca = None;
+                }
+            }
+        }
+        RenameVca { vca, name } => {
+            let i = vca_index(p, *vca)?;
+            p.vcas[i].name = name.clone();
+        }
+        SetVcaVolume { vca, volume_db } => {
+            check_finite(*volume_db)?;
+            let i = vca_index(p, *vca)?;
+            p.vcas[i].volume_db = volume_db.clamp(-144.0, 24.0);
+        }
+        SetVcaMute { vca, mute } => {
+            let i = vca_index(p, *vca)?;
+            p.vcas[i].mute = *mute;
+        }
+        SaveMixerScene { name, scene } => {
+            let snap = |p: &Project, id: Id, name: String| MixerScene {
+                id,
+                name,
+                master_db: p.master.volume_db,
+                strips: p
+                    .tracks
+                    .iter()
+                    .map(|t| SceneStrip {
+                        track: t.id,
+                        volume_db: t.bus.volume_db,
+                        pan: t.bus.pan,
+                        mute: t.mute,
+                        solo: t.solo,
+                        trim_db: t.bus.trim_db,
+                        phase_invert: t.bus.phase_invert,
+                        width: t.bus.width,
+                        sends: t.sends.clone(),
+                    })
+                    .collect(),
+                vcas: p
+                    .vcas
+                    .iter()
+                    .map(|v| SceneVca {
+                        vca: v.id,
+                        volume_db: v.volume_db,
+                        mute: v.mute,
+                    })
+                    .collect(),
+            };
+            match scene {
+                Some(id) => {
+                    let i = scene_index(p, *id)?;
+                    let name = name.clone().unwrap_or_else(|| p.scenes[i].name.clone());
+                    p.scenes[i] = snap(p, *id, name);
+                }
+                None => {
+                    let id = p.alloc_id();
+                    let name = name
+                        .clone()
+                        .unwrap_or_else(|| format!("Scene {}", p.scenes.len() + 1));
+                    let s = snap(p, id, name);
+                    p.scenes.push(s);
+                    out.created.push(id);
+                }
+            }
+        }
+        RecallMixerScene { scene } => {
+            let s = p.scenes[scene_index(p, *scene)?].clone();
+            p.master.volume_db = s.master_db;
+            let returns: Vec<Id> = p
+                .tracks
+                .iter()
+                .filter(|t| t.kind == TrackKind::Return)
+                .map(|t| t.id)
+                .collect();
+            for st in &s.strips {
+                let Some(t) = p.track_mut(st.track) else {
+                    continue;
+                };
+                t.bus.volume_db = st.volume_db;
+                t.bus.pan = st.pan;
+                t.mute = st.mute;
+                t.solo = st.solo;
+                t.bus.trim_db = st.trim_db;
+                t.bus.phase_invert = st.phase_invert;
+                t.bus.width = st.width;
+                if t.kind != TrackKind::Return {
+                    t.sends = st
+                        .sends
+                        .iter()
+                        .filter(|x| returns.contains(&x.target))
+                        .cloned()
+                        .collect();
+                }
+            }
+            for sv in &s.vcas {
+                if let Some(v) = p.vcas.iter_mut().find(|v| v.id == sv.vca) {
+                    v.volume_db = sv.volume_db;
+                    v.mute = sv.mute;
+                }
+            }
+        }
+        RenameMixerScene { scene, name } => {
+            let i = scene_index(p, *scene)?;
+            p.scenes[i].name = name.clone();
+        }
+        RemoveMixerScene { scene } => {
+            let i = scene_index(p, *scene)?;
+            p.scenes.remove(i);
+        }
+        SetTrackVca { track, vca } => {
+            if let Some(v) = vca {
+                vca_index(p, *v)?;
+            }
+            track_mut(p, *track)?.vca = *vca;
+        }
+        SetTrackLink { track, link } => {
+            if link.is_some_and(|l| l > 25) {
+                return Err(CommandError::Invalid("link groups are 0-25 (A-Z)".into()));
+            }
+            track_mut(p, *track)?.link = *link
+        }
         FreezeTrack { track, source } => {
             if source.trim().is_empty() {
                 return Err(CommandError::Invalid("freeze needs an audio file".into()));
@@ -982,6 +1303,98 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             track_mut(p, *track)?.frozen = Some(source.clone());
         }
         UnfreezeTrack { track } => track_mut(p, *track)?.frozen = None,
+        BounceToTrack {
+            tracks,
+            start,
+            length,
+            source,
+            name,
+            mute_sources,
+        } => {
+            if tracks.is_empty() {
+                return Err(CommandError::Invalid("no tracks to bounce".into()));
+            }
+            for t in tracks {
+                track_index(p, *t)?;
+            }
+            if source.trim().is_empty() {
+                return Err(CommandError::Invalid("a bounce needs an audio file".into()));
+            }
+            check_span(*start, *length)?;
+            // After the last source and everything in the outermost group around it, so the new
+            // track never lands inside a folder (the bounce already went through its bus).
+            let roots: Vec<Id> = tracks
+                .iter()
+                .map(|t| p.ancestors(*t).last().copied().unwrap_or(*t))
+                .collect();
+            let at = p
+                .tracks
+                .iter()
+                .rposition(|t| {
+                    roots.contains(&t.id) || p.ancestors(t.id).iter().any(|a| roots.contains(a))
+                })
+                .map_or(p.tracks.len(), |i| i + 1);
+            let name = match name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+                Some(n) => n.to_string(),
+                None if tracks.len() == 1 => {
+                    format!("{} bounce", p.track(tracks[0]).map_or("", |t| &t.name))
+                }
+                None => "Bounce".to_string(),
+            };
+            let id = p.alloc_id();
+            let color = p
+                .track(tracks[0])
+                .map(|t| t.color.clone())
+                .unwrap_or_else(|| TRACK_COLORS[p.tracks.len() % TRACK_COLORS.len()].into());
+            p.tracks.insert(
+                at,
+                Track {
+                    id,
+                    name: name.clone(),
+                    kind: TrackKind::Audio,
+                    color,
+                    instrument: None,
+                    bus: Bus::default(),
+                    mute: false,
+                    solo: false,
+                    armed: false,
+                    sends: Vec::new(),
+                    group: None,
+                    frozen: None,
+                    solo_safe: false,
+                    link: None,
+                    vca: None,
+                    icon: None,
+                },
+            );
+            let clip = p.alloc_id();
+            p.clips.push(Clip {
+                id: clip,
+                track: id,
+                name,
+                start: *start,
+                length: *length,
+                content: ClipContent::Audio {
+                    source: source.clone(),
+                    offset_seconds: 0.0,
+                    gain_db: 0.0,
+                    fade_in_beats: 0.0,
+                    fade_out_beats: 0.0,
+                    props: Default::default(),
+                    warp: Default::default(),
+                },
+                takes: Vec::new(),
+                active_take: None,
+                link: None,
+                controllers: Vec::new(),
+            });
+            if *mute_sources {
+                for t in tracks {
+                    track_mut(p, *t)?.mute = true;
+                }
+            }
+            out.created.extend([id, clip]);
+        }
         SetMasterVolume { volume_db } => {
             check_finite(*volume_db)?;
             p.master.volume_db = volume_db.clamp(-144.0, 24.0)
@@ -995,6 +1408,10 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             check_finite(*width)?;
             track_mut(p, *track)?.bus.width = width.clamp(0.0, 2.0)
         }
+        SetChannelMono { track, mono } => match track {
+            Some(t) => track_mut(p, *t)?.bus.mono = *mono,
+            None => p.master.mono = *mono,
+        },
         SetPanLaw { law } => p.pan_law = *law,
         SetSend {
             track,
@@ -1210,6 +1627,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     fade_in_beats: 0.0,
                     fade_out_beats: 0.0,
                     props: Default::default(),
+                    warp: Default::default(),
                 },
                 takes: Vec::new(),
                 active_take: None,
@@ -1236,15 +1654,31 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let c = p.clip(*clip).ok_or(CommandError::NoClip(*clip))?.clone();
             let end = c.start + c.length;
             let mut start = *start;
-            if let ClipContent::Audio { offset_seconds, .. } = &c.content {
-                // Not before the first sample of the file (through the tempo map).
-                let first = p.seconds_to_beats(p.beats_to_seconds(c.start) - offset_seconds);
+            if let ClipContent::Audio {
+                offset_seconds,
+                warp,
+                ..
+            } = &c.content
+            {
+                // Not before the first sample of the file (through the tempo map or the warp).
+                let first = if warp.enabled {
+                    c.start + warp.map(*offset_seconds, p.tempo_bpm).beat_at(0.0)
+                } else {
+                    p.seconds_to_beats(p.beats_to_seconds(c.start) - offset_seconds)
+                };
                 start = start.max(first);
             }
             check_span(start, end - start)?;
             let d = start - c.start;
             // The sound at the new start, in seconds into the sample.
-            let shift = p.beats_to_seconds(start) - p.beats_to_seconds(c.start);
+            let at = match &c.content {
+                ClipContent::Audio {
+                    offset_seconds,
+                    warp,
+                    ..
+                } => crate::warp::seconds_into_sample(p, c.start, *offset_seconds, warp, d),
+                ClipContent::Midi { .. } => 0.0,
+            };
             let c = clip_mut(p, *clip)?;
             match &mut c.content {
                 ClipContent::Midi { notes } => {
@@ -1253,8 +1687,13 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                         n.start = (n.start - d).max(0.0);
                     }
                 }
-                ClipContent::Audio { offset_seconds, .. } => {
-                    *offset_seconds = (*offset_seconds + shift).max(0.0);
+                ClipContent::Audio {
+                    offset_seconds,
+                    warp,
+                    ..
+                } => {
+                    *offset_seconds = at.max(0.0);
+                    crate::warp::shift_markers(warp, d);
                 }
             }
             c.controllers = if d > 0.0 {
@@ -1595,6 +2034,15 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         RemoveNotes { clip, notes } => {
             midi_notes(p, *clip)?.retain(|n| !notes.contains(&n.id));
         }
+        SetNotesMuted { clip, notes, muted } => {
+            let all = midi_notes(p, *clip)?;
+            if let Some(missing) = notes.iter().find(|id| !all.iter().any(|n| n.id == **id)) {
+                return Err(CommandError::NoNote(*missing));
+            }
+            for n in all.iter_mut().filter(|n| notes.contains(&n.id)) {
+                n.muted = *muted;
+            }
+        }
         SetNotes { clip, notes } => {
             validate_notes(notes)?;
             midi_notes(p, *clip)?;
@@ -1715,6 +2163,35 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         SetClipGainEnvelope { clip, points } => {
             crate::audio_clip::set_gain_envelope(p, *clip, points)?
         }
+        SetAudioWarp {
+            clip,
+            enabled,
+            original_bpm,
+            mode,
+        } => crate::warp::set_warp(p, *clip, *enabled, *original_bpm, *mode)?,
+        SetAudioPitch {
+            clip,
+            transpose,
+            cents,
+            preserve_formants,
+        } => crate::warp::set_pitch(p, *clip, *transpose, *cents, *preserve_formants)?,
+        AddWarpMarker {
+            clip,
+            sample_seconds,
+            beat,
+            snap,
+        } => {
+            let id = crate::warp::add_marker(p, *clip, *sample_seconds, *beat, *snap)?;
+            out.created.push(id);
+        }
+        MoveWarpMarker {
+            clip,
+            marker,
+            beat,
+            sample_seconds,
+            snap,
+        } => crate::warp::move_marker(p, *clip, *marker, *beat, *sample_seconds, *snap)?,
+        RemoveWarpMarker { clip, marker } => crate::warp::remove_marker(p, *clip, *marker)?,
         RecordMidi {
             track,
             start,
@@ -1753,6 +2230,8 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         CompTakes { clip, segments } => {
             crate::comp::comp_takes(p, *clip, segments, &mut out.created)?
         }
+        RenameTake { clip, take, name } => crate::comp::rename_take(p, *clip, *take, name)?,
+        FlattenTakes { clip } => crate::comp::flatten_takes(p, *clip)?,
         AddMidiMapping {
             channel,
             cc,
@@ -1828,6 +2307,14 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         RemoveTrack { .. } | RemoveDevice { .. } | SetInstrument { .. }
     ) {
         live::prune_mappings(p);
+    }
+    if reroutes && !looped_before {
+        if let Some(cycle) = crate::routing::feedback(p) {
+            return Err(CommandError::Invalid(format!(
+                "that would feed a signal back into itself: {}",
+                crate::routing::describe_loop(p, &cycle)
+            )));
+        }
     }
     Ok(out)
 }
@@ -2056,11 +2543,15 @@ fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> 
         gain_db,
         fade_in_beats,
         props,
+        warp,
         ..
     } = &parts[0].content
     else {
         unreachable!()
     };
+    if warp.enabled {
+        return join_warped(parts);
+    }
     let t0 = p.beats_to_seconds(parts[0].start) - offset_seconds;
     for c in parts {
         let ClipContent::Audio {
@@ -2068,6 +2559,7 @@ fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> 
             offset_seconds: o,
             gain_db: g,
             props: pr,
+            warp: w,
             ..
         } = &c.content
         else {
@@ -2081,7 +2573,7 @@ fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> 
             ..pr.clone()
         } == *props;
         let lined_up = (p.beats_to_seconds(c.start) - o - t0).abs() < 1e-6;
-        if s != source || g != gain_db || !lined_up || !same_props {
+        if s != source || g != gain_db || !lined_up || !same_props || w != warp {
             return Err(CommandError::Invalid(
                 "audio clips join only when they are pieces of one take".into(),
             ));
@@ -2105,6 +2597,7 @@ fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> 
             fade_out_curve: last.fade_out_curve,
             ..props.clone()
         },
+        warp: warp.clone(),
     })
 }
 
@@ -2158,6 +2651,102 @@ fn prune_automation(p: &mut Project) {
         .collect();
 }
 
+/// [`join_audio`] for warped clips: they line up when each one's markers are the first's
+/// shifted by where it starts (as a cut leaves them), with the same settings otherwise.
+fn join_warped(parts: &[Clip]) -> Result<ClipContent, CommandError> {
+    let first = &parts[0];
+    let ClipContent::Audio { warp: w0, .. } = &first.content else {
+        unreachable!()
+    };
+    let mut joined = first.content.clone();
+    for c in &parts[1..] {
+        let ClipContent::Audio {
+            source,
+            gain_db,
+            warp,
+            ..
+        } = &c.content
+        else {
+            return Err(CommandError::Invalid(
+                "MIDI and audio clips do not join".into(),
+            ));
+        };
+        let ClipContent::Audio {
+            source: s0,
+            gain_db: g0,
+            props: pr0,
+            ..
+        } = &first.content
+        else {
+            unreachable!()
+        };
+        let ClipContent::Audio { props: pr, .. } = &c.content else {
+            unreachable!()
+        };
+        // As for unwarped clips: the same props, the fade curves apart.
+        let same_props = AudioClipProps {
+            fade_in_curve: pr0.fade_in_curve,
+            fade_out_curve: pr0.fade_out_curve,
+            ..pr.clone()
+        } == *pr0;
+        let d = c.start - first.start;
+        let same = Warp {
+            markers: Vec::new(),
+            ..warp.clone()
+        } == Warp {
+            markers: Vec::new(),
+            ..w0.clone()
+        };
+        let markers_line_up = warp.markers.len() == w0.markers.len()
+            && warp.markers.iter().zip(&w0.markers).all(|(a, b)| {
+                (a.sample_seconds - b.sample_seconds).abs() < 1e-9
+                    && (a.beat + d - b.beat).abs() < 1e-6
+            });
+        // Without markers, the offset must be where the first clip's map puts that start.
+        let offsets_line_up = !w0.markers.is_empty() || {
+            let ClipContent::Audio {
+                offset_seconds: o0, ..
+            } = &first.content
+            else {
+                unreachable!()
+            };
+            let ClipContent::Audio { offset_seconds, .. } = &c.content else {
+                unreachable!()
+            };
+            (w0.map(*o0, 120.0).seconds_at(d) - offset_seconds).abs() < 1e-6
+        };
+        if source != s0
+            || gain_db != g0
+            || !same_props
+            || !same
+            || !markers_line_up
+            || !offsets_line_up
+        {
+            return Err(CommandError::Invalid(
+                "audio clips join only when they are pieces of one take".into(),
+            ));
+        }
+    }
+    let ClipContent::Audio {
+        fade_out_beats,
+        props: last,
+        ..
+    } = &parts[parts.len() - 1].content
+    else {
+        unreachable!()
+    };
+    if let ClipContent::Audio {
+        fade_out_beats: f,
+        props,
+        ..
+    } = &mut joined
+    {
+        *f = *fade_out_beats;
+        props.fade_out_curve = last.fade_out_curve;
+    }
+    Ok(joined)
+}
+
 fn new_device(id: Id, kind: &str, name: &Option<String>) -> Device {
     Device {
         id,
@@ -2177,6 +2766,7 @@ fn spec_to_note(id: Id, n: &NoteSpec) -> Note {
         start: n.start,
         length: n.length,
         velocity: n.velocity,
+        muted: false,
     }
 }
 
@@ -2185,6 +2775,20 @@ fn track_index(p: &Project, id: Id) -> Result<usize, CommandError> {
         .iter()
         .position(|t| t.id == id)
         .ok_or(CommandError::NoTrack(id))
+}
+
+fn scene_index(p: &Project, id: Id) -> Result<usize, CommandError> {
+    p.scenes
+        .iter()
+        .position(|s| s.id == id)
+        .ok_or_else(|| CommandError::Invalid(format!("no mixer scene {id}")))
+}
+
+fn vca_index(p: &Project, id: Id) -> Result<usize, CommandError> {
+    p.vcas
+        .iter()
+        .position(|v| v.id == id)
+        .ok_or_else(|| CommandError::Invalid(format!("no VCA {id}")))
 }
 
 /// Checks that `group` is a group track that `track` can go into (not itself or inside it).
@@ -2273,10 +2877,27 @@ pub(crate) fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Optio
             fade_in_beats,
             fade_out_beats,
             props,
+            warp,
         } => ClipContent::Audio {
             props: props.clone(),
             source: source.clone(),
-            offset_seconds: offset_seconds + p.beats_to_seconds(from) - p.beats_to_seconds(c.start),
+            offset_seconds: crate::warp::seconds_into_sample(
+                p,
+                c.start,
+                *offset_seconds,
+                warp,
+                cut,
+            )
+            .max(0.0),
+            warp: {
+                // The markers stay on their sounds, with ids of their own in each part.
+                let mut w = warp.clone();
+                crate::warp::shift_markers(&mut w, cut);
+                for m in &mut w.markers {
+                    m.id = p.alloc_id();
+                }
+                w
+            },
             gain_db: *gain_db,
             // A fade stays with the part that keeps the clip's edge it belongs to.
             fade_in_beats: if cut <= CUT_EPS {
@@ -2464,9 +3085,10 @@ fn remove_time(p: &mut Project, a: Beats, b: Beats) {
         if end <= a + CUT_EPS {
             p.clips.push(c);
         } else if c.start >= b - CUT_EPS {
-            // Within CUT_EPS of `b` it may start a hair before it: never before `a`.
+            // A clip starting just inside the cut (within the epsilon) lands on its start, never
+            // before it (nor before beat 0).
             p.clips.push(Clip {
-                start: (c.start - d).max(a),
+                start: (c.start - d).max(a.max(0.0)),
                 ..c
             });
         } else {
@@ -2492,12 +3114,15 @@ fn remove_time(p: &mut Project, a: Beats, b: Beats) {
         }
     }
     tempo_from(p, a, after);
+    // The meter in force at `b` (it may have been set inside the cut) carries on from `a`.
+    let after_meter = p.meter_at(b);
     p.meter_changes.retain(|c| c.beat < a || c.beat >= b);
     for c in &mut p.meter_changes {
         if c.beat >= b {
             c.beat -= d;
         }
     }
+    meter_from(p, a, after_meter);
     p.markers.retain(|m| m.beat < a || m.beat >= b);
     for m in &mut p.markers {
         if m.beat >= b {
@@ -2508,6 +3133,27 @@ fn remove_time(p: &mut Project, a: Beats, b: Beats) {
         let map = |x: Beats| if x >= b { x - d } else { x.min(a) };
         let (s, e) = (map(s), map(e));
         p.loop_region = (e > s).then_some((s, e));
+    }
+}
+
+/// Makes the meter from `beat` on (until the next change) `meter`, adding a change if needed.
+fn meter_from(p: &mut Project, beat: Beats, meter: (u8, u8)) {
+    if p.meter_at(beat) == meter {
+        return;
+    }
+    if beat <= CUT_EPS {
+        p.time_signature = meter;
+    } else {
+        p.meter_changes.retain(|c| c.beat != beat);
+        let i = p.meter_changes.partition_point(|c| c.beat < beat);
+        p.meter_changes.insert(
+            i,
+            MeterChange {
+                beat,
+                numerator: meter.0,
+                denominator: meter.1,
+            },
+        );
     }
 }
 

@@ -36,9 +36,16 @@ test("an imported sample's clip draws its waveform from the studio's peaks", asy
 
   const res = await peaks;
   expect(res.status()).toBe(200);
-  const body = await res.json();
-  expect(body.seconds).toBeCloseTo(4);
-  expect(Math.max(...body.max)).toBeGreaterThan(0.8);
+  // The UI asks for the compact form (api/peaksBinary.ts): a 32-byte header, i16 min then max.
+  expect(res.headers()["content-type"]).toContain("octet-stream");
+  const b = await res.body();
+  expect(b.subarray(0, 4).toString()).toBe("NPK1");
+  const rate = b.readUInt32LE(4);
+  const n = b.readUInt32LE(16);
+  expect(b.readDoubleLE(24) / rate).toBeCloseTo(4);
+  let loudest = 0;
+  for (let i = 0; i < n; i++) loudest = Math.max(loudest, b.readInt16LE(32 + n * 2 + i * 2) / 32767);
+  expect(loudest).toBeGreaterThan(0.8);
 
   // Above the centre line, the loud half of the clip is painted and the silent half is not.
   const lanes = page.getByTestId("playlist-lanes");

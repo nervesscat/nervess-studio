@@ -21,7 +21,7 @@ Search the sample browser: the built-in library (808/909/707/Linn kits, percussi
 | `near_tempo` | boolean |  | Loops that fit the project tempo (within 6%, or at half/double time) |
 | `offset` | integer ≥ 0 |  |  |
 | `place` | string |  |  |
-| `sort` | string: "name", "bpm", "key", "seconds", "modified", "path" |  |  |
+| `sort` | string: "name", "bpm", "key", "seconds", "modified", "path", "taste" |  | "taste": most like the human's favourites and recently used samples first |
 | `tags` | array of string |  |  |
 | `text` | string |  |  |
 
@@ -72,13 +72,15 @@ Search the sample browser: the built-in library (808/909/707/Linn kits, percussi
       "type": "string"
     },
     "sort": {
+      "description": "\"taste\": most like the human's favourites and recently used samples first",
       "enum": [
         "name",
         "bpm",
         "key",
         "seconds",
         "modified",
-        "path"
+        "path",
+        "taste"
       ],
       "type": "string"
     },

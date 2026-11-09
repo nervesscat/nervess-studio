@@ -20,7 +20,7 @@
 .splitter { flex: none; background: var(--line); position: relative; z-index: 3; }
 .splitter-x { width: var(--splitter); cursor: col-resize; }
 .splitter-y { height: var(--splitter); cursor: row-resize; }
-.splitter:hover, .splitter:active { background: var(--accent-2); }
+.splitter:hover, .splitter:active, .splitter:focus-visible { background: var(--accent-2); outline: none; }
 body.resizing-x, body.resizing-x * { cursor: col-resize !important; }
 body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
 

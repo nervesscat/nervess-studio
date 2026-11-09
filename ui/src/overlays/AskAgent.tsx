@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
-import { useShortcuts } from "../shortcuts";
+import { GLOBAL, useShortcuts } from "../shortcuts";
+import { ASK_AGENT_KEYS, bindKeys } from "../shortcuts/keymap";
 import { useStudio } from "../store";
 import { errorText, toast } from "./toasts";
 import "./overlays.css";
@@ -17,18 +18,15 @@ export function AskAgent() {
   const ref = useRef<HTMLTextAreaElement>(null);
   const before = useRef<HTMLElement | null>(null);
 
-  useShortcuts("global", [
-    {
-      keys: "Ctrl+Shift+A",
-      label: "Ask the agent…",
-      group: "Edit",
-      inInputs: true,
-      run: () => {
+  useShortcuts(
+    GLOBAL,
+    bindKeys(ASK_AGENT_KEYS, {
+      "Ask the agent…": () => {
         before.current = document.activeElement as HTMLElement | null;
         setOpen((o) => !o);
       },
-    },
-  ]);
+    }),
+  );
 
   useEffect(() => {
     if (open) requestAnimationFrame(() => ref.current?.focus());

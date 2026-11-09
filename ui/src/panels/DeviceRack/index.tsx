@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { DeviceInfo, Id } from "../../api/types";
 import { DevicePicker, noteEvent, Toggle } from "../../components";
-import { useShortcuts, type Shortcut } from "../../shortcuts";
+import { useShortcuts } from "../../shortcuts";
+import { bindKeys, RACK_KEYS } from "../../shortcuts/keymap";
 import { useAutomationWrite } from "../../automation/live";
 import { useStudio } from "../../store";
 import { ChainMacros } from "./ChainMacros";
@@ -52,18 +53,18 @@ export function DeviceRack() {
     void run(step.command);
     noteEvent("preset_browse", { kind: current.kind, preset: step.preset });
   };
-  const shortcuts: Shortcut[] = (
-    [
-      { keys: "ArrowLeft", label: "Previous device", repeat: true, run: () => go(-1) },
-      { keys: "ArrowRight", label: "Next device", repeat: true, run: () => go(1) },
-      { keys: "Alt+ArrowLeft", label: "Move the effect earlier", run: () => move(-1) },
-      { keys: "Alt+ArrowRight", label: "Move the effect later", run: () => move(1) },
-      { keys: "B", label: "Bypass / enable the device", run: () => current && void run(bypassCommand(current)) },
-      { keys: "[", label: "Previous preset", repeat: true, run: () => preset(-1) },
-      { keys: "]", label: "Next preset", repeat: true, run: () => preset(1) },
-    ] as Shortcut[]
-  ).map((s) => ({ ...s, group: "Device rack" }));
-  useShortcuts("rack", shortcuts);
+  useShortcuts(
+    "rack",
+    bindKeys(RACK_KEYS, {
+      "Previous device": () => go(-1),
+      "Next device": () => go(1),
+      "Move the effect earlier": () => move(-1),
+      "Move the effect later": () => move(1),
+      "Bypass / enable the device": () => current && void run(bypassCommand(current)),
+      "Previous preset": () => preset(-1),
+      "Next preset": () => preset(1),
+    }),
+  );
 
   if (!project) {
     return (

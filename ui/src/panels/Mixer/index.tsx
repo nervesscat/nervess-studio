@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Command, Id, PanLaw, Project } from "../../api/types";
 import { Select, Toggle, useShared } from "../../components";
-import { useShortcuts, type Shortcut } from "../../shortcuts";
+import { useShortcuts } from "../../shortcuts";
+import { bindKeys, MIXER_KEYS } from "../../shortcuts/keymap";
 import { useStudio } from "../../store";
 import {
   armToggleCommand,
@@ -134,26 +135,26 @@ export function Mixer() {
     if (cmds.length) void run(...cmds);
   };
 
-  const shortcuts: Shortcut[] = (
-    [
-      { keys: "M", label: "Mute the selected track", run: () => project && selectedTrack !== null && void run(...muteCommands(project, selectedTrack, "single")) },
-      { keys: "S", label: "Solo the selected track", run: () => project && selectedTrack !== null && solo(project, selectedTrack, "single") },
-      { keys: "ArrowLeft", label: "Previous track", repeat: true, run: () => step(-1) },
-      { keys: "ArrowRight", label: "Next track", repeat: true, run: () => step(1) },
-      ...sceneKeys(project?.scenes ?? []).map((k) => ({ keys: k.keys, label: k.label, run: () => void run(k.command) })),
-      { keys: "Shift+0", label: "Store the console as a new scene", run: () => project && void run({ type: "save_mixer_scene", name: null, scene: null }) },
+  useShortcuts("mixer", [
+    ...bindKeys(MIXER_KEYS, {
+      "Mute the selected track": () => project && selectedTrack !== null && void run(...muteCommands(project, selectedTrack, "single")),
+      "Solo the selected track": () => project && selectedTrack !== null && solo(project, selectedTrack, "single"),
+      "Previous track": () => step(-1),
+      "Next track": () => step(1),
+      "Store the console as a new scene": () => project && void run({ type: "save_mixer_scene", name: null, scene: null }),
       // One run per press: each nudge is its own undo step.
-      { keys: "ArrowUp", label: "Fader up 1 dB", repeat: true, run: () => nudge(1) },
-      { keys: "ArrowDown", label: "Fader down 1 dB", repeat: true, run: () => nudge(-1) },
-      { keys: "Shift+ArrowUp", label: "Fader up 0.1 dB", repeat: true, run: () => nudge(0.1) },
-      { keys: "Shift+ArrowDown", label: "Fader down 0.1 dB", repeat: true, run: () => nudge(-0.1) },
-      { keys: "0", label: "Fader to unity (0 dB)", run: () => onSelected(unityCommand) },
-      { keys: "A", label: "Arm the selected track", run: () => onSelected(armToggleCommand) },
-      { keys: "Shift+S", label: "Clear every solo", run: () => clearAll("solo") },
-      { keys: "Shift+M", label: "Clear every mute", run: () => clearAll("mute") },
-    ] as Shortcut[]
-  ).map((s) => ({ ...s, group: "Mixer" }));
-  useShortcuts("mixer", shortcuts);
+      "Fader up 1 dB": () => nudge(1),
+      "Fader down 1 dB": () => nudge(-1),
+      "Fader up 0.1 dB": () => nudge(0.1),
+      "Fader down 0.1 dB": () => nudge(-0.1),
+      "Fader to unity (0 dB)": () => onSelected(unityCommand),
+      "Arm the selected track": () => onSelected(armToggleCommand),
+      "Clear every solo": () => clearAll("solo"),
+      "Clear every mute": () => clearAll("mute"),
+    }),
+    // The scenes' own keys (saved by the person), not in the keymap.
+    ...sceneKeys(project?.scenes ?? []).map((k) => ({ keys: k.keys, label: k.label, group: "Mixer", run: () => void run(k.command) })),
+  ]);
 
   return (
     <div className="panel mixer" tabIndex={0}>

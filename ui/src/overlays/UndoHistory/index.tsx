@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import type { History } from "../../api/types";
 import { useStudio } from "../../store";
 import { GLOBAL, useShortcuts } from "../../shortcuts";
+import { bindKeys, UNDO_HISTORY_KEYS } from "../../shortcuts/keymap";
 import { describe, type Context } from "../../panels/ActionLog/describe";
 import { fromHistory, historyRows, type HistoryRow, type Step } from "./history";
 import "./undohistory.css";
@@ -31,7 +32,7 @@ export function UndoHistory() {
   const [cursor, setCursor] = useState(0);
   const list = useRef<HTMLDivElement>(null);
 
-  useShortcuts(GLOBAL, [{ keys: "Ctrl+Alt+Z", label: "Undo history", group: "Edit", run: () => setOpen((o) => !o) }]);
+  useShortcuts(GLOBAL, bindKeys(UNDO_HISTORY_KEYS, { "Undo history": () => setOpen((o) => !o) }));
 
   // Refetch on open and after every project change while open.
   const revision = project?.revision;

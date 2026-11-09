@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { GLOBAL, useShortcuts } from "../shortcuts";
+import { bindKeys, CONNECT_AGENT_KEYS } from "../shortcuts/keymap";
 import { claudeCodeCommand, clientConfig, mcpUrl, STDIO_COMMAND } from "./connect";
 import { toast } from "./toasts";
 import "./overlays.css";
@@ -32,7 +33,7 @@ function Row({ label, value, what, block }: { label: string; value: string; what
  */
 export function ConnectAgent() {
   const [open, setOpen] = useState(false);
-  useShortcuts(GLOBAL, [{ keys: "Ctrl+Alt+A", label: "Connect an agent…", group: "Help", run: () => setOpen((o) => !o) }]);
+  useShortcuts(GLOBAL, bindKeys(CONNECT_AGENT_KEYS, { "Connect an agent…": () => setOpen((o) => !o) }));
   if (!open) return null;
   const origin = location.origin;
   const close = () => setOpen(false);

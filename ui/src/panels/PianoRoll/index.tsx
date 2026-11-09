@@ -6,7 +6,8 @@ import { onFrame } from "../../components";
 import { ghostSources, ghostsFrom, parseGhostSource } from "./ghosts";
 import { applyFunction, chordPitches, glue, invertSelection, isReshape, reshape, selectPitch, velocityRamp, type NoteEdit, type NoteFunction } from "./tools";
 import { describeChords, snapToScale, transposeInScale } from "./harmony";
-import { useShortcuts, type Shortcut } from "../../shortcuts";
+import { useShortcuts } from "../../shortcuts";
+import { bindKeys, PIANOROLL_KEYS } from "../../shortcuts/keymap";
 import { currentBeat, useStudio } from "../../store";
 import { glideX } from "../../lib/frameWrite";
 import { draw, readPalette, type Palette } from "./draw";
@@ -28,7 +29,7 @@ import { transformArgs, type Transform } from "./transforms";
 import { api } from "../../api/client";
 import { chordTrack, chordTrackText } from "./chordTrack";
 import { HumanizeDialog, QuantizeDialog, type NoteDialogKind } from "./NoteDialogs";
-import { actsOnNotes, cursorOf, TOOLS } from "./toolset";
+import { actsOnNotes, cursorOf } from "./toolset";
 import { extendStroke, paintedNotes, paintSpacing, startStroke, type Stroke } from "./paint";
 import { cutCommands, muteCommands, nextTouching, notesAlong, sliceAlong, sliceNote, toggleMuted, yToQ, type Cut } from "./cutting";
 import { ControllerStrip, DEFAULT_LANE_PREFS, LaneSelect, type LanePrefs } from "./ControllerStrip";
@@ -688,43 +689,48 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     keys.release();
   };
 
-  const shortcuts: Shortcut[] = (
-    [
-      { keys: ["Delete", "Backspace"], label: "Delete notes", run: () => removeNotes([...selected]) },
-      { keys: "Ctrl+A", label: "Select all notes", run: () => setSelected(new Set(notes.map((n) => n.id))) },
-      { keys: "Ctrl+I", label: "Invert note selection", run: () => setSelected(invertSelection(notes, selected)) },
-      { keys: "Ctrl+C", label: "Copy notes", run: () => void copy() },
-      { keys: "Ctrl+X", label: "Cut notes", run: () => copy() && removeNotes([...selected]) },
-      { keys: "Ctrl+V", label: "Paste at the cursor", run: paste },
-      { keys: "Ctrl+D", label: "Duplicate after the selection", run: duplicate },
-      { keys: "Ctrl+L", label: "Loop the selected notes (or the clip)", run: loopSelection },
-      { keys: "Q", label: "Quantise starts", run: () => doQuantise(false) },
-      { keys: "Shift+Q", label: "Quantise starts and ends", run: () => doQuantise(true) },
-      { keys: "Alt+Q", label: "Quantise…", run: () => openDialog("quantize") },
-      { keys: "Alt+H", label: "Humanise…", run: () => openDialog("humanize") },
-      { keys: "G", label: "Glue touching notes of the same pitch", run: () => runFunction("Glue") },
-      { keys: "Ctrl+E", label: "Chop notes into grid-length pieces", run: () => runFunction("Chop") },
-      { keys: "ArrowUp", label: "Transpose up (a scale step when locked)", repeat: true, run: () => step(1) },
-      { keys: "ArrowDown", label: "Transpose down (a scale step when locked)", repeat: true, run: () => step(-1) },
-      { keys: "Shift+ArrowUp", label: "Octave up", repeat: true, run: () => transpose(12) },
-      { keys: "Shift+ArrowDown", label: "Octave down", repeat: true, run: () => transpose(-12) },
-      { keys: "ArrowLeft", label: "Nudge earlier", repeat: true, run: () => nudge(-1) },
-      { keys: "ArrowRight", label: "Nudge later", repeat: true, run: () => nudge(1) },
-      { keys: "Alt+ArrowLeft", label: "Nudge earlier by a tick", repeat: true, run: () => nudge(-1, true) },
-      { keys: "Alt+ArrowRight", label: "Nudge later by a tick", repeat: true, run: () => nudge(1, true) },
-      { keys: "Shift+ArrowLeft", label: "Shorten by a grid step", repeat: true, run: () => lengthen(-1) },
-      { keys: "Shift+ArrowRight", label: "Lengthen by a grid step", repeat: true, run: () => lengthen(1) },
-      { keys: "Alt+ArrowUp", label: "Velocity up 5%", repeat: true, run: () => louder(0.05) },
-      { keys: "Alt+ArrowDown", label: "Velocity down 5%", repeat: true, run: () => louder(-0.05) },
-      { keys: "]", label: "Select the next note", repeat: true, run: () => walk(1) },
-      { keys: "[", label: "Select the previous note", repeat: true, run: () => walk(-1) },
-      { keys: "F", label: "Zoom to fit the selection (or the notes)", run: () => zoomToFit() },
-      { keys: "Escape", label: "Cancel the gesture in progress, else deselect notes", run: () => (drag.current ? cancelGesture() : setSelected(new Set())) },
-      { keys: "Shift+M", label: "Mute / unmute notes", run: toggleSelectionMuted },
-      ...TOOLS.map((t) => ({ keys: t.key, label: `${t.title.split(" (")[0]} tool`, run: () => setPrefs({ tool: t.tool }) })),
-    ] as Shortcut[]
-  ).map((s) => ({ ...s, group: "Piano roll" }));
-  useShortcuts("pianoroll", shortcuts);
+  useShortcuts(
+    "pianoroll",
+    bindKeys(PIANOROLL_KEYS, {
+      "Delete notes": () => removeNotes([...selected]),
+      "Select all notes": () => setSelected(new Set(notes.map((n) => n.id))),
+      "Invert note selection": () => setSelected(invertSelection(notes, selected)),
+      "Copy notes": () => void copy(),
+      "Cut notes": () => copy() && removeNotes([...selected]),
+      "Paste at the cursor": paste,
+      "Duplicate after the selection": duplicate,
+      "Loop the selected notes (or the clip)": loopSelection,
+      "Quantise starts": () => doQuantise(false),
+      "Quantise starts and ends": () => doQuantise(true),
+      "Quantise…": () => openDialog("quantize"),
+      "Humanise…": () => openDialog("humanize"),
+      "Glue touching notes of the same pitch": () => runFunction("Glue"),
+      "Chop notes into grid-length pieces": () => runFunction("Chop"),
+      "Transpose up (a scale step when locked)": () => step(1),
+      "Transpose down (a scale step when locked)": () => step(-1),
+      "Octave up": () => transpose(12),
+      "Octave down": () => transpose(-12),
+      "Nudge earlier": () => nudge(-1),
+      "Nudge later": () => nudge(1),
+      "Nudge earlier by a tick": () => nudge(-1, true),
+      "Nudge later by a tick": () => nudge(1, true),
+      "Shorten by a grid step": () => lengthen(-1),
+      "Lengthen by a grid step": () => lengthen(1),
+      "Velocity up 5%": () => louder(0.05),
+      "Velocity down 5%": () => louder(-0.05),
+      "Select the next note": () => walk(1),
+      "Select the previous note": () => walk(-1),
+      "Zoom to fit the selection (or the notes)": () => zoomToFit(),
+      "Cancel the gesture in progress, else deselect notes": () => (drag.current ? cancelGesture() : setSelected(new Set())),
+      "Mute / unmute notes": toggleSelectionMuted,
+      "Draw tool": () => setPrefs({ tool: "draw" }),
+      "Paint tool": () => setPrefs({ tool: "paint" }),
+      "Select tool": () => setPrefs({ tool: "select" }),
+      "Slice tool": () => setPrefs({ tool: "slice" }),
+      "Glue tool": () => setPrefs({ tool: "glue" }),
+      "Mute tool": () => setPrefs({ tool: "mute" }),
+    }),
+  );
 
   // ---- Pointer ----
   const at = (e: { clientX: number; clientY: number }): [number, number] => {

@@ -89,6 +89,25 @@ describe("clipMenu", () => {
     item(menu, "Open in piano roll").run!();
     expect(d.open).toHaveBeenCalledWith(1);
   });
+  it("trims the start or the end of each clip the playhead is inside", () => {
+    const d = deps();
+    const a = clip(1, 0, 8);
+    const b = clip(2, 10, 4);
+    const menu = clipMenu(a, [a, b], 3, 4, d);
+    const sub = (name: string) => item(menu, "Trim to playhead").items!.filter(isItem).find((i) => i.label === name)!;
+    expect(sub("Trim start to playhead").disabled).toBe(false);
+    sub("Trim start to playhead").run!();
+    expect(d.run).toHaveBeenLastCalledWith({ type: "trim_clip_start", clip: 1, start: 3 });
+    sub("Trim end to playhead").run!();
+    expect(d.run).toHaveBeenLastCalledWith({ type: "resize_clip", clip: 1, length: 3 });
+  });
+  it("disables the trims when the playhead is outside every target", () => {
+    const d = deps();
+    const a = clip(1, 0, 4);
+    const menu = clipMenu(a, [a], 9, 4, d);
+    const sub = item(menu, "Trim to playhead").items!.filter(isItem);
+    expect(sub.every((i) => i.disabled)).toBe(true);
+  });
   it("cuts and copies through the playlist's clipboard", () => {
     const d = deps();
     const a = clip(1, 0, 4);

@@ -234,6 +234,7 @@ export function Mixer() {
                   mute={t.mute}
                   solo={t.solo}
                   armed={t.armed}
+                  automationMode={t.automation_mode}
                   isReturn={t.kind === "return"}
                   monitorTrack={t}
                   sends={t.sends}
@@ -294,6 +295,7 @@ export function Mixer() {
               name="Master"
               color="var(--accent)"
               bus={project.master}
+              automationMode={project.master_automation_mode}
               selected={false}
               narrow={false}
               faderHeight={faderHeight}

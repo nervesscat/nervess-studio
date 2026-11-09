@@ -10,6 +10,7 @@ pub mod bounce;
 pub mod browser;
 pub mod clips;
 pub mod comping;
+pub mod console;
 pub mod consolidate;
 pub mod control_surfaces;
 pub mod controllers;
@@ -105,6 +106,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(describe::tools());
     v.extend(tracks::tools());
     v.extend(groups::tools());
+    v.extend(console::tools());
     v.extend(clips::tools());
     v.extend(slicing::tools());
     v.extend(strip_silence::tools());

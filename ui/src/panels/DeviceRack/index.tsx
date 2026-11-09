@@ -165,6 +165,12 @@ export function DeviceRack() {
             role="effect"
             onPick={(kind) => void run({ type: "add_effect", track: chain.track, kind, name: null, index: null })}
           />
+          {!chain.instrument && chain.effects.length === 0 && (
+            <div className="rack-empty-hint">
+              Nothing on {chain.name} yet: add {chain.canHoldInstrument ? "an instrument or an effect" : "an effect"} with the + button, or
+              double-click one in the browser.
+            </div>
+          )}
         </div>
       )}
     </div>

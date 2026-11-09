@@ -58,5 +58,6 @@ button.rack-group-name:hover { color: var(--text); }
 .rack-plugin-crash { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--line); color: var(--danger); font-size: 11px; }
 .rack-plugin-crash-text { font-weight: 600; }
 .rack-plugin-crash-error { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rack-empty-hint { align-self: flex-start; max-width: 320px; padding: 4px 12px; color: var(--muted); font-size: var(--fs-small); }
 .rack-plugin-sandbox { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; color: var(--muted); font-size: 11px; cursor: pointer; }
 .rack-vst3-preset { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; color: var(--muted); font-size: 11px; }

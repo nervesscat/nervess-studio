@@ -382,7 +382,7 @@ Sent with `initialize`; what an agent reads first:
 | [`clear_automation`](clear_automation.md) | Remove a lane's points from `from` to `to` (inclusive; either end may be left open), or the whole lane when neither is given. |
 | [`enable_automation`](enable_automation.md) | Turn a lane on or off (`enabled`). |
 | [`automate_lfo`](automate_lfo.md) | Draw an LFO into a target's lane between `from` and `to` (or `length`), replacing only the points in that range (the lane is created if needed). |
-| [`automate_ramp`](automate_ramp.md) | A fade or sweep: the target goes from `from_value` at `from` to `to_value` at `to` (or after `length`), with `curve` -1..1 (0 straight, >0 starts slow, <0 starts fast). |
+| [`automate_ramp`](automate_ramp.md) | A fade or sweep: the target goes from `from_value` at `from` to `to_value` at `to` (or after `length`), with `curve` -1..1 (0 straight, >0 starts slow, <0 starts fast) and an optional `shape` (linear, exponential, s_curve, step, bezier; `curve` is then its tension). |
 | [`get_project_info`](get_project_info.md) | The song's name, credits and notes: {name, artist, genre, key, notes, tags, tempo_bpm, time_signature}. |
 | [`set_project_info`](set_project_info.md) | Change the song's credits and notes in one undo step: each field given replaces that field (trimmed; "" clears it), fields left out stay. |
 | [`undo_history`](undo_history.md) | The undo history: every step that can be undone or redone (oldest first), each with a label, who made it (the human or an agent) and how many commands it holds, and `position`, how many steps are applied. |

@@ -652,6 +652,89 @@ pub struct AutomationPoint {
     /// and ends fast, towards -1 the other way round.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub curve: f32,
+    /// How the segment to the next point moves; `curve` is its tension.
+    #[serde(default, skip_serializing_if = "CurveShape::is_linear")]
+    pub shape: CurveShape,
+}
+
+/// The shape of an automation segment, from its point to the next. Every shape takes the
+/// point's `curve` (-1..1) as its tension; 0 is each shape's plain form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CurveShape {
+    /// A straight line; tension bends it (towards 1 slow then fast, towards -1 the reverse).
+    #[default]
+    Linear,
+    /// Moves like a gain change or a filter sweep by ear: fast at first, then settling (a
+    /// rise slows towards its end, a fall slows towards its end). Tension steepens it.
+    Exponential,
+    /// Eases out of the point and into the next. Tension sharpens the middle.
+    SCurve,
+    /// Holds the point's value until the next point, then jumps.
+    Step,
+    /// A cubic Bezier ease: at 0 a straight line, towards 1 an ease in and out, towards -1 fast
+    /// at both ends and slow through the middle.
+    Bezier,
+}
+
+impl CurveShape {
+    pub fn is_linear(&self) -> bool {
+        *self == CurveShape::Linear
+    }
+
+    /// Where `t` (0..1 through a segment) sits between its two values (0..1), for a segment of
+    /// this shape with tension `curve` (-1..1). The engine plays exactly this.
+    pub fn ease(self, curve: f32, t: f32) -> f32 {
+        let t = t.clamp(0.0, 1.0);
+        match self {
+            Self::Linear => {
+                if curve == 0.0 {
+                    t
+                } else {
+                    // 4^curve: 1 is a straight line, above 1 starts slow, below 1 starts fast.
+                    t.powf(4f32.powf(curve))
+                }
+            }
+            Self::Exponential => {
+                // 1 - e^(-k t), normalised: k from 2 (gentle) to 10 (steep), 5 at no tension.
+                let k = 5.0 * 2f32.powf(curve);
+                (1.0 - (-k * t).exp()) / (1.0 - (-k).exp())
+            }
+            Self::SCurve => {
+                // t^p / (t^p + (1-t)^p): p = 2 is a smooth ease, higher is sharper.
+                let p = 2.0 * 2f32.powf(curve);
+                let (a, b) = (t.powf(p), (1.0 - t).powf(p));
+                if a + b == 0.0 {
+                    t
+                } else {
+                    a / (a + b)
+                }
+            }
+            Self::Step => 0.0,
+            Self::Bezier => {
+                // A 1-D cubic Bezier from 0 to 1 with handles c1, c2 (1/3, 2/3 is a line).
+                let c1 = (1.0 - curve) / 3.0;
+                let c2 = (2.0 + curve) / 3.0;
+                let u = 1.0 - t;
+                3.0 * u * u * t * c1 + 3.0 * u * t * t * c2 + t * t * t
+            }
+        }
+    }
+}
+
+/// A lane's value at `beat` (points sorted by beat, at least one): held before the first point
+/// and after the last, shaped between.
+pub fn automation_value(points: &[AutomationPoint], beat: Beats) -> f32 {
+    let i = points.partition_point(|q| q.beat <= beat);
+    match i {
+        0 => points[0].value,
+        i if i == points.len() => points[i - 1].value,
+        i => {
+            let (a, b) = (&points[i - 1], &points[i]);
+            let t = ((beat - a.beat) / (b.beat - a.beat)).clamp(0.0, 1.0) as f32;
+            a.value + (b.value - a.value) * a.shape.ease(a.curve, t)
+        }
+    }
 }
 
 fn is_zero(v: &f32) -> bool {

@@ -70,11 +70,13 @@ fn ramp(beat_end: f64, from: f32, to: f32) -> Vec<AutomationPoint> {
             beat: 0.0,
             value: from,
             curve: 0.0,
+            shape: Default::default(),
         },
         AutomationPoint {
             beat: beat_end,
             value: to,
             curve: 0.3,
+            shape: Default::default(),
         },
     ]
 }

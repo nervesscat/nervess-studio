@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-A fade or sweep: the target goes from `from_value` at `from` to `to_value` at `to` (or after `length`), with `curve` -1..1 (0 straight, >0 starts slow, <0 starts fast). Values are in target units, clamped to its range. Replaces only the points in that range (the lane is created if needed). One undoable step.
+A fade or sweep: the target goes from `from_value` at `from` to `to_value` at `to` (or after `length`), with `curve` -1..1 (0 straight, >0 starts slow, <0 starts fast) and an optional `shape` (linear, exponential, s_curve, step, bezier; `curve` is then its tension). Values are in target units, clamped to its range. Replaces only the points in that range (the lane is created if needed). One undoable step.
 
 ## Arguments
 
@@ -17,6 +17,7 @@ A fade or sweep: the target goes from `from_value` at `from` to `to_value` at `t
 | `lane` | integer |  | An existing lane's id (from list_automation) |
 | `length` | number or string |  | Instead of `to`: beats or "4 bars" |
 | `param` | string |  | Parameter id or name of the device |
+| `shape` | any: "linear", "exponential", "s_curve", "step", "bezier" |  |  |
 | `target` | string: "volume", "pan", "master_volume" |  |  |
 | `to` | number or string |  | End: beats, or "bar.beat" like "5.1" |
 | `to_value` | number or string | yes |  |
@@ -66,6 +67,15 @@ A fade or sweep: the target goes from `from_value` at `from` to `to_value` at `t
     "param": {
       "description": "Parameter id or name of the device",
       "type": "string"
+    },
+    "shape": {
+      "enum": [
+        "linear",
+        "exponential",
+        "s_curve",
+        "step",
+        "bezier"
+      ]
     },
     "target": {
       "enum": [

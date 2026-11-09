@@ -393,6 +393,7 @@ fn auto_points(s: &Seed) -> Vec<AutomationPoint> {
             beat: n.start,
             value: n.velocity * 12.0 - 6.0,
             curve: 0.0,
+            shape: Default::default(),
         })
         .collect()
 }
@@ -957,6 +958,7 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 beat: b0,
                 value: s.level,
                 curve: if s.flag { 0.0 } else { s.level / 100.0 },
+                shape: Default::default(),
             },
         },
         70 => RemoveAutomationPoints {
@@ -1709,11 +1711,13 @@ fn furnished() -> Project {
                     beat: 0.0,
                     value: -12.0,
                     curve: 0.0,
+                    shape: Default::default(),
                 },
                 AutomationPoint {
                     beat: 4.0,
                     value: 0.0,
                     curve: 0.0,
+                    shape: Default::default(),
                 },
             ],
         },

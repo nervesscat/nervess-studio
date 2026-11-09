@@ -27,8 +27,8 @@ use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use studio_core::{
-    apply, AutomationLane, AutomationPoint, AutomationTarget, Beats, ClipContent, Command, Device,
-    Id, NoteSpec, Project, Track, TrackKind,
+    apply, AutomationLane, AutomationPoint, AutomationTarget, Beats, ClipContent, Command,
+    CurveShape, Device, Id, NoteSpec, Project, Track, TrackKind,
 };
 use studio_device::{DeviceRole, ParamInfo, Unit};
 use studio_host::state::{self as plugin_state, CONTROLLER_STATE_KEY, STATE_KEY};
@@ -2780,6 +2780,7 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                 beat,
                 value,
                 curve: 0.0,
+                shape: CurveShape::Linear,
             });
             // A step: the value holds up to the next point, then jumps.
             if let Some(&(next, nv, _)) = pts.get(i + 1).filter(|_| hold) {
@@ -2788,6 +2789,7 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                         beat: (next + at).max(0.0),
                         value,
                         curve: 0.0,
+                        shape: CurveShape::Linear,
                     });
                 }
             }

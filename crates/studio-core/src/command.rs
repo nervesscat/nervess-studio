@@ -2641,6 +2641,7 @@ fn automation_points(
             beat: q.beat,
             value,
             curve: q.curve.clamp(-1.0, 1.0),
+            shape: q.shape,
         });
     }
     out.sort_by(|a, b| a.beat.total_cmp(&b.beat));
@@ -2991,19 +2992,7 @@ fn insert_time(p: &mut Project, at: Beats, d: Beats) {
 
 /// A lane's value at `beat`, as the engine plays it: held outside the points, curved between.
 fn lane_value(points: &[AutomationPoint], beat: Beats) -> f32 {
-    let i = points.partition_point(|q| q.beat <= beat);
-    match i {
-        0 => points[0].value,
-        i if i == points.len() => points[i - 1].value,
-        i => {
-            let (a, b) = (&points[i - 1], &points[i]);
-            let mut t = ((beat - a.beat) / (b.beat - a.beat)).clamp(0.0, 1.0) as f32;
-            if a.curve != 0.0 {
-                t = t.powf(4f32.powf(a.curve));
-            }
-            a.value + (b.value - a.value) * t
-        }
-    }
+    crate::model::automation_value(points, beat)
 }
 
 /// Whether `beat` falls strictly inside a lane's points (outside, the lane holds anyway).
@@ -3016,6 +3005,7 @@ fn hold(beat: Beats, value: f32) -> AutomationPoint {
         beat,
         value,
         curve: 0.0,
+        shape: CurveShape::Linear,
     }
 }
 

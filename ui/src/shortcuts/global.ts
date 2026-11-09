@@ -1,5 +1,5 @@
 import type { Command } from "../api/types";
-import { focusArea } from "../layout/focus";
+import { cycleArea, focusArea } from "../layout/focus";
 import { layoutPatch, type LayoutPreset } from "../layout/presets";
 import { applyWorkspace } from "../layout/workspaceController";
 import { toggleDock } from "../layout/dock";
@@ -60,6 +60,8 @@ export function globalShortcuts(): Shortcut[] {
 
     // View (FL's F-keys)
     { keys: "F5", label: "Focus playlist", group: "View", run: () => focusArea("playlist") },
+    { keys: "Ctrl+F6", label: "Focus the next panel", group: "View", inInputs: true, run: () => cycleArea(1) },
+    { keys: "Ctrl+Shift+F6", label: "Focus the previous panel", group: "View", inInputs: true, run: () => cycleArea(-1) },
     { keys: "Ctrl+Alt+T", label: "Next colour theme", group: "View", run: () => st().setUi({ theme: nextTheme(st().ui.theme) }) },
     { keys: ["F6", "Alt+3"], label: "Device rack", group: "View", run: () => showTab("rack") },
     { keys: ["F7", "Alt+1"], label: "Piano roll", group: "View", run: () => showTab("pianoroll") },

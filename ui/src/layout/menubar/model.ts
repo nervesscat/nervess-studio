@@ -173,6 +173,8 @@ export function buildMenus(
         sc("Browser", { checked: state.browserOpen }),
         sc("Action log", { checked: state.logOpen }),
         sc("Hide / show side panes", { label: "Hide / show side panes" }),
+        sc("Focus the next panel", { label: "Next panel" }),
+        sc("Focus the previous panel", { label: "Previous panel" }),
         SEPARATOR,
         sc("Layout: arrange", { label: "Workspace: Arrange" }),
         sc("Layout: edit", { label: "Workspace: Edit" }),

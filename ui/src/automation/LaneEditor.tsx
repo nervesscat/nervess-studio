@@ -3,7 +3,7 @@ import type { AutomationLane, AutomationPoint, Beats, Command } from "../api/typ
 import { onFrame } from "../components";
 import { currentBeat } from "../store";
 import { snapTo } from "../lib/time";
-import { addPoint, copyRange, curveFromDrag, movePoint, pastePoints, removePoint, removeRange, segmentAt, setCurve, valueAt, type LaneTarget } from "./model";
+import { addPoint, copyRange, curveFromDrag, movePoint, pastePoints, removePoint, removeRange, segmentAt, setCurve, setShape, SEGMENT_SHAPES, valueAt, type LaneTarget } from "./model";
 
 /** Points copied from any lane, beats relative to the copied range's start. */
 let clipboard: AutomationPoint[] = [];
@@ -34,8 +34,10 @@ type Drag =
 /**
  * One automation lane in arrangement time. Click adds a breakpoint (snapped; Alt free), drag
  * moves one (Shift keeps its beat), right-click or double-click removes it, Ctrl-drag between
- * two points bends the curve (Ctrl-click straightens it), Shift-drag selects a range that
- * Delete clears and Ctrl+C / Ctrl+X / Ctrl+V copy, cut and paste. Each gesture is one command.
+ * two points bends the curve (Ctrl-click straightens it), right-click between two points picks
+ * the segment's shape (linear, exponential, S-curve, step, Bezier; S cycles it under the
+ * pointer), Shift-drag selects a range that Delete clears and Ctrl+C / Ctrl+X / Ctrl+V copy,
+ * cut and paste. Each gesture is one command.
  */
 export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, step, run, onRange }: LaneEditorProps) {
   const svg = useRef<SVGSVGElement>(null);
@@ -46,6 +48,8 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
   const onRangeRef = useRef(onRange);
   onRangeRef.current = onRange;
   useEffect(() => onRangeRef.current?.(range), [range]);
+  // The shape menu for the segment after point `index`, at (x, y).
+  const [menu, setMenu] = useState<{ x: number; y: number; index: number } | null>(null);
 
   const h = height;
   const yOf = (v: number) => PAD + (1 - target.toNorm(v)) * (h - 2 * PAD);
@@ -85,13 +89,15 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
   const from = Math.max(0, bOf(0));
   const to = bOf(width);
   const steps = Math.max(2, Math.min(600, Math.ceil(width / 3)));
-  const line =
+  // Sampled across the view, plus each point's beat (and just before it) so steps stay square.
+  const beats =
     to > from
-      ? Array.from({ length: steps + 1 }, (_, i) => {
-          const b = from + ((to - from) * i) / steps;
-          return `${xOf(b).toFixed(1)},${yOf(valueAt(drawn, b, target.current)).toFixed(1)}`;
-        }).join(" ")
-      : "";
+      ? [
+          ...Array.from({ length: steps + 1 }, (_, i) => from + ((to - from) * i) / steps),
+          ...drawn.flatMap((p) => (p.beat > from && p.beat < to ? [p.beat - 1e-6, p.beat] : [])),
+        ].sort((a, b) => a - b)
+      : [];
+  const line = beats.map((b) => `${xOf(b).toFixed(1)},${yOf(valueAt(drawn, b, target.current)).toFixed(1)}`).join(" ");
 
   const commit = (c: Command | null) => {
     if (c) void run(c);
@@ -100,6 +106,7 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
 
   const onDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return;
+    if (menu) return setMenu(null);
     svg.current?.focus();
     const [x, y] = at(e);
     const beat = bOf(x);
@@ -170,8 +177,13 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
     } else if (mod && k === "v") {
       const where = range?.from ?? snap(hover ?? currentBeat(), false);
       commit(pastePoints(lane, target.target, clipboard, where));
-    } else if (e.key === "Escape" && range) {
+    } else if (e.key === "Escape" && (range || menu)) {
       setRange(null);
+      setMenu(null);
+    } else if (k === "s" && !mod && lane && hover != null && segmentAt(lane.points, hover) >= 0) {
+      const i = segmentAt(lane.points, hover);
+      const now = SEGMENT_SHAPES.findIndex((s) => s.shape === (lane.points[i].shape ?? "linear"));
+      commit(setShape(lane, i, SEGMENT_SHAPES[(now + (e.shiftKey ? SEGMENT_SHAPES.length - 1 : 1)) % SEGMENT_SHAPES.length].shape));
     } else return;
     e.preventDefault();
     e.stopPropagation();
@@ -219,7 +231,13 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
       onPointerCancel={() => setDrag(null)}
       onPointerLeave={() => setHover(null)}
       onKeyDown={onKey}
-      onContextMenu={(e) => e.preventDefault()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (!lane) return;
+        const [x, y] = at(e);
+        const i = segmentAt(lane.points, bOf(x));
+        setMenu(i >= 0 ? { x, y, index: i } : null);
+      }}
     >
       {shownRange && (
         <rect className="auto-range" x={xOf(Math.min(shownRange.from, shownRange.to))} y={0} width={Math.abs(shownRange.to - shownRange.from) * pxPerBeat} height={h} />
@@ -259,6 +277,32 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
         </text>
       )}
       <line ref={head} className="auto-playhead" x1={0} x2={0} y1={0} y2={h} />
+      {menu && lane && lane.points[menu.index] && (
+        <g className="auto-shape-menu" role="menu" aria-label="Segment shape" transform={`translate(${Math.min(width - 300, Math.max(0, menu.x - 150))},${Math.max(0, Math.min(h - 18, menu.y - 9))})`}>
+          {SEGMENT_SHAPES.map((s, j) => {
+            const on = (lane.points[menu.index].shape ?? "linear") === s.shape;
+            return (
+              <g
+                key={s.shape}
+                role="menuitemradio"
+                aria-checked={on}
+                aria-label={s.label}
+                transform={`translate(${j * 60},0)`}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  commit(setShape(lane, menu.index, s.shape));
+                  setMenu(null);
+                }}
+              >
+                <rect className={`auto-shape-item${on ? " is-on" : ""}`} width={58} height={18} rx={3} />
+                <text x={29} y={12.5} textAnchor="middle">
+                  {s.label}
+                </text>
+              </g>
+            );
+          })}
+        </g>
+      )}
     </svg>
   );
 }

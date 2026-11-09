@@ -1,0 +1,9 @@
+/* The panel that has keyboard focus (where its shortcuts go) wears a thin accent frame. Drawn
+   on top of the panel's own content, so a canvas or a scroller cannot cover it. */
+.area-playlist, .tab-body { position: relative; }
+.area-playlist:focus-within::after, .tab-body:focus-within::after, .side-pane:focus-within::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 6;
+  box-shadow: inset 0 0 0 1px var(--focus-area);
+}
+/* The area itself takes focus (F5, F6...): the frame above says so, no second outline. */
+.area-playlist:focus-visible, .tab-body:focus-visible, .side-pane:focus-visible { outline: none; }

@@ -5,7 +5,7 @@
 //! commands (track faders and pans, the master fader, an EQ and a utility the doctor owns on
 //! each track it treats, reverb mix and send levels) and runs them as one batch.
 
-use super::analysis::db;
+use super::analysis::{db, par_map};
 use super::reference::{band_centre, isolate, sounding_tracks, Profile};
 use super::render::{range, SAMPLE_RATE};
 use crate::plan::{reply, Plan};
@@ -226,20 +226,21 @@ fn scan(p: &Project, from: f64, seconds: Option<f64>, kinds: &[&str]) -> Scan {
     let mix = studio_engine::render(p, SAMPLE_RATE, from, seconds);
     let secs = mix.seconds();
     let master = Profile::measure(&mix);
-    let tracks: Vec<TrackScan> = sounding_tracks(p)
-        .into_iter()
-        .filter_map(|id| {
-            let t = p.track(id)?;
-            let alone = studio_engine::render(&isolate(p, id), SAMPLE_RATE, from, Some(secs));
-            let prof = Profile::measure(&alone);
-            (prof.peak_db > -100.0).then(|| TrackScan {
-                id,
-                name: t.name.clone(),
-                pan: t.bus.pan,
-                p: prof,
-            })
+    // Each track alone renders side by side.
+    let tracks: Vec<TrackScan> = par_map(&sounding_tracks(p), |&id| {
+        let t = p.track(id)?;
+        let alone = studio_engine::render(&isolate(p, id), SAMPLE_RATE, from, Some(secs));
+        let prof = Profile::measure(&alone);
+        (prof.peak_db > -100.0).then(|| TrackScan {
+            id,
+            name: t.name.clone(),
+            pan: t.bus.pan,
+            p: prof,
         })
-        .collect();
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     let want = |k: &str| kinds.contains(&k);
     let mut issues = Vec::new();
     if want("clipping") {
@@ -255,8 +256,10 @@ fn scan(p: &Project, from: f64, seconds: Option<f64>, kinds: &[&str]) -> Scan {
         mono(&master, &tracks, &mut issues);
     }
     if want("reverb") {
-        for t in &tracks {
-            if let Some((wet_db, fixes)) = reverb_wet(p, t.id, from, secs) {
+        // Each track's wet and dry renders run side by side.
+        let wets = par_map(&tracks, |t| reverb_wet(p, t.id, from, secs));
+        for (t, wet) in tracks.iter().zip(wets) {
+            if let Some((wet_db, fixes)) = wet {
                 if wet_db > WET_TOO_MUCH_DB {
                     issues.push(Issue {
                         kind: "reverb",

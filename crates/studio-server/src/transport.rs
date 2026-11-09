@@ -55,10 +55,55 @@ pub fn output_choice() -> (Option<String>, Option<u32>) {
     OUTPUT.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// The audio API (`alsa`, `jack`, ...) and sample rate the next device open asks for
+/// (`--audio-host`, `--sample-rate`, `[audio]` in the config file); `None`: the defaults.
+static BACKEND: std::sync::RwLock<(Option<String>, Option<u32>)> =
+    std::sync::RwLock::new((None, None));
+
+/// Sets the audio API (by name; `None` is the platform's default) and the sample rate (`None`
+/// is the device's default) that opening the output asks for from now on.
+pub fn set_backend(host: Option<String>, sample_rate: Option<u32>) {
+    *BACKEND.write().unwrap_or_else(|e| e.into_inner()) = (host, sample_rate);
+}
+
+/// The audio API and sample rate asked for (`None`: the defaults).
+pub fn backend_choice() -> (Option<String>, Option<u32>) {
+    BACKEND.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The audio APIs this build has, `{id, available, default}` (none without audio output).
+pub fn output_hosts() -> Vec<Value> {
+    #[cfg(feature = "audio")]
+    return studio_engine::output::hosts()
+        .into_iter()
+        .map(|h| serde_json::to_value(h).unwrap_or(Value::Null))
+        .collect();
+    #[cfg(not(feature = "audio"))]
+    Vec::new()
+}
+
+/// The output devices on `host` (`None`: the one asked for) with the rates and buffer range
+/// each offers, `{name, default, sample_rates, default_sample_rate, buffer_range}`.
+pub fn output_devices_detail(host: Option<&str>) -> Vec<Value> {
+    #[cfg(feature = "audio")]
+    {
+        let asked = backend_choice().0;
+        return studio_engine::output::output_devices_detail(host.or(asked.as_deref()))
+            .into_iter()
+            .map(|d| serde_json::to_value(d).unwrap_or(Value::Null))
+            .collect();
+    }
+    #[cfg(not(feature = "audio"))]
+    {
+        let _ = host;
+        Vec::new()
+    }
+}
+
 /// The names of the output devices there are now (none when built without audio output).
 pub fn output_devices() -> Vec<String> {
     #[cfg(feature = "audio")]
-    return studio_engine::output::output_device_names();
+    return studio_engine::output::output_device_names_on(backend_choice().0.as_deref());
     #[cfg(not(feature = "audio"))]
     Vec::new()
 }
@@ -66,6 +111,8 @@ pub fn output_devices() -> Vec<String> {
 /// What the studio plays on: `GET /api/audio`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AudioInfo {
+    /// The audio API it plays through (`alsa`, `jack`, ...), or `None` on the silent clock.
+    pub host: Option<String>,
     /// The device name, or `None` on the silent clock.
     pub device: Option<String>,
     pub sample_rate: u32,
@@ -80,6 +127,9 @@ pub struct AudioInfo {
 const CLOCK_RATE: u32 = 48_000;
 /// Frames the clock renders per callback.
 const CLOCK_FRAMES: usize = 256;
+/// How long the transport shows a seek the engine has not reached yet. The monitor lags the
+/// engine by a block or two, and a seek issued right after a play can read the old position.
+const SEEK_SHOWN: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// The silent output: a thread calling [`Processor::process`] at real-time pace.
 struct Clock {
@@ -146,8 +196,9 @@ pub struct Audio {
     monitor: Monitor,
     /// What was last asked for; the engine catches up within a block.
     playing: bool,
-    /// A seek the engine has not applied yet: (target, the position it reported before).
-    seek: Option<(Beats, Beats)>,
+    /// A seek the engine has not shown yet: its target, and when it was asked for. Shown until
+    /// the engine reaches it, has played past it, or [`SEEK_SHOWN`] has passed.
+    seek: Option<(Beats, Instant)>,
     mode: AudioMode,
     /// The engine's position when it last moved, and when: a playing engine that stops moving
     /// has lost its device.
@@ -185,10 +236,12 @@ impl Audio {
     #[cfg(feature = "audio")]
     fn device() -> Result<Self, String> {
         let (device, buffer_frames) = OUTPUT.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let (host, sample_rate) = backend_choice();
         let config = studio_engine::output::OutputConfig {
+            host,
             device,
             buffer_frames,
-            ..Default::default()
+            sample_rate,
         };
         let engine = studio_engine::output::AudioEngine::start_with(&config).map_err(|e| e.0)?;
         let i = engine.info().clone();
@@ -203,6 +256,7 @@ impl Audio {
             Output::Device(engine),
             monitor,
             AudioInfo {
+                host: Some(i.host),
                 device: Some(i.device),
                 sample_rate: i.sample_rate,
                 channels: i.channels,
@@ -224,6 +278,7 @@ impl Audio {
             Output::Clock(clock),
             monitor,
             AudioInfo {
+                host: None,
                 device: None,
                 sample_rate: CLOCK_RATE,
                 channels: 2,
@@ -338,7 +393,13 @@ impl Audio {
         }
         let reported = engine.position_beats;
         let position_beats = match self.seek {
-            Some((target, before)) if reported == before => target,
+            Some((target, asked))
+                if reported != target
+                    && asked.elapsed() < SEEK_SHOWN
+                    && !(self.playing && reported > target) =>
+            {
+                target
+            }
             _ => {
                 self.seek = None;
                 reported
@@ -401,7 +462,7 @@ impl Audio {
     pub fn seek(&mut self, beats: Beats) -> TransportStatus {
         let beats = beats.max(0.0);
         let before = self.monitor.transport().position_beats;
-        self.seek = (before != beats).then_some((beats, before));
+        self.seek = Some((beats, Instant::now()));
         self.ctl().seek(beats);
         self.moved = (before, Instant::now());
         self.status()
@@ -566,6 +627,11 @@ pub fn meters_msg(monitor: &Monitor, stopped: bool) -> (Value, bool) {
     } else {
         Default::default()
     });
+    // The master's live loudness (LUFS, dBTP, LU): sent while there is any to show.
+    let loudness = monitor.loudness().read();
+    if loudness != Default::default() {
+        msg["loudness"] = json!(loudness);
+    }
     if !frame.reduction.is_empty() {
         // Gain reduction (dB) by device id, for the dynamics views' meters.
         let reduction: serde_json::Map<String, Value> = frame
@@ -706,6 +772,22 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         false
+    }
+
+    #[test]
+    fn a_stopped_seek_shows_its_target_before_the_engine_reaches_it() {
+        let mut a = Audio::open(AudioMode::Silent);
+        a.set_project(&Project::default());
+        a.seek(4.0);
+        assert!(wait_until(|| a.status().position_beats == 4.0));
+        a.play();
+        assert!(wait_until(|| a.status().position_beats > 4.1));
+        a.stop();
+        // A new project starts at the top: the status says so at once, not after the engine
+        // has caught up with the stop and the seek.
+        a.seek(0.0);
+        assert_eq!(a.status().position_beats, 0.0);
+        assert!(wait_until(|| a.status().position_beats == 0.0));
     }
 
     #[test]

@@ -25,6 +25,8 @@ pub use session::{Action, ActionSink, Actor, ActorKind, Session, Source};
 pub use warp::{Warp, WarpMap, WarpMarker, WarpMode};
 
 #[cfg(test)]
+mod bounce_tests;
+#[cfg(test)]
 mod meter_tests;
 #[cfg(test)]
 mod tests;
@@ -32,3 +34,4 @@ mod tests;
 #[cfg(test)]
 mod channel_tests;
 mod routing_tests;
+mod track_delay_tests;

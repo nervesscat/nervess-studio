@@ -28,3 +28,10 @@
 .ctl-bar > span { display: block; height: 100%; background: var(--accent-2); }
 .ctl-faders { display: flex; flex-wrap: wrap; gap: 3px; }
 .ctl-fader { font-size: var(--fs-tiny); padding: 0 5px; height: 16px; line-height: 16px; border: 1px solid var(--line-2); border-radius: 2px; background: var(--panel-2); max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctl-vel { display: inline-flex; align-items: center; gap: 3px; margin-right: 4px; }
+.ctl-vel-n { width: 44px; height: 18px; font: var(--fs-tiny) var(--mono); background: var(--panel-2); color: var(--text); border: 1px solid var(--line-2); border-radius: 2px; padding: 0 3px; }
+.ctl-card .io-head .io-btn { margin-right: 4px; }
+.ctl-edit { padding: 6px 8px; border-top: 1px solid var(--line); }
+.ctl-edit-text { display: block; width: 100%; box-sizing: border-box; resize: vertical; font: 10px/14px var(--mono); background: var(--panel-2); color: var(--text); border: 1px solid var(--line-2); border-radius: 2px; padding: 4px; }
+.ctl-edit-error { margin-top: 4px; font-size: var(--fs-tiny); color: var(--danger); white-space: pre-wrap; }
+.ctl-edit-actions { display: flex; gap: 4px; margin-top: 4px; }

@@ -23,6 +23,9 @@ pub(crate) struct Conn {
     pub shm: Arc<Shared>,
     /// Set by the reader thread when the host's stdout closes: it exited or crashed.
     pub dead: Arc<AtomicBool>,
+    /// Set when the studio itself is ending the host (not a crash): the reader thread then
+    /// reports nothing.
+    quitting: Arc<AtomicBool>,
     child: Mutex<Child>,
     stdin: Mutex<ChildStdin>,
     replies: Mutex<Receiver<Reply>>,
@@ -51,10 +54,13 @@ impl Conn {
         let stdin = child.stdin.take().expect("piped");
         let stdout = child.stdout.take().expect("piped");
         let dead = Arc::new(AtomicBool::new(false));
+        let quitting = Arc::new(AtomicBool::new(false));
+        let pid = child.id();
         let edits: Arc<Mutex<Vec<(String, f32)>>> = Arc::default();
         let (tx, rx) = mpsc::channel();
         {
             let dead = dead.clone();
+            let quitting = quitting.clone();
             let edits = edits.clone();
             let shm = shm.clone();
             std::thread::Builder::new()
@@ -83,6 +89,16 @@ impl Conn {
                         }
                     }
                     dead.store(true, Ordering::Release);
+                    if !quitting.load(Ordering::Acquire) {
+                        studio_errors::report(
+                            studio_errors::Record::new(
+                                studio_errors::Level::Error,
+                                studio_errors::Source::Host,
+                                "plugin host exited unexpectedly",
+                            )
+                            .with("pid", pid),
+                        );
+                    }
                     // Ends an audio-side wait for a block that will never be done.
                     wake::wake(&shm.header().done);
                 })
@@ -91,6 +107,7 @@ impl Conn {
         let mut conn = Conn {
             shm,
             dead,
+            quitting,
             pid: child.id(),
             child: Mutex::new(child),
             stdin: Mutex::new(stdin),
@@ -161,6 +178,7 @@ impl Conn {
 
     /// Kills the host (a hung one, or before reloading).
     pub fn kill(&self) {
+        self.quitting.store(true, Ordering::Release);
         let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
         let _ = c.kill();
         let _ = c.wait();
@@ -169,6 +187,7 @@ impl Conn {
 
 impl Drop for Conn {
     fn drop(&mut self) {
+        self.quitting.store(true, Ordering::Release);
         let h = self.shm.header();
         h.shutdown.store(1, Ordering::Release);
         wake::wake(&h.req);
@@ -201,11 +220,15 @@ pub(crate) struct Remote {
     late_since: Option<Instant>,
     timeout: Duration,
     hang: Duration,
+    /// Audio-side events (a hang) for the dev error log, and the host's name for them.
+    errors: studio_errors::AudioSender,
+    label: u32,
 }
 
 impl Remote {
     pub fn new(slot: Arc<Slot>, conn: Arc<Conn>) -> Remote {
         let req = conn.shm.header().done.load(Ordering::Acquire);
+        let label = studio_errors::audio::label(&format!("plugin host (pid {})", conn.pid));
         Remote {
             slot,
             conn,
@@ -213,6 +236,8 @@ impl Remote {
             late_since: None,
             timeout: super::block_timeout(),
             hang: super::hang_timeout(),
+            errors: studio_errors::audio::channel(16),
+            label,
         }
     }
 
@@ -268,6 +293,10 @@ impl Remote {
             // Still on an earlier block: do not wait again, and give up on it after a while.
             let since = *self.late_since.get_or_insert_with(Instant::now);
             if since.elapsed() >= self.hang {
+                if !self.slot.crashed.load(Ordering::Acquire) {
+                    self.errors
+                        .send(studio_errors::AudioKind::PluginHang, self.label, 1);
+                }
                 self.slot.hung.store(true, Ordering::Release);
                 self.slot.crashed.store(true, Ordering::Release);
             }

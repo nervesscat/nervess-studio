@@ -1,13 +1,16 @@
 import type { Command } from "../api/types";
-import { focusArea } from "../layout/focus";
+import { cycleArea, focusArea } from "../layout/focus";
 import { layoutPatch, type LayoutPreset } from "../layout/presets";
 import { applyWorkspace } from "../layout/workspaceController";
+import { toggleDock } from "../layout/dock";
 import { nextTheme } from "../layout/theme";
 import { beatsPerBar } from "../lib/time";
 import { newProject, openImport } from "../panels/Transport/actions";
 import { captureMidi } from "../panels/Transport/RecordControls";
-import { currentBeat, useStudio, type BottomTab } from "../store";
+import { currentBeat, DEFAULT_UI, useStudio, type BottomTab } from "../store";
+import { toggleMaximizeEditor } from "../layout/maximize";
 import { nudgeTempo, songEndBeat, stepBar } from "./nudge";
+import { openContextMenuForFocus } from "./contextKey";
 import type { Shortcut } from "./registry";
 
 const st = () => useStudio.getState();
@@ -48,6 +51,8 @@ export function globalShortcuts(): Shortcut[] {
       },
     },
 
+    { keys: ["Shift+F10", "ContextMenu"], label: "Open the menu of the focused item", group: "Edit", run: () => void openContextMenuForFocus() },
+
     // File
     // Browsers keep Ctrl+N for a new window; Ctrl+Alt+N always reaches the studio.
     { keys: ["Ctrl+N", "Ctrl+Alt+N"], label: "New project", group: "File", run: () => void newProject() },
@@ -59,6 +64,8 @@ export function globalShortcuts(): Shortcut[] {
 
     // View (FL's F-keys)
     { keys: "F5", label: "Focus playlist", group: "View", run: () => focusArea("playlist") },
+    { keys: "Ctrl+F6", label: "Focus the next panel", group: "View", inInputs: true, run: () => cycleArea(1) },
+    { keys: "Ctrl+Shift+F6", label: "Focus the previous panel", group: "View", inInputs: true, run: () => cycleArea(-1) },
     { keys: "Ctrl+Alt+T", label: "Next colour theme", group: "View", run: () => st().setUi({ theme: nextTheme(st().ui.theme) }) },
     { keys: ["F6", "Alt+3"], label: "Device rack", group: "View", run: () => showTab("rack") },
     { keys: ["F7", "Alt+1"], label: "Piano roll", group: "View", run: () => showTab("pianoroll") },
@@ -98,6 +105,16 @@ export function globalShortcuts(): Shortcut[] {
     { keys: "Ctrl+Alt+4", label: "Layout: sound design", group: "Layout", run: () => applyWorkspace("sound") },
     { keys: "Ctrl+Shift+F", label: "Hide / show side panes", group: "Layout", run: () => applyLayout("focus") },
     { keys: "Ctrl+Alt+0", label: "Reset layout", group: "Layout", run: () => applyLayout("reset") },
+    {
+      keys: "Ctrl+Shift+Enter",
+      label: "Maximise / restore the editor area",
+      group: "Layout",
+      run: () => {
+        toggleMaximizeEditor(() => st().ui, st().setUi, DEFAULT_UI.bottomHeight);
+        requestAnimationFrame(() => focusArea(st().ui.bottomTab));
+      },
+    },
+    { keys: "Ctrl+Alt+S", label: "Swap the side panes (browser ⇄ log)", group: "Layout", run: toggleDock },
   ];
 }
 

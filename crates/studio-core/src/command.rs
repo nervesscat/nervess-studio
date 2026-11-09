@@ -138,6 +138,12 @@ pub enum Command {
         track: Id,
         pan: f32,
     },
+    /// Nudges a track in time: `delay_ms` later (positive) or earlier (negative), within
+    /// ±[`MAX_TRACK_DELAY_MS`]. Earlier works through delay compensation.
+    SetTrackDelay {
+        track: Id,
+        delay_ms: f32,
+    },
     SetTrackMute {
         track: Id,
         mute: bool,
@@ -258,6 +264,22 @@ pub enum Command {
     /// Goes back to running the track's devices (a track that is not frozen stays as it is).
     UnfreezeTrack {
         track: Id,
+    },
+    /// Bounce in place: `source` (audio the caller rendered from `tracks` soloed, through their
+    /// effects, faders and groups but not the master chain) becomes a new audio track holding
+    /// one clip at `start` of `length` beats. The track goes right after the last of `tracks`
+    /// (after the whole group, when one sits in a group), outside any group; without a name it is
+    /// "<first track> bounce" (or "Bounce" for several). With `mute_sources` the tracks are
+    /// muted so the song sounds the same. Creates the track's id, then the clip's.
+    BounceToTrack {
+        tracks: Vec<Id>,
+        start: Beats,
+        length: Beats,
+        source: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        mute_sources: bool,
     },
 
     // Devices (instruments and effects)
@@ -461,6 +483,12 @@ pub enum Command {
     RemoveNotes {
         clip: Id,
         notes: Vec<Id>,
+    },
+    /// Mutes or unmutes notes of a MIDI clip: muted notes stay in the clip but do not play.
+    SetNotesMuted {
+        clip: Id,
+        notes: Vec<Id>,
+        muted: bool,
     },
     /// Replaces every note of a clip.
     SetNotes {
@@ -1107,6 +1135,11 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             check_finite(*pan)?;
             track_mut(p, *track)?.bus.pan = pan.clamp(-1.0, 1.0)
         }
+        SetTrackDelay { track, delay_ms } => {
+            check_finite(*delay_ms)?;
+            track_mut(p, *track)?.bus.delay_ms =
+                delay_ms.clamp(-MAX_TRACK_DELAY_MS, MAX_TRACK_DELAY_MS);
+        }
         SetTrackMute { track, mute } => track_mut(p, *track)?.mute = *mute,
         SetTrackSolo { track, solo } => track_mut(p, *track)?.solo = *solo,
         SetTrackArmed { track, armed } => track_mut(p, *track)?.armed = *armed,
@@ -1270,6 +1303,98 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             track_mut(p, *track)?.frozen = Some(source.clone());
         }
         UnfreezeTrack { track } => track_mut(p, *track)?.frozen = None,
+        BounceToTrack {
+            tracks,
+            start,
+            length,
+            source,
+            name,
+            mute_sources,
+        } => {
+            if tracks.is_empty() {
+                return Err(CommandError::Invalid("no tracks to bounce".into()));
+            }
+            for t in tracks {
+                track_index(p, *t)?;
+            }
+            if source.trim().is_empty() {
+                return Err(CommandError::Invalid("a bounce needs an audio file".into()));
+            }
+            check_span(*start, *length)?;
+            // After the last source and everything in the outermost group around it, so the new
+            // track never lands inside a folder (the bounce already went through its bus).
+            let roots: Vec<Id> = tracks
+                .iter()
+                .map(|t| p.ancestors(*t).last().copied().unwrap_or(*t))
+                .collect();
+            let at = p
+                .tracks
+                .iter()
+                .rposition(|t| {
+                    roots.contains(&t.id) || p.ancestors(t.id).iter().any(|a| roots.contains(a))
+                })
+                .map_or(p.tracks.len(), |i| i + 1);
+            let name = match name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+                Some(n) => n.to_string(),
+                None if tracks.len() == 1 => {
+                    format!("{} bounce", p.track(tracks[0]).map_or("", |t| &t.name))
+                }
+                None => "Bounce".to_string(),
+            };
+            let id = p.alloc_id();
+            let color = p
+                .track(tracks[0])
+                .map(|t| t.color.clone())
+                .unwrap_or_else(|| TRACK_COLORS[p.tracks.len() % TRACK_COLORS.len()].into());
+            p.tracks.insert(
+                at,
+                Track {
+                    id,
+                    name: name.clone(),
+                    kind: TrackKind::Audio,
+                    color,
+                    instrument: None,
+                    bus: Bus::default(),
+                    mute: false,
+                    solo: false,
+                    armed: false,
+                    sends: Vec::new(),
+                    group: None,
+                    frozen: None,
+                    solo_safe: false,
+                    link: None,
+                    vca: None,
+                    icon: None,
+                },
+            );
+            let clip = p.alloc_id();
+            p.clips.push(Clip {
+                id: clip,
+                track: id,
+                name,
+                start: *start,
+                length: *length,
+                content: ClipContent::Audio {
+                    source: source.clone(),
+                    offset_seconds: 0.0,
+                    gain_db: 0.0,
+                    fade_in_beats: 0.0,
+                    fade_out_beats: 0.0,
+                    props: Default::default(),
+                    warp: Default::default(),
+                },
+                takes: Vec::new(),
+                active_take: None,
+                link: None,
+                controllers: Vec::new(),
+            });
+            if *mute_sources {
+                for t in tracks {
+                    track_mut(p, *t)?.mute = true;
+                }
+            }
+            out.created.extend([id, clip]);
+        }
         SetMasterVolume { volume_db } => {
             check_finite(*volume_db)?;
             p.master.volume_db = volume_db.clamp(-144.0, 24.0)
@@ -1908,6 +2033,15 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         }
         RemoveNotes { clip, notes } => {
             midi_notes(p, *clip)?.retain(|n| !notes.contains(&n.id));
+        }
+        SetNotesMuted { clip, notes, muted } => {
+            let all = midi_notes(p, *clip)?;
+            if let Some(missing) = notes.iter().find(|id| !all.iter().any(|n| n.id == **id)) {
+                return Err(CommandError::NoNote(*missing));
+            }
+            for n in all.iter_mut().filter(|n| notes.contains(&n.id)) {
+                n.muted = *muted;
+            }
         }
         SetNotes { clip, notes } => {
             validate_notes(notes)?;
@@ -2632,6 +2766,7 @@ fn spec_to_note(id: Id, n: &NoteSpec) -> Note {
         start: n.start,
         length: n.length,
         velocity: n.velocity,
+        muted: false,
     }
 }
 
@@ -2979,12 +3114,15 @@ fn remove_time(p: &mut Project, a: Beats, b: Beats) {
         }
     }
     tempo_from(p, a, after);
+    // The meter in force at `b` (it may have been set inside the cut) carries on from `a`.
+    let after_meter = p.meter_at(b);
     p.meter_changes.retain(|c| c.beat < a || c.beat >= b);
     for c in &mut p.meter_changes {
         if c.beat >= b {
             c.beat -= d;
         }
     }
+    meter_from(p, a, after_meter);
     p.markers.retain(|m| m.beat < a || m.beat >= b);
     for m in &mut p.markers {
         if m.beat >= b {
@@ -2995,6 +3133,27 @@ fn remove_time(p: &mut Project, a: Beats, b: Beats) {
         let map = |x: Beats| if x >= b { x - d } else { x.min(a) };
         let (s, e) = (map(s), map(e));
         p.loop_region = (e > s).then_some((s, e));
+    }
+}
+
+/// Makes the meter from `beat` on (until the next change) `meter`, adding a change if needed.
+fn meter_from(p: &mut Project, beat: Beats, meter: (u8, u8)) {
+    if p.meter_at(beat) == meter {
+        return;
+    }
+    if beat <= CUT_EPS {
+        p.time_signature = meter;
+    } else {
+        p.meter_changes.retain(|c| c.beat != beat);
+        let i = p.meter_changes.partition_point(|c| c.beat < beat);
+        p.meter_changes.insert(
+            i,
+            MeterChange {
+                beat,
+                numerator: meter.0,
+                denominator: meter.1,
+            },
+        );
     }
 }
 

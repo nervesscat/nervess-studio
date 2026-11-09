@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { meters } from "../../api/client";
+import { api, meters } from "../../api/client";
 import { SPECTRUM_BANDS_HZ } from "../../api/types";
 import { onFrame } from "../../components";
 import {
@@ -68,7 +68,7 @@ function useCanvas(paint: (ctx: CanvasRenderingContext2D, w: number, h: number, 
         col = colours(cv);
       }
       paintRef.current(ctx, w, h, dpr, now, col);
-    });
+    }, cv);
   }, []);
   return ref;
 }
@@ -231,7 +231,7 @@ export function useReadouts(fill: (m: MasterReading | null) => Record<string, st
         const node = el.querySelector<HTMLElement>(`[data-k="${k}"]`);
         if (node) node.textContent = v;
       }
-    });
+    }, root.current);
   }, []);
   return root;
 }
@@ -309,7 +309,16 @@ export function Meters() {
         </div>
         <div className="mt-col mt-main-col">
           <div className="mt-section">
-            <div className="mt-label">Loudness</div>
+            <div className="mt-label">
+              Loudness{" "}
+              <button
+                className="mt-loud-reset"
+                title="Start the integrated loudness, range and true peak afresh"
+                onClick={() => void api.resetLoudness().catch(() => undefined)}
+              >
+                reset
+              </button>
+            </div>
             <div className="mt-loud">
               {LOUDNESS_SLOTS.map((s) => (
                 <div key={s.key} className="mt-loud-cell" title={s.title}>

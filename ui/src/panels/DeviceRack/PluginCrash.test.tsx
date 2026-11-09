@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { RunningPlugin } from "../../api/types";
-import { PluginCrashNotice, runningOf } from "./PluginCrash";
+import { PluginCrashNotice, SandboxSwitchView, runningOf } from "./PluginCrash";
 
 const plugin = (over: Partial<RunningPlugin> = {}): RunningPlugin => ({
   device: 7,
@@ -40,5 +40,29 @@ describe("plugin crash strip", () => {
     expect(busy).toContain("disabled");
     expect(busy).toContain("Reloading…");
     expect(busy).toContain("the plugin host did not answer");
+  });
+});
+
+describe("sandbox switch", () => {
+  const view = (over: Partial<Parameters<typeof SandboxSwitchView>[0]> = {}) =>
+    renderToStaticMarkup(
+      <SandboxSwitchView on={false} locked={false} hostFound busy={false} error={null} onChange={() => {}} {...over} />,
+    );
+
+  it("shows the choice and lets the user change it", () => {
+    const html = view();
+    expect(html).toContain('type="checkbox"');
+    expect(html).not.toContain("checked");
+    expect(html).not.toContain("disabled");
+    expect(view({ on: true })).toContain("checked");
+  });
+
+  it("is locked when every plugin is sandboxed, and off when no host is installed", () => {
+    expect(view({ on: true, locked: true })).toContain("disabled");
+    expect(view({ hostFound: false })).toContain("disabled");
+  });
+
+  it("says why an error happened", () => {
+    expect(view({ error: "not a plugin kind" })).toContain("not a plugin kind");
   });
 });

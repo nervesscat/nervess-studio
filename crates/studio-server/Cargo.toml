@@ -11,10 +11,12 @@ studio-device.workspace = true
 studio-synths.workspace = true
 studio-fx.workspace = true
 studio-log.workspace = true
+studio-errors.workspace = true
 studio-mcp.workspace = true
 studio-files.workspace = true
 studio-library.workspace = true
 hound = "3"
+studio-export.workspace = true
 studio-host = { workspace = true, features = ["editor"] }
 studio-semantic.workspace = true
 studio-io.workspace = true

@@ -109,6 +109,7 @@ pub fn ensure(data_dir: &Path, progress: &Progress) -> std::io::Result<Manifest>
 /// never leaves half a library behind.
 pub fn generate(data_dir: &Path, progress: &Progress) -> std::io::Result<Manifest> {
     let target = dir(data_dir);
+    sweep_partials(data_dir, std::time::Duration::from_secs(3600));
     let tmp = data_dir.join(format!("library.partial-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp)?;
@@ -174,6 +175,30 @@ pub fn generate(data_dir: &Path, progress: &Progress) -> std::io::Result<Manifes
     Ok(manifest)
 }
 
+/// Removes `library.partial-*` folders not touched for `age`: generations a process left
+/// behind when it exited mid-way (a short-lived CLI or MCP session).
+pub fn sweep_partials(data_dir: &Path, age: std::time::Duration) {
+    let Ok(dir) = std::fs::read_dir(data_dir) else {
+        return;
+    };
+    let mine = format!("library.partial-{}", std::process::id());
+    for e in dir.filter_map(|e| e.ok()) {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("library.partial-") || name == mine {
+            continue;
+        }
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|d| d >= age);
+        if old {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
 /// Renders one recipe to FLAC; `None` when it came out silent (a kit without that sound).
 fn write_one(dir: &Path, r: &recipes::Recipe) -> std::io::Result<Option<LibrarySample>> {
     let audio = (r.make)();
@@ -200,18 +225,33 @@ fn write_one(dir: &Path, r: &recipes::Recipe) -> std::io::Result<Option<LibraryS
     }))
 }
 
-/// A `synth.drumsampler` user preset per kit, its `kit` data the kit's folder. Existing presets
+/// The instruments that load a folder of hits as their `kit`.
+pub const KIT_KINDS: &[&str] = &["synth.drumsampler", "synth.drummachine"];
+
+/// [`KIT_KINDS`] this build has.
+pub fn kit_kinds() -> impl Iterator<Item = &'static str> {
+    KIT_KINDS
+        .iter()
+        .copied()
+        .filter(|k| studio_synths::infos().any(|i| i.kind == *k))
+}
+
+/// A user preset per kit and kit-capable instrument, its `kit` data the kit's folder. Existing presets
 /// of the same name are replaced; failures are only logged (the library is still usable).
 fn save_kit_presets(data_dir: &Path, m: &Manifest) {
     let store = studio_files::presets::PresetStore::new(data_dir);
     let lib = dir(data_dir);
-    for kit in &m.kits {
+    for (kit, kind) in m
+        .kits
+        .iter()
+        .flat_map(|k| kit_kinds().map(move |kind| (k, kind)))
+    {
         let folder = kit.folder.split('/').fold(lib.clone(), |p, c| p.join(c));
         let mut tags = vec!["library".to_string(), "kit".to_string()];
         tags.extend(kit.tags.iter().cloned());
         let preset = studio_files::presets::UserPreset {
             name: kit_preset_name(&kit.name),
-            kind: "synth.drumsampler".into(),
+            kind: kind.into(),
             tags,
             category: "Kits".into(),
             params: Default::default(),

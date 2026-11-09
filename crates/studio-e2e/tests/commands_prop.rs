@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 110;
+const VARIANTS: usize = 113;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -137,6 +137,9 @@ fn variant_index(c: &Command) -> usize {
         RenameMixerScene { .. } => 107,
         RemoveMixerScene { .. } => 108,
         SetTrackIcon { .. } => 109,
+        BounceToTrack { .. } => 110,
+        SetNotesMuted { .. } => 111,
+        SetTrackDelay { .. } => 112,
     }
 }
 
@@ -1230,6 +1233,31 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 FlattenTakes { clip }
             }
         }
+        110 => BounceToTrack {
+            tracks: if s.flag {
+                vec![track]
+            } else {
+                vec![track, resolve(&s.picks[1], &ids.tracks)]
+            },
+            start: b0,
+            length: b1,
+            source: s.text.clone(),
+            name,
+            mute_sources: s.some[1],
+        },
+        111 => SetNotesMuted {
+            clip: note_clip,
+            notes: if s.some[0] {
+                vec![note]
+            } else {
+                vec![note, u64::MAX]
+            },
+            muted: s.flag,
+        },
+        112 => SetTrackDelay {
+            track,
+            delay_ms: s.level,
+        },
         _ => unreachable!(),
     }
 }
@@ -1264,6 +1292,8 @@ fn check_project(p: &Project) -> Result<(), String> {
             && (-1.0..=1.0).contains(&b.pan)
             && (-24.0..=24.0).contains(&b.trim_db)
             && (0.0..=2.0).contains(&b.width)
+            && (-studio_core::MAX_TRACK_DELAY_MS..=studio_core::MAX_TRACK_DELAY_MS)
+                .contains(&b.delay_ms)
     };
     if !bus_ok(&p.master) {
         bad(format!(

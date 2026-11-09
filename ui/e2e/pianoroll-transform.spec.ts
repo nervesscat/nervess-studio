@@ -28,10 +28,10 @@ test("piano roll: transform the clip with the music tools, one undo each", async
     await grid.click({ position: at.position });
   }
   await expectProject(request, (p) => notesOf(p).length === 3, "three notes");
-  const transform = async (group: RegExp, label: RegExp) => {
+  const transform = async (group: RegExp, label: RegExp, menu: RegExp = /^Transform clip$/) => {
     const at = await gridAt(page, 72, 3);
     await grid.click({ position: at.position, button: "right", modifiers: ["Shift"] });
-    await item(page, /^Transform clip$/).hover();
+    await item(page, menu).hover();
     await item(page, group).hover();
     await item(page, label).click();
   };
@@ -51,4 +51,16 @@ test("piano roll: transform the clip with the music tools, one undo each", async
   expect(pitchesByStart(p)).toEqual([67, 64, 60]);
   await page.keyboard.press("Control+z");
   await expectProject(request, (p) => pitchesByStart(p).join() === "60,64,67", "undo the retrograde");
+
+  // Generate ▸ Chords ▸ Pop: the clip's notes become I V vi IV in the highlighted key.
+  const roll = page.locator(".pianoroll");
+  await roll.locator(".pr-field", { hasText: "Scale" }).locator("select").nth(0).selectOption({ label: "G" });
+  await roll.locator(".pr-field", { hasText: "Scale" }).locator("select").nth(1).selectOption("Major");
+  await transform(/^Chords$/, /^Pop \(I V vi IV\)$/, /^Generate/);
+  p = await expectProject(request, (p) => notesOf(p).length >= 12, "four chords written");
+  // G major: G, D, Em and C are all in the key (no C#, F or the like).
+  const pcs = new Set(notesOf(p).map((n) => n.pitch % 12));
+  for (const pc of pcs) expect([7, 9, 11, 0, 2, 4, 6]).toContain(pc);
+  await page.keyboard.press("Control+z");
+  await expectProject(request, (p) => pitchesByStart(p).join() === "60,64,67", "undo the generated chords");
 });

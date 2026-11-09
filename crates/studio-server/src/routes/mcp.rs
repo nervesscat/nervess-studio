@@ -220,6 +220,32 @@ impl studio_mcp::Host for Host<'_> {
         Some(self.st.io.live.capture_notes())
     }
 
+    fn controllers(&mut self) -> Result<serde_json::Value, String> {
+        Ok(super::controllers::status(self.st))
+    }
+
+    fn assign_controller(
+        &mut self,
+        port: &str,
+        script: Option<Option<String>>,
+    ) -> Result<serde_json::Value, String> {
+        self.st
+            .io
+            .live
+            .assign_controller(port, script)
+            .map_err(|e| e.to_string())?;
+        Ok(super::controllers::status(self.st))
+    }
+
+    fn focus_controllers(
+        &mut self,
+        track: Option<studio_core::Id>,
+        device: Option<studio_core::Id>,
+    ) -> Result<serde_json::Value, String> {
+        self.st.io.live.set_focus(track, device);
+        Ok(super::controllers::status(self.st))
+    }
+
     fn live_inputs(&self) -> Option<Value> {
         serde_json::to_value(self.st.io.live.status()).ok()
     }
@@ -274,6 +300,15 @@ impl studio_mcp::Host for Host<'_> {
                     }
                 }
                 io.live.set_clock_in(port);
+                self.st.broadcast(&io.status_msg());
+                Ok(json!({ "clock_in": io.live.status().clock_in }))
+            }
+            "timecode_in" => {
+                let follow = args.get("follow").and_then(Value::as_bool).unwrap_or(false);
+                if follow && io.live.status().clock_in.is_none() {
+                    return Err("choose a clock input (set_midi_clock_in with a port) first".into());
+                }
+                io.live.set_timecode_follow(follow);
                 self.st.broadcast(&io.status_msg());
                 Ok(json!({ "clock_in": io.live.status().clock_in }))
             }

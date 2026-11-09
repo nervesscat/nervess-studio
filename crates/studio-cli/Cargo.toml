@@ -15,7 +15,9 @@ studio-device.workspace = true
 studio-dsp.workspace = true
 studio-engine.workspace = true
 studio-files.workspace = true
+studio-export.workspace = true
 studio-log.workspace = true
+studio-errors.workspace = true
 studio-mcp.workspace = true
 studio-host.workspace = true
 studio-server = { path = "../studio-server", default-features = false }

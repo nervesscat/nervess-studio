@@ -147,6 +147,8 @@ pub fn transport(st: &AppState, action: TransportAction) {
                 .map_or(0.0, |m| m.beat);
             seek(target);
         }
+        // A quarter of a beat per step of the jog wheel.
+        TransportAction::Jog(steps) => seek(pos + steps as f64 * 0.25),
         TransportAction::MarkerNext => {
             if let Some(m) = project.markers.iter().find(|m| m.beat > pos + 1e-6) {
                 seek(m.beat);

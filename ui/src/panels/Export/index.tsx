@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../../api/client";
-import type { ExportBitDepth, ExportFormat } from "../../api/types";
+import type { ExportBitDepth, ExportFormat, ExportPreset } from "../../api/types";
 import { useStudio } from "../../store";
 import { useExportJob } from "./job";
 import {
+  applyPreset,
   buildRequest,
   defaultStems,
   fitToFormats,
@@ -39,6 +40,8 @@ export function ExportDialogBody() {
   const job = useExportJob();
   const [formats, setFormats] = useState<ExportFormat[]>([]);
   const [formatsError, setFormatsError] = useState<string | null>(null);
+  // No presets (an older studio, or the endpoint is down): the picker does not show.
+  const [presets, setPresets] = useState<ExportPreset[]>([]);
   const [o, setO] = useState<ExportOptions>(() => {
     const s = useStudio.getState();
     const base = loadOptions();
@@ -61,6 +64,7 @@ export function ExportDialogBody() {
       },
       (e) => setFormatsError(e instanceof Error ? e.message : String(e)),
     );
+    api.export.presets().then(setPresets, () => setPresets([]));
     void useExportJob.getState().resume();
   }, []);
   useEffect(() => {
@@ -142,14 +146,38 @@ export function ExportDialogBody() {
 
         {showForm && (
           <div className="fd-body ex-grid">
+            {presets.length > 0 && (
+              <>
+                <span className="ex-label">Preset</span>
+                <div className="ex-row">
+                  <select
+                    aria-label="Start from a preset"
+                    value=""
+                    onChange={(e) => {
+                      const p = presets.find((x) => x.id === e.target.value);
+                      if (p) setO((cur) => fitToFormats(applyPreset(cur, p), formats));
+                    }}
+                  >
+                    <option value="">Start from a preset…</option>
+                    {presets.map((p) => (
+                      <option key={p.id} value={p.id} title={p.description}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
+
             <span className="ex-label">Render</span>
             <div className="ex-row">
               {radio("what", "mix", o.what, (what) => set({ what }), "Mix")}
               {radio("what", "stems", o.what, (what) => set({ what }), "Stems")}
               {radio("what", "both", o.what, (what) => set({ what }), "Mix + stems")}
+              {radio("what", "sections", o.what, (what) => set({ what }), "Sections", !(project?.markers.length ?? 0))}
             </div>
 
-            {o.what !== "mix" && (
+            {(o.what === "stems" || o.what === "both") && (
               <>
                 <span className="ex-label">Stems</span>
                 <div className="exd-stems">
@@ -201,6 +229,10 @@ export function ExportDialogBody() {
               )}
               <label className="ex-inline">
                 tail {numIn(o.tailSeconds, (tailSeconds) => set({ tailSeconds }), { min: 0, max: 60, step: 0.5, label: "Tail seconds" })}s
+              </label>
+              <label className="ex-inline" title="Fold the tail back onto the start, so an exported loop repeats without a gap">
+                <input type="checkbox" checked={o.wrapTail} onChange={(e) => set({ wrapTail: e.target.checked })} />
+                wrap tail
               </label>
             </div>
 

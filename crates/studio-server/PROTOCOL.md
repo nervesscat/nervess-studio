@@ -19,7 +19,8 @@ the route's shape (422), unknown routes (404), methods a route does not take (40
 
 `tests/protocol.rs` and `tests/live.rs` exercise all of this over real sockets.
 
-`GET /api/server` answers what the process is: `{version, addr, auth, allowed_origins,
+`GET /api/health` answers `{ok: true, version, uptime_secs}`, without the token (for
+supervisors and load balancers). `GET /api/server` answers what the process is: `{version, addr, auth, allowed_origins,
 max_body_mb, config_file, data_dir, log_dir, log_level, plugin_paths, autosave_secs,
 started_at, uptime_secs, pid, os, arch}` (never the token). `POST /api/server/log-level
 {level}` changes the server log's level until the next start (`error` … `trace`; 400 for
@@ -40,6 +41,10 @@ another word) and answers `{level}`.
   are answered with 204 before the token check.
 - **Throttling**: 10 wrong or missing tokens from one IP within a minute get 429 with
   `Retry-After` until the minute has passed (wrong attempts are logged as warnings).
+- **Headers**: answers carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer`, and API answers `Cache-Control: no-store` (unless the route
+  set its own). A page (not `/api`, `/ws`, `/mcp`) opened with `?token=` answers 303 to the same
+  URL without the token, with the cookie set.
 - **Body size**: bodies over `max_body_mb` / `--max-body-mb` (64 MB) get 413; sample uploads
   keep their own limit.
 
@@ -69,10 +74,10 @@ playhead, loop and meters behave the same, nothing is heard.
 | `GET /api/transport` | `{playing, position_beats}` |
 | `POST /api/audition {track, pitch, velocity?, on}` | `{ok}`; plays (`on: true`) or releases a note on the track's instrument now |
 | `POST /api/wheels {track, bend?, mod_wheel?}` | `{ok}`; moves the track instrument's pitch wheel (`bend` -1..1, held until moved again) and/or mod wheel (`mod_wheel` 0..1) |
-| `GET /api/audio` | `{device, sample_rate, channels, fallback, realtime, cpu_load, xruns, stalled, block_frames, buffer_size, output_latency_ms}`; `device` is null on the silent clock; `output_latency_ms` is render-to-speaker time as the device reports it (null until it has); `realtime` is how the audio thread is scheduled, `{realtime, policy, priority, via, error?}` (`via`: `already` when the sound server made it realtime, `direct`, `rtkit`, `off`, `none`), null on the silent clock; `block_frames` is the frames per callback (the buffer size in use), 0 before the first; `buffer_size` the size asked for, null for the device's default |
+| `GET /api/audio` | `{host, device, sample_rate, channels, fallback, realtime, cpu_load, xruns, stalled, block_frames, output_latency_ms, buffer_size}`; `device` is null on the silent clock; `realtime` is how the audio thread is scheduled, `{realtime, policy, priority, via, error?}`; `output_latency_ms` is render-to-speaker time as the device reports it (null until it has); `buffer_size` null for the device's default; `block_frames` is the frames per callback (the buffer size), 0 before the first |
+| `GET /api/audio/devices` (`?host=`) | `{devices: [name], device, buffer_size, hosts, host, sample_rate, details}`: the output devices there are now, and the device, buffer size, audio API and sample rate asked for (`--audio-device`, `--buffer-size`, `--audio-host`, `--sample-rate`, the config file or the last reopen; null: the defaults); `hosts` are the audio APIs `{id, available, default}` (`alsa`, `jack`: JACK or PipeWire's JACK); `details` each device's `{name, default, sample_rates, default_sample_rate, buffer_range}`; `?host=jack` lists another API's devices without switching |
 | `GET /api/status/disk` | `{path, free_bytes, total_bytes}`: room on the drive holding the projects folder (the status bar); the byte counts are null where the platform does not say |
-| `GET /api/audio/devices` | `{devices: [name], device, buffer_size}`: the output devices there are now, and the device and buffer size asked for (`--audio-device`, `--buffer-size`, the config file or the last reopen; null: the defaults) |
-| `POST /api/audio {action: "reopen", silent?, device?, buffer_size?}` | closes the output and opens it again (the device asked for as it is now, or the silent clock with `silent: true`), keeping position and playback; `device` picks an output by name (`""`: the default; a missing one falls back to the default), `buffer_size` a buffer in frames (0: the device's default), both logged as `audio_output`; with `remember: true` they are also written to `[audio]` in the config file (comments and other keys kept) for the next start; answers as `GET` |
+| `POST /api/audio {action: "reopen", silent?, device?, buffer_size?}` | closes the output and opens it again (the device asked for as it is now, or the silent clock with `silent: true`), keeping position and playback; `device` picks an output by name (`""`: the default; a missing one falls back to the default), `buffer_size` a buffer in frames (0: the device's default), both logged as `audio_output`; `host` an audio API (`""`: the platform's; an unavailable one falls back to it) and `sample_rate` in Hz (0: the device's; one it does not support falls back to its default), logged as `audio_backend`; with `remember: true` they are also written to `[audio]` in the config file (comments and other keys kept) for the next start; answers as `GET` |
 
 When a playing device stops calling back (unplugged, taken by another program) the studio
 reopens the output by itself, on the new default device or the silent clock.
@@ -91,6 +96,7 @@ Server to client only, one JSON object per text message:
   `cpu: {devices: {"<device id>": share}, tracks: {"<track id>": share}, master: share}`:
   what each device, track and the master chain costs the audio thread, as a share of the
   block's deadline (0.031 = 3.1%), smoothed over about 0.3 s; shares under 0.05% are left out.
+- Clients only ping and close; a client message over 64 KB closes the socket.
 - `{type: "shutdown"}` when the studio stops (after it autosaved unsaved changes); the socket
   closes right after. The studio lets requests in flight finish for up to 5 s, then closes
   what is still open, autosaves again and logs `session_end`. Over stdio, Ctrl-C/SIGTERM or

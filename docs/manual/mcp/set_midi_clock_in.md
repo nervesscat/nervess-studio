@@ -4,13 +4,14 @@
 
 [MCP reference](README.md)
 
-Follow an external clock master on MIDI input `port` (an id from list_inputs, connected): its Start / Continue start the transport where the master is (taking the master's tempo when it differs), Stop stops it, Song Position moves it. `port: null` goes back to the studio's own clock. Answers what the studio hears from the master (running, bpm). Only available inside the studio.
+Follow an external clock master on MIDI input `port` (an id from list_inputs, connected): its Start / Continue start the transport where the master is (taking the master's tempo when it differs), Stop stops it, Song Position moves it. `port: null` goes back to the studio's own clock. `timecode: true` follows the master's MIDI Time Code instead of its clock (the transport plays where its timecode says, and seeks when it drifts; needs a port). Answers what the studio hears from the master (running, bpm, timecode). Only available inside the studio.
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `port` | string or null | yes |  |
+| `timecode` | boolean |  | Follow MIDI Time Code, not the clock (default false) |
 
 <details><summary>Input schema</summary>
 
@@ -22,6 +23,10 @@ Follow an external clock master on MIDI input `port` (an id from list_inputs, co
         "string",
         "null"
       ]
+    },
+    "timecode": {
+      "description": "Follow MIDI Time Code, not the clock (default false)",
+      "type": "boolean"
     }
   },
   "required": [

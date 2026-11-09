@@ -3,7 +3,7 @@
 //!
 //! - stderr: one human line per event, as before;
 //! - a file: one JSON object per event in `<log dir>/studio.<date>.log`, rotated daily and
-//!   keeping the last [`KEEP_FILES`] days. The log dir is `log.dir` in the config file or
+//!   keeping the last [`KEEP_FILES`] days (`log.keep_days`, `--log-keep-days`). The log dir is `log.dir` in the config file or
 //!   `--log-dir`, by default `logs` in the data dir.
 //!
 //! The level is `log.level` / `--log-level` (`error`, `warn`, `info`, `debug`, `trace`; `info`
@@ -23,7 +23,7 @@ use tracing_subscriber::reload;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, Layer, Registry};
 
-/// Daily files kept in the log dir.
+/// Daily files kept in the log dir by default.
 pub const KEEP_FILES: usize = 14;
 
 /// The crates whose events the level applies to; everything else logs warnings and errors.
@@ -70,12 +70,23 @@ pub fn file_layer<S>(dir: &Path) -> anyhow::Result<(impl Layer<S>, WorkerGuard)>
 where
     S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
 {
+    file_layer_keeping(dir, KEEP_FILES)
+}
+
+/// As [`file_layer`], keeping the last `keep` daily files (at least one).
+pub fn file_layer_keeping<S>(
+    dir: &Path,
+    keep: usize,
+) -> anyhow::Result<(impl Layer<S>, WorkerGuard)>
+where
+    S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
+{
     std::fs::create_dir_all(dir)?;
     let appender = RollingFileAppender::builder()
         .rotation(Rotation::DAILY)
         .filename_prefix("studio")
         .filename_suffix("log")
-        .max_log_files(KEEP_FILES)
+        .max_log_files(keep.max(1))
         .build(dir)?;
     let (writer, guard) = tracing_appender::non_blocking(appender);
     let layer = tracing_subscriber::fmt::layer()
@@ -89,13 +100,18 @@ where
 /// Starts logging to stderr and to the rotating file in `dir` (stderr only when the file cannot
 /// be opened). A second call (tests, an embedding app with its own subscriber) changes nothing.
 pub fn init(level: &str, dir: Option<&Path>) -> LogGuard {
+    init_keeping(level, dir, KEEP_FILES)
+}
+
+/// As [`init`], keeping the last `keep` daily log files.
+pub fn init_keeping(level: &str, dir: Option<&Path>, keep: usize) -> LogGuard {
     let stderr = tracing_subscriber::fmt::layer()
         .with_writer(std::io::stderr)
         .with_target(false)
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
         .compact();
     let (filter, handle) = reload::Layer::new(filter(level));
-    let (file, guard, error) = match dir.map(file_layer::<Base>) {
+    let (file, guard, error) = match dir.map(|d| file_layer_keeping::<Base>(d, keep)) {
         Some(Ok((l, g))) => (Some(l), Some(g), None),
         Some(Err(e)) => (None, None, Some(e)),
         None => (None, None, None),
@@ -106,11 +122,21 @@ pub fn init(level: &str, dir: Option<&Path>) -> LogGuard {
         .with(filter)
         .with(file)
         .with(stderr)
+        .with(studio_errors::ErrorLayer)
         .try_init()
         .is_ok();
     if installed {
         let _ = RELOAD.set(handle);
         *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = level.to_ascii_lowercase();
+        if let Some(dir) = dir {
+            // The dev error log (`errors.jsonl`) and the panic records it gets, next to the
+            // studio's own log.
+            if let Err(e) = studio_errors::open(&dir.join("errors.jsonl")) {
+                tracing::warn!("error log in {}: {e}", dir.display());
+            }
+            studio_errors::install_panic_hook();
+            studio_errors::spawn_drainer();
+        }
     }
     if let (true, Some(e), Some(dir)) = (installed, error, dir) {
         tracing::warn!("log file in {}: {e}; logging to stderr only", dir.display());

@@ -2,7 +2,7 @@
 //! and the HTTP API. Each format's own module does the reading; this picks it by the file's
 //! extension (or a name) and gives back the same summary for all.
 
-use crate::{dawproject, flp, io_err, Error, Result};
+use crate::{als, dawproject, flp, io_err, musicxml, musicxml_import, rpp, Error, Result};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use studio_core::{Beats, Command, Project};
@@ -15,15 +15,32 @@ pub enum Format {
     DawProject,
     /// `.flp`: FL Studio.
     Flp,
+    /// `.musicxml` or compressed `.mxl`: a score (MuseScore, Sibelius, Dorico, Finale). Each
+    /// part becomes a track with its notes as a MIDI clip.
+    #[serde(rename = "musicxml")]
+    MusicXml,
+    /// `.als`: an Ableton Live set.
+    Als,
+    /// `.rpp`: REAPER.
+    Rpp,
 }
 
 impl Format {
-    pub const ALL: [Format; 2] = [Format::DawProject, Format::Flp];
+    pub const ALL: [Format; 5] = [
+        Format::DawProject,
+        Format::Flp,
+        Format::MusicXml,
+        Format::Als,
+        Format::Rpp,
+    ];
 
     pub fn extension(self) -> &'static str {
         match self {
             Format::DawProject => dawproject::EXTENSION,
             Format::Flp => flp::EXTENSION,
+            Format::MusicXml => musicxml::EXTENSION,
+            Format::Als => als::EXTENSION,
+            Format::Rpp => rpp::EXTENSION,
         }
     }
 
@@ -32,24 +49,37 @@ impl Format {
         match self {
             Format::DawProject => "DAWproject",
             Format::Flp => "FL Studio project",
+            Format::MusicXml => "MusicXML score",
+            Format::Als => "Ableton Live set",
+            Format::Rpp => "REAPER project",
         }
     }
 
-    /// The format of a file, by its extension.
+    /// The format of a file, by its extension (`.mxl` is a MusicXML score too; a plain `.xml`
+    /// is not picked up, since many XML files are not scores).
     pub fn of_path(path: &Path) -> Option<Format> {
         let ext = path.extension()?.to_str()?;
+        if ext.eq_ignore_ascii_case(musicxml::COMPRESSED_EXTENSION) {
+            return Some(Format::MusicXml);
+        }
         Self::ALL
             .into_iter()
             .find(|f| f.extension().eq_ignore_ascii_case(ext))
     }
 
-    /// A format by its extension or name (`flp`, `dawproject`, `fl studio`...).
+    /// A format by its extension or name (`flp`, `dawproject`, `fl studio`, `musicxml`...).
     pub fn named(name: &str) -> Option<Format> {
         let n = name.trim().trim_start_matches('.').to_ascii_lowercase();
         Self::ALL.into_iter().find(|f| {
             f.extension() == n
                 || f.label().to_ascii_lowercase() == n
-                || (n == "fl studio" && *f == Format::Flp)
+                || match f {
+                    Format::Flp => n == "fl studio",
+                    Format::MusicXml => n == "music xml" || n == musicxml::COMPRESSED_EXTENSION,
+                    Format::Als => n == "ableton",
+                    Format::Rpp => n == "reaper",
+                    Format::DawProject => false,
+                }
         })
     }
 }
@@ -117,6 +147,28 @@ pub fn import(format: Format, project: &Project, bytes: &[u8], opts: &Options) -
                 length_beats: i.length_beats,
             }
         }
+        Format::MusicXml => {
+            let o = musicxml_import::ImportOptions {
+                at: opts.at,
+                whole_project: opts.whole_project,
+                instrument: None,
+            };
+            let i = musicxml_import::import(project, bytes, &o)?;
+            Summary {
+                format,
+                commands: i.commands,
+                application: i.application,
+                name: i.name,
+                tempo_bpm: i.tempo_bpm,
+                tracks: i.tracks,
+                clips: i.tracks,
+                notes: i.notes,
+                plugins: Vec::new(),
+                warnings: i.warnings,
+                audio_files: Vec::new(),
+                length_beats: i.length_beats,
+            }
+        }
         Format::Flp => {
             let o = flp::ImportOptions {
                 at: opts.at,
@@ -138,6 +190,51 @@ pub fn import(format: Format, project: &Project, bytes: &[u8], opts: &Options) -
                 warnings: i.warnings,
                 audio_files: Vec::new(),
                 length_beats: i.length_beats,
+            }
+        }
+        Format::Als | Format::Rpp => {
+            let (i, application) = if format == Format::Als {
+                let o = als::ImportOptions {
+                    base_dir: opts.base_dir.clone(),
+                    at: opts.at,
+                    whole_project: opts.whole_project,
+                    instrument: None,
+                };
+                let i = als::import(project, bytes, &o)?;
+                let app = i.application.clone();
+                (
+                    (i.commands, i.name, i.tempo_bpm, i.tracks, i.clips, i.notes),
+                    (app, i.plugins, i.warnings, i.audio_files, i.length_beats),
+                )
+            } else {
+                let o = rpp::ImportOptions {
+                    base_dir: opts.base_dir.clone(),
+                    at: opts.at,
+                    whole_project: opts.whole_project,
+                    instrument: None,
+                };
+                let i = rpp::import(project, bytes, &o)?;
+                let app = i.application.clone();
+                (
+                    (i.commands, i.name, i.tempo_bpm, i.tracks, i.clips, i.notes),
+                    (app, i.plugins, i.warnings, i.audio_files, i.length_beats),
+                )
+            };
+            let (commands, name, tempo_bpm, tracks, clips, notes) = i;
+            let (application, plugins, warnings, audio_files, length_beats) = application;
+            Summary {
+                format,
+                commands,
+                application,
+                name,
+                tempo_bpm,
+                tracks,
+                clips,
+                notes,
+                plugins,
+                warnings,
+                audio_files,
+                length_beats,
             }
         }
     })
@@ -188,6 +285,49 @@ mod tests {
         assert_eq!(Format::named("FL Studio"), Some(Format::Flp));
         assert_eq!(Format::named("dawproject"), Some(Format::DawProject));
         assert_eq!(Format::named("wav"), None);
+        assert_eq!(Format::of_path(Path::new("Set.als")), Some(Format::Als));
+        assert_eq!(Format::named("reaper"), Some(Format::Rpp));
+        assert_eq!(
+            Format::of_path(Path::new("score.MUSICXML")),
+            Some(Format::MusicXml)
+        );
+        assert_eq!(
+            Format::of_path(Path::new("score.mxl")),
+            Some(Format::MusicXml)
+        );
+        assert_eq!(Format::of_path(Path::new("layout.xml")), None);
+        assert_eq!(Format::named("MusicXML"), Some(Format::MusicXml));
+        assert_eq!(Format::named("mxl"), Some(Format::MusicXml));
+    }
+
+    #[test]
+    fn imports_a_score_through_the_one_entry_point() {
+        let score = br#"<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Lead</part-name></score-part></part-list>
+  <part id="P1"><measure number="1">
+    <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+    <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+  </measure></part>
+</score-partwise>"#;
+        let s = import(
+            Format::MusicXml,
+            &Project::default(),
+            score,
+            &Options::default(),
+        )
+        .unwrap();
+        assert_eq!(s.format, Format::MusicXml);
+        assert_eq!(s.tracks, 1);
+        assert_eq!(s.clips, 1);
+        assert_eq!(s.notes, 1);
+        assert!(import(
+            Format::MusicXml,
+            &Project::default(),
+            b"<nope/>",
+            &Options::default()
+        )
+        .is_err());
     }
 
     #[test]

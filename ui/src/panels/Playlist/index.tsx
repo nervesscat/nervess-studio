@@ -8,6 +8,7 @@ import { peaksVersion as peaksVersionNow, subscribePeaks } from "../../lib/peaks
 import { isSampleDrag, placeSample, readSamplePayload } from "../Browser/samples";
 import { beatsPerBar, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
 import { useShortcuts } from "../../shortcuts";
+import { bindKeys, PLAYLIST_KEYS } from "../../shortcuts/keymap";
 import { currentBeat, useStudio } from "../../store";
 import { drawLanes, drawRuler, LOOP_STRIP, takeBadge, type ClipDraw, type OverviewBar } from "./draw";
 import { takeEntries, takeMenu, toggleSelectedLanes, type LanesToggle } from "./takes";
@@ -1122,87 +1123,60 @@ export function Playlist() {
     setView((v) => clampView({ ...v, pxPerBeat: Math.max(2, Math.min(400, (size.w - 20) / end)), scrollX: 0 }));
   };
 
-  useShortcuts("playlist", [
-    { keys: ["Delete", "Backspace"], label: "Delete clips", group: "Playlist", run: removeSelected },
-    { keys: "Ctrl+D", label: "Duplicate clips after themselves", group: "Playlist", run: () => void duplicateSelected() },
-    { keys: "Ctrl+C", label: "Copy clips", group: "Playlist", run: () => copySelected() },
-    { keys: "Ctrl+X", label: "Cut clips", group: "Playlist", run: () => cutSelected() },
-    { keys: "Ctrl+V", label: "Paste clips at the playhead (onto the selected track)", group: "Playlist", run: () => void paste() },
-    {
-      keys: "Ctrl+A",
-      label: "Select all clips",
-      group: "Playlist",
-      run: () => select({ selectedClips: clips.map((c) => c.id), selectedClip: clips[0]?.id ?? null }),
-    },
-    { keys: "ArrowLeft", label: "Nudge clips left", group: "Playlist", repeat: true, run: () => nudge(-1) },
-    { keys: "ArrowRight", label: "Nudge clips right", group: "Playlist", repeat: true, run: () => nudge(1) },
-    {
-      keys: "Enter",
-      label: "Open clip in piano roll",
-      group: "Playlist",
-      run: () => {
+  useShortcuts(
+    "playlist",
+    bindKeys(PLAYLIST_KEYS, {
+      "Delete clips": removeSelected,
+      "Duplicate clips after themselves": () => void duplicateSelected(),
+      "Copy clips": () => copySelected(),
+      "Cut clips": () => cutSelected(),
+      "Paste clips at the playhead (onto the selected track)": () => void paste(),
+      "Select all clips": () => select({ selectedClips: clips.map((c) => c.id), selectedClip: clips[0]?.id ?? null }),
+      "Nudge clips left": () => nudge(-1),
+      "Nudge clips right": () => nudge(1),
+      "Open clip in piano roll": () => {
         const id = useStudio.getState().selectedClip;
         if (id !== null) useStudio.getState().openClip(id);
       },
-    },
-    { keys: ["=", "+"], label: "Zoom in", group: "Playlist", repeat: true, run: () => zoomBy(1.25) },
-    { keys: "-", label: "Zoom out", group: "Playlist", repeat: true, run: () => zoomBy(0.8) },
-    { keys: "Ctrl+0", label: "Zoom to fit", group: "Playlist", run: zoomFit },
-    { keys: "F", label: "Follow playhead on / off", group: "Playlist", run: () => setFollow((f) => !f) },
-    { keys: "Alt+R", label: "Ripple editing on / off", group: "Playlist", run: () => setRipple(!ripple) },
-    {
-      keys: "Shift+T",
-      label: "Take lanes of the selected clips: show / hide",
-      group: "Playlist",
-      run: () => setLaneClips((open) => toggleSelectedLanes(open, clips, selectedClips)),
-    },
-    {
-      keys: "Ctrl+L",
-      label: "Loop the selected clips (else loop on / off)",
-      group: "Playlist",
-      run: () => {
+      "Zoom in": () => zoomBy(1.25),
+      "Zoom out": () => zoomBy(0.8),
+      "Zoom to fit": zoomFit,
+      "Follow playhead on / off": () => setFollow((f) => !f),
+      "Ripple editing on / off": () => setRipple(!ripple),
+      "Take lanes of the selected clips: show / hide": () => setLaneClips((open) => toggleSelectedLanes(open, clips, selectedClips)),
+      "Loop the selected clips (else loop on / off)": () => {
         const sel = selectedList();
         if (!sel.length) return void useStudio.getState().toggleLoop();
         const region: [number, number] = [Math.min(...sel.map((c) => c.start)), Math.max(...sel.map((c) => c.start + c.length))];
         void run({ type: "set_loop_region", region });
         useStudio.getState().note("loop", { enabled: true, region });
       },
-    },
-    { keys: ["Insert", "N"], label: "New clip at the playhead (on the selected track)", group: "Playlist", run: newClipAtPlayhead },
-    { keys: "Ctrl+E", label: "Split selected clips at the playhead", group: "Playlist", run: () => void split() },
-    { keys: "F2", label: "Rename clip", group: "Playlist", run: renameClip },
-    { keys: "ArrowUp", label: "Previous track", group: "Playlist", repeat: true, run: () => stepTrack(-1) },
-    { keys: "ArrowDown", label: "Next track", group: "Playlist", repeat: true, run: () => stepTrack(1) },
-    { keys: "Ctrl+G", label: "Group the selected track (or the selected clips' tracks)", group: "Tracks", run: () => void groupSelected() },
-    { keys: "Ctrl+Shift+G", label: "Ungroup: dissolve a group, or take a track out of one", group: "Tracks", run: ungroupSelected },
-    { keys: "Alt+G", label: "Fold / unfold the selected group", group: "Tracks", run: foldSelected },
-    { keys: "Ctrl+Alt+D", label: "Duplicate the selected track (devices, clips and mixer)", group: "Tracks", run: () => void duplicateTrack() },
-    {
-      keys: "A",
-      label: "Show / hide the selected track's automation",
-      group: "Tracks",
-      run: () => {
+      "New clip at the playhead (on the selected track)": newClipAtPlayhead,
+      "Split selected clips at the playhead": () => void split(),
+      "Rename clip": renameClip,
+      "Previous track": () => stepTrack(-1),
+      "Next track": () => stepTrack(1),
+      "Group the selected track (or the selected clips' tracks)": () => void groupSelected(),
+      "Ungroup: dissolve a group, or take a track out of one": ungroupSelected,
+      "Fold / unfold the selected group": foldSelected,
+      "Duplicate the selected track (devices, clips and mixer)": () => void duplicateTrack(),
+      "Show / hide the selected track's automation": () => {
         if (selectedTrack !== null) toggleAutomation(selectedTrack);
       },
-    },
-    { keys: "M", label: "Mute selected track", group: "Playlist", run: () => toggleTrack("mute") },
-    { keys: "S", label: "Solo selected track", group: "Playlist", run: () => toggleTrack("solo") },
-    {
-      keys: "Alt+T",
-      label: "Add a marker at the playhead",
-      group: "Markers",
-      run: () => {
+      "Mute selected track": () => toggleTrack("mute"),
+      "Solo selected track": () => toggleTrack("solo"),
+      "Add a marker at the playhead": () => {
         const step = snapStep(snap, sig, view.pxPerBeat);
         addMarker(step > 0 ? snapTo(currentBeat(), step, "floor") : currentBeat());
       },
-    },
-    { keys: "Ctrl+Insert", label: "Insert time: a gap the loop's length at its start (else a bar at the playhead)", group: "Time", run: () => editTime("insert") },
-    { keys: "Ctrl+Delete", label: "Remove time: the loop region (else the section at the playhead)", group: "Time", run: () => editTime("remove") },
-    { keys: "Ctrl+Shift+D", label: "Duplicate time: repeat the loop region (else the section) after itself", group: "Time", run: () => editTime("duplicate") },
-    { keys: "[", label: "Previous marker", group: "Markers", repeat: true, run: () => jumpMarker(-1) },
-    { keys: "]", label: "Next marker", group: "Markers", repeat: true, run: () => jumpMarker(1) },
-    { keys: "Alt+L", label: "Loop the section at the playhead", group: "Markers", run: () => loopSection(currentBeat()) },
-  ]);
+      "Insert time: a gap the loop's length at its start (else a bar at the playhead)": () => editTime("insert"),
+      "Remove time: the loop region (else the section at the playhead)": () => editTime("remove"),
+      "Duplicate time: repeat the loop region (else the section) after itself": () => editTime("duplicate"),
+      "Previous marker": () => jumpMarker(-1),
+      "Next marker": () => jumpMarker(1),
+      "Loop the section at the playhead": () => loopSection(currentBeat()),
+    }),
+  );
 
   const addTrack = async (kind: "instrument" | "audio") => {
     const n = tracks.filter((t) => t.kind === kind).length + 1;

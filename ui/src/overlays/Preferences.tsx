@@ -2,6 +2,7 @@ import { useState } from "react";
 import { layoutPatch } from "../layout/presets";
 import { THEMES } from "../layout/theme";
 import { formatCombo, GLOBAL, listShortcuts, useShortcuts } from "../shortcuts";
+import { bindKeys, PREFERENCES_KEYS } from "../shortcuts/keymap";
 import { useStudio } from "../store";
 import "./overlays.css";
 
@@ -23,7 +24,7 @@ export function Preferences() {
   const theme = useStudio((s) => s.ui.theme);
   const setUi = useStudio((s) => s.setUi);
   const setDialog = useStudio((s) => s.setDialog);
-  useShortcuts(GLOBAL, [{ keys: "Ctrl+,", label: "Preferences…", group: "File", inInputs: true, run: () => setOpen((o) => !o) }]);
+  useShortcuts(GLOBAL, bindKeys(PREFERENCES_KEYS, { "Preferences…": () => setOpen((o) => !o) }));
   if (!open) return null;
   const close = () => setOpen(false);
   const then = (f: () => void) => () => {

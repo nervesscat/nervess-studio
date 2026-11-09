@@ -1,0 +1,27 @@
+[package]
+name = "studio-export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Export and rendering: the mix, stems and selections of a project to WAV and FLAC, with sample
+# rate conversion, dither, peak or loudness normalisation under a true-peak ceiling, tags and
+# cover art, and a loudness report against the streaming platforms' targets.
+
+[dependencies]
+studio-core.workspace = true
+studio-engine.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# Lossy encoders, built from their bundled C sources (LAME, libvorbis aoTuV, libopus).
+mp3lame-encoder = "0.3"
+vorbis_rs = { version = "0.5", default-features = false }
+opus = "0.3"
+ogg = "0.9"
+md5 = { package = "md-5", version = "0.10" }
+
+[dev-dependencies]
+claxon = "0.4"
+hound = "3"
+symphonia = { version = "0.5", default-features = false, features = ["mp3"] }

@@ -34,3 +34,4 @@
 .mt-pair b { font: var(--fs-tiny) var(--mono); color: var(--text); }
 
 .mt-spectrum { flex: 1; width: 100%; min-height: 50px; display: block; border: 1px solid var(--line); border-radius: 1px; }
+.mt-loud-reset { margin-left: 4px; height: 14px; padding: 0 4px; font-size: 9px; line-height: 12px; }

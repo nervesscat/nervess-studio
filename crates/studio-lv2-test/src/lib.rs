@@ -4,7 +4,8 @@
 //! - **Test LV2 Gain** (`urn:nervess:test:lv2:gain`, effect): `gain` (0..2) and an enumerated
 //!   `polarity` (0 Normal, 10 Inverted); its latency output reports 32 samples (it does not
 //!   actually delay: that is only for checking the host reads the port). With `duck` on, a
-//!   stereo sidechain input turns it down by the key's level (`1 - |key|`).
+//!   stereo sidechain input turns it down by the key's level (`1 - |key|`). While its time
+//!   port says the transport plays, the latency port reports the tempo instead (a test hook).
 //! - **Test LV2 Sine** (`urn:nervess:test:lv2:sine`, instrument): an 8-voice sine per MIDI
 //!   note at `level`. A note's pitch is worked out on the host's worker (`worker:schedule`):
 //!   the voice starts when the response arrives, so a note sounds only after the host ran the
@@ -114,7 +115,11 @@ struct Voice {
 struct Plugin {
     sine: bool,
     sample_rate: f64,
-    ports: [*mut f32; 10],
+    ports: [*mut f32; 11],
+    /// URIDs for reading `time:Position` (the gain).
+    time_urids: [u32; 4],
+    /// The tempo while the transport plays, from the last `time:Position`.
+    playing_bpm: Option<f32>,
     midi_event: u32,
     atom_int: u32,
     transpose_key: u32,
@@ -175,6 +180,16 @@ unsafe extern "C" fn instantiate(
 ) -> LV2_Handle {
     let sine = d == &DESCRIPTORS[1] as *const _;
     let (mut midi_event, mut atom_int, mut transpose_key) = (0, 0, 0);
+    let mut time_urids = [0u32; 4];
+    let map = feature(features, c"http://lv2plug.in/ns/ext/urid#map") as *const LV2_URID_Map;
+    if let Some((h, f)) = map.as_ref().and_then(|m| m.map.map(|f| (m.handle, f))) {
+        time_urids = [
+            f(h, c"http://lv2plug.in/ns/ext/atom#Object".as_ptr()),
+            f(h, c"http://lv2plug.in/ns/ext/time#Position".as_ptr()),
+            f(h, c"http://lv2plug.in/ns/ext/time#speed".as_ptr()),
+            f(h, c"http://lv2plug.in/ns/ext/time#beatsPerMinute".as_ptr()),
+        ];
+    }
     let mut schedule = null();
     if sine {
         let map = feature(features, c"http://lv2plug.in/ns/ext/urid#map") as *const LV2_URID_Map;
@@ -193,7 +208,9 @@ unsafe extern "C" fn instantiate(
     Box::into_raw(Box::new(Plugin {
         sine,
         sample_rate: rate,
-        ports: [std::ptr::null_mut(); 10],
+        ports: [std::ptr::null_mut(); 11],
+        time_urids,
+        playing_bpm: None,
         midi_event,
         atom_int,
         transpose_key,
@@ -243,7 +260,43 @@ unsafe extern "C" fn run(h: LV2_Handle, n: u32) {
                 *o = i * gain * sign * d;
             }
         }
-        *p.ports[6] = 32.0;
+        read_time(p);
+        // While the transport plays, the latency port reports the tempo it was told (a test
+        // hook: it does not delay), else 32.
+        *p.ports[6] = p.playing_bpm.map_or(32.0, |b| b.round());
+    }
+}
+
+/// The gain's time port: the last `time:Position` object's speed and tempo.
+unsafe fn read_time(p: &mut Plugin) {
+    let seq = p.ports[10] as *const u8;
+    if seq.is_null() || p.time_urids[0] == 0 {
+        return;
+    }
+    let [object, position, speed_key, bpm_key] = p.time_urids;
+    let total = (*(seq as *const Atom)).size as usize;
+    let mut at = 8;
+    while at + 16 <= total {
+        let ev = seq.add(8 + at);
+        let body = *(ev.add(8) as *const Atom);
+        let data = ev.add(16);
+        if body.type_ == object && body.size >= 8 && *(data.add(4) as *const u32) == position {
+            let (mut speed, mut bpm) = (0.0f32, 120.0f32);
+            let mut q = 8;
+            while q + 16 <= body.size as usize {
+                let key = *(data.add(q) as *const u32);
+                let size = *(data.add(q + 8) as *const u32) as usize;
+                let v = *(data.add(q + 16) as *const f32);
+                if key == speed_key {
+                    speed = v;
+                } else if key == bpm_key {
+                    bpm = v;
+                }
+                q += 16 + size.div_ceil(8) * 8;
+            }
+            p.playing_bpm = (speed > 0.0).then_some(bpm);
+        }
+        at += (16 + body.size as usize).div_ceil(8) * 8;
     }
 }
 

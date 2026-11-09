@@ -65,3 +65,9 @@
 .dv-tap.is-r line { stroke: var(--accent-2); }
 line.dv-tap.is-early { stroke: var(--accent-2); stroke-width: 1; }
 .dv-tap-dry { stroke: var(--text); stroke-width: 2; pointer-events: none; }
+
+/* Step sequencer (trance gate): a bar per step, the steps past the pattern's length faint. */
+.dv-steps { display: flex; flex: none; }
+.dv-step-hit { fill: transparent; cursor: ns-resize; }
+.dv-step-bar { fill: var(--dv-curve, var(--accent)); }
+.dv-step.is-past .dv-step-bar { fill: var(--dim); opacity: .45; }

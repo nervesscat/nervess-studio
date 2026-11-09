@@ -10,6 +10,7 @@ import {
   ARRANGER_H,
   deleteCommand,
   duplicateCommand,
+  insertCommands,
   moveCommand,
   nearestSlot,
   sections,
@@ -25,7 +26,7 @@ interface Props {
   bar: number;
   view: View;
   width: number;
-  run: (c: Command) => Promise<unknown>;
+  run: (...c: Command[]) => Promise<unknown>;
 }
 
 interface Drag {
@@ -80,6 +81,11 @@ export function ArrangerLane({ markers, songEnd, bar, view, width, run }: Props)
     if (name && name !== s.marker.name) void run({ type: "rename_marker", marker: s.marker.id, name });
   };
 
+  const insert = (s: Section, where: "before" | "after") => {
+    const name = prompt("New section name", "Section")?.trim();
+    if (name) void run(...insertCommands(s, where, name));
+  };
+
   const menu = (s: Section) => (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -87,6 +93,8 @@ export function ArrangerLane({ markers, songEnd, bar, view, width, run }: Props)
     const del = deleteCommand(s);
     openContextMenu(e.clientX, e.clientY, [
       { label: `Duplicate “${s.marker.name}”`, disabled: !dup, run: () => dup && void run(dup) },
+      { label: "Insert empty section before", disabled: !s.editable, run: () => insert(s, "before") },
+      { label: "Insert empty section after", disabled: !s.editable, run: () => insert(s, "after") },
       { label: "Rename…", run: () => rename(s) },
       { label: "Next colour", run: () => void run({ type: "set_marker_color", marker: s.marker.id, color: nextMarkerColor(s.marker.color) }) },
       {

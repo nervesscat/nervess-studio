@@ -36,6 +36,8 @@ pub enum TransportAction {
     MarkerSet,
     MarkerPrev,
     MarkerNext,
+    /// The jog wheel turned this many steps (positive: forwards).
+    Jog(i8),
 }
 
 /// What handling an action asks the studio to do.

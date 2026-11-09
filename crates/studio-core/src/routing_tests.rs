@@ -166,3 +166,45 @@ fn a_loop_already_in_a_project_does_not_block_other_routing() {
     assert_eq!(feedback(s.project()), None);
     let _ = on_a;
 }
+
+#[test]
+fn sends_go_to_groups_but_not_back_up_into_themselves() {
+    let mut s = Session::new(Project::default());
+    let pad = track(&mut s, "Pad", TrackKind::Instrument);
+    let vox = track(&mut s, "Vox", TrackKind::Instrument);
+    let g = run(
+        &mut s,
+        Command::GroupTracks {
+            tracks: vec![pad],
+            name: Some("Bus".into()),
+        },
+    )
+    .unwrap()
+    .created[0];
+    let send = |track, target| Command::SetSend {
+        track,
+        target,
+        level_db: -6.0,
+        pre_fader: false,
+    };
+    run(&mut s, send(vox, g)).unwrap();
+    // A member may also send into its own group (two paths, no loop).
+    run(&mut s, send(pad, g)).unwrap();
+    // A send into a group from a group it sits in would loop.
+    let outer = run(
+        &mut s,
+        Command::GroupTracks {
+            tracks: vec![g],
+            name: Some("Outer".into()),
+        },
+    )
+    .unwrap()
+    .created[0];
+    let err = run(&mut s, send(outer, g)).unwrap_err().to_string();
+    assert!(err.contains("feed a signal back"), "{err}");
+    assert!(run(&mut s, send(g, g)).is_err());
+    assert!(
+        run(&mut s, send(vox, pad)).is_err(),
+        "instrument tracks take no sends"
+    );
+}

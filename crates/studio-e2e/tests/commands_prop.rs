@@ -683,7 +683,7 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
         38 => SetNotes { clip, notes },
         39 => SetSend {
             track,
-            // Mostly a return track; sometimes any track, which must fail.
+            // Mostly a return track; sometimes any track (a group takes it, the rest must fail).
             target: resolve(
                 &s.picks[1],
                 if s.some[3] { &ids.tracks } else { &ids.returns },
@@ -1343,9 +1343,10 @@ fn check_project(p: &Project) -> Result<(), String> {
             if t.kind == TrackKind::Return {
                 bad(format!("return track {} sends", t.id));
             }
-            if p.track(send.target).map(|r| r.kind) != Some(TrackKind::Return) {
+            let kind = p.track(send.target).map(|r| r.kind);
+            if !matches!(kind, Some(TrackKind::Return | TrackKind::Group)) || send.target == t.id {
                 bad(format!(
-                    "track {} sends to non-return {}",
+                    "track {} sends to {} (not a return or another group)",
                     t.id, send.target
                 ));
             }

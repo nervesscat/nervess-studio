@@ -15,6 +15,7 @@ import {
   outputOf,
   outputTargets,
   saveNarrow,
+  sendTargets,
   splitReturns,
   unityCommand,
   volumeNudgeCommand,
@@ -94,7 +95,10 @@ export function Mixer() {
   const hidden = project ? hiddenCount(project.tracks, project.vcas?.length ?? 0, view) : 0;
   // Sends reach every return, shown or not.
   const returnList = useShared(splitReturns(project?.tracks ?? []).returns.map((r) => ({ id: r.id, name: r.name })));
-  const faderHeight = Math.max(80, Math.min(320, height - STRIP_CHROME - (returnList.length ? SENDS_H : 0)));
+  // Sends go to returns and to groups (buses); shared so strips only re-render when they change.
+  const anySendTarget = returnList.length > 0 || (project?.tracks ?? []).some((t) => t.kind === "group");
+  const targets = useShared(Object.fromEntries((project?.tracks ?? []).map((t) => [t.id, sendTargets(project?.tracks ?? [], t.id)])));
+  const faderHeight = Math.max(80, Math.min(320, height - STRIP_CHROME - (anySendTarget ? SENDS_H : 0)));
 
   const anySolo = !!project?.tracks.some((t) => t.solo);
 
@@ -233,12 +237,12 @@ export function Mixer() {
                   isReturn={t.kind === "return"}
                   monitorTrack={t}
                   sends={t.sends}
-                  returns={t.kind === "return" ? undefined : returnList}
+                  returns={t.kind === "return" ? undefined : targets[t.id]}
                   firstReturn={t.kind === "return" && i === split.tracks.length}
                   folded={t.kind === "group" ? collapsedGroups.includes(t.id) : undefined}
                   foldCount={t.kind === "group" ? memberCount(project.tracks, t.id) : undefined}
                   onFold={t.kind === "group" ? () => toggleFold(t.id) : undefined}
-                  alignSends={returnList.length > 0}
+                  alignSends={anySendTarget}
                   silent={!isHeard(t, anySolo)}
                   model={{ track: t, project }}
                   soloSafe={!!t.solo_safe}
@@ -286,7 +290,7 @@ export function Mixer() {
             <Strip
               track={null}
               alignConsole
-              alignSends={returnList.length > 0}
+              alignSends={anySendTarget}
               name="Master"
               color="var(--accent)"
               bus={project.master}

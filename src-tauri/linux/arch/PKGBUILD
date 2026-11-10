@@ -16,7 +16,10 @@ pkgdesc='A DAW for humans and AI agents: retro synths and effects, plugin hostin
 arch=('x86_64' 'aarch64')
 url='https://github.com/nervesscat/nervess-studio'
 license=('LicenseRef-UNLICENSED')
-depends=('webkit2gtk-4.1' 'gtk3' 'alsa-lib' 'hicolor-icon-theme' 'gcc-libs' 'glibc')
+# WebKitGTK plays the UI's <audio> (sample browser previews) through GStreamer, which needs
+# gst-plugins-good for autoaudiosink and the FLAC decoder; without it the page aborts on the
+# first preview.
+depends=('webkit2gtk-4.1' 'gtk3' 'alsa-lib' 'gst-plugins-good' 'hicolor-icon-theme' 'gcc-libs' 'glibc')
 makedepends=('git' 'cargo' 'cargo-tauri' 'nodejs' 'pnpm' 'librsvg' 'pkgconf')
 optdepends=('pipewire-alsa: play through PipeWire'
             'playerctl: media keys on Hyprland and Sway (bind XF86AudioPlay to playerctl play-pause)')

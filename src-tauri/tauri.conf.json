@@ -76,7 +76,8 @@
     "linux": {
       "deb": {
         "depends": [
-          "libasound2"
+          "libasound2",
+          "gstreamer1.0-plugins-good"
         ],
         "desktopTemplate": "linux/nervess-studio.desktop",
         "files": {

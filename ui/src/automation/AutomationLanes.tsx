@@ -180,7 +180,8 @@ function LiveValue({ target, lane }: { target: LaneTarget; lane: readonly Automa
         const v = lane && lane.length ? valueAt(lane, currentBeat(), target.current) : target.current;
         const text = target.format(v);
         if (el.current.textContent !== text) el.current.textContent = text;
-      }),
+        return useStudio.getState().transport.playing ? undefined : false;
+      }, el.current),
     [lane, target],
   );
   return <span ref={el} className="auto-row-value mono" title="Value at the playhead" />;

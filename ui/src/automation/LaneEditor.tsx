@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AutomationLane, AutomationPoint, Beats, Command } from "../api/types";
 import { onFrame } from "../components";
-import { currentBeat } from "../store";
+import { currentBeat, useStudio } from "../store";
 import { snapTo } from "../lib/time";
 import { addPoint, copyRange, curveFromDrag, movePoint, pastePoints, removePoint, removeRange, segmentAt, setCurve, setShape, SEGMENT_SHAPES, valueAt, type LaneTarget } from "./model";
 
@@ -74,7 +74,8 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
         const x = currentBeat() * pxPerBeat - scrollX;
         el.setAttribute("transform", `translate(${Math.round(x)},0)`);
         el.style.visibility = x < 0 || x > width ? "hidden" : "visible";
-      }),
+        return useStudio.getState().transport.playing ? undefined : false;
+      }, svg.current),
     [pxPerBeat, scrollX, width],
   );
 

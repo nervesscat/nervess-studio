@@ -19,15 +19,15 @@ export function CpuShare({ scope, className }: { scope: CpuScope; className?: st
     let last = -Infinity;
     let drawn = "";
     return onFrame((now) => {
-      if (now - last < REDRAW_MS) return;
+      if (now - last < REDRAW_MS) return drawn === "" && meters.at < last ? false : undefined;
       last = now;
       const share = liveCpu(meters.latest, meters.at, now, current.current);
       const text = cpuShareText(share);
-      if (text === drawn || !el.current) return;
+      if (text === drawn || !el.current) return drawn === "" ? false : undefined;
       drawn = text;
       el.current.textContent = text;
       el.current.dataset.band = cpuShareBand(share);
-    });
+    }, el.current);
   }, [key]);
   return <span ref={el} className={`w-cpu${className ? ` ${className}` : ""}`} title="CPU: share of the audio deadline this takes (while playing)" />;
 }

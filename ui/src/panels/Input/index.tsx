@@ -70,6 +70,7 @@ function ActivityLed() {
         shown = midiIn.latest;
         text.current.textContent = shown ? describeMidiIn(shown) : "";
       }
+      return lit ? undefined : false;
     });
   }, []);
   return (

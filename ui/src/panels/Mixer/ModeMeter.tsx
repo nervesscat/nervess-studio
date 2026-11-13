@@ -104,7 +104,11 @@ export function ModeMeter({ mode, getPeak, getRms, height, width, resetToken }: 
       const bars = chans.map((c) => (shows.bar === "peak" ? c.peak : gainToDb(c.rms)));
       // Skip the paint when nothing visible moved.
       const key = `${chans.map((c, i) => `${bars[i].toFixed(1)},${c.peak.toFixed(1)},${c.hold.toFixed(1)}`).join("|")}|${clip.current}`;
-      if (key === drawn) return;
+      if (key === drawn) {
+        // Settled once every bar and line is under the scale: the next meter frame wakes it.
+        const quiet = chans.every((c, i) => bars[i] <= min && c.peak <= min && c.hold <= min);
+        return quiet ? false : undefined;
+      }
       drawn = key;
 
       const W = cv.width;
@@ -141,7 +145,7 @@ export function ModeMeter({ mode, getPeak, getRms, height, width, resetToken }: 
           ctx.fillRect(x, Math.round(y(c.hold)), bw, line);
         }
       }
-    });
+    }, cv);
   }, [mode, width, height]);
 
   return (

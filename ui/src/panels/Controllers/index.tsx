@@ -326,6 +326,8 @@ function TestLog({ port }: { port: string }) {
         seen = midiIn.at;
         redraw((n) => n + 1);
       }
+      // Only a MIDI message changes it, and every one wakes the loop.
+      return false;
     });
   }, []);
   const rows = recentFor(midiIn.recent, port, LOG_ROWS);

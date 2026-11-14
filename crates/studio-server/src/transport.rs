@@ -91,7 +91,7 @@ pub fn spectrum_view(st: &AppState, shown: bool) {
 }
 
 /// Sets the device (by name; `None` is the default) and the buffer size in frames (`None` is
-/// the device's default) that opening the output asks for from now on.
+/// the live profile's `buffer_frames` knob) that opening the output asks for from now on.
 pub fn set_output(device: Option<String>, buffer_frames: Option<u32>) {
     *OUTPUT.write().unwrap_or_else(|e| e.into_inner()) = (device, buffer_frames);
 }

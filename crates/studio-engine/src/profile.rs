@@ -9,8 +9,8 @@
 //!   while the transport is stopped.
 //! - [`Profile::Draft`] trades sound for CPU on a slow laptop: returns and the master chain sleep
 //!   once silent, voices are capped at four per instrument, the drive, exciter, amp, clipper,
-//!   filter and compressor run without oversampling, the noise floor is gated, and the meters
-//!   and transport are pushed more slowly.
+//!   filter, compressor and vintage EQ run without oversampling, the noise floor is gated, and
+//!   the meters and transport are pushed more slowly.
 //! - [`Profile::Quality`] and [`Profile::Precise`] are the reference for the live path. Precise
 //!   is what render and export always use.
 //!
@@ -39,8 +39,8 @@ pub struct Knobs {
     pub ui_fps: Option<u32>,
     /// Most voices an instrument sounds at once (the oldest is stolen); `None` is the device's own.
     pub voice_cap: Option<usize>,
-    /// Most oversampling (1, 2 or 4) the drive, exciter, amp, clipper, filter and compressor run
-    /// at, whatever they are set to; `None` is the setting each has.
+    /// Most oversampling (1, 2 or 4) the drive, exciter, amp, clipper, filter, compressor and
+    /// vintage EQ run at, whatever they are set to; `None` is the setting each has.
     pub oversampling_cap: Option<usize>,
     /// Whether tape hiss, chorus noise and lofi crackle run while the transport is stopped.
     /// Off gates them then (they fade out and stay silent).

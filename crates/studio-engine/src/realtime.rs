@@ -437,7 +437,6 @@ impl Controller {
         self.send(Msg::Seek(beats));
     }
 
-    /// Sets the speakers' mono, dim and cut (see [`MonitorControls`]).
     /// Sets the performance profile of the live path. Offline renders do not read it.
     pub fn set_profile(&mut self, profile: crate::profile::Profile) {
         self.shared.profile.set(profile);

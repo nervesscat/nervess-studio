@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-Read or set the studio's live performance profile, the per-user setting the status bar's selector shows (`{}` reads it). `draft` is the lightest for a slow laptop: returns and the master sleep while silent (their effect tails can differ after a wake-up), at most four voices per instrument, no oversampling in the drive, exciter, amp, clipper, filter and compressor, the noise of tape, chorus and lofi gated while stopped, meters and transport pushed slower, and a 1024-frame buffer. `balanced` is the default: oversampling capped at 2x and that noise gated while stopped. `quality` and `precise` are the reference. Renders, bounces and exports always use precise whatever the live profile is. A change is logged as a profile event. Answers the profile, its knob values (`knobs`), the names it can be, and `before`.
+Read or set the studio's live performance profile, the per-user setting the status bar's selector shows (`{}` reads it). `draft` is the lightest for a slow laptop: returns and the master sleep while silent (their effect tails can differ after a wake-up), at most four voices per instrument, no oversampling in the drive, exciter, amp, clipper, filter, compressor and vintage EQ, the noise of tape, chorus and lofi gated while stopped, meters and transport pushed slower, and a 1024-frame buffer. `balanced` is the default: oversampling capped at 2x and that noise gated while stopped. `quality` and `precise` are the reference. Renders, bounces and exports always use precise whatever the live profile is. A change is logged as a profile event. Answers the profile, its knob values (`knobs`), the names it can be, and `before`.
 
 ## Arguments
 

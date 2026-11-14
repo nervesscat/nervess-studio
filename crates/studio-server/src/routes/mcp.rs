@@ -113,6 +113,10 @@ fn call(st: &AppState, headers: HeaderMap, body: Bytes) -> Response {
     resp
 }
 
+/// One detached tool at a time, as the studio lock once made them: renders of one revision write
+/// one file, and their memory is not multiplied. Edits never wait for this.
+static RENDER_TURN: Mutex<()> = Mutex::new(());
+
 /// Answers a [`DETACHED`] tool call on a copy of the project, outside the studio lock, then
 /// logs what the tool logged into the studio's session. `None` for any other message, and for a
 /// session this studio never gave (the normal path answers that); `Some(None)` for a
@@ -125,10 +129,7 @@ fn detached(st: &AppState, msg: &Value, sid: Option<&str>) -> Option<Option<Valu
     if !DETACHED.contains(&name) {
         return None;
     }
-    // One detached tool at a time, as the studio lock once made them: renders of one revision
-    // write one file, and their memory is not multiplied. Edits never wait for this.
-    static TURN: Mutex<()> = Mutex::new(());
-    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = RENDER_TURN.lock().unwrap_or_else(|e| e.into_inner());
     let recorded = Arc::new(Mutex::new(Vec::new()));
     let (actor, mut copy, data_dir) = {
         let s = st.studio.lock().unwrap();
@@ -615,6 +616,8 @@ mod detached_tests {
                 .as_str()
                 .unwrap()
                 .to_string();
+            // Read in turn, as a render writes: a file another render is still writing is never read.
+            let _turn = RENDER_TURN.lock().unwrap_or_else(|e| e.into_inner());
             std::fs::read(path).unwrap()
         };
         let refs = [wav(0.3), wav(0.4)];

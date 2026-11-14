@@ -16,8 +16,8 @@ export const TABS: { id: BottomTab; label: string; shortcut?: string }[] = [
 ];
 
 /**
- * The editor area under the playlist: one tab shown at a time. Every editor stays mounted so it
- * keeps its scroll, zoom and selection when you switch away and back.
+ * The editor area under the playlist: one tab shown at a time. Only the shown editor is rendered:
+ * a hidden one would re-render on every project change, for nobody to see.
  */
 export function BottomArea({ panels }: { panels: Record<BottomTab, ReactNode> }) {
   useShortcutTips();
@@ -51,7 +51,7 @@ export function BottomArea({ panels }: { panels: Record<BottomTab, ReactNode> })
       </div>
       {TABS.map((t) => (
         <div key={t.id} className="tab-body" data-scope={t.id} tabIndex={-1} hidden={!open || tab !== t.id}>
-          {panels[t.id]}
+          {open && tab === t.id ? panels[t.id] : null}
         </div>
       ))}
     </section>

@@ -80,7 +80,7 @@ import type {
   MappingTarget,
   MidiInEvent,
   RecordSettings,
-  RecordStopResult, MidiOutputs, InputRoute } from "./types";
+  RecordStopResult, MidiOutputs, InputRoute, PerformanceProfile, ProfileStatus } from "./types";
 import { decodePeaks } from "./peaksBinary";
 import { wakeFrames } from "../components/ticker";
 
@@ -130,6 +130,10 @@ export function postEvent(what: string, detail: unknown = null): void {
 
 export const api = {
   project: () => fetch("/api/project").then((r) => json<Project>(r)),
+  /** The live path's performance profile and its knobs. */
+  profile: () => fetch("/api/profile").then((r) => json<ProfileStatus>(r)),
+  setProfile: (profile: PerformanceProfile) =>
+    post("/api/profile", { profile }).then((r) => json<ProfileStatus>(r)),
   /** Runs commands as one undo step. */
   execute: (commands: Command[]) =>
     post("/api/commands", { commands }).then((r) => json<{ outcomes: { created: number[] }[] }>(r)),

@@ -1937,3 +1937,16 @@ export interface BrowserThumb {
   min: number[];
   max: number[];
 }
+
+/** The live path's performance profile (`GET /api/profile`, mirrors `studio-engine`'s profile). */
+export type PerformanceProfile = "draft" | "balanced" | "quality" | "precise";
+
+export interface ProfileStatus {
+  profile: PerformanceProfile;
+  knobs: { returns_sleep: boolean; ui_fps: number | null };
+  profiles: PerformanceProfile[];
+  /** On a change: the profile it was. */
+  before?: PerformanceProfile;
+  saved?: boolean;
+  save_error?: string;
+}

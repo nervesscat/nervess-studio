@@ -145,3 +145,16 @@ fn sweeps_partial_libraries_left_behind() {
     assert!(data.join("library.partial-2").exists());
     let _ = std::fs::remove_dir_all(&data);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_index_thread_takes_the_idle_scheduling_class() {
+    std::thread::spawn(|| {
+        crate::index::lower_to_idle_priority();
+        // SAFETY: pid 0 is the calling thread.
+        let policy = unsafe { libc::sched_getscheduler(0) };
+        assert_eq!(policy, libc::SCHED_IDLE);
+    })
+    .join()
+    .unwrap();
+}

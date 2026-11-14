@@ -10,7 +10,7 @@
 .alog-kind { height: 16px; padding: 0 5px; font-size: var(--fs-micro); line-height: 14px; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 8px; }
 .alog-kind.is-on { color: var(--text); background: var(--panel-2); border-color: var(--muted); }
 .alog-list { flex: 1; overflow-y: auto; min-height: 0; padding: 2px 0; }
-.alog-row { display: grid; grid-template-columns: auto auto 1fr; gap: 6px; align-items: baseline; padding: 2px 6px; font-size: var(--fs-small); line-height: 15px; cursor: pointer; border-left: 2px solid transparent; }
+.alog-row { display: grid; grid-template-columns: auto auto 1fr; gap: 6px; align-items: baseline; box-sizing: border-box; height: 19px; overflow: hidden; padding: 2px 6px; font-size: var(--fs-small); line-height: 15px; cursor: pointer; border-left: 2px solid transparent; }
 .alog-row:hover { background: var(--panel-2); }
 .alog-row.is-agent { border-left-color: var(--accent-2); }
 .alog-row.is-event .alog-line { color: var(--muted); font-style: italic; }
@@ -28,7 +28,7 @@
 .alog-stats { display: flex; flex-wrap: wrap; gap: 3px 8px; padding: 3px 6px; font: var(--fs-micro) var(--mono); color: var(--muted); border-bottom: 1px solid var(--line); }
 .alog-stats .is-agent { color: var(--accent-2); }
 .alog-stats .is-undone { color: var(--danger); }
-.alog-row.is-session { margin-top: 4px; border-top: 1px dashed var(--line); padding-top: 4px; }
+.alog-row.is-session { border-top: 1px dashed var(--line); padding-top: 2px; }
 .alog-row.is-session .alog-line { color: var(--text); font-style: normal; font-weight: 600; }
 
 /* ---- Views: the log and the taste profile ---- */

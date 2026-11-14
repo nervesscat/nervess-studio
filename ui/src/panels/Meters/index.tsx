@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, meters } from "../../api/client";
 import { SPECTRUM_BANDS_HZ } from "../../api/types";
-import { onFrame } from "../../components";
+import { onFrame, wakeFrames } from "../../components";
 import {
   bandLabel,
   correlationPos,
@@ -45,6 +45,9 @@ function colours(el: Element) {
   };
 }
 
+/** How long the master's canvases keep animating (falling bars) after the meter stream stops. */
+const SETTLE_AFTER_MS = 4000;
+
 /** A canvas sized to its box (in device pixels), redrawn by `paint` each frame it asks to. */
 function useCanvas(paint: (ctx: CanvasRenderingContext2D, w: number, h: number, dpr: number, now: number, col: ReturnType<typeof colours>) => void) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -56,7 +59,11 @@ function useCanvas(paint: (ctx: CanvasRenderingContext2D, w: number, h: number, 
     if (!cv || !ctx) return;
     let col = colours(cv);
     let size = "";
-    return onFrame((now) => {
+    let quietSince = performance.now();
+    // A resize while the loop is settled (the studio stopped) has no frame to notice it.
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => wakeFrames());
+    ro?.observe(cv);
+    const off = onFrame((now) => {
       const dpr = window.devicePixelRatio || 1;
       const w = Math.max(1, Math.round(cv.clientWidth * dpr));
       const h = Math.max(1, Math.round(cv.clientHeight * dpr));
@@ -68,7 +75,15 @@ function useCanvas(paint: (ctx: CanvasRenderingContext2D, w: number, h: number, 
         col = colours(cv);
       }
       paintRef.current(ctx, w, h, dpr, now, col);
+      // With no meter stream (stopped, silent) the bars still fall for a while, then the canvas
+      // settles until the next meter frame wakes the loop.
+      if (latest()) quietSince = now;
+      return now - quietSince < SETTLE_AFTER_MS ? undefined : false;
     }, cv);
+    return () => {
+      ro?.disconnect();
+      off();
+    };
   }, []);
   return ref;
 }
@@ -224,13 +239,16 @@ export function useReadouts(fill: (m: MasterReading | null) => Record<string, st
     return onFrame(() => {
       const el = root.current;
       if (!el) return;
-      const values = fillRef.current(latest());
+      const m = latest();
+      const values = fillRef.current(m);
       for (const [k, v] of Object.entries(values)) {
         if (shown[k] === v) continue;
         shown[k] = v;
         const node = el.querySelector<HTMLElement>(`[data-k="${k}"]`);
         if (node) node.textContent = v;
       }
+      // Only meter frames change the readouts, and every one wakes the loop.
+      return m ? undefined : false;
     }, root.current);
   }, []);
   return root;
@@ -251,6 +269,8 @@ export function Meters() {
   const reset = () => {
     holdRef.current = emptyHold();
     setHold(holdRef.current);
+    // The held line is drawn by a frame, which a settled loop does not run until something wakes it.
+    wakeFrames();
   };
 
   const readouts = useReadouts((m) => {

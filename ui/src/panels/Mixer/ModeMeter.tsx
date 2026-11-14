@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import type { StereoLevel } from "../../api/types";
-import { gainToDb, onFrame } from "../../components";
+import { gainToDb, onFrame, wakeFrames } from "../../components";
 import { MODE_CLIP_H, meterRange, meterShows, modeNorm, modeZones, smoothRms, type MeterMode, type Zone } from "./meterModes";
+import { floorDb, underScale } from "./meterSettle";
 import "../../components/widgets.css";
 
 export interface ModeMeterProps {
@@ -102,9 +103,14 @@ export function ModeMeter({ mode, getPeak, getRms, height, width, resetToken }: 
         }
       }
       const bars = chans.map((c) => (shows.bar === "peak" ? c.peak : gainToDb(c.rms)));
-      // Skip the paint when nothing visible moved.
-      const key = `${chans.map((c, i) => `${bars[i].toFixed(1)},${c.peak.toFixed(1)},${c.hold.toFixed(1)}`).join("|")}|${clip.current}`;
-      if (key === drawn) return;
+      // Skip the paint when nothing visible moved. Under the scale is all one: a level still
+      // falling there (towards -inf) changes no pixel.
+      const at = (db: number) => floorDb(db, min).toFixed(1);
+      const key = `${chans.map((c, i) => `${at(bars[i])},${at(c.peak)},${at(c.hold)}`).join("|")}|${clip.current}`;
+      if (key === drawn) {
+        // Settled once every bar and line is under the scale: the next meter frame wakes it.
+        return underScale(chans.flatMap((c, i) => [bars[i], c.peak, c.hold]), min) ? false : undefined;
+      }
       drawn = key;
 
       const W = cv.width;
@@ -141,7 +147,7 @@ export function ModeMeter({ mode, getPeak, getRms, height, width, resetToken }: 
           ctx.fillRect(x, Math.round(y(c.hold)), bw, line);
         }
       }
-    });
+    }, cv);
   }, [mode, width, height]);
 
   return (
@@ -155,6 +161,7 @@ export function ModeMeter({ mode, getPeak, getRms, height, width, resetToken }: 
       onClick={(e) => {
         e.stopPropagation();
         clip.current = false;
+        wakeFrames();
       }}
     />
   );

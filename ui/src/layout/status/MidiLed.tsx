@@ -25,11 +25,14 @@ export function MidiLed() {
   useEffect(() => {
     let shown: MidiInEvent | null = null;
     return onFrame((now) => {
-      led.current?.classList.toggle("is-lit", midiIn.latest !== null && now - midiIn.at < LIT_MS);
+      const lit = midiIn.latest !== null && now - midiIn.at < LIT_MS;
+      led.current?.classList.toggle("is-lit", lit);
       if (midiIn.latest !== shown && btn.current) {
         shown = midiIn.latest;
         btn.current.title = `${base}${shown ? `\nLast: ${describeMidiIn(shown)}` : ""}\nClick: the Input tab`;
       }
+      // Lit: keep going until it goes out. Dark: settled until the next MIDI message wakes it.
+      return lit ? undefined : false;
     });
   }, [base]);
 

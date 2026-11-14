@@ -71,10 +71,14 @@ export function ControllersPanel() {
         if (controllersPush.latest) setStatus(controllersPush.latest);
         setMissing(false);
       }
-      if (controllersPush.at === 0 && midiIn.at !== seen && now - lastLoad.current > ACTIVITY_MS) {
+      if (controllersPush.at === 0 && midiIn.at !== seen) {
+        // A message inside the cool-down waits for it to end; any other tick settles, and every
+        // socket message wakes the loop.
+        if (now - lastLoad.current <= ACTIVITY_MS) return undefined;
         seen = midiIn.at;
         void load();
       }
+      return false;
     });
     return () => {
       clearInterval(timer);
@@ -326,6 +330,8 @@ function TestLog({ port }: { port: string }) {
         seen = midiIn.at;
         redraw((n) => n + 1);
       }
+      // Only a MIDI message changes it, and every one wakes the loop.
+      return false;
     });
   }, []);
   const rows = recentFor(midiIn.recent, port, LOG_ROWS);

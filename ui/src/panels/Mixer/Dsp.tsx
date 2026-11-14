@@ -19,7 +19,8 @@ export function Dsp({ track }: { track: Id }) {
         el.current.textContent = text;
         el.current.dataset.band = dspBand(share);
       }
-    });
+      return shown === "" ? false : undefined;
+    }, el.current);
   }, [track]);
 
   return <span ref={el} className="mx-dsp" title="This track's share of the audio deadline (DSP load) while it plays" />;

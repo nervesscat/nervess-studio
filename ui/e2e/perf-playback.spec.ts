@@ -72,3 +72,37 @@ test("playing with the piano roll open stays inside the budget", async ({ studio
   expect(m.task).toBeLessThan(200 * SCALE);
   expect(m.layouts).toBeLessThan(10);
 });
+
+/** Animation frames requested per second over `ms`, counted by wrapping requestAnimationFrame. */
+async function framesPerSecond(page: Page, ms: number) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __frames?: number; __raf?: typeof requestAnimationFrame };
+    if (!w.__raf) {
+      w.__raf = window.requestAnimationFrame.bind(window);
+      w.__frames = 0;
+      window.requestAnimationFrame = (cb) => {
+        w.__frames!++;
+        return w.__raf!(cb);
+      };
+    }
+    w.__frames = 0;
+  });
+  await page.waitForTimeout(ms);
+  const n = await page.evaluate(() => (window as unknown as { __frames: number }).__frames);
+  return n / (ms / 1000);
+}
+
+test("stopped: the frame loop goes quiet, in the arrange view and in the mixer, input and controllers tabs", async ({ studio: page }, testInfo) => {
+  await openDemo(page);
+  await page.waitForTimeout(1000);
+  const rates: Record<string, number> = { arrange: await framesPerSecond(page, 4000) };
+  for (const tab of ["Mixer", "Input", "Controllers"]) {
+    await page.getByRole("tab", { name: new RegExp(tab) }).click();
+    await page.waitForTimeout(1000);
+    rates[tab] = await framesPerSecond(page, 4000);
+  }
+  const text = Object.entries(rates).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(", ");
+  testInfo.annotations.push({ type: "perf", description: `stopped rAF/s: ${text}` });
+  console.log(`perf stopped rAF/s: ${text}`);
+  for (const [k, v] of Object.entries(rates)) expect(v, `${k} view`).toBeLessThan(2);
+});

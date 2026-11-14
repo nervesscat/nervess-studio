@@ -135,6 +135,25 @@ impl Session {
         self
     }
 
+    /// A copy of this session's project at its revision, for a read-only tool that runs without
+    /// the lock on the studio's session. It has no history, and its events go to `sink`, which
+    /// the caller then replays into this session. The revision is kept, so anything named by it
+    /// (a render's file) is named as it would be on the session itself.
+    pub fn snapshot(&self, sink: Box<dyn ActionSink>) -> Session {
+        Session {
+            project: self.project.clone(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            truncated: false,
+            state: self.state,
+            next_state: self.next_state,
+            states: std::collections::VecDeque::from([(self.revision, self.state)]),
+            sink: Some(sink),
+            revision: self.revision,
+            gesture: None,
+        }
+    }
+
     pub fn project(&self) -> &Project {
         &self.project
     }
@@ -671,5 +690,45 @@ mod gesture_tests {
         assert!(!s.is_state_of(before));
         assert!(s.is_state_of(s.revision()));
         assert!(!s.is_state_of(s.revision() + 5));
+    }
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use crate::*;
+
+    #[test]
+    fn a_snapshot_has_the_project_and_revision_and_logs_to_its_own_sink() {
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        struct Sink(std::sync::Arc<std::sync::Mutex<Vec<Action>>>);
+        impl ActionSink for Sink {
+            fn record(&mut self, _: &Actor, _: Source, a: &Action, _: &Project) {
+                self.0.lock().unwrap().push(a.clone());
+            }
+        }
+        let mut s = Session::new(Project::default());
+        let me = Actor::human();
+        s.execute(
+            &me,
+            Source::Ui,
+            Command::AddTrack {
+                name: "Lead".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap();
+        let mut copy = s.snapshot(Box::new(Sink(log.clone())));
+        assert_eq!(copy.revision(), s.revision());
+        assert_eq!(copy.project(), s.project());
+        assert!(!copy.can_undo(), "a snapshot has no history");
+        copy.note_event(&me, Source::Mcp, "render", serde_json::json!({}));
+        assert_eq!(copy.revision(), s.revision(), "an event is not a change");
+        assert_eq!(
+            log.lock().unwrap().len(),
+            1,
+            "the event went to the snapshot's sink"
+        );
     }
 }

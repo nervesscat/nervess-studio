@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, meters } from "../../api/client";
 import { SPECTRUM_BANDS_HZ } from "../../api/types";
-import { onFrame } from "../../components";
+import { onFrame, wakeFrames } from "../../components";
 import {
   bandLabel,
   correlationPos,
@@ -60,7 +60,10 @@ function useCanvas(paint: (ctx: CanvasRenderingContext2D, w: number, h: number, 
     let col = colours(cv);
     let size = "";
     let quietSince = performance.now();
-    return onFrame((now) => {
+    // A resize while the loop is settled (the studio stopped) has no frame to notice it.
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => wakeFrames());
+    ro?.observe(cv);
+    const off = onFrame((now) => {
       const dpr = window.devicePixelRatio || 1;
       const w = Math.max(1, Math.round(cv.clientWidth * dpr));
       const h = Math.max(1, Math.round(cv.clientHeight * dpr));
@@ -77,6 +80,10 @@ function useCanvas(paint: (ctx: CanvasRenderingContext2D, w: number, h: number, 
       if (latest()) quietSince = now;
       return now - quietSince < SETTLE_AFTER_MS ? undefined : false;
     }, cv);
+    return () => {
+      ro?.disconnect();
+      off();
+    };
   }, []);
   return ref;
 }
@@ -262,6 +269,8 @@ export function Meters() {
   const reset = () => {
     holdRef.current = emptyHold();
     setHold(holdRef.current);
+    // The held line is drawn by a frame, which a settled loop does not run until something wakes it.
+    wakeFrames();
   };
 
   const readouts = useReadouts((m) => {

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { StereoLevel } from "../../api/types";
-import { gainToDb, onFrame } from "../../components";
+import { gainToDb, onFrame, wakeFrames } from "../../components";
 import { MODE_CLIP_H, meterRange, meterShows, modeNorm, modeZones, smoothRms, type MeterMode, type Zone } from "./meterModes";
 import { floorDb, underScale } from "./meterSettle";
 import "../../components/widgets.css";
@@ -161,6 +161,7 @@ export function ModeMeter({ mode, getPeak, getRms, height, width, resetToken }: 
       onClick={(e) => {
         e.stopPropagation();
         clip.current = false;
+        wakeFrames();
       }}
     />
   );

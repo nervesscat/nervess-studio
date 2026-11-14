@@ -92,15 +92,17 @@ async function framesPerSecond(page: Page, ms: number) {
   return n / (ms / 1000);
 }
 
-test("stopped: the frame loop goes quiet, in the arrange view and in the mixer", async ({ studio: page }, testInfo) => {
+test("stopped: the frame loop goes quiet, in the arrange view and in the mixer, input and controllers tabs", async ({ studio: page }, testInfo) => {
   await openDemo(page);
   await page.waitForTimeout(1000);
-  const arrange = await framesPerSecond(page, 4000);
-  await page.getByRole("tab", { name: /Mixer/ }).click();
-  await page.waitForTimeout(1000);
-  const mixer = await framesPerSecond(page, 4000);
-  testInfo.annotations.push({ type: "perf", description: `stopped rAF/s: arrange ${arrange}, mixer ${mixer}` });
-  console.log(`perf stopped rAF/s: arrange ${arrange.toFixed(1)}, mixer ${mixer.toFixed(1)}`);
-  expect(arrange).toBeLessThan(2);
-  expect(mixer).toBeLessThan(2);
+  const rates: Record<string, number> = { arrange: await framesPerSecond(page, 4000) };
+  for (const tab of ["Mixer", "Input", "Controllers"]) {
+    await page.getByRole("tab", { name: new RegExp(tab) }).click();
+    await page.waitForTimeout(1000);
+    rates[tab] = await framesPerSecond(page, 4000);
+  }
+  const text = Object.entries(rates).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(", ");
+  testInfo.annotations.push({ type: "perf", description: `stopped rAF/s: ${text}` });
+  console.log(`perf stopped rAF/s: ${text}`);
+  for (const [k, v] of Object.entries(rates)) expect(v, `${k} view`).toBeLessThan(2);
 });

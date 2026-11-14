@@ -52,6 +52,16 @@ fn audio() -> Value {
     let hosts = studio_engine::output::hosts();
     let mut v = match studio_engine::AudioEngine::start() {
         Ok(e) => {
+            // Each render worker records its own promotion a moment after the engine starts:
+            // wait for the reports (at most two seconds, as they are short).
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while studio_engine::rt::worker_statuses()
+                .iter()
+                .any(|w| w.via == "unknown")
+                && std::time::Instant::now() < deadline
+            {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
             let mut realtime = e.info().realtime.clone();
             realtime.workers = studio_engine::rt::worker_statuses();
             json!({ "ok": true, "host": e.info().host, "device": e.info().device,

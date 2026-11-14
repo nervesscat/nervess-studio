@@ -9,7 +9,7 @@
 //!   while the transport is stopped.
 //! - [`Profile::Draft`] trades sound for CPU on a slow laptop: returns and the master chain sleep
 //!   once silent, voices are capped at four per instrument, oversampling is off, the noise
-//!   floor is gated, and the fast approximations run.
+//!   floor is gated, and the meters and transport are pushed more slowly.
 //! - [`Profile::Quality`] and [`Profile::Precise`] are the reference for the live path. Precise
 //!   is what render and export always use.
 //!
@@ -52,9 +52,6 @@ pub struct Knobs {
     pub transport_hz: u32,
     /// The audio buffer in frames. Changing it restarts the output (a short dropout).
     pub buffer_frames: u32,
-    /// Whether the fast approximations (`log`, `sin`, `powf` in the drive and the oscillators)
-    /// replace the exact ones on the live path.
-    pub fast_math: bool,
 }
 
 impl Profile {
@@ -96,7 +93,6 @@ impl Profile {
                 meter_hz: 10,
                 transport_hz: 15,
                 buffer_frames: 1024,
-                fast_math: true,
             },
             Profile::Balanced => Knobs {
                 returns_sleep: false,
@@ -108,7 +104,6 @@ impl Profile {
                 meter_hz: 20,
                 transport_hz: 30,
                 buffer_frames: 256,
-                fast_math: false,
             },
             Profile::Quality | Profile::Precise => Knobs {
                 returns_sleep: false,
@@ -120,7 +115,6 @@ impl Profile {
                 meter_hz: 20,
                 transport_hz: 30,
                 buffer_frames: 256,
-                fast_math: false,
             },
         }
     }
@@ -216,7 +210,7 @@ mod tests {
         assert_eq!(Profile::Quality.knobs(), Profile::Precise.knobs());
         assert_eq!(q.voice_cap, None);
         assert_eq!(q.oversampling_cap, None);
-        assert!(q.noise_while_stopped && q.spectrum_when_hidden && !q.fast_math);
+        assert!(q.noise_while_stopped && q.spectrum_when_hidden);
         // Balanced differs from the reference only in the two knobs that change what is heard.
         assert!(!b.noise_while_stopped && b.oversampling_cap == Some(2) && b.voice_cap.is_none());
     }

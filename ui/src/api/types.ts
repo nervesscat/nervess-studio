@@ -1953,7 +1953,6 @@ export interface ProfileStatus {
     meter_hz: number;
     transport_hz: number;
     buffer_frames: number;
-    fast_math: boolean;
   };
   profiles: PerformanceProfile[];
   /** On a change: the profile it was. */

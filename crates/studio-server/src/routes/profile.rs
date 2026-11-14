@@ -69,7 +69,6 @@ fn describe(profile: Profile) -> Value {
             "meter_hz": k.meter_hz,
             "transport_hz": k.transport_hz,
             "buffer_frames": k.buffer_frames,
-            "fast_math": k.fast_math,
         },
         "profiles": Profile::ALL.map(|p| p.name()),
     })

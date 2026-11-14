@@ -37,3 +37,18 @@ describe("shared audio poll", () => {
     off();
   });
 });
+
+describe("audio gauge steps", () => {
+  it("an answer that differs only inside a 5 % step reaches nobody", async () => {
+    vi.useFakeTimers();
+    // The subscribe poll, then two ticks: 11 % and 12 % both show as 10 %, then 20 %.
+    audio.mockResolvedValueOnce({ ...info, cpu_load: 0.11 }).mockResolvedValueOnce({ ...info, cpu_load: 0.12 }).mockResolvedValueOnce({ ...info, cpu_load: 0.2 });
+    const a = vi.fn();
+    const off = subscribeAudio(a, 1000);
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(a.mock.calls.map(([x]) => x.cpu_load)).toEqual([0.1, 0.2]);
+    off();
+    vi.useRealTimers();
+  });
+});

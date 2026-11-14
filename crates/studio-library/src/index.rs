@@ -536,6 +536,7 @@ impl Index {
         std::thread::Builder::new()
             .name("sample-index".into())
             .spawn(move || {
+                lower_to_idle_priority();
                 me.scan();
                 if crate::load(&me.data_dir).is_none() {
                     if let Err(e) = crate::ensure(&me.data_dir, &me.library_progress) {
@@ -841,6 +842,19 @@ impl Index {
                     .unwrap_or_default();
                 (p, rel)
             })
+    }
+}
+
+/// Puts the calling thread in the idle scheduling class (Linux `SCHED_IDLE`), so the first-launch
+/// library render and the scans only use cycles the audio and UI threads leave free. Threads it
+/// spawns inherit the class. Best effort: elsewhere, or if the kernel refuses, the thread keeps
+/// its normal priority.
+pub(crate) fn lower_to_idle_priority() {
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: a zeroed sched_param is valid, and pid 0 names the calling thread on Linux.
+        let param = libc::sched_param { sched_priority: 0 };
+        let _ = unsafe { libc::sched_setscheduler(0, libc::SCHED_IDLE, &param) };
     }
 }
 

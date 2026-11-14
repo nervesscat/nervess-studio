@@ -36,11 +36,6 @@ const SLEEP_AFTER_SECONDS: f32 = 10.0;
 /// because a decaying feedback path can settle into a limit cycle at the smallest normal floats
 /// and never reach it.
 const SILENCE: f32 = 1e-10;
-
-/// Whether a stereo block is silent (see [`SILENCE`]).
-fn silent(left: &[f32], right: &[f32]) -> bool {
-    left.iter().all(|x| x.abs() <= SILENCE) && right.iter().all(|x| x.abs() <= SILENCE)
-}
 /// Seconds the CPU meters average over (see [`CpuMeter`]).
 const CPU_SECONDS: f32 = 0.3;
 
@@ -185,9 +180,8 @@ struct TrackState {
     inst_cpu: f32,
     fx_cpu: Vec<f32>,
     cpu: f32,
-    /// Whether the track may sleep (see [`SLEEP_AFTER_SECONDS`]): instruments, audio tracks and
-    /// returns with only built-in devices, whose silence in means silence out. An audio clip
-    /// keeps its track awake only while the transport plays (see `render_track`).
+    /// Whether the track may sleep (see [`SLEEP_AFTER_SECONDS`]): only built-in devices, whose
+    /// silence in means silence out, and no audio clips.
     can_sleep: bool,
     /// Frames its output has been silent (see [`SILENCE`]) with no notes to play or sounding.
     quiet_frames: u32,
@@ -343,14 +337,11 @@ impl TrackState {
                 s.lane.effects.reserve_exact(t.bus.effects.len());
                 s.fx_cpu = vec![0.0; t.bus.effects.len()];
                 // Hosted plugins may make sound on their own (an internal sequencer, a drone).
-                s.can_sleep = matches!(
-                    t.kind,
-                    TrackKind::Instrument | TrackKind::Audio | TrackKind::Return
-                ) && t
-                    .instrument
-                    .iter()
-                    .chain(&t.bus.effects)
-                    .all(|d| !studio_host::is_hosted_kind(&d.kind));
+                s.can_sleep = t.kind == TrackKind::Instrument
+                    && t.instrument
+                        .iter()
+                        .chain(&t.bus.effects)
+                        .all(|d| !studio_host::is_hosted_kind(&d.kind));
                 s
             })
             .collect();
@@ -365,8 +356,8 @@ impl TrackState {
                 continue;
             };
             let ClipContent::Midi { notes } = &clip.content else {
-                // Audio plays without note events: see `render_track`, which keeps such a track
-                // awake while the transport plays it.
+                // Audio plays without note events: never put such a track to sleep.
+                tracks[t].can_sleep = false;
                 continue;
             };
             let mut order: Vec<u32> = (0..notes.len() as u32).collect();
@@ -1020,10 +1011,6 @@ pub struct Renderer {
     master_last: [f32; 2],
     master_offset: [f32; 2],
     master_declick: bool,
-    /// Whether the master chain may sleep (built-in devices only), and the frames its input and
-    /// output have been silent (see [`SILENCE`]).
-    master_can_sleep: bool,
-    master_quiet: u32,
     /// Per-sample coefficient of the [`GAIN_GLIDE_SECONDS`] glide.
     glide: f32,
     /// Per-sample step of the [`MUTE_FADE_SECONDS`] fade.
@@ -1106,8 +1093,6 @@ impl Renderer {
             master_last: [0.0; 2],
             master_offset: [0.0; 2],
             master_declick: false,
-            master_can_sleep: true,
-            master_quiet: 0,
             glide: 1.0 - (-1.0 / (GAIN_GLIDE_SECONDS * sample_rate.max(1.0))).exp(),
             fade_step: 1.0 / (MUTE_FADE_SECONDS * sample_rate.max(1.0)),
             declick_decay: (-1.0 / (DECLICK_SECONDS * sample_rate.max(1.0))).exp(),
@@ -1388,12 +1373,6 @@ impl Renderer {
                     .iter()
                     .filter(|d| !d.bypass)
                     .map(|d| d.id));
-        self.master_can_sleep = !p
-            .project
-            .master
-            .effects
-            .iter()
-            .any(|d| studio_host::is_hosted_kind(&d.kind));
         let garbage = Garbage {
             project: std::mem::replace(&mut self.project, p.project),
             instruments: std::mem::replace(&mut self.instruments, p.instruments),
@@ -1800,29 +1779,12 @@ impl Renderer {
                     continue;
                 };
                 let (rl, rr) = (&mut rl[..frames], &mut rr[..frames]);
-                if state.can_sleep && state.asleep(sleep_after) && silent(rl, rr) {
-                    // Nothing has been sent to it, and its output has been silent for long
-                    // enough: its effects would only give silence back.
-                    rl.fill(0.0);
-                    rr.fill(0.0);
-                    state.quiet_frames = state.quiet_frames.saturating_add(frames as u32);
-                    store_key(&mut sc.keys, key, rl, rr);
-                    state.compensation.process(delay, rl, rr);
-                    state.level = state.level.then(Level::default(), sub, frames);
-                    continue;
-                }
-                let quiet_in = silent(rl, rr);
                 crate::strip::apply_input(&track.bus, rl, rr);
                 let t0 = Instant::now();
                 let mut t = t0;
                 let costs = (&mut state.fx_cpu[..], meter, &mut t);
                 run_chain(&track.bus.effects, &mut self.effects, sc, rl, rr, costs);
                 meter.add(&mut state.cpu, t.duration_since(t0).as_nanos() as f32);
-                state.quiet_frames = if quiet_in && silent(rl, rr) {
-                    state.quiet_frames.saturating_add(frames as u32)
-                } else {
-                    0
-                };
                 bridge_step(state, self.declick_decay, rl, rr);
                 store_key(&mut sc.keys, key, rl, rr);
                 let (vca_db, vca_mute) = project.vca_gain(track);
@@ -2057,27 +2019,14 @@ impl Renderer {
         let (ml, mr) = (&mut left[..frames], &mut right[..frames]);
         let t0 = Instant::now();
         let mut t = t0;
-        if self.master_can_sleep && self.master_quiet >= sleep_after && silent(ml, mr) {
-            // Silent in for long enough: the master chain would only give silence back.
-            ml.fill(0.0);
-            mr.fill(0.0);
-            self.master_quiet = self.master_quiet.saturating_add(frames as u32);
-        } else {
-            let quiet_in = silent(ml, mr);
-            run_chain(
-                &project.master.effects,
-                &mut self.effects,
-                sc,
-                ml,
-                mr,
-                (&mut self.master_fx_cpu[..], meter, &mut t),
-            );
-            self.master_quiet = if quiet_in && silent(ml, mr) {
-                self.master_quiet.saturating_add(frames as u32)
-            } else {
-                0
-            };
-        }
+        run_chain(
+            &project.master.effects,
+            &mut self.effects,
+            sc,
+            ml,
+            mr,
+            (&mut self.master_fx_cpu[..], meter, &mut t),
+        );
         let ns = t.duration_since(t0).as_nanos() as f32;
         meter.add(&mut self.master_cpu, ns);
         bridge(
@@ -2201,8 +2150,7 @@ fn render_track(
     let meter = CpuMeter::new(frames, sample_rate);
     let t0 = Instant::now();
     let mut t = t0;
-    // Audio clips play only with the transport: a track holding any stays awake while it plays.
-    let asleep = state.asleep(sleep_after) && (start.is_none() || state.audio.is_empty());
+    let asleep = state.asleep(sleep_after);
     let [mut tl, mut tr] = std::mem::take(&mut state.buf);
     tl[..frames].fill(0.0);
     tr[..frames].fill(0.0);
@@ -2326,8 +2274,10 @@ fn render_track(
     }
     meter.add(&mut state.cpu, t.duration_since(t0).as_nanos() as f32);
     if state.can_sleep {
-        let idle = nothing_to_play && silent(&tl[..frames], &tr[..frames]);
-        state.quiet_frames = if idle {
+        let silent = nothing_to_play
+            && tl[..frames].iter().all(|&x| x.abs() <= SILENCE)
+            && tr[..frames].iter().all(|&x| x.abs() <= SILENCE);
+        state.quiet_frames = if silent {
             state.quiet_frames.saturating_add(frames as u32)
         } else {
             0
@@ -3496,34 +3446,6 @@ mod tests {
         r.note_on(t, 60, 1.0);
         assert!(!r.tracks[0].asleep(sleep_after));
         assert!(block(&mut r, 48.5) > 0.01);
-    }
-
-    #[test]
-    fn a_stopped_project_lets_its_returns_and_master_sleep_until_a_note_wakes_them() {
-        let (s, t, ret) = with_return(0.0, false);
-        let mut r = Renderer::new(48_000.0);
-        drop(r.apply(Syncer::new(48_000.0).prepare(s.project())));
-        let sleep_after = (SLEEP_AFTER_SECONDS * 48_000.0) as u32;
-        let slot = r.tracks.iter().position(|x| x.id == ret).unwrap();
-        // Stopped for 12 s: nothing plays, so the return and the master chain fall silent.
-        for _ in 0..(12 * 48_000 / BLOCK) {
-            let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
-            r.render_idle(&mut l, &mut rr);
-            assert!(l.iter().chain(&rr).all(|x| x.abs() <= SILENCE));
-        }
-        assert!(r.tracks[slot].asleep(sleep_after), "return asleep");
-        assert!(r.master_quiet >= sleep_after, "master chain asleep");
-        // A live note reaches the return's input and wakes it.
-        r.note_on(t, 60, 1.0);
-        for _ in 0..4 {
-            let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
-            r.render_idle(&mut l, &mut rr);
-        }
-        assert!(
-            !r.tracks[slot].asleep(sleep_after),
-            "a note wakes the return"
-        );
-        assert_eq!(r.master_quiet, 0);
     }
 
     #[test]

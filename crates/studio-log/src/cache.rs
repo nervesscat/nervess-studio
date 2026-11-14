@@ -62,26 +62,17 @@ pub fn read_tail_where(
     }
 }
 
-/// The first `limit` readable entries newer than `after` (by seq), oldest first. Entries carry
-/// increasing seqs, so the entries newer than `after` are the end of the file: reading stops at
-/// the first entry that is not newer.
+/// The first `limit` readable entries newer than `after` (by seq), oldest first. Reads the whole
+/// live file: the seqs are not guaranteed to be in file order (two writers on one file can leave
+/// them out of order), so no part of the file can be skipped. Only `?after=` reads pay for this.
 pub fn read_after(path: &Path, after: u64, limit: usize) -> std::io::Result<Vec<Entry>> {
     let mut f = File::open(path)?;
     let len = f.metadata()?.len();
-    let mut window = 256 * 1024u64;
-    loop {
-        let entries = tail_window(&mut f, len, window)?;
-        let start = len.saturating_sub(window);
-        let reached = start == 0 || entries.iter().any(|e| e.seq <= after);
-        if reached {
-            return Ok(entries
-                .into_iter()
-                .filter(|e| e.seq > after)
-                .take(limit)
-                .collect());
-        }
-        window *= 4;
-    }
+    Ok(tail_window(&mut f, len, len)?
+        .into_iter()
+        .filter(|e| e.seq > after)
+        .take(limit)
+        .collect())
 }
 
 /// How many bytes before the end of what was read are compared to notice a rewrite.

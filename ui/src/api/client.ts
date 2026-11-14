@@ -603,8 +603,37 @@ export function dispatchMessage(msg: ServerMessage, handlers: StudioHandlers) {
   }
 }
 
+/**
+ * Calls `apply` at most once per animation frame, with the newest value: a project is the whole
+ * song, so a later one makes the earlier ones unneeded. Immediate while the page is hidden (no
+ * frames run there).
+ */
+export function latestPerFrame<T>(apply: (v: T) => void): (v: T) => void {
+  let pending: { value: T } | null = null;
+  return (value) => {
+    if (typeof requestAnimationFrame !== "function" || document.hidden) {
+      pending = null;
+      apply(value);
+      return;
+    }
+    if (pending) {
+      pending.value = value;
+      return;
+    }
+    const slot = { value };
+    pending = slot;
+    requestAnimationFrame(() => {
+      // Superseded by an immediate apply (the page got hidden): that one was the newest.
+      if (pending !== slot) return;
+      pending = null;
+      apply(slot.value);
+    });
+  };
+}
+
 /** Live updates from the studio over /ws, reconnecting on loss. Returns an unsubscribe. */
-export function subscribe(handlers: StudioHandlers): () => void {
+export function subscribe(input: StudioHandlers): () => void {
+  const handlers: StudioHandlers = { ...input, project: latestPerFrame(input.project) };
   let ws: WebSocket | null = null;
   let closed = false;
   let retry: ReturnType<typeof setTimeout> | undefined;

@@ -9,18 +9,32 @@ export const AUDIO_POLL_MS = 1000;
 type Listener = (a: AudioInfo | null) => void;
 const listeners = new Set<Listener>();
 let timer: ReturnType<typeof setInterval> | undefined;
+/** The last answer handed out, and its key: an unchanged one reaches nobody. */
+let last: { key: string; shown: AudioInfo | null } | null = null;
+
+/** The load in steps of 5 %: a stopped engine's gauge wanders by a point or two each second. */
+export function steadyLoad(load: number): number {
+  return Math.round(load * 20) / 20;
+}
+
+function publish(a: AudioInfo | null) {
+  const shown = a && { ...a, cpu_load: steadyLoad(a.cpu_load) };
+  const key = JSON.stringify(shown);
+  if (last?.key === key) return;
+  last = { key, shown };
+  listeners.forEach((l) => l(shown));
+}
 
 function poll() {
   if (typeof document !== "undefined" && document.hidden) return;
-  api.audio().then(
-    (a) => listeners.forEach((l) => l(a)),
-    () => listeners.forEach((l) => l(null)),
-  );
+  api.audio().then(publish, () => publish(null));
 }
 
 /** Calls `l` with each answer (null when the studio did not answer); returns the unsubscribe. */
 export function subscribeAudio(l: Listener, every = AUDIO_POLL_MS): () => void {
   listeners.add(l);
+  // A reader that joins later gets the answer it would have missed.
+  if (last) l(last.shown);
   if (listeners.size === 1) {
     poll();
     timer = setInterval(poll, every);
@@ -36,5 +50,5 @@ export function subscribeAudio(l: Listener, every = AUDIO_POLL_MS): () => void {
 
 /** Hands an answer got some other way (a reopen) to every reader. */
 export function publishAudio(a: AudioInfo) {
-  listeners.forEach((l) => l(a));
+  publish(a);
 }

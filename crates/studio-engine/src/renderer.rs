@@ -1550,9 +1550,11 @@ impl Renderer {
         // Moving device params in the instrument and effect chains of tracks that render
         // early: those chains step through the block themselves, and the rest of the mix runs
         // once. Anything else that moves (clip envelopes, returns, groups, the master, tracks
-        // rendered in order) takes the whole mix through sub-blocks.
+        // rendered in order) takes the whole mix through sub-blocks. A device envelope playing
+        // at all takes it too: the stepped chains set the lane's value over the envelope's
+        // between sub-blocks, which only the sub-blocks re-apply.
         let stepped = self.tracks.len() == self.project.tracks.len()
-            && !self.clip_envelopes.devices_move(start_beats, end)
+            && !self.clip_envelopes.devices_play(start_beats, end)
             && !self.ordered_devices_move(start_beats, end);
         if stepped {
             self.render(Some(start_beats), 0, true, left, right);
@@ -4622,6 +4624,47 @@ mod tests {
     fn a_moving_instrument_param_renders_the_same_in_whole_and_sub_blocks() {
         let (s, _, d) = held_note();
         moving_param_matches_sub_blocks(s, d, "gain");
+    }
+
+    #[test]
+    fn a_moving_param_under_a_flat_clip_envelope_renders_the_same_in_whole_and_sub_blocks() {
+        use studio_core::{AutomationPoint, AutomationTarget, ClipEnvelopeMode, CurveShape};
+        let mut s = Session::new(Project::default());
+        let (t, _, fx) = chord_through(&mut s, "synth.basic", "fx.drive");
+        let clip = s.project().clips.iter().find(|c| c.track == t).unwrap().id;
+        let point = |beat, value| AutomationPoint {
+            beat,
+            value,
+            curve: 0.0,
+            shape: CurveShape::Linear,
+        };
+        let drive = AutomationTarget::DeviceParam {
+            device: fx,
+            param: "drive".into(),
+        };
+        run(
+            &mut s,
+            Command::AddAutomationLane {
+                target: drive.clone(),
+                points: vec![point(0.0, 0.0), point(1.0, 1.0)],
+            },
+        );
+        run(
+            &mut s,
+            Command::SetClipEnvelope {
+                clip,
+                target: drive,
+                points: vec![point(0.0, 0.6), point(4.0, 0.6)],
+                mode: ClipEnvelopeMode::Absolute,
+            },
+        );
+        let whole = in_blocks(&s, 25_600, BLOCK);
+        let sub = in_blocks(&s, 25_600, AUTOMATION_STEP);
+        let diff = whole
+            .iter()
+            .zip(&sub)
+            .fold(0f32, |m, (a, b)| m.max((a - b).abs()));
+        assert!(diff < 1e-5, "largest difference {diff}");
     }
 
     #[test]

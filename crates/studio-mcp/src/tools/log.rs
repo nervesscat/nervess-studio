@@ -22,11 +22,9 @@ fn read_actions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(100) as usize;
     let kind = args.get("actor").and_then(Value::as_str);
     let path = ctx.data_dir.join("actions.jsonl");
-    let entries = studio_log::read_all(&path).unwrap_or_default();
-    let filtered: Vec<_> = entries
-        .into_iter()
-        .filter(|e| kind.is_none_or(|k| serde_json::to_value(e.actor.kind).ok() == Some(json!(k))))
-        .collect();
-    let start = filtered.len().saturating_sub(limit);
-    serde_json::to_value(&filtered[start..]).map_err(|e| e.to_string())
+    let entries = studio_log::cache::read_tail_where(&path, limit, |e| {
+        kind.is_none_or(|k| serde_json::to_value(e.actor.kind).ok() == Some(json!(k)))
+    })
+    .unwrap_or_default();
+    serde_json::to_value(&entries).map_err(|e| e.to_string())
 }

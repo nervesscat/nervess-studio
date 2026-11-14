@@ -2,7 +2,7 @@
 //! agents mark them handled with. Neither is a project edit: both are taste events in the action
 //! log, and the inbox is derived from the log, so it survives restarts.
 
-use crate::{privacy, read_all_rotated, Entry};
+use crate::{privacy, Entry};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::path::Path;
@@ -12,6 +12,9 @@ use studio_core::{Action, Actor, Id, Session, Source};
 pub const REQUEST_EVENT: &str = "agent_request";
 /// A request handled: `{id, reply, by}`.
 pub const HANDLED_EVENT: &str = "agent_request_handled";
+
+/// Every line of a request or reply event has this in its JSON (its `what`).
+const REQUEST_NEEDLE: &[u8] = b"agent_request";
 
 /// Longest request or reply text, in characters.
 pub const MAX_TEXT: usize = 2000;
@@ -76,7 +79,9 @@ pub fn requests(entries: &[Entry]) -> Vec<Request> {
 
 /// The inbox of the log at `log`, oldest first.
 pub fn read(log: &Path) -> Vec<Request> {
-    requests(&read_all_rotated(log).unwrap_or_default())
+    // Polled every few seconds: parse only what the log gained since the last call, and only
+    // the request and reply events (`requests` reads no other).
+    crate::cache::with_rotated(log, REQUEST_NEEDLE, requests)
 }
 
 fn clean(text: &str, what: &str) -> Result<String, String> {

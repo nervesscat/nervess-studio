@@ -133,13 +133,38 @@ fn preset_json(p: &Preset) -> Value {
 #[derive(Deserialize)]
 struct ActionsQuery {
     limit: Option<usize>,
+    /// Only the entries newer than this seq: the first `limit` of them, oldest first, so a
+    /// client pages on from the last seq it got. Without it, the last `limit` entries.
+    after: Option<u64>,
 }
 
+/// `GET /api/actions`: the live log's entries, without the project each session and snapshot
+/// event carries (the whole project, once per start: only the event's name is worth a row).
 async fn get_actions(State(st): State<AppState>, Query(q): Query<ActionsQuery>) -> Json<Value> {
     let path = st.studio.lock().unwrap().data_dir.join("actions.jsonl");
-    let entries = studio_log::read_all(&path).unwrap_or_default();
-    let start = entries.len().saturating_sub(q.limit.unwrap_or(200));
-    Json(serde_json::to_value(&entries[start..]).unwrap_or(Value::Null))
+    let limit = q.limit.unwrap_or(200);
+    let after = q.after;
+    let mut entries = tokio::task::spawn_blocking(move || match after {
+        Some(after) => studio_log::cache::read_after(&path, after, limit),
+        None => studio_log::cache::read_tail(&path, limit),
+    })
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .unwrap_or_default();
+    for e in &mut entries {
+        without_snapshot(e);
+    }
+    Json(serde_json::to_value(&entries).unwrap_or(Value::Null))
+}
+
+/// Drops the project snapshot an event's detail carries.
+fn without_snapshot(e: &mut studio_log::Entry) {
+    if let studio_core::Action::Event { detail, .. } = &mut e.action {
+        if let Some(d) = detail.as_object_mut() {
+            d.remove("project");
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -229,5 +254,26 @@ mod tests {
         assert_eq!(get("fx.compressor")["sidechain"], true);
         assert_eq!(get("fx.bitcrush")["sidechain"], false);
         assert!(get("synth.basic").get("sidechain").is_none());
+    }
+
+    #[test]
+    fn a_snapshot_event_keeps_its_other_detail_and_loses_the_project() {
+        let mut e = studio_log::Entry {
+            seq: 1,
+            at_ms: 0,
+            actor: Actor::human(),
+            source: Source::Api,
+            action: studio_core::Action::Event {
+                what: "session_start".into(),
+                detail: json!({ "project": { "name": "x" }, "path": "p.nervess" }),
+            },
+            project: "x".into(),
+            tempo_bpm: 120.0,
+        };
+        without_snapshot(&mut e);
+        let studio_core::Action::Event { detail, .. } = &e.action else {
+            panic!("an event")
+        };
+        assert_eq!(detail, &json!({ "path": "p.nervess" }));
     }
 }

@@ -545,6 +545,10 @@ impl Processor {
     pub fn process(&mut self, out: &mut [f32], channels: usize) {
         // Devices that play hardware (an external instrument) send from here and only here.
         studio_device::midi_out::set_live_thread(true);
+        // The whole callback flushes subnormals, not only `Renderer::render`: the master
+        // analysis, the loudness meter and the live hook run after it, and their filters fall
+        // into subnormal limit cycles on silence (each a microcode assist on Intel cores).
+        let _ftz = studio_dsp::FlushDenormals::new();
         let t0 = Instant::now();
         self.receive();
         let channels = channels.max(1);

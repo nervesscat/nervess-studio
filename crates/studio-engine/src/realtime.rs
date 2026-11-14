@@ -588,8 +588,9 @@ impl Processor {
         // into subnormal limit cycles on silence (each a microcode assist on Intel cores).
         let _ftz = studio_dsp::FlushDenormals::new();
         let t0 = Instant::now();
-        self.apply_profile();
         self.receive();
+        // After the updates: a device added in this callback takes the live caps from its first block.
+        self.apply_profile();
         let channels = channels.max(1);
         let frames = out.len() / channels;
         let sr = self.renderer.sample_rate() as f64;

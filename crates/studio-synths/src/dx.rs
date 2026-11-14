@@ -958,8 +958,9 @@ impl Instrument for Dx {
         self.release_voices();
     }
 
-    fn set_voice_limit(&mut self, limit: Option<usize>) {
+    fn set_voice_limit(&mut self, limit: Option<usize>) -> bool {
         self.voice_limit = limit.map_or(VOICES, |n| n.clamp(1, VOICES));
+        true
     }
 
     fn pitch_bend(&mut self, bend: f32) {

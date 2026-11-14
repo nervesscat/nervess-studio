@@ -481,8 +481,9 @@ impl Instrument for Additive {
         }
     }
 
-    fn set_voice_limit(&mut self, limit: Option<usize>) {
+    fn set_voice_limit(&mut self, limit: Option<usize>) -> bool {
         self.voice_limit = limit.map_or(VOICES, |n| n.clamp(1, VOICES));
+        true
     }
 
     fn all_notes_off(&mut self) {

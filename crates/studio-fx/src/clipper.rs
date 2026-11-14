@@ -308,9 +308,12 @@ impl Effect for Clipper {
             "softness" => self.knee = 1.0 - value.clamp(0.0, 1.0),
             "oversampling" => {
                 let f = 1 << (value.round().clamp(0.0, 2.0) as usize);
+                // The request is kept even when a live cap runs the oversampler lower, so
+                // compare what runs before and after, not against the request.
                 for c in &mut self.ch {
-                    if c.os.factor() != f {
-                        c.os.set_factor(f);
+                    let before = c.os.factor();
+                    c.os.set_factor(f);
+                    if c.os.factor() != before {
                         c.guard.reset();
                     }
                 }
@@ -369,6 +372,16 @@ impl Effect for Clipper {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_edit_made_under_a_live_cap_still_applies_when_the_cap_lifts() {
+        let mut c = Clipper::new(48_000.0);
+        c.set_oversampling_cap(Some(2));
+        // Asks for 2x, which the cap already gives: the request must still be stored.
+        c.set_param("oversampling", 1.0);
+        c.set_oversampling_cap(None);
+        assert_eq!(c.ch[0].os.factor(), 2);
+    }
 
     const SR: f32 = 48_000.0;
 

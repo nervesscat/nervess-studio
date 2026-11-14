@@ -111,8 +111,64 @@ struct Mirror {
 }
 
 /// Per-track state that lives on the audio thread across blocks.
+/// The live voice cap of one instrument (see [`Renderer::set_live`]). A device that steals its own
+/// voices keeps them (`native`); for any other the renderer releases the oldest held note when a
+/// new one would exceed `limit`. Fixed size: nothing here allocates.
+#[derive(Clone, Copy)]
+struct LiveVoices {
+    /// The most notes held at once; `None` is uncapped.
+    limit: Option<usize>,
+    /// The device steals its own voices, so the renderer does not.
+    native: bool,
+    /// Per pitch, the clock stamp of its note-on (0: not held).
+    held: [u32; 128],
+    clock: u32,
+}
+
+impl Default for LiveVoices {
+    fn default() -> Self {
+        Self {
+            limit: None,
+            native: false,
+            held: [0; 128],
+            clock: 0,
+        }
+    }
+}
+
+/// Plays a note on `inst`, releasing the oldest held note first when the live cap is reached.
+fn voice_note_on(inst: &mut dyn Instrument, v: &mut LiveVoices, pitch: u8, velocity: f32) {
+    let pitch = pitch.min(127);
+    if let Some(limit) = v.limit.filter(|_| !v.native) {
+        if v.held[pitch as usize] == 0 {
+            let held = v.held.iter().filter(|&&stamp| stamp != 0).count();
+            if held >= limit {
+                let oldest = (0..128)
+                    .filter(|&p| v.held[p] != 0)
+                    .min_by_key(|&p| v.held[p]);
+                if let Some(p) = oldest {
+                    v.held[p] = 0;
+                    inst.note_off(p as u8);
+                }
+            }
+        }
+        v.clock = v.clock.wrapping_add(1).max(1);
+        v.held[pitch as usize] = v.clock;
+    }
+    inst.note_on(pitch, velocity);
+}
+
+/// Releases a note on `inst` (see [`voice_note_on`]).
+fn voice_note_off(inst: &mut dyn Instrument, v: &mut LiveVoices, pitch: u8) {
+    let pitch = pitch.min(127);
+    v.held[pitch as usize] = 0;
+    inst.note_off(pitch);
+}
+
 struct TrackState {
     id: Id,
+    /// The live voice cap (see [`LiveVoices`]).
+    voices: LiveVoices,
     /// Notes sounding: (pitch, end in beats).
     sounding: Vec<(u8, f64)>,
     /// The next block played starts the notes already under way at its start (note chasing):
@@ -279,6 +335,7 @@ impl TrackState {
     fn new(id: Id) -> Self {
         Self {
             id,
+            voices: LiveVoices::default(),
             sounding: Vec::with_capacity(MAX_SOUNDING),
             chase: true,
             level: Level::default(),
@@ -1186,8 +1243,18 @@ impl Renderer {
             return;
         }
         self.live = Some(sound);
-        for i in self.instruments.values_mut() {
-            i.set_voice_limit(sound.voice_cap);
+        for (id, i) in self.instruments.iter_mut() {
+            // A device that steals its own voices takes the cap itself; any other is capped here.
+            let native = i.set_voice_limit(sound.voice_cap);
+            if let Some(t) = self.tracks.iter_mut().find(|t| {
+                self.project
+                    .track(t.id)
+                    .and_then(|d| d.instrument.as_ref())
+                    .is_some_and(|d| d.id == *id)
+            }) {
+                t.voices.limit = sound.voice_cap.map(|n| n.max(1));
+                t.voices.native = native;
+            }
         }
         for e in self.effects.values_mut() {
             e.set_oversampling_cap(sound.oversampling_cap);
@@ -1504,6 +1571,7 @@ impl Renderer {
         }
         for t in &mut self.tracks {
             t.sounding.clear();
+            t.voices.held = [0; 128];
             t.chase = true;
             t.compensation.clear();
             rest_controls(t);
@@ -1520,23 +1588,44 @@ impl Renderer {
         }
         for t in &mut self.tracks {
             t.sounding.clear();
+            t.voices.held = [0; 128];
             t.chase = true;
         }
     }
 
     /// Plays a note on a track's instrument now (live input, auditioning). The caller ends it.
     pub fn note_on(&mut self, track: Id, pitch: u8, velocity: f32) {
-        if let Some(t) = self.tracks.iter_mut().find(|t| t.id == track) {
-            t.quiet_frames = 0;
-        }
-        if let Some(i) = self.track_instrument(track) {
-            i.note_on(pitch, velocity);
+        let Some(idx) = self.tracks.iter().position(|t| t.id == track) else {
+            return;
+        };
+        self.tracks[idx].quiet_frames = 0;
+        let Some(id) = self
+            .project
+            .track(track)
+            .and_then(|t| t.instrument.as_ref())
+            .map(|d| d.id)
+        else {
+            return;
+        };
+        if let Some(i) = self.instruments.get_mut(&id) {
+            voice_note_on(i.as_mut(), &mut self.tracks[idx].voices, pitch, velocity);
         }
     }
 
     pub fn note_off(&mut self, track: Id, pitch: u8) {
-        if let Some(i) = self.track_instrument(track) {
-            i.note_off(pitch);
+        let Some(idx) = self.tracks.iter().position(|t| t.id == track) else {
+            return;
+        };
+        let Some(id) = self
+            .project
+            .track(track)
+            .and_then(|t| t.instrument.as_ref())
+            .map(|d| d.id)
+        else {
+            return;
+        };
+        if let Some(i) = self.instruments.get_mut(&id) {
+            voice_note_off(i.as_mut(), &mut self.tracks[idx].voices, pitch);
         }
     }
 
@@ -1969,9 +2058,14 @@ impl Renderer {
                                 pos = e.at;
                             }
                             if e.on {
-                                inst.note_on(e.pitch, e.velocity);
+                                voice_note_on(
+                                    inst.as_mut(),
+                                    &mut state.voices,
+                                    e.pitch,
+                                    e.velocity,
+                                );
                             } else {
-                                inst.note_off(e.pitch);
+                                voice_note_off(inst.as_mut(), &mut state.voices, e.pitch);
                             }
                         }
                         inst.render(&mut tl[pos..frames], &mut tr[pos..frames]);
@@ -2322,9 +2416,9 @@ fn render_track(
             }
             while let Some(e) = events.get(next).filter(|e| e.at <= pos) {
                 if e.on {
-                    inst.note_on(e.pitch, e.velocity);
+                    voice_note_on(inst, &mut state.voices, e.pitch, e.velocity);
                 } else {
-                    inst.note_off(e.pitch);
+                    voice_note_off(inst, &mut state.voices, e.pitch);
                 }
                 next += 1;
             }
@@ -5112,5 +5206,89 @@ mod tests {
         assert!(s.project().automation.is_empty());
         let out = crate::render(s.project(), 48_000, 0.0, Some(1.0));
         assert_eq!(out.left, plain.left);
+    }
+}
+
+#[cfg(test)]
+mod live_voice_tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+    use studio_device::{DeviceInfo, DeviceRole};
+
+    static REC: DeviceInfo = DeviceInfo {
+        kind: "synth.test_rec",
+        name: "Rec",
+        role: DeviceRole::Instrument,
+        category: "Test",
+        description: "Records its note events.",
+        params: &[],
+    };
+
+    struct Rec {
+        log: Arc<Mutex<Vec<(bool, u8)>>>,
+    }
+
+    impl Instrument for Rec {
+        fn info(&self) -> &'static DeviceInfo {
+            &REC
+        }
+        fn set_param(&mut self, _: &str, _: f32) {}
+        fn note_on(&mut self, pitch: u8, _: f32) {
+            self.log.lock().unwrap().push((true, pitch));
+        }
+        fn note_off(&mut self, pitch: u8) {
+            self.log.lock().unwrap().push((false, pitch));
+        }
+        fn all_notes_off(&mut self) {}
+        fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+            left.fill(0.0);
+            right.fill(0.0);
+        }
+    }
+
+    #[test]
+    fn the_cap_releases_the_oldest_held_note_and_keeps_the_rest() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut inst = Rec { log: log.clone() };
+        let mut v = LiveVoices {
+            limit: Some(2),
+            ..Default::default()
+        };
+        for pitch in [60u8, 62, 64] {
+            voice_note_on(&mut inst, &mut v, pitch, 1.0);
+        }
+        // The third note takes the oldest voice, 60.
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec![(true, 60), (true, 62), (false, 60), (true, 64)]
+        );
+        // A key already held retriggers its own voice: no other note goes.
+        voice_note_on(&mut inst, &mut v, 62, 1.0);
+        assert_eq!(log.lock().unwrap().len(), 5);
+        // A released key frees its voice for the next note.
+        voice_note_off(&mut inst, &mut v, 64);
+        voice_note_on(&mut inst, &mut v, 67, 1.0);
+        assert_eq!(log.lock().unwrap()[5..], [(false, 64), (true, 67)]);
+    }
+
+    #[test]
+    fn a_device_that_steals_its_own_voices_and_an_uncapped_one_see_every_note() {
+        for (limit, native) in [(Some(2), true), (None, false)] {
+            let log = Arc::new(Mutex::new(Vec::new()));
+            let mut inst = Rec { log: log.clone() };
+            let mut v = LiveVoices {
+                limit,
+                native,
+                ..Default::default()
+            };
+            for pitch in [60u8, 62, 64] {
+                voice_note_on(&mut inst, &mut v, pitch, 1.0);
+            }
+            assert_eq!(
+                log.lock().unwrap().len(),
+                3,
+                "limit {limit:?} native {native}"
+            );
+        }
     }
 }

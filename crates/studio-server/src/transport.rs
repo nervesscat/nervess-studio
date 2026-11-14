@@ -75,6 +75,8 @@ static SPECTRUM_VIEWS: std::sync::atomic::AtomicUsize = std::sync::atomic::Atomi
 /// Records that a socket started (`shown`) or stopped showing a spectrum, and tells the engine
 /// whether one is on screen at all. Takes the audio lock only.
 pub fn spectrum_view(st: &AppState, shown: bool) {
+    // Counted under the audio lock, so the count and the engine's flag change together.
+    let mut audio = st.audio.lock().unwrap();
     let n = if shown {
         SPECTRUM_VIEWS.fetch_add(1, Ordering::Relaxed) + 1
     } else {
@@ -85,7 +87,7 @@ pub fn spectrum_view(st: &AppState, shown: bool) {
             .unwrap_or(0)
             .saturating_sub(1)
     };
-    st.audio.lock().unwrap().set_spectrum_wanted(n > 0);
+    audio.set_spectrum_wanted(n > 0);
 }
 
 /// Sets the device (by name; `None` is the default) and the buffer size in frames (`None` is
@@ -264,6 +266,9 @@ impl Audio {
         a.mode = mode;
         let profile = *PROFILE.read().unwrap_or_else(|e| e.into_inner());
         a.ctl().set_profile(profile);
+        // A reopened engine starts with no spectrum flag: a view still on screen keeps it.
+        let viewed = SPECTRUM_VIEWS.load(Ordering::Relaxed) > 0;
+        a.ctl().set_spectrum_wanted(viewed);
         a
     }
 

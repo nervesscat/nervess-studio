@@ -445,6 +445,7 @@ impl Controller {
         self.shared.profile.get()
     }
 
+    /// Sets what the monitor passes through to the output (the input heard while not recording).
     pub fn set_monitoring(&mut self, controls: MonitorControls) {
         self.send(Msg::Monitoring(controls));
     }

@@ -1151,10 +1151,15 @@ impl Renderer {
     /// its internal state, so after a wake-up its output can differ from an awake chain's:
     /// this is a live performance knob, and the offline render never sets it.
     pub fn set_returns_sleep(&mut self, on: bool) {
-        self.returns_sleep = on;
-        if !on {
+        if on != self.returns_sleep {
+            // Silence is counted only while the knob is on: a count left over from an earlier
+            // stretch would let a return sleep (or wake) at once, so each switch starts from zero.
+            for t in self.tracks.iter_mut().filter(|t| t.return_slot.is_some()) {
+                t.quiet_frames = 0;
+            }
             self.master_quiet = 0;
         }
+        self.returns_sleep = on;
     }
 
     /// As [`Renderer::set_threads`], for a renderer driven by a realtime audio callback: the
@@ -3484,6 +3489,29 @@ mod tests {
         assert!(r.tracks[slot].asleep(sleep_after), "the return sleeps");
         assert!(r.master_quiet >= sleep_after, "the master sleeps");
         r.set_returns_sleep(false);
+        assert_eq!(r.master_quiet, 0);
+    }
+
+    #[test]
+    fn a_switch_restarts_the_silence_count_of_returns() {
+        let (s, _t, ret) = with_return(0.0, false);
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(Syncer::new(48_000.0).prepare(s.project())));
+        let sleep_after = (SLEEP_AFTER_SECONDS * 48_000.0) as u32;
+        let slot = r.tracks.iter().position(|x| x.id == ret).unwrap();
+        let stopped = |r: &mut Renderer, seconds: usize| {
+            for _ in 0..(seconds * 48_000 / BLOCK) {
+                let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
+                r.render_idle(&mut l, &mut rr);
+            }
+        };
+        r.set_returns_sleep(true);
+        stopped(&mut r, 12);
+        assert!(r.tracks[slot].asleep(sleep_after));
+        // Off, then on again: the old silence does not count, so the return is awake at once.
+        r.set_returns_sleep(false);
+        r.set_returns_sleep(true);
+        assert!(!r.tracks[slot].asleep(sleep_after), "the count restarts");
         assert_eq!(r.master_quiet, 0);
     }
 

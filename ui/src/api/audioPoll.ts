@@ -7,7 +7,9 @@ import type { AudioInfo } from "./types";
 export const AUDIO_POLL_MS = 1000;
 
 type Listener = (a: AudioInfo | null) => void;
-const listeners = new Set<Listener>();
+/** A reader that wants every answer, even an unchanged one (its state moves between them). */
+type Reader = { fn: Listener; always: boolean };
+const listeners = new Set<Reader>();
 let timer: ReturnType<typeof setInterval> | undefined;
 /** The last answer handed out, and its key: an unchanged one reaches nobody. */
 let last: { key: string; shown: AudioInfo | null } | null = null;
@@ -20,9 +22,9 @@ export function steadyLoad(load: number): number {
 function publish(a: AudioInfo | null) {
   const shown = a && { ...a, cpu_load: steadyLoad(a.cpu_load) };
   const key = JSON.stringify(shown);
-  if (last?.key === key) return;
-  last = { key, shown };
-  listeners.forEach((l) => l(shown));
+  const changed = last?.key !== key;
+  if (changed) last = { key, shown };
+  listeners.forEach((r) => (changed || r.always) && r.fn(shown));
 }
 
 function poll() {
@@ -30,9 +32,14 @@ function poll() {
   api.audio().then(publish, () => publish(null));
 }
 
-/** Calls `l` with each answer (null when the studio did not answer); returns the unsubscribe. */
-export function subscribeAudio(l: Listener, every = AUDIO_POLL_MS): () => void {
-  listeners.add(l);
+/**
+ * Calls `l` with each changed answer (null when the studio did not answer); returns the unsubscribe.
+ * `always` also hands it the unchanged ones, for a reader whose state moves between answers (the
+ * gauge's smoothing and its dropout flash).
+ */
+export function subscribeAudio(l: Listener, every = AUDIO_POLL_MS, always = false): () => void {
+  const reader: Reader = { fn: l, always };
+  listeners.add(reader);
   // A reader that joins later gets the answer it would have missed.
   if (last) l(last.shown);
   if (listeners.size === 1) {
@@ -40,7 +47,7 @@ export function subscribeAudio(l: Listener, every = AUDIO_POLL_MS): () => void {
     timer = setInterval(poll, every);
   } else poll();
   return () => {
-    listeners.delete(l);
+    listeners.delete(reader);
     if (listeners.size === 0) {
       clearInterval(timer);
       timer = undefined;

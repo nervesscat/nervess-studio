@@ -52,3 +52,21 @@ describe("audio gauge steps", () => {
     vi.useRealTimers();
   });
 });
+
+describe("every-answer readers", () => {
+  it("a reader that asks for every answer gets the unchanged ones too; others do not", async () => {
+    vi.useFakeTimers();
+    audio.mockResolvedValue({ ...info, cpu_load: 0.5 });
+    const plain = vi.fn();
+    const always = vi.fn();
+    const offPlain = subscribeAudio(plain, 1000);
+    const offAlways = subscribeAudio(always, 1000, true);
+    await vi.advanceTimersByTimeAsync(2000);
+    // The identical answers after the first reach only the every-answer reader.
+    expect(always.mock.calls.length).toBeGreaterThan(plain.mock.calls.length);
+    expect(always.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ cpu_load: 0.5 }));
+    offPlain();
+    offAlways();
+    vi.useRealTimers();
+  });
+});

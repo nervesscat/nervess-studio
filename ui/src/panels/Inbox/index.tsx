@@ -62,10 +62,11 @@ export function Inbox() {
         inflight.current = false;
       });
   };
-  // Polled only while the inbox is open: a folded one reads nothing until it is opened again.
+  // Read once when it mounts or is opened (the count in the header needs it), and polled only while
+  // it is open: a folded one does not keep asking.
   useEffect(() => {
-    if (closed) return undefined;
     refresh.current();
+    if (closed) return undefined;
     const t = setInterval(() => document.visibilityState !== "hidden" && refresh.current(), POLL_MS);
     return () => clearInterval(t);
   }, [closed]);

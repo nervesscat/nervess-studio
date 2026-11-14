@@ -3,6 +3,7 @@ import { openContextMenu } from "../../overlays/ContextMenu";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Clip, Id, Note, NoteSpec } from "../../api/types";
 import { onFrame } from "../../components";
+import { savedViewKey } from "./viewMemory";
 import { ghostSources, ghostsFrom, parseGhostSource } from "./ghosts";
 import { applyFunction, chordPitches, glue, invertSelection, isReshape, reshape, selectPitch, velocityRamp, type NoteEdit, type NoteFunction } from "./tools";
 import { describeChords, snapToScale, transposeInScale } from "./harmony";
@@ -143,7 +144,8 @@ const DRAFT = -1;
  * Each clip's scroll and zoom, kept while the editor is unmounted (the bottom area renders only the
  * shown tab), so switching away and back does not reset them.
  */
-const savedViews = new Map<Id, { view: g.View; centred: boolean }>();
+const savedViews = new Map<string, { view: g.View; centred: boolean }>();
+
 
 function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void }) {
   const project = useStudio((s) => s.project)!;
@@ -166,10 +168,11 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastLength = useRef(1);
   const lastVelocity = useRef(0.8);
-  const centred = useRef(savedViews.get(clip.id)?.centred ?? false);
+  const memKey = savedViewKey(project.name, clip);
+  const centred = useRef(savedViews.get(memKey)?.centred ?? false);
 
   const [view, setView] = useState<g.View>(
-    () => savedViews.get(clip.id)?.view ?? { beatPx: 64, keyH: 12, scrollBeat: 0, topPitch: 84, width: 0, height: 0 },
+    () => savedViews.get(memKey)?.view ?? { beatPx: 64, keyH: 12, scrollBeat: 0, topPitch: 84, width: 0, height: 0 },
   );
   const [selected, setSelected] = useState<Set<Id>>(() => new Set());
   /** Notes being dragged or just committed, by id, shown over the clip's own. */
@@ -371,9 +374,9 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   viewNow.current = { view, start: clip.start, length: clipLength };
   useEffect(
     () => () => {
-      savedViews.set(clip.id, { view: viewNow.current.view, centred: centred.current });
+      savedViews.set(memKey, { view: viewNow.current.view, centred: centred.current });
     },
-    [clip.id],
+    [memKey],
   );
   const head = useRef<HTMLDivElement>(null);
   useEffect(() => {

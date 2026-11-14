@@ -294,7 +294,19 @@ export const useStudio = create<StudioState>((set, get) => {
       api.event(what, detail).catch(() => {});
     },
 
-    setTransport: (t) => set((s) => ({ transport: { ...s.transport, ...t, counting_in: t.counting_in ?? false, at: now() } })),
+    setTransport: (t) => {
+      const s = get().transport;
+      const counting = t.counting_in ?? false;
+      // A position report while it plays on: the clock moves, the store does not (no selector
+      // runs, no render). Starting, stopping and counting in still go through the store.
+      if (t.playing && s.playing && counting === (s.counting_in ?? false)) {
+        clock.position_beats = t.position_beats;
+        clock.at = now();
+        wakeFrames();
+        return;
+      }
+      set({ transport: { ...s, ...t, counting_in: counting, at: now() } });
+    },
     // Play and stop are logged by the studio when the transport really changes, not here.
     play: () => {
       set((s) => ({ transport: { ...s.transport, playing: true, at: now() } }));
@@ -303,7 +315,9 @@ export const useStudio = create<StudioState>((set, get) => {
     stop: () => {
       const s = get();
       const back = !s.transport.playing;
-      set({ transport: { ...s.transport, playing: false, at: now(), ...(back ? { position_beats: 0 } : {}) } });
+      // The position while it played lives in the clock, so start from the newest one.
+      const at = transportNow();
+      set({ transport: { ...at, playing: false, at: now(), ...(back ? { position_beats: 0 } : {}) } });
       return back ? transportCall("seek", 0) : transportCall("stop");
     },
     togglePlay: () => (get().transport.playing ? get().stop() : get().play()),
@@ -418,8 +432,17 @@ useStudio.subscribe((s, prev) => {
   if (s.transport !== prev.transport) wakeFrames();
 });
 
+/** The latest position report while playing (newer than the store's when `at` is later). */
+const clock = { position_beats: 0, at: -Infinity };
+
+/** The transport as last reported: the store's, or the clock's newer report while it plays. */
+export function transportNow() {
+  const t = useStudio.getState().transport;
+  return t.playing && clock.at > t.at ? { ...t, position_beats: clock.position_beats, at: clock.at } : t;
+}
+
 /** The playhead now, extrapolated between transport reports (call it from animation frames). */
 export function currentBeat(): number {
-  const { transport, project } = useStudio.getState();
-  return playheadAt(transport, now(), project?.tempo_bpm ?? 120, project?.loop_region);
+  const project = useStudio.getState().project;
+  return playheadAt(transportNow(), now(), project?.tempo_bpm ?? 120, project?.loop_region);
 }

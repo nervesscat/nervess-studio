@@ -27,6 +27,7 @@ import { fitLength, warpedSecondsAt } from "./warp";
 import { WarpBar } from "./WarpBar";
 import { WarpStrip } from "./WarpStrip";
 import "../PianoRoll/pianoroll.css";
+import { savedViewKey } from "../PianoRoll/viewMemory";
 import "./audioclip.css";
 
 /** What a gesture shows before its command lands. */
@@ -42,6 +43,8 @@ type Drag =
   | { kind: "line"; x: number; y: number; startDb: number; moved: boolean }
   | { kind: "point"; index: number; x: number; y: number; moved: boolean }
   | { kind: "scroll"; x: number; scrollBeat: number };
+
+const audioViews = new Map<string, { view: g.View; fitted: boolean }>();
 
 /** The editor for one audio clip (the piano roll tab shows it when the selected clip is audio). */
 export function AudioClipEditor({ clip }: { clip: Clip }) {
@@ -63,8 +66,19 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   const palette = useRef<Palette | null>(null);
   const drag = useRef<Drag | null>(null);
   const lastAdd = useRef<{ at: number; index: number } | null>(null);
-  const fitted = useRef(false);
-  const [view, setView] = useState<g.View>({ pxPerBeat: 32, scrollBeat: 0, width: 0, height: 0 });
+  // Zoom and scroll survive the tab being hidden (the bottom area unmounts it), as in the piano roll.
+  const memKey = savedViewKey(project.name, clip);
+  const kept = audioViews.get(memKey);
+  const fitted = useRef(kept?.fitted ?? false);
+  const [view, setView] = useState<g.View>(kept?.view ?? { pxPerBeat: 32, scrollBeat: 0, width: 0, height: 0 });
+  const viewNow = useRef(view);
+  viewNow.current = view;
+  useEffect(
+    () => () => {
+      audioViews.set(memKey, { view: viewNow.current, fitted: fitted.current });
+    },
+    [memKey],
+  );
   const [preview, setPreview] = useState<Preview | null>(null);
   const [selectedPoint, setSelectedPoint] = useState(-1);
   const [hot, setHot] = useState<Scene["hot"]>(null);
@@ -100,7 +114,8 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   const loPos = offset;
   const hiPos = offset + clipSeconds;
   const playBeat = position - clip.start;
-  const canSplit = g.splitCommand(clip, position) !== null;
+  // While it plays, the store's position is stale: the split point is read at the click.
+  const canSplit = playing || g.splitCommand(clip, position) !== null;
 
   // Normalize, approximated from the coarse peaks.
   const coarse = a ? peaksFor(a.source, PEAK_LEVELS[0], PEAK_LEVELS) : null;

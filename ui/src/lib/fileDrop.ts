@@ -6,7 +6,7 @@
 // the window (WebKitGTK in the desktop app, and any browser tab).
 
 import type { Track } from "../api/types";
-import { useStudio } from "../store";
+import { transportNow, useStudio } from "../store";
 import { importFiles, isFileDrag } from "./files";
 import { beatsPerBar } from "./time";
 
@@ -19,7 +19,7 @@ export interface DropTarget {
 /** Where files dropped outside the playlist go: the playhead, on the selected track. */
 export function playheadTarget(): DropTarget {
   const s = useStudio.getState();
-  const at = Math.max(0, s.transport.position_beats);
+  const at = Math.max(0, transportNow().position_beats);
   const bar = s.project ? beatsPerBar(s.project.time_signature) : 4;
   const track = s.project?.tracks.find((t) => t.id === s.selectedTrack) ?? null;
   return { midiAt: Math.floor(at / bar + 1e-9) * bar, audioAt: at, track };

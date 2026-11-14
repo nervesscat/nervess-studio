@@ -25,7 +25,8 @@ export function CpuMeter() {
   // The shared poll (the status bar reads the same answers).
   const takeRef = useRef(take);
   takeRef.current = take;
-  useEffect(() => subscribeAudio((a) => (a ? takeRef.current(a) : setInfo(null))), []);
+  // Every answer, unchanged ones too: the smoothing and the dropout flash move on each poll.
+  useEffect(() => subscribeAudio((a) => (a ? takeRef.current(a) : setInfo(null)), undefined, true), []);
 
   const reopen = () => {
     if (reopening) return;

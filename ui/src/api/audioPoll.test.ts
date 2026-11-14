@@ -37,3 +37,36 @@ describe("shared audio poll", () => {
     off();
   });
 });
+
+describe("audio gauge steps", () => {
+  it("an answer that differs only inside a 5 % step reaches nobody", async () => {
+    vi.useFakeTimers();
+    // The subscribe poll, then two ticks: 11 % and 12 % both show as 10 %, then 20 %.
+    audio.mockResolvedValueOnce({ ...info, cpu_load: 0.11 }).mockResolvedValueOnce({ ...info, cpu_load: 0.12 }).mockResolvedValueOnce({ ...info, cpu_load: 0.2 });
+    const a = vi.fn();
+    const off = subscribeAudio(a, 1000);
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(a.mock.calls.map(([x]) => x.cpu_load)).toEqual([0.1, 0.2]);
+    off();
+    vi.useRealTimers();
+  });
+});
+
+describe("every-answer readers", () => {
+  it("a reader that asks for every answer gets the unchanged ones too; others do not", async () => {
+    vi.useFakeTimers();
+    audio.mockResolvedValue({ ...info, cpu_load: 0.5 });
+    const plain = vi.fn();
+    const always = vi.fn();
+    const offPlain = subscribeAudio(plain, 1000);
+    const offAlways = subscribeAudio(always, 1000, true);
+    await vi.advanceTimersByTimeAsync(2000);
+    // The identical answers after the first reach only the every-answer reader.
+    expect(always.mock.calls.length).toBeGreaterThan(plain.mock.calls.length);
+    expect(always.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ cpu_load: 0.5 }));
+    offPlain();
+    offAlways();
+    vi.useRealTimers();
+  });
+});

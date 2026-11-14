@@ -50,22 +50,29 @@ export function Position({ sig, bpm }: { sig: TimeSig; bpm: number }) {
       ctx.textBaseline = "middle";
       if ("letterSpacing" in ctx) ctx.letterSpacing = s.letterSpacing === "normal" ? "0px" : s.letterSpacing;
       let shown = "";
-      return (text: string) => {
+      let spanAt = -Infinity;
+      return (text: string, now: number, settle: boolean) => {
+        // The hidden span (the text for tests and assistive tech) follows at 4 Hz while playing:
+        // each change of its text costs a style recalculation and a layout.
+        if (settle || now - spanAt >= 250) {
+          spanAt = now;
+          writeText(span, text);
+        }
         if (text === shown) return;
         shown = text;
-        writeText(span, text);
         ctx.clearRect(0, 0, w, h);
         ctx.fillText(text, w, h / 2 + 0.5);
       };
     });
     const [drawMain, drawSub] = lines;
     if (!drawMain || !drawSub) return undefined;
-    return onFrame(() => {
+    return onFrame((now) => {
       const b = currentBeat();
       const { runs, bpm, changes } = sigRef.current;
-      drawMain(formatPositionIn(runs, b));
-      drawSub(formatClockAt(b, bpm, changes));
-      return useStudio.getState().transport.playing ? undefined : false;
+      const playing = useStudio.getState().transport.playing;
+      drawMain(formatPositionIn(runs, b), now, !playing);
+      drawSub(formatClockAt(b, bpm, changes), now, !playing);
+      return playing ? undefined : false;
     }, lcdMain.current);
   }, [editing === null, theme]);
 

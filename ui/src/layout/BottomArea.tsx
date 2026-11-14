@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useStudio, type BottomTab } from "../store";
 import { keyHint, tip, useShortcutTips } from "../shortcuts/tip";
+import { captureScrolls, restoreScrolls, type ScrollMemo } from "./tabMemory";
 
 /** Each tab is shown by a global shortcut (`shortcut`, else its own label); its key is read from there. */
 export const TABS: { id: BottomTab; label: string; shortcut?: string }[] = [
@@ -16,8 +17,8 @@ export const TABS: { id: BottomTab; label: string; shortcut?: string }[] = [
 ];
 
 /**
- * The editor area under the playlist: one tab shown at a time. Every editor stays mounted so it
- * keeps its scroll, zoom and selection when you switch away and back.
+ * The editor area under the playlist: one tab shown at a time. Only the shown editor is rendered:
+ * a hidden one would re-render on every project change, for nobody to see.
  */
 export function BottomArea({ panels }: { panels: Record<BottomTab, ReactNode> }) {
   useShortcutTips();
@@ -51,9 +52,31 @@ export function BottomArea({ panels }: { panels: Record<BottomTab, ReactNode> })
       </div>
       {TABS.map((t) => (
         <div key={t.id} className="tab-body" data-scope={t.id} tabIndex={-1} hidden={!open || tab !== t.id}>
-          {panels[t.id]}
+          {open && tab === t.id ? <ShownTab id={t.id}>{panels[t.id]}</ShownTab> : null}
         </div>
       ))}
     </section>
+  );
+}
+
+const scrollMemory = new Map<BottomTab, ScrollMemo>();
+
+/**
+ * The shown tab's content. Unmounting it keeps the scroll positions of its scrollable elements, and
+ * mounting it again restores them. The wrapper is `display: contents`, so the layout is unchanged.
+ */
+function ShownTab({ id, children }: { id: BottomTab; children: ReactNode }) {
+  const host = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    restoreScrolls(host.current, scrollMemory.get(id) ?? []);
+    return () => {
+      // A layout effect's cleanup runs before the unmounted DOM is removed, so the positions are still readable.
+      scrollMemory.set(id, captureScrolls(host.current));
+    };
+  }, [id]);
+  return (
+    <div ref={host} style={{ display: "contents" }}>
+      {children}
+    </div>
   );
 }

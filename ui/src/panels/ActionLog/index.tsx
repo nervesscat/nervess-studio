@@ -1,7 +1,8 @@
-import { type KeyboardEvent, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { ActionEntry, ForgetPreview, ForgetRange } from "../../api/types";
 import { Select } from "../../components";
+import { useVirtualRows } from "../../components/useVirtualRows";
 import { useStudio } from "../../store";
 import { TasteView } from "./TasteView";
 import { agentNames, rows, stats, targetOf, toJsonl, type Filter, type Kind, type Row } from "./describe";
@@ -15,6 +16,8 @@ import { undoText } from "../../lib/undoLabel";
 
 const LIMIT = 400;
 const POLL_MS = 4000;
+/** One row's height in px (see `.alog-row` in actionlog.css): the list is windowed by it. */
+const ROW_H = 19;
 
 const KINDS: { kind: Kind; label: string; title: string }[] = [
   { kind: "edit", label: "Edits", title: "Commands that changed the project" },
@@ -75,6 +78,21 @@ interface Forgetting {
   error?: string;
 }
 
+/**
+ * The rows in view of the scrolling list `box`: only those are rendered, with spacers for the
+ * rest. Mounted inside the list, so a remount (the list comes back after the Taste view) rebinds.
+ */
+function AlogWindow({ box, count, children }: { box: RefObject<HTMLDivElement | null>; count: number; children: (start: number, end: number) => ReactNode }) {
+  const w = useVirtualRows(box, count, ROW_H);
+  return (
+    <>
+      <div style={{ height: w.before }} aria-hidden />
+      {children(w.start, w.end)}
+      <div style={{ height: w.after }} aria-hidden />
+    </>
+  );
+}
+
 /** The live action log: who did what, newest first, filterable by actor, kind and text. */
 export function ActionLog() {
   useShortcutTips();
@@ -116,7 +134,6 @@ export function ActionLog() {
   // The keyboard cursor, kept on the same entry (by seq) as new entries arrive on top.
   const [cursorSeq, setCursorSeq] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  const listRef = useRef<HTMLDivElement>(null);
   /** null until the server has said (or when it has no privacy routes). */
   const [paused, setPaused] = useState<boolean | null>(null);
   const [forgetting, setForgetting] = useState<Forgetting | null>(null);
@@ -124,6 +141,8 @@ export function ActionLog() {
   const [marks, setMarks] = useState<Map<number, [number, number]>>(() => new Map());
   const inflight = useRef(false);
   const again = useRef(false);
+  const lastKey = useRef("");
+  const listRef = useRef<HTMLDivElement>(null);
 
   const refresh = useRef(() => {});
   refresh.current = () => {
@@ -135,7 +154,13 @@ export function ActionLog() {
     api
       .actions(LIMIT)
       .then((e) => {
-        setEntries(Array.isArray(e) ? e : []);
+        const next = Array.isArray(e) ? e : [];
+        // Same answer, same list: no re-render.
+        const key = JSON.stringify(next);
+        if (key !== lastKey.current) {
+          lastKey.current = key;
+          setEntries(next);
+        }
         setFailed(false);
       })
       .catch(() => setFailed(true))
@@ -155,20 +180,24 @@ export function ActionLog() {
 
   // Every project change is an action: refetch shortly after one, and poll for events.
   const revision = project?.revision;
+  // The list is only read while it is shown (the Taste view has its own reads).
   useEffect(() => {
+    if (view !== "log") return undefined;
     const t = setTimeout(() => refresh.current(), 120);
     return () => clearTimeout(t);
-  }, [revision]);
+  }, [revision, view]);
   useEffect(() => {
     void loadPrivacy();
     const t = setInterval(() => {
       if (document.visibilityState === "hidden") return;
-      refresh.current();
       // An agent or another window may pause logging too.
       void loadPrivacy();
+      if (viewRef.current === "log") refresh.current();
     }, POLL_MS);
     return () => clearInterval(t);
   }, []);
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   const togglePaused = () => {
     if (paused === null) return;
@@ -248,8 +277,17 @@ export function ActionLog() {
   const steps = useMemo(() => undoIndex(entries), [entries]);
   const cursor = cursorSeq === null ? -1 : list.findIndex((r) => r.entry.seq === cursorSeq);
   useEffect(() => {
-    if (cursorSeq === null) return;
-    listRef.current?.querySelector(`[data-seq="${cursorSeq}"]`)?.scrollIntoView({ block: "nearest" });
+    const el = listRef.current;
+    if (cursorSeq === null || !el) return;
+    const row = el.querySelector(`[data-seq="${cursorSeq}"]`);
+    if (row) {
+      row.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    // Not rendered (the window is only the rows in view): scroll the cursor's slot into view.
+    const top = cursor * ROW_H;
+    if (top < el.scrollTop) el.scrollTop = top;
+    else if (top + ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW_H - el.clientHeight;
   }, [cursorSeq]);
 
   /** Undoes this row's edits and every step applied after them, one undo at a time. */
@@ -458,55 +496,60 @@ export function ActionLog() {
           >
             {failed && entries.length === 0 && <div className="muted">The action log is not reachable.</div>}
             {!failed && list.length === 0 && <div className="muted">{entries.length ? "Nothing matches the filter." : "No actions yet."}</div>}
-            {list.map((r, i) => {
-              const undoable = r.entries.some((e) => e.action === "command");
-              return (
-              <div
-                key={r.entry.seq}
-                id={`alog-row-${r.entry.seq}`}
-                data-seq={r.entry.seq}
-                className={`alog-row is-${r.entry.action} is-${r.entry.actor.kind}${r.entry.what === "session_start" ? " is-session" : ""}${i === cursor ? " is-cursor" : ""}${marks.has(r.entry.seq) ? " is-marked" : ""}`}
-                title={`#${r.entry.seq} · ${r.entry.actor.name} via ${r.entry.source}${r.entry.error ? `\n${r.entry.error}` : ""}\nCtrl/Shift-click: mark as an end of a span to forget`}
-                onClick={(e) => {
-                  setCursorSeq(r.entry.seq);
-                  if (e.ctrlKey || e.metaKey || e.shiftKey) toggleMark(r);
-                  else open(r);
-                }}
-              >
-                <span
-                  className="alog-time"
-                  title={relative ? new Date(r.entry.at_ms).toLocaleString() : "Click: relative times"}
+            <AlogWindow box={listRef} count={list.length}>
+              {(start, end) =>
+                list.slice(start, end).map((r, j) => {
+                const i = start + j;
+                const undoable = r.entries.some((e) => e.action === "command");
+                return (
+                <div
+                  key={r.entry.seq}
+                  id={`alog-row-${r.entry.seq}`}
+                  data-seq={r.entry.seq}
+                  className={`alog-row is-${r.entry.action} is-${r.entry.actor.kind}${r.entry.what === "session_start" ? " is-session" : ""}${i === cursor ? " is-cursor" : ""}${marks.has(r.entry.seq) ? " is-marked" : ""}`}
+                  title={`#${r.entry.seq} · ${r.entry.actor.name} via ${r.entry.source}${r.entry.error ? `\n${r.entry.error}` : ""}\nCtrl/Shift-click: mark as an end of a span to forget`}
                   onClick={(e) => {
-                    e.stopPropagation();
-                    setRelative(!relative);
+                    setCursorSeq(r.entry.seq);
+                    if (e.ctrlKey || e.metaKey || e.shiftKey) toggleMark(r);
+                    else open(r);
                   }}
                 >
-                  {relative ? relTime(r.entry.at_ms, now) : time(r.entry.at_ms)}
-                </span>
-                <span className={`alog-actor is-${r.entry.actor.kind}`}>{r.entry.actor.kind === "human" ? "you" : r.entry.actor.name}</span>
-                <span className="alog-line">
-                  {r.line}
-                  {r.count > 1 && <span className="alog-repeat">×{r.count}</span>}
-                </span>
-                {undoable && (
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    className="alog-btn alog-undo-to"
-                    title="Undo back to before this (Shift+Delete)"
-                    aria-label="Undo back to before this"
-                    disabled={busy || undosBefore(steps, r.entries) === 0}
+                  <span
+                    className="alog-time"
+                    title={relative ? new Date(r.entry.at_ms).toLocaleString() : "Click: relative times"}
                     onClick={(e) => {
                       e.stopPropagation();
-                      void undoBefore(r);
+                      setRelative(!relative);
                     }}
                   >
-                    ⤺
-                  </button>
-                )}
-              </div>
-              );
-            })}
+                    {relative ? relTime(r.entry.at_ms, now) : time(r.entry.at_ms)}
+                  </span>
+                  <span className={`alog-actor is-${r.entry.actor.kind}`}>{r.entry.actor.kind === "human" ? "you" : r.entry.actor.name}</span>
+                  <span className="alog-line">
+                    {r.line}
+                    {r.count > 1 && <span className="alog-repeat">×{r.count}</span>}
+                  </span>
+                  {undoable && (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      className="alog-btn alog-undo-to"
+                      title="Undo back to before this (Shift+Delete)"
+                      aria-label="Undo back to before this"
+                      disabled={busy || undosBefore(steps, r.entries) === 0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void undoBefore(r);
+                      }}
+                    >
+                      ⤺
+                    </button>
+                  )}
+                </div>
+                );
+                })
+              }
+            </AlogWindow>
           </div>
         </>
       )}

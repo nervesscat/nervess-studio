@@ -102,8 +102,10 @@ export function ModeMeter({ mode, getPeak, getRms, height, width, resetToken }: 
         }
       }
       const bars = chans.map((c) => (shows.bar === "peak" ? c.peak : gainToDb(c.rms)));
-      // Skip the paint when nothing visible moved.
-      const key = `${chans.map((c, i) => `${bars[i].toFixed(1)},${c.peak.toFixed(1)},${c.hold.toFixed(1)}`).join("|")}|${clip.current}`;
+      // Skip the paint when nothing visible moved. Under the scale is all one: a level still
+      // falling there (towards -inf) changes no pixel.
+      const at = (db: number) => Math.max(min, db).toFixed(1);
+      const key = `${chans.map((c, i) => `${at(bars[i])},${at(c.peak)},${at(c.hold)}`).join("|")}|${clip.current}`;
       if (key === drawn) {
         // Settled once every bar and line is under the scale: the next meter frame wakes it.
         const quiet = chans.every((c, i) => bars[i] <= min && c.peak <= min && c.hold <= min);

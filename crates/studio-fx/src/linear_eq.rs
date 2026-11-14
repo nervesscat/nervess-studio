@@ -269,11 +269,24 @@ impl LinearEq {
     /// Dot product of the last `taps` samples (oldest first) with a reversed kernel.
     #[inline]
     fn convolve(hist: &[f32], w: usize, taps: usize, kernel: &[f32]) -> f32 {
-        hist[w + 1..w + taps + 1]
+        // Eight running sums side by side: a single running sum waits on its last add every
+        // tap, eight independent ones vectorise (the taps are a multiple of 8).
+        let x = &hist[w + 1..w + taps + 1];
+        let k = &kernel[..taps];
+        let mut acc = [0f32; 8];
+        for (xs, ks) in x.chunks_exact(8).zip(k.chunks_exact(8)) {
+            for j in 0..8 {
+                acc[j] += xs[j] * ks[j];
+            }
+        }
+        let tail: f32 = x
+            .chunks_exact(8)
+            .remainder()
             .iter()
-            .zip(kernel)
+            .zip(k.chunks_exact(8).remainder())
             .map(|(x, h)| x * h)
-            .sum()
+            .sum();
+        ((acc[0] + acc[4]) + (acc[1] + acc[5])) + ((acc[2] + acc[6]) + (acc[3] + acc[7])) + tail
     }
 }
 
@@ -462,6 +475,25 @@ mod tests {
         let mut r = l.clone();
         fx.process(&mut l, &mut r);
         assert!(l.iter().all(|x| *x == 0.0));
+    }
+
+    #[test]
+    fn eight_way_sum_matches_the_serial_sum() {
+        let taps = BASE_TAPS;
+        let hist: Vec<f32> = (0..2 * taps)
+            .map(|i| ((i * 7919) % 613) as f32 / 613.0 - 0.5)
+            .collect();
+        let kernel: Vec<f32> = (0..taps)
+            .map(|i| ((i * 104_729) % 379) as f32 / 379.0 - 0.5)
+            .collect();
+        let w = 300;
+        let serial: f32 = hist[w + 1..w + taps + 1]
+            .iter()
+            .zip(&kernel)
+            .map(|(x, h)| x * h)
+            .sum();
+        let fast = LinearEq::convolve(&hist, w, taps, &kernel);
+        assert!((fast - serial).abs() < 1e-3, "fast {fast} serial {serial}");
     }
 
     #[test]

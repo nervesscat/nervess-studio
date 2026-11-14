@@ -1565,7 +1565,18 @@ impl Renderer {
         let moving = self.automation.devices_move(start_beats, end)
             || self.clip_envelopes.devices_move(start_beats, end);
         if frames <= AUTOMATION_STEP || !moving {
-            self.render(Some(start_beats), 0, left, right);
+            self.render(Some(start_beats), 0, false, left, right);
+            return;
+        }
+        // Moving device params in the instrument and effect chains of tracks that render
+        // early: those chains step through the block themselves, and the rest of the mix runs
+        // once. Anything else that moves (clip envelopes, returns, groups, the master, tracks
+        // rendered in order) takes the whole mix through sub-blocks.
+        let stepped = self.tracks.len() == self.project.tracks.len()
+            && !self.clip_envelopes.devices_move(start_beats, end)
+            && !self.ordered_devices_move(start_beats, end);
+        if stepped {
+            self.render(Some(start_beats), 0, true, left, right);
             return;
         }
         // A device param under a moving lane: sub-blocks, each with the param at its start.
@@ -1576,6 +1587,7 @@ impl Renderer {
             self.render(
                 Some(beat),
                 pos,
+                false,
                 &mut left[pos..pos + n],
                 &mut right[pos..pos + n],
             );
@@ -1585,12 +1597,34 @@ impl Renderer {
 
     /// Renders with the transport stopped: devices run (tails, live notes) but clips do not play.
     pub fn render_idle(&mut self, left: &mut [f32], right: &mut [f32]) {
-        self.render(None, 0, left, right);
+        self.render(None, 0, false, left, right);
+    }
+
+    /// Whether a device the renderer runs after the early tracks has a param moving over
+    /// `start`..`end` (the master, returns, groups and tracks rendered in order).
+    fn ordered_devices_move(&self, start: f64, end: f64) -> bool {
+        let a = &self.automation;
+        let moves = |d: &Device| a.device_moves_in(d.id, start, end);
+        self.project.master.effects.iter().any(moves)
+            || self
+                .project
+                .tracks
+                .iter()
+                .zip(&self.tracks)
+                .any(|(t, s)| !s.early && t.instrument.iter().chain(&t.bus.effects).any(moves))
     }
 
     /// `sub`: frames of this block already rendered (sub-blocks under device automation), so
-    /// meters measure the whole block.
-    fn render(&mut self, start: Option<f64>, sub: usize, left: &mut [f32], right: &mut [f32]) {
+    /// meters measure the whole block. `stepped`: moving device params are set in sub-blocks by
+    /// the early tracks that hold them (see [`Renderer::render_block`]), and the rest is not.
+    fn render(
+        &mut self,
+        start: Option<f64>,
+        sub: usize,
+        stepped: bool,
+        left: &mut [f32],
+        right: &mut [f32],
+    ) {
         let frames = left.len().min(right.len()).min(BLOCK);
         if frames == 0 {
             return;
@@ -1722,10 +1756,15 @@ impl Renderer {
             frames,
             beats_per_frame,
             sample_rate: self.sample_rate as f64,
+            stepping: stepped.then_some(&self.automation),
         };
         match &mut self.pool {
             Some(pool) if parallel => pool.run(&job, n),
             _ => (0..n).for_each(|i| job.run(i)),
+        }
+        if let (true, Some(beat)) = (stepped, start) {
+            self.automation
+                .forget_stepped(beat, beat + frames as f64 * beats_per_frame);
         }
 
         let sc = &mut self.sidechains;
@@ -2093,6 +2132,8 @@ struct TrackJob<'a> {
     frames: usize,
     beats_per_frame: f64,
     sample_rate: f64,
+    /// Set when the block's moving device params are stepped by the tracks (see `render`).
+    stepping: Option<&'a Automation>,
 }
 
 // SAFETY: each task touches only its own track's state and devices (see `Lane`), and every
@@ -2114,13 +2155,14 @@ impl Tasks for TrackJob<'_> {
         let t0 = self.timed.then(std::time::Instant::now);
         render_track(
             self.project,
-            &self.project.tracks[t].bus,
+            &self.project.tracks[t],
             state,
             self.start,
             self.frames,
             self.beats_per_frame,
             self.sample_rate,
             self.sleep_after,
+            self.stepping,
         );
         if let Some(t0) = t0 {
             let ns = t0.elapsed().as_nanos() as f32;
@@ -2146,14 +2188,16 @@ fn renders_early(track: &studio_core::Track) -> bool {
 #[allow(clippy::too_many_arguments)]
 fn render_track(
     project: &Project,
-    bus: &studio_core::Bus,
+    track: &studio_core::Track,
     state: &mut TrackState,
     start: Option<f64>,
     frames: usize,
     beats_per_frame: f64,
     sample_rate: f64,
     sleep_after: u32,
+    stepping: Option<&Automation>,
 ) {
+    let bus = &track.bus;
     let meter = CpuMeter::new(frames, sample_rate);
     let t0 = Instant::now();
     let mut t = t0;
@@ -2183,12 +2227,21 @@ fn render_track(
         meter.add(&mut state.cpu, 0.0);
         return;
     }
+    // This track's instrument and effects, and the span of the block, when their moving params
+    // are stepped (see `render_block`).
+    let end = start.map_or(0.0, |s| s + frames as f64 * beats_per_frame);
+    let stepping = stepping.zip(start).map(|(a, s)| (a, s, (s, end)));
+    let inst_id = track.instrument.as_ref().map(|d| d.id);
     if let Some(inst) = state.lane.instrument {
         // SAFETY: see `Lane`.
         let inst = unsafe { &mut *inst.as_ptr() };
         // Rendered in sub-blocks between events, so timing is sample-exact; with controller
         // lanes playing, also every CONTROL_STEP frames, each starting at its curve's value.
         let curves = start.filter(|_| !state.controls.is_empty());
+        // Its moving params, sub-block by sub-block (the instrument's sub-blocks end on them).
+        let steps = stepping
+            .zip(inst_id)
+            .filter(|&((a, _, span), id)| a.device_moves_in(id, span.0, span.1));
         let mut pos = 0;
         let mut next = 0;
         loop {
@@ -2196,6 +2249,14 @@ fn render_track(
                 let beat = start + pos as f64 * beats_per_frame;
                 let (clips, max_len) = (&state.clips[..], state.max_clip_len);
                 update_controls(project, clips, max_len, &mut state.controls, inst, beat);
+            }
+            if let (Some(((a, s, span), id)), true) = (steps, pos > 0 && pos < frames) {
+                if pos % AUTOMATION_STEP == 0 {
+                    let beat = s + pos as f64 * beats_per_frame;
+                    let prev = beat - AUTOMATION_STEP as f64 * beats_per_frame;
+                    a.device_steps(id, span, (prev, beat), |p, v| inst.set_param(p, v));
+                    inst.set_position(Some(beat));
+                }
             }
             while let Some(e) = events.get(next).filter(|e| e.at <= pos) {
                 if e.on {
@@ -2211,6 +2272,9 @@ fn render_track(
             let mut to = events.get(next).map_or(frames, |e| e.at.min(frames));
             if curves.is_some() {
                 to = to.min(pos + CONTROL_STEP);
+            }
+            if steps.is_some() {
+                to = to.min((pos / AUTOMATION_STEP + 1) * AUTOMATION_STEP);
             }
             inst.render(&mut tl[pos..to], &mut tr[pos..to]);
             pos = to;
@@ -2233,7 +2297,28 @@ fn render_track(
     for &(fx, i) in &state.lane.effects {
         // SAFETY: see `Lane`.
         let fx = unsafe { &mut *fx.as_ptr() };
-        fx.process(&mut tl[..frames], &mut tr[..frames]);
+        let moving = bus
+            .effects
+            .get(i)
+            .and_then(|d| stepping.map(|st| (st, d.id)))
+            .filter(|&((a, _, span), id)| a.device_moves_in(id, span.0, span.1));
+        match moving {
+            Some(((a, s, span), id)) => {
+                // Sub-blocks, each with the moving params at its start.
+                for pos in (0..frames).step_by(AUTOMATION_STEP) {
+                    let n = AUTOMATION_STEP.min(frames - pos);
+                    if pos > 0 {
+                        let beat = s + pos as f64 * beats_per_frame;
+                        let prev = beat - AUTOMATION_STEP as f64 * beats_per_frame;
+                        a.device_steps(id, span, (prev, beat), |p, v| fx.set_param(p, v));
+                        fx.set_position(beat);
+                    }
+                    let block = pos..pos + n;
+                    fx.process(&mut tl[block.clone()], &mut tr[block]);
+                }
+            }
+            None => fx.process(&mut tl[..frames], &mut tr[..frames]),
+        }
         let ns = lap(&mut t);
         if let Some(c) = state.fx_cpu.get_mut(i) {
             meter.add(c, ns);
@@ -4564,6 +4649,164 @@ mod tests {
         assert!(second > first * 4.0, "first {first} second {second}");
         let peak = r.master_level().peak[0];
         assert!((peak - second).abs() < 1e-6, "meter {peak} vs {second}");
+    }
+
+    /// `frames` frames of the project, rendered in blocks of `chunk` frames.
+    fn in_blocks(s: &Session, frames: usize, chunk: usize) -> Vec<f32> {
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(Syncer::new(48_000.0).prepare(s.project())));
+        let bpf = s.project().tempo_bpm / 60.0 / 48_000.0;
+        let mut out = Vec::new();
+        for pos in (0..frames).step_by(chunk) {
+            let (mut l, mut rr) = (vec![0f32; chunk], vec![0f32; chunk]);
+            r.render_block(pos as f64 * bpf, &mut l, &mut rr);
+            out.extend_from_slice(&l);
+        }
+        out
+    }
+
+    /// A device param ramping through the first beat of the render, rendered as whole blocks
+    /// (the moving device's chain steps through them) and as sub-blocks (every device sees
+    /// them): the same sound, to float rounding.
+    fn moving_param_matches_sub_blocks(mut s: Session, device: Id, param: &str) {
+        use studio_core::{AutomationPoint, AutomationTarget, CurveShape};
+        let point = |beat, value| AutomationPoint {
+            beat,
+            value,
+            curve: 0.0,
+            shape: CurveShape::Linear,
+        };
+        run(
+            &mut s,
+            Command::AddAutomationLane {
+                target: AutomationTarget::DeviceParam {
+                    device,
+                    param: param.into(),
+                },
+                points: vec![point(0.0, 0.0), point(1.0, 1.0)],
+            },
+        );
+        let whole = in_blocks(&s, 25_600, BLOCK);
+        let sub = in_blocks(&s, 25_600, AUTOMATION_STEP);
+        assert!(peak(&whole) > 0.01, "the render is audible");
+        let diff = whole
+            .iter()
+            .zip(&sub)
+            .fold(0f32, |m, (a, b)| m.max((a - b).abs()));
+        assert!(diff < 1e-5, "{param}: largest difference {diff}");
+    }
+
+    #[test]
+    fn a_moving_instrument_param_renders_the_same_in_whole_and_sub_blocks() {
+        let (s, _, d) = held_note();
+        moving_param_matches_sub_blocks(s, d, "gain");
+    }
+
+    #[test]
+    fn a_moving_effect_param_renders_the_same_in_whole_and_sub_blocks() {
+        let mut s = Session::new(Project::default());
+        let (_, _, fx) = chord_through(&mut s, "synth.basic", "fx.drive");
+        moving_param_matches_sub_blocks(s, fx, "drive");
+    }
+
+    /// A track playing one note on the instrument `kind`.
+    fn on_a_note(s: &mut Session, kind: &str) {
+        let t = run(
+            s,
+            Command::AddTrack {
+                name: kind.into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            s,
+            Command::SetInstrument {
+                track: t,
+                kind: kind.into(),
+                name: None,
+            },
+        );
+        let c = run(
+            s,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 16.0,
+                name: None,
+            },
+        )[0];
+        run(
+            s,
+            Command::AddNotes {
+                clip: c,
+                notes: vec![NoteSpec {
+                    pitch: 57,
+                    start: 0.0,
+                    length: 16.0,
+                    velocity: 1.0,
+                }],
+            },
+        );
+    }
+
+    /// Every built-in device, on a note, rendered in whole blocks and in sub-blocks: the output
+    /// of a device must not depend on the block size, or a moving device elsewhere in the mix
+    /// would change the other tracks' sound. Returns the devices that differ, with the largest
+    /// difference.
+    fn block_size_differences(kinds: &[(&str, bool)]) -> (Vec<(String, f32)>, Vec<String>) {
+        let mut out = Vec::new();
+        let mut silent = Vec::new();
+        for &(kind, is_fx) in kinds {
+            let mut s = Session::new(Project::default());
+            if is_fx {
+                chord_through(&mut s, "synth.basic", kind);
+            } else {
+                on_a_note(&mut s, kind);
+            }
+            let whole = in_blocks(&s, 9_600, BLOCK);
+            let sub = in_blocks(&s, 9_600, AUTOMATION_STEP);
+            if !is_fx && peak(&whole) == 0.0 {
+                // Makes no sound without its plugin (see `studio_synths`).
+                silent.push(kind.to_string());
+                continue;
+            }
+            let diff = whole
+                .iter()
+                .zip(&sub)
+                .fold(0f32, |m, (a, b)| m.max((a - b).abs()));
+            if diff > 1e-5 {
+                out.push((kind.to_string(), diff));
+            }
+        }
+        (out, silent)
+    }
+
+    #[test]
+    fn every_built_in_effect_renders_the_same_in_whole_and_sub_blocks() {
+        let kinds: Vec<(&str, bool)> = studio_fx::infos().map(|i| (i.kind, true)).collect();
+        let (differing, _) = block_size_differences(&kinds);
+        assert!(differing.is_empty(), "block size changes: {differing:?}");
+    }
+
+    #[test]
+    fn every_built_in_instrument_renders_the_same_in_whole_and_sub_blocks() {
+        let kinds: Vec<(&str, bool)> = studio_synths::infos().map(|i| (i.kind, false)).collect();
+        let (differing, silent) = block_size_differences(&kinds);
+        assert!(differing.is_empty(), "block size changes: {differing:?}");
+        // Silent on one note: the plugin host needs its plugin, the drum kits and the slicer
+        // need samples or a pattern. Their block size is not covered here.
+        let needs_more = [
+            "synth.external",
+            "synth.drumsampler",
+            "synth.drummachine",
+            "synth.slicer",
+        ];
+        assert!(
+            silent.iter().all(|k| needs_more.contains(&k.as_str())),
+            "silent: {silent:?}"
+        );
     }
 
     #[test]

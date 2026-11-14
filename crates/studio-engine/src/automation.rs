@@ -431,6 +431,60 @@ impl Automation {
             .iter()
             .any(|l| matches!(l.slot, Slot::Device { .. }) && !l.flat(from, to))
     }
+
+    /// Whether a lane of `device` moves between `from` and `to`: the device then renders in
+    /// [`AUTOMATION_STEP`] sub-blocks. Does not allocate.
+    pub(crate) fn device_moves_in(&self, device: Id, from: f64, to: f64) -> bool {
+        self.lanes.iter().any(|l| {
+            matches!(l.slot, Slot::Device { device: d, .. } if d == device) && !l.flat(from, to)
+        })
+    }
+
+    /// For a sub-block of a block spanning `from`..`to` that starts at `beat` (`prev`: the
+    /// sub-block before it): calls `set` for each param of `device` whose moving lane changed
+    /// between the two. Does not allocate.
+    pub(crate) fn device_steps(
+        &self,
+        device: Id,
+        (from, to): (f64, f64),
+        (prev, beat): (f64, f64),
+        mut set: impl FnMut(&'static str, f32),
+    ) {
+        for l in &self.lanes {
+            let Slot::Device {
+                device: d, param, ..
+            } = l.slot
+            else {
+                continue;
+            };
+            if d != device || l.flat(from, to) {
+                continue;
+            }
+            let value = |b: f64| {
+                let v = l.value_at(b);
+                if l.discrete {
+                    v.round()
+                } else {
+                    v
+                }
+            };
+            let v = value(beat);
+            if v != value(prev) {
+                set(param, v);
+            }
+        }
+    }
+
+    /// After a block whose moving device params were set sub-block by sub-block (over
+    /// `from`..`to`): the next block sets them again, from its own start. Audio thread: does not
+    /// allocate.
+    pub(crate) fn forget_stepped(&mut self, from: f64, to: f64) {
+        for l in &mut self.lanes {
+            if matches!(l.slot, Slot::Device { .. }) && !l.flat(from, to) {
+                l.applied = Some(f32::NAN);
+            }
+        }
+    }
 }
 
 /// Frames between device-param updates while a lane moves (0.67 ms at 48 kHz).

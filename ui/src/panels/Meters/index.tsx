@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, meters } from "../../api/client";
+import { api, meters, setSpectrumViewed } from "../../api/client";
 import { SPECTRUM_BANDS_HZ } from "../../api/types";
 import { onFrame, wakeFrames } from "../../components";
 import {
@@ -193,6 +193,11 @@ export function Correlation() {
 /** One bar per third-octave band of the master. */
 function Spectrum() {
   const bars = useRef<number[]>([]);
+  // The studio analyses the spectrum only while it is on screen (in the lighter profiles).
+  useEffect(() => {
+    setSpectrumViewed(true);
+    return () => setSpectrumViewed(false);
+  }, []);
   const ref = useCanvas((ctx, w, h, dpr, _now, col) => {
     const n = SPECTRUM_BANDS_HZ.length;
     const heights = spectrumHeights(latest()?.analysis?.bands, n);

@@ -178,8 +178,14 @@ fn soft_clip(x: f32) -> f32 {
     x * (27.0 + x * x) / (27.0 + 9.0 * x * x)
 }
 
+/// How long the noise takes to fade in or out when the transport starts or stops, in seconds.
+const NOISE_FADE_SECONDS: f32 = 0.05;
+
 pub struct Chorus {
     sr: f32,
+    /// The noise's level, 0..1, glided towards `noise_target` (see [`Effect::set_noise_gate`]).
+    noise_gain: f32,
+    noise_target: f32,
     mode: usize,
     rate: f32,
     depth: f32,
@@ -202,6 +208,8 @@ impl Chorus {
     pub fn new(sample_rate: f32) -> Self {
         let mut c = Self {
             sr: sample_rate,
+            noise_gain: 1.0,
+            noise_target: 1.0,
             mode: 0,
             rate: 0.5,
             depth: 0.5,
@@ -264,6 +272,10 @@ impl Effect for Chorus {
         &INFO
     }
 
+    fn set_noise_gate(&mut self, on: bool) {
+        self.noise_target = if on { 1.0 } else { 0.0 };
+    }
+
     fn set_param(&mut self, id: &str, value: f32) {
         match id {
             "mode" => self.mode = value.round().clamp(0.0, 3.0) as usize,
@@ -298,8 +310,10 @@ impl Effect for Chorus {
     }
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let k = 1.0 - (-(left.len() as f32) / (NOISE_FADE_SECONDS * self.sr)).exp();
+        self.noise_gain += (self.noise_target - self.noise_gain) * k;
         let ms = self.sr * 0.001;
-        let noise_amp = self.noise * NOISE_LEVEL;
+        let noise_amp = self.noise * NOISE_LEVEL * self.noise_gain;
         // Width blends the two anti-phase outputs towards each other.
         let keep = 0.5 + 0.5 * self.width;
         let cross = 1.0 - keep;

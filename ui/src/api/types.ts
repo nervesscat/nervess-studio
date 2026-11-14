@@ -1943,7 +1943,18 @@ export type PerformanceProfile = "draft" | "balanced" | "quality" | "precise";
 
 export interface ProfileStatus {
   profile: PerformanceProfile;
-  knobs: { returns_sleep: boolean; ui_fps: number | null };
+  knobs: {
+    returns_sleep: boolean;
+    ui_fps: number | null;
+    voice_cap: number | null;
+    oversampling_cap: number | null;
+    noise_while_stopped: boolean;
+    spectrum_when_hidden: boolean;
+    meter_hz: number;
+    transport_hz: number;
+    buffer_frames: number;
+    fast_math: boolean;
+  };
   profiles: PerformanceProfile[];
   /** On a change: the profile it was. */
   before?: PerformanceProfile;

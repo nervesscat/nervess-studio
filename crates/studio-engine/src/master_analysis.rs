@@ -140,6 +140,8 @@ pub struct Analyzer {
     ll: f32,
     rr: f32,
     last: MasterAnalysis,
+    /// Whether the spectrum bands are analysed (see [`Analyzer::set_spectrum`]).
+    spectrum: bool,
 }
 
 impl Analyzer {
@@ -153,6 +155,17 @@ impl Analyzer {
             ll: 0.0,
             rr: 0.0,
             last: MasterAnalysis::default(),
+            spectrum: true,
+        }
+    }
+
+    /// Turns the spectrum bands on or off. Off, the bank does not run and the bands read 0 (the
+    /// stereo figures are kept). Switching on starts the bands from silence. Does not allocate.
+    pub fn set_spectrum(&mut self, on: bool) {
+        if on != self.spectrum {
+            self.spectrum = on;
+            self.bank.reset();
+            self.band_ms = [0.0; BANDS];
         }
     }
 
@@ -213,8 +226,17 @@ impl Analyzer {
         let attack = 1.0 - (-secs / BAND_ATTACK_SECONDS).exp();
         let release = 1.0 - (-secs / BAND_RELEASE_SECONDS).exp();
         let mut energy = [0f32; LANES];
-        self.bank.run(&left[..n], &right[..n], &mut energy);
         let mut bands = [0f32; BANDS];
+        if !self.spectrum {
+            self.last = MasterAnalysis {
+                correlation,
+                balance,
+                width,
+                bands,
+            };
+            return self.last;
+        }
+        self.bank.run(&left[..n], &right[..n], &mut energy);
         for (b, out) in bands.iter_mut().enumerate() {
             let sum = energy[b] + energy[LANES_PER_CHANNEL + b];
             let ms = sum * inv * 0.5;

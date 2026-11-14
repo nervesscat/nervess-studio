@@ -161,15 +161,31 @@ impl<const M: usize, const M2: usize> Stage<M, M2> {
 /// second (2x to 4x) a short one, since the first already removed most of the top octave.
 #[derive(Clone)]
 pub struct Oversampler {
+    /// The factor running now: the requested one, or the cap if that is lower.
     factor: usize,
+    /// The factor asked for (see [`Oversampler::set_factor`]).
+    requested: usize,
+    /// The highest factor allowed (see [`Oversampler::set_cap`]); 4 when there is no cap.
+    cap: usize,
     s1: Stage<16, 32>,
     s2: Stage<8, 16>,
+}
+
+/// Rounds a factor down to 1, 2 or 4.
+fn round_factor(factor: usize) -> usize {
+    match factor {
+        0 | 1 => 1,
+        2 | 3 => 2,
+        _ => 4,
+    }
 }
 
 impl Oversampler {
     pub fn new(factor: usize) -> Self {
         let mut os = Self {
             factor: 1,
+            requested: 1,
+            cap: 4,
             s1: Stage::new(),
             s2: Stage::new(),
         };
@@ -177,13 +193,23 @@ impl Oversampler {
         os
     }
 
-    /// 1, 2 or 4 (other values round down to one of those). Clears the state on a change.
+    /// 1, 2 or 4 (other values round down to one of those), capped by [`Oversampler::set_cap`].
+    /// Clears the state on a change.
     pub fn set_factor(&mut self, factor: usize) {
-        let f = match factor {
-            0 | 1 => 1,
-            2 | 3 => 2,
-            _ => 4,
-        };
+        self.requested = round_factor(factor);
+        self.apply();
+    }
+
+    /// The highest factor the oversampler may run at, 1, 2 or 4: a live performance cap that
+    /// does not change what was asked for (see [`Oversampler::set_factor`]). Clears the state on
+    /// a change. Does not allocate.
+    pub fn set_cap(&mut self, cap: usize) {
+        self.cap = round_factor(cap);
+        self.apply();
+    }
+
+    fn apply(&mut self) {
+        let f = self.requested.min(self.cap);
         if f != self.factor {
             self.factor = f;
             self.reset();
@@ -232,6 +258,28 @@ impl Oversampler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cap_lowers_the_factor_and_is_lifted_back_to_the_request() {
+        let mut os = Oversampler::new(4);
+        assert_eq!(os.factor(), 4);
+        os.set_cap(2);
+        assert_eq!(os.factor(), 2);
+        assert_eq!(os.latency(), Oversampler::new(2).latency());
+        os.set_cap(1);
+        assert_eq!(os.factor(), 1);
+        assert_eq!(os.latency(), 0);
+        os.set_cap(4);
+        assert_eq!(
+            os.factor(),
+            4,
+            "the request is kept, not overwritten by the cap"
+        );
+        os.set_factor(2);
+        os.set_cap(1);
+        os.set_cap(4);
+        assert_eq!(os.factor(), 2);
+    }
 
     /// The direct form this replaced: every tap, zero stuffing included.
     struct Direct {

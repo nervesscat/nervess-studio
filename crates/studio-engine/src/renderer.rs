@@ -997,6 +997,18 @@ pub const MUTE_FADE_SECONDS: f32 = 0.005;
 /// playing (an effect bypassed, removed or added, the instrument swapped).
 pub const DECLICK_SECONDS: f32 = 0.001;
 
+/// The live path's sound knobs (see [`Renderer::set_live`]). The offline render never pushes
+/// them, so its devices keep their own settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiveSound {
+    /// The most voices an instrument sounds at once (`None`: its own).
+    pub voice_cap: Option<usize>,
+    /// The most oversampling the effects run at (`None`: their own).
+    pub oversampling_cap: Option<usize>,
+    /// Whether the effects' own noise runs (`false` gates it).
+    pub noise_on: bool,
+}
+
 /// Renders a project snapshot block by block. Lives on the audio thread (or drives an offline
 /// render); updated only through [`Renderer::apply`].
 pub struct Renderer {
@@ -1023,6 +1035,9 @@ pub struct Renderer {
     /// [`Renderer::set_returns_sleep`]), the master chain's built-in-only flag, and the frames
     /// its input has been silent for.
     returns_sleep: bool,
+    /// The sound knobs last pushed to the devices (see [`Renderer::set_live`]); `None` until
+    /// the next push, which a new update to the project forces.
+    live: Option<LiveSound>,
     master_can_sleep: bool,
     master_quiet: u32,
     /// Per-sample coefficient of the [`GAIN_GLIDE_SECONDS`] glide.
@@ -1108,6 +1123,7 @@ impl Renderer {
             master_offset: [0.0; 2],
             master_declick: false,
             returns_sleep: false,
+            live: None,
             master_can_sleep: false,
             master_quiet: 0,
             glide: 1.0 - (-1.0 / (GAIN_GLIDE_SECONDS * sample_rate.max(1.0))).exp(),
@@ -1160,6 +1176,23 @@ impl Renderer {
             self.master_quiet = 0;
         }
         self.returns_sleep = on;
+    }
+
+    /// Pushes the live path's sound knobs to the devices (see [`LiveSound`]). Only what changed
+    /// is pushed, so calling it every block costs a comparison. Does not allocate. The offline
+    /// render never calls it: its devices keep their own settings.
+    pub fn set_live(&mut self, sound: LiveSound) {
+        if self.live == Some(sound) {
+            return;
+        }
+        self.live = Some(sound);
+        for i in self.instruments.values_mut() {
+            i.set_voice_limit(sound.voice_cap);
+        }
+        for e in self.effects.values_mut() {
+            e.set_oversampling_cap(sound.oversampling_cap);
+            e.set_noise_gate(sound.noise_on);
+        }
     }
 
     /// As [`Renderer::set_threads`], for a renderer driven by a realtime audio callback: the
@@ -1248,6 +1281,8 @@ impl Renderer {
     pub fn apply(&mut self, mut p: Prepared) -> Garbage {
         // New effects and a changed tempo map: re-tell the tempo on the next block.
         self.effect_tempo = f64::NAN;
+        // New devices start with their own settings: the live knobs are pushed again.
+        self.live = None;
         for id in &p.keep_instruments {
             if let Some(d) = self.instruments.remove(id) {
                 p.instruments.insert(*id, d);

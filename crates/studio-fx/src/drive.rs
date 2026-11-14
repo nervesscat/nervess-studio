@@ -332,6 +332,13 @@ impl Effect for Drive {
         &INFO
     }
 
+    fn set_oversampling_cap(&mut self, cap: Option<usize>) {
+        let cap = cap.unwrap_or(4);
+        for c in &mut self.ch {
+            c.os.set_cap(cap);
+        }
+    }
+
     fn set_param(&mut self, id: &str, value: f32) {
         match id {
             "mode" => {

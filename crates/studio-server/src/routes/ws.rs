@@ -127,7 +127,28 @@ fn write_project_msg(key: &MsgKey, project: &studio_core::Project) -> String {
 /// `{type:"shutdown"}`: sent to every socket when the studio stops, before it closes them.
 pub const SHUTDOWN_MSG: &str = r#"{"type":"shutdown"}"#;
 
-async fn session(st: AppState, mut socket: WebSocket) {
+/// A client's view: `{"type":"view","spectrum":bool}` says whether it shows a spectrum. The
+/// engine analyses the master's spectrum only while one is on screen in the profiles that
+/// do not always analyse it.
+fn spectrum_shown(text: &str) -> Option<bool> {
+    let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    if v.get("type")?.as_str()? != "view" {
+        return None;
+    }
+    v.get("spectrum")?.as_bool()
+}
+
+async fn session(st: AppState, socket: WebSocket) {
+    let mut shown = false;
+    session_loop(&st, socket, &mut shown).await;
+    // A socket that goes away with a spectrum on screen takes its view with it.
+    if shown {
+        crate::transport::spectrum_view(&st, false);
+    }
+}
+
+async fn session_loop(st: &AppState, mut socket: WebSocket, shown: &mut bool) {
+    let st = st.clone();
     let mut changes = st.changes.subscribe();
     let mut live = st.live.subscribe();
     if !send(&mut socket, project_msg(&st).to_string()).await {
@@ -162,7 +183,19 @@ async fn session(st: AppState, mut socket: WebSocket) {
                 Err(RecvError::Lagged(_)) => continue,
                 Err(RecvError::Closed) => return,
             },
-            m = socket.recv() => if m.is_none_or(|m| m.is_err()) { return } else { continue },
+            m = socket.recv() => match m {
+                None | Some(Err(_)) => return,
+                Some(Ok(Message::Text(text))) => {
+                    if let Some(now) = spectrum_shown(&text) {
+                        if now != *shown {
+                            *shown = now;
+                            crate::transport::spectrum_view(&st, now);
+                        }
+                    }
+                    continue;
+                }
+                Some(Ok(_)) => continue,
+            },
         };
         if !send(&mut socket, out).await {
             return;

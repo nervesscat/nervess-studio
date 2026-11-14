@@ -14,9 +14,11 @@ export const PROFILE_LABEL: Record<PerformanceProfile, string> = {
 };
 
 export const PROFILE_HINT: Record<PerformanceProfile, string> = {
-  draft: "Lightest: 20 fps UI, returns and the master sleep while silent. Renders stay precise.",
-  balanced: "Default: 30 fps UI, the full engine. Renders stay precise.",
-  quality: "Full engine, UI at the display's rate.",
+  draft:
+    "Lightest: 20 fps UI, 4 voices per instrument, no oversampling, returns sleep and noise gates while stopped, 1024-frame buffer. Renders stay precise.",
+  balanced:
+    "Default: 30 fps UI, oversampling capped at 2x, noise gated while stopped. Renders stay precise.",
+  quality: "Full engine: UI at the display's rate, noise modelled while stopped, spectrum always analysed.",
   precise: "Reference: full engine, UI at the display's rate. Renders and exports use it.",
 };
 

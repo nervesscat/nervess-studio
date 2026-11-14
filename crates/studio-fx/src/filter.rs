@@ -379,6 +379,13 @@ impl Effect for Filter {
         &INFO
     }
 
+    fn set_oversampling_cap(&mut self, cap: Option<usize>) {
+        let cap = cap.unwrap_or(4);
+        for c in &mut self.ch {
+            c.os.set_cap(cap);
+        }
+    }
+
     fn set_param(&mut self, id: &str, value: f32) {
         let idx = |n: usize| (value.round().max(0.0) as usize).min(n - 1);
         match id {

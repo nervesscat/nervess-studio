@@ -216,6 +216,8 @@ fn tail_rank(v: &Voice) -> f32 {
 pub struct Additive {
     sr: f32,
     voices: Vec<Voice>,
+    /// Voices a note may take (the live cap, see [`Instrument::set_voice_limit`]).
+    voice_limit: usize,
     clock: u64,
     countdown: usize,
     shape: usize,
@@ -269,6 +271,7 @@ impl Additive {
         let mut s = Self {
             sr: sample_rate,
             voices,
+            voice_limit: VOICES,
             clock: 0,
             countdown: 0,
             shape: 0,
@@ -421,10 +424,11 @@ impl Instrument for Additive {
 
     fn note_on(&mut self, pitch: u8, velocity: f32) {
         self.clock += 1;
-        let i = self.voices[..VOICES]
+        let limit = self.voice_limit;
+        let i = self.voices[..limit]
             .iter()
             .position(|v| !v.amp.is_active())
-            .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
+            .unwrap_or_else(|| (0..limit).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
         if self.voices[i].amp.is_active() {
             // Stealing: the old note fades out in a tail slot (a free one, else the one
             // furthest along) and this note starts afresh where it was.
@@ -475,6 +479,10 @@ impl Instrument for Additive {
         for v in self.voices.iter_mut().filter(|v| v.pitch == pitch) {
             v.amp.gate_off();
         }
+    }
+
+    fn set_voice_limit(&mut self, limit: Option<usize>) {
+        self.voice_limit = limit.map_or(VOICES, |n| n.clamp(1, VOICES));
     }
 
     fn all_notes_off(&mut self) {

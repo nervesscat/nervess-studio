@@ -199,6 +199,8 @@ impl Voice {
 pub struct Poly {
     sr: f32,
     voices: Vec<Voice>,
+    /// Voices a note may take (the live cap, see [`Instrument::set_voice_limit`]).
+    voice_limit: usize,
     clock: u64,
     rng: u32,
 
@@ -267,6 +269,7 @@ impl Poly {
         let mut s = Self {
             sr: sample_rate,
             voices,
+            voice_limit: VOICES,
             clock: 0,
             rng: 0x2545_F491,
             range: 0.0,
@@ -359,20 +362,21 @@ impl Poly {
         }
         // A note takes `unison` voices; each is the same note again, else a free voice, else
         // the oldest (all voices of a note share its age, so the oldest note goes first).
-        let n = self.unison.min(VOICES);
+        let limit = self.voice_limit;
+        let n = self.unison.min(limit);
         let mut taken = [usize::MAX; MAX_UNISON];
         for k in 0..n {
             let untaken = |i: &usize| !taken[..k].contains(i);
-            let i = (0..VOICES)
+            let i = (0..limit)
                 .filter(untaken)
                 .find(|&i| self.voices[i].pitch == pitch && self.voice_active(&self.voices[i]))
                 .or_else(|| {
-                    (0..VOICES)
+                    (0..limit)
                         .filter(untaken)
                         .find(|&i| !self.voice_active(&self.voices[i]))
                 })
                 .or_else(|| {
-                    (0..VOICES)
+                    (0..limit)
                         .filter(untaken)
                         .min_by_key(|&i| self.voices[i].age)
                 })
@@ -603,6 +607,10 @@ impl Instrument for Poly {
         if !self.arp.enabled() {
             self.key_off(pitch);
         }
+    }
+
+    fn set_voice_limit(&mut self, limit: Option<usize>) {
+        self.voice_limit = limit.map_or(VOICES, |n| n.clamp(1, VOICES));
     }
 
     fn all_notes_off(&mut self) {
@@ -1150,6 +1158,17 @@ mod tests {
 
     fn sounding(s: &Poly) -> usize {
         s.voices.iter().filter(|v| s.voice_active(v)).count()
+    }
+
+    #[test]
+    fn a_live_voice_limit_caps_the_notes_sounding() {
+        let mut s = Poly::new(48_000.0);
+        s.set_voice_limit(Some(4));
+        for pitch in 60..68 {
+            s.note_on(pitch, 0.8);
+        }
+        render_secs(&mut s, 256);
+        assert_eq!(sounding(&s), 4);
     }
 
     #[test]

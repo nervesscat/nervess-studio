@@ -234,6 +234,13 @@ impl Effect for VintageEq {
         &INFO
     }
 
+    fn set_oversampling_cap(&mut self, cap: Option<usize>) {
+        let cap = cap.unwrap_or(4);
+        for o in &mut self.os {
+            o.set_cap(cap);
+        }
+    }
+
     fn set_param(&mut self, id: &str, value: f32) {
         let idx = |n: usize| (value.round().max(0.0) as usize).min(n - 1);
         match id {

@@ -507,6 +507,13 @@ impl Effect for Amp {
         &INFO
     }
 
+    fn set_oversampling_cap(&mut self, cap: Option<usize>) {
+        let cap = cap.unwrap_or(4);
+        for c in &mut self.ch {
+            c.os.set_cap(cap);
+        }
+    }
+
     fn set_param(&mut self, id: &str, value: f32) {
         let knob = || value.clamp(0.0, 10.0);
         match id {

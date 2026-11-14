@@ -281,6 +281,17 @@ impl Effect for Clipper {
         &INFO
     }
 
+    fn set_oversampling_cap(&mut self, cap: Option<usize>) {
+        let cap = cap.unwrap_or(4);
+        for c in &mut self.ch {
+            let before = c.os.factor();
+            c.os.set_cap(cap);
+            if c.os.factor() != before {
+                c.guard.reset();
+            }
+        }
+    }
+
     fn set_param(&mut self, id: &str, value: f32) {
         match id {
             "input" => self.input = db_to_gain(value.clamp(0.0, 24.0)),

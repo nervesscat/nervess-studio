@@ -635,6 +635,22 @@ export function latestPerFrame<T>(apply: (v: T) => void): (v: T) => void {
   };
 }
 
+/** What this page shows, told to the studio over /ws (it analyses only what is on screen). */
+const liveView = { spectrum: false };
+let liveSocket: WebSocket | null = null;
+
+function sendLiveView(): void {
+  if (liveSocket?.readyState === WebSocket.OPEN) {
+    liveSocket.send(JSON.stringify({ type: "view", ...liveView }));
+  }
+}
+
+/** Says whether a spectrum view is on screen. Sent again after every reconnect. */
+export function setSpectrumViewed(shown: boolean): void {
+  liveView.spectrum = shown;
+  sendLiveView();
+}
+
 /** Live updates from the studio over /ws, reconnecting on loss. Returns an unsubscribe. */
 export function subscribe(input: StudioHandlers): () => void {
   const handlers: StudioHandlers = { ...input, project: latestPerFrame(input.project) };
@@ -644,7 +660,11 @@ export function subscribe(input: StudioHandlers): () => void {
   const connect = () => {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     ws = new WebSocket(`${proto}://${location.host}/ws`);
-    ws.onopen = () => handlers.connection?.(true);
+    liveSocket = ws;
+    ws.onopen = () => {
+      sendLiveView();
+      handlers.connection?.(true);
+    };
     ws.onmessage = (e) => {
       let msg: ServerMessage;
       try {
@@ -664,6 +684,7 @@ export function subscribe(input: StudioHandlers): () => void {
   return () => {
     closed = true;
     clearTimeout(retry);
+    liveSocket = null;
     ws?.close();
   };
 }

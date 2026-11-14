@@ -139,6 +139,12 @@ const spec = (n: Note): NoteSpec => ({ pitch: n.pitch, start: n.start, length: n
 /** A drawn or copied note's id until the studio gives it one (copies count down from it). */
 const DRAFT = -1;
 
+/**
+ * Each clip's scroll and zoom, kept while the editor is unmounted (the bottom area renders only the
+ * shown tab), so switching away and back does not reset them.
+ */
+const savedViews = new Map<Id, { view: g.View; centred: boolean }>();
+
 function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void }) {
   const project = useStudio((s) => s.project)!;
   const run = useStudio((s) => s.run);
@@ -160,9 +166,11 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastLength = useRef(1);
   const lastVelocity = useRef(0.8);
-  const centred = useRef(false);
+  const centred = useRef(savedViews.get(clip.id)?.centred ?? false);
 
-  const [view, setView] = useState<g.View>({ beatPx: 64, keyH: 12, scrollBeat: 0, topPitch: 84, width: 0, height: 0 });
+  const [view, setView] = useState<g.View>(
+    () => savedViews.get(clip.id)?.view ?? { beatPx: 64, keyH: 12, scrollBeat: 0, topPitch: 84, width: 0, height: 0 },
+  );
   const [selected, setSelected] = useState<Set<Id>>(() => new Set());
   /** Notes being dragged or just committed, by id, shown over the clip's own. */
   const [overlay, setOverlay] = useState<Map<Id, Note> | null>(null);
@@ -361,6 +369,12 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   // change. Stopped, the canvas draws it where the transport rests.
   const viewNow = useRef({ view, start: clip.start, length: clipLength });
   viewNow.current = { view, start: clip.start, length: clipLength };
+  useEffect(
+    () => () => {
+      savedViews.set(clip.id, { view: viewNow.current.view, centred: centred.current });
+    },
+    [clip.id],
+  );
   const head = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!playing) return undefined;

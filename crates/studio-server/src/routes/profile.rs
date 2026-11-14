@@ -134,7 +134,9 @@ mod tests {
     #[test]
     fn a_change_sets_the_live_profile_and_reports_the_one_before() {
         let st = state();
-        assert_eq!(status(&st)["profile"], "balanced", "the default");
+        // Set explicitly: a new output starts with the process's profile, which other tests set.
+        change(&st, "balanced", None).unwrap();
+        assert_eq!(status(&st)["profile"], "balanced");
         let v = change(&st, "Draft", None).unwrap();
         assert_eq!(v["profile"], "draft");
         assert_eq!(v["before"], "balanced");
@@ -152,6 +154,7 @@ mod tests {
     #[test]
     fn a_change_is_logged_only_when_it_changes_the_profile() {
         let st = state();
+        change(&st, "balanced", None).unwrap();
         let mut studio = st.studio.lock().unwrap();
         let v = change(&st, "quality", None).unwrap();
         log_change(&mut studio.session, &Actor::human(), Source::Ui, &v);

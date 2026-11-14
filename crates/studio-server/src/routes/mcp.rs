@@ -9,7 +9,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use serde_json::{json, Value};
-use studio_core::Actor;
+use std::sync::{Arc, Mutex};
+use studio_core::{Action, Actor, Project, Source};
 
 pub fn router() -> Router<AppState> {
     Router::new().route(
@@ -19,6 +20,20 @@ pub fn router() -> Router<AppState> {
 }
 
 async fn post_mcp(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+    // A tool can take seconds (`render_and_analyze` renders the song): on the blocking pool, so
+    // the runtime's workers and timers (the playhead and meter pushes) keep going meanwhile.
+    match tokio::task::spawn_blocking(move || call(&st, headers, body)).await {
+        Ok(r) => r,
+        Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// Tools that only read the project but take long to answer. They run on a copy of the project
+/// taken under the studio lock, outside it, so an edit or Play does not wait for them.
+const DETACHED: &[&str] = &["render_and_analyze"];
+
+fn call(st: &AppState, headers: HeaderMap, body: Bytes) -> Response {
     // Parsed by hand rather than with axum's `Json` so that a body that is not JSON (or comes
     // without a JSON content type) gets a JSON-RPC parse error, as over stdio, not plain text.
     let msg: Value = match serde_json::from_slice(&body) {
@@ -36,6 +51,12 @@ async fn post_mcp(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -
         .get("mcp-session-id")
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
+    if let Some(reply) = detached(st, &msg, sid.as_deref()) {
+        return match reply {
+            Some(reply) => Json(reply).into_response(),
+            None => StatusCode::ACCEPTED.into_response(),
+        };
+    }
     let initialize = msg.get("method").and_then(Value::as_str) == Some("initialize");
     let (reply, new_sid, loaded, changed) = {
         let mut s = st.studio.lock().unwrap();
@@ -90,6 +111,61 @@ async fn post_mcp(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -
         resp.headers_mut().insert("mcp-session-id", id);
     }
     resp
+}
+
+/// One detached tool at a time, as the studio lock once made them: renders of one revision write
+/// one file, and their memory is not multiplied. Edits never wait for this.
+static RENDER_TURN: Mutex<()> = Mutex::new(());
+
+/// Answers a [`DETACHED`] tool call on a copy of the project, outside the studio lock, then
+/// logs what the tool logged into the studio's session. `None` for any other message, and for a
+/// session this studio never gave (the normal path answers that); `Some(None)` for a
+/// notification, which has no reply.
+fn detached(st: &AppState, msg: &Value, sid: Option<&str>) -> Option<Option<Value>> {
+    if msg.get("method").and_then(Value::as_str) != Some("tools/call") {
+        return None;
+    }
+    let name = msg.pointer("/params/name").and_then(Value::as_str)?;
+    if !DETACHED.contains(&name) {
+        return None;
+    }
+    let _turn = RENDER_TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let recorded = Arc::new(Mutex::new(Vec::new()));
+    let (actor, mut copy, data_dir) = {
+        let s = st.studio.lock().unwrap();
+        let actor = match sid {
+            Some(id) => s.mcp_clients.get(id)?.clone(),
+            None => "mcp".into(),
+        };
+        let copy = s.session.snapshot(Box::new(Recorded(recorded.clone())));
+        (actor, copy, s.data_dir.clone())
+    };
+    let reply = {
+        let mut ctx = studio_mcp::Ctx::new(&mut copy, Actor::agent(&actor), data_dir);
+        studio_mcp::handle(&mut ctx, msg)
+    };
+    let logged = std::mem::take(&mut *recorded.lock().unwrap());
+    let mut s = st.studio.lock().unwrap();
+    for (actor, source, action) in logged {
+        match action {
+            Action::Event { what, detail } => s.session.note_event(&actor, source, &what, detail),
+            // A detached tool only reads; an edit here would be lost, so it is said loudly.
+            other => tracing::error!("a detached tool logged {other:?}, not an event"),
+        }
+    }
+    Some(reply)
+}
+
+/// Keeps what a detached tool logged, for [`detached`] to replay into the studio's session.
+struct Recorded(Arc<Mutex<Vec<(Actor, Source, Action)>>>);
+
+impl studio_core::ActionSink for Recorded {
+    fn record(&mut self, actor: &Actor, source: Source, action: &Action, _: &Project) {
+        self.0
+            .lock()
+            .unwrap()
+            .push((actor.clone(), source, action.clone()));
+    }
 }
 
 /// Differs from one studio process to the next, so a session id from before a restart is never
@@ -453,5 +529,115 @@ mod tests {
         let (status, reply) = post(ping, false).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(reply["id"], 7);
+    }
+}
+
+#[cfg(test)]
+mod detached_tests {
+    use super::*;
+    use crate::state::Studio;
+    use crate::transport::{Audio, AudioMode};
+    use studio_core::{Command, Session, TrackKind};
+
+    struct Log(Arc<Mutex<Vec<Action>>>);
+
+    impl studio_core::ActionSink for Log {
+        fn record(&mut self, _: &Actor, _: Source, a: &Action, _: &Project) {
+            self.0.lock().unwrap().push(a.clone());
+        }
+    }
+
+    #[test]
+    fn a_render_runs_on_a_copy_and_its_event_lands_in_the_studio_log() {
+        let dir = std::env::temp_dir().join(format!("studio-mcp-detached-{}", std::process::id()));
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut session = Session::new(Project::default()).with_sink(Box::new(Log(log.clone())));
+        session
+            .execute(
+                &Actor::human(),
+                Source::Ui,
+                Command::AddTrack {
+                    name: "Lead".into(),
+                    kind: TrackKind::Instrument,
+                    color: None,
+                    index: None,
+                },
+            )
+            .unwrap();
+        let revision = session.revision();
+        let st = AppState::new(
+            Studio::new(session, dir.clone()),
+            Audio::open(AudioMode::Silent),
+            None,
+        );
+        let msg = json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {
+            "name": "render_and_analyze",
+            "arguments": { "seconds": 0.5, "envelope": "none", "write_wav": true },
+        } });
+        let reply = detached(&st, &msg, None).unwrap().unwrap();
+        assert!(
+            reply.get("error").is_none() && reply["result"]["isError"].is_null(),
+            "{reply}"
+        );
+        let out = &reply["result"]["structuredContent"];
+        assert_eq!(out["seconds"], json!(0.5));
+        // The file is named by the studio's revision, as the tool names it on the session.
+        assert!(out["wav"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("render-r{revision}.wav")));
+        let s = st.studio.lock().unwrap();
+        assert_eq!(s.session.revision(), revision, "a render changes no edit");
+        let events: Vec<_> = log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|a| match a {
+                Action::Event { what, .. } => Some(what.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            events,
+            ["render"],
+            "the event is logged once, by the studio's session"
+        );
+        drop(s);
+        // Renders of one revision that run at once write one file, so each render is the file
+        // the last one left whole: none is a mix of two.
+        // An empty project renders silence, so the renders differ by length, not by content.
+        let wav = |seconds: f64| {
+            let msg = json!({ "jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {
+                "name": "render_and_analyze",
+                "arguments": { "seconds": seconds, "envelope": "none", "write_wav": true },
+            } });
+            let reply = detached(&st, &msg, None).unwrap().unwrap();
+            let path = reply["result"]["structuredContent"]["wav"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            // Read in turn, as a render writes: a file another render is still writing is never read.
+            let _turn = RENDER_TURN.lock().unwrap_or_else(|e| e.into_inner());
+            std::fs::read(path).unwrap()
+        };
+        let refs = [wav(0.3), wav(0.4)];
+        assert_ne!(refs[0], refs[1], "the two renders differ");
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for i in 0..3 {
+                        let got = wav(if i % 2 == 0 { 0.3 } else { 0.4 });
+                        assert!(
+                            got == refs[0] || got == refs[1],
+                            "a file that is neither render"
+                        );
+                    }
+                });
+            }
+        });
+        // Anything else is not detached: the normal path answers it.
+        let other = json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": { "name": "describe_project" } });
+        assert!(detached(&st, &other, None).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

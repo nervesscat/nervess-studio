@@ -9,6 +9,7 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
 use serde_json::json;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
@@ -34,8 +35,93 @@ async fn send(socket: &mut WebSocket, text: String) -> bool {
     socket.send(Message::Text(text.into())).await.is_ok()
 }
 
-fn project_msg(st: &AppState) -> String {
-    json!({ "type": "project", "project": st.studio.lock().unwrap().project_json() }).to_string()
+/// What the project message says besides the model: when all of it and the revision are the
+/// same, the message is the same, so every socket sends the one already written.
+#[derive(Clone, PartialEq)]
+struct MsgKey {
+    studio: usize,
+    revision: u64,
+    can_undo: bool,
+    can_redo: bool,
+    undo_label: Option<String>,
+    redo_label: Option<String>,
+    path: Option<std::path::PathBuf>,
+    dirty: bool,
+}
+
+/// The last project message written, shared by every socket.
+static LAST: Mutex<Option<(MsgKey, Arc<str>)>> = Mutex::new(None);
+
+/// The `{type:"project"}` message: written once per change for every socket, straight from the
+/// model (no `Value` tree), and outside the studio lock (the model is copied under it).
+fn project_msg(st: &AppState) -> Arc<str> {
+    let (key, project) = {
+        let s = st.studio.lock().unwrap();
+        let key = MsgKey {
+            studio: Arc::as_ptr(&st.studio) as usize,
+            revision: s.session.revision(),
+            can_undo: s.session.can_undo(),
+            can_redo: s.session.can_redo(),
+            undo_label: s.session.undo_label().map(str::to_string),
+            redo_label: s.session.redo_label().map(str::to_string),
+            path: s.path.clone(),
+            dirty: s.dirty(),
+        };
+        if let Some((k, text)) = LAST.lock().unwrap().as_ref() {
+            if *k == key {
+                return text.clone();
+            }
+        }
+        (key, s.session.project().clone())
+    };
+    let text: Arc<str> = write_project_msg(&key, &project).into();
+    *LAST.lock().unwrap() = Some((key, text.clone()));
+    text
+}
+
+/// Writes f32 numbers as `serde_json::Value` does (widened to f64), so the message is the
+/// same JSON as the one built through a `Value`, number for number.
+struct WideFloats;
+
+impl serde_json::ser::Formatter for WideFloats {
+    fn write_f32<W: ?Sized + std::io::Write>(&mut self, w: &mut W, v: f32) -> std::io::Result<()> {
+        serde_json::ser::CompactFormatter.write_f64(w, f64::from(v))
+    }
+}
+
+fn write_project_msg(key: &MsgKey, project: &studio_core::Project) -> String {
+    #[derive(serde::Serialize)]
+    struct Msg<'a> {
+        r#type: &'static str,
+        project: Body<'a>,
+    }
+    #[derive(serde::Serialize)]
+    struct Body<'a> {
+        #[serde(flatten)]
+        project: &'a studio_core::Project,
+        revision: u64,
+        can_undo: bool,
+        can_redo: bool,
+        undo_label: &'a Option<String>,
+        redo_label: &'a Option<String>,
+        file: serde_json::Value,
+    }
+    let msg = Msg {
+        r#type: "project",
+        project: Body {
+            project,
+            revision: key.revision,
+            can_undo: key.can_undo,
+            can_redo: key.can_redo,
+            undo_label: &key.undo_label,
+            redo_label: &key.redo_label,
+            file: json!({ "path": key.path, "dirty": key.dirty }),
+        },
+    };
+    let mut out = Vec::with_capacity(256 * 1024);
+    let mut ser = serde_json::Serializer::with_formatter(&mut out, WideFloats);
+    serde::Serialize::serialize(&msg, &mut ser).expect("a project always serialises");
+    String::from_utf8(out).expect("serde_json writes UTF-8")
 }
 
 /// `{type:"shutdown"}`: sent to every socket when the studio stops, before it closes them.
@@ -44,7 +130,7 @@ pub const SHUTDOWN_MSG: &str = r#"{"type":"shutdown"}"#;
 async fn session(st: AppState, mut socket: WebSocket) {
     let mut changes = st.changes.subscribe();
     let mut live = st.live.subscribe();
-    if !send(&mut socket, project_msg(&st)).await {
+    if !send(&mut socket, project_msg(&st).to_string()).await {
         return;
     }
     let status = st.audio.lock().unwrap().status();
@@ -60,7 +146,7 @@ async fn session(st: AppState, mut socket: WebSocket) {
                     // the project once, as it stands after the burst.
                     tokio::time::sleep(COALESCE).await;
                     while !matches!(changes.try_recv(), Err(TryRecvError::Empty | TryRecvError::Closed)) {}
-                    project_msg(&st)
+                    project_msg(&st).to_string()
                 }
                 Err(RecvError::Closed) => return,
             },
@@ -81,5 +167,47 @@ async fn session(st: AppState, mut socket: WebSocket) {
         if !send(&mut socket, out).await {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod project_msg_tests {
+    use super::*;
+    use crate::state::Studio;
+    use studio_core::{Actor, Command, Session, Source};
+
+    #[test]
+    fn the_written_message_is_the_json_the_value_tree_made() {
+        let demo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../demos/funk-night-shift-boogie/funk-night-shift-boogie.nervess");
+        let project = studio_files::project::open(&demo).unwrap();
+        let track = project.tracks[0].id;
+        let mut s = Studio::new(Session::new(project), std::env::temp_dir());
+        s.session
+            .execute(
+                &Actor::human(),
+                Source::Ui,
+                Command::SetTrackVolume {
+                    track,
+                    volume_db: -3.3,
+                },
+            )
+            .unwrap();
+        let old = json!({ "type": "project", "project": s.project_json() });
+        let key = MsgKey {
+            studio: 0,
+            revision: s.session.revision(),
+            can_undo: s.session.can_undo(),
+            can_redo: s.session.can_redo(),
+            undo_label: s.session.undo_label().map(str::to_string),
+            redo_label: s.session.redo_label().map(str::to_string),
+            path: s.path.clone(),
+            dirty: s.dirty(),
+        };
+        let new: serde_json::Value =
+            serde_json::from_str(&write_project_msg(&key, s.session.project())).unwrap();
+        assert_eq!(new, old);
+        // Number for number, as text too: only the order of keys differs.
+        assert_eq!(new.to_string(), old.to_string());
     }
 }

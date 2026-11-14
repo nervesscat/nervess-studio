@@ -93,7 +93,12 @@ fn render_and_analyze(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         &actor,
         Source::Mcp,
         "render",
-        json!({ "from_beats": from, "seconds": analysis.seconds }),
+        json!({
+            "from_beats": from,
+            "seconds": analysis.seconds,
+            "project": ctx.session.project().name,
+            "tempo_bpm": ctx.session.project().tempo_bpm,
+        }),
     );
     Ok(out)
 }

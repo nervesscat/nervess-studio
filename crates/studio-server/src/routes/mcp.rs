@@ -125,6 +125,10 @@ fn detached(st: &AppState, msg: &Value, sid: Option<&str>) -> Option<Option<Valu
     if !DETACHED.contains(&name) {
         return None;
     }
+    // One detached tool at a time, as the studio lock once made them: renders of one revision
+    // write one file, and their memory is not multiplied. Edits never wait for this.
+    static TURN: Mutex<()> = Mutex::new(());
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let recorded = Arc::new(Mutex::new(Vec::new()));
     let (actor, mut copy, data_dir) = {
         let s = st.studio.lock().unwrap();
@@ -598,6 +602,36 @@ mod detached_tests {
             "the event is logged once, by the studio's session"
         );
         drop(s);
+        // Renders of one revision that run at once write one file, so each render is the file
+        // the last one left whole: none is a mix of two.
+        // An empty project renders silence, so the renders differ by length, not by content.
+        let wav = |seconds: f64| {
+            let msg = json!({ "jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {
+                "name": "render_and_analyze",
+                "arguments": { "seconds": seconds, "envelope": "none", "write_wav": true },
+            } });
+            let reply = detached(&st, &msg, None).unwrap().unwrap();
+            let path = reply["result"]["structuredContent"]["wav"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            std::fs::read(path).unwrap()
+        };
+        let refs = [wav(0.3), wav(0.4)];
+        assert_ne!(refs[0], refs[1], "the two renders differ");
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for i in 0..3 {
+                        let got = wav(if i % 2 == 0 { 0.3 } else { 0.4 });
+                        assert!(
+                            got == refs[0] || got == refs[1],
+                            "a file that is neither render"
+                        );
+                    }
+                });
+            }
+        });
         // Anything else is not detached: the normal path answers it.
         let other = json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": { "name": "describe_project" } });
         assert!(detached(&st, &other, None).is_none());

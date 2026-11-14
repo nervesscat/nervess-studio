@@ -53,29 +53,51 @@ static LANES: Mutex<Vec<Arc<Lane>>> = Mutex::new(Vec::new());
 static WAKES: AtomicU64 = AtomicU64::new(0);
 static WAKE: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
 
+/// Pops the messages of a lane that are already due, without sending them.
+fn drop_due(lane: &Lane) {
+    let now = Instant::now();
+    let mut c = lane.consumer.lock().unwrap_or_else(|e| e.into_inner());
+    loop {
+        match c.peek() {
+            Ok(m) if m.at <= now => {}
+            _ => break,
+        }
+        let _ = c.pop();
+    }
+}
+
 impl Lane {
-    /// Gives the lane its port. The pump drops a port-less lane's messages as they fall due,
-    /// and it may be parked meanwhile, so the ones already due are dropped here: none of them
-    /// leaves late on the new port. Messages still to come are kept. Switching from one port
-    /// to another keeps the queue as it is.
-    fn set_port(&self, port: &str) {
-        let mut current = self.port.lock().unwrap_or_else(|e| e.into_inner());
-        if current.is_empty() && !port.is_empty() {
-            let now = Instant::now();
-            let mut c = self.consumer.lock().unwrap_or_else(|e| e.into_inner());
-            loop {
-                match c.peek() {
-                    Ok(m) if m.at <= now => {}
-                    _ => break,
-                }
-                let _ = c.pop();
+    /// Gives the lane its port. The running pump drops what falls due with no port open, so a
+    /// message already due when a port is first claimed must not leave on it now. That covers
+    /// this lane's own queue (it had no port), and a lane still owing messages on this port when
+    /// no live lane holds it (the pump may be parked, so nothing has popped them). Messages still
+    /// to come are kept, and a switch from one port to another keeps the queue as it is.
+    fn set_port(self: &Arc<Self>, port: &str) {
+        if port.is_empty() {
+            *self.port.lock().unwrap_or_else(|e| e.into_inner()) = String::new();
+            return;
+        }
+        let lanes = LANES.lock().unwrap_or_else(|e| e.into_inner());
+        let was_empty = self
+            .port
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_empty();
+        let held = lanes.iter().any(|l| {
+            !Arc::ptr_eq(l, self)
+                && l.alive.load(Ordering::Acquire)
+                && *l.port.lock().unwrap_or_else(|e| e.into_inner()) == port
+        });
+        for l in lanes.iter() {
+            let own = Arc::ptr_eq(l, self);
+            let on_port = *l.port.lock().unwrap_or_else(|e| e.into_inner()) == port;
+            if (own && was_empty) || (!own && !held && on_port) {
+                drop_due(l);
             }
         }
-        *current = port.to_string();
-        drop(current);
-        if !port.is_empty() {
-            wake_pump();
-        }
+        *self.port.lock().unwrap_or_else(|e| e.into_inner()) = port.to_string();
+        drop(lanes);
+        wake_pump();
     }
 }
 
@@ -367,6 +389,43 @@ mod tests {
             vec![vec![0x80, 60, 0]]
         );
         drop(out);
+    }
+
+    #[test]
+    fn an_owed_note_off_that_fell_due_on_a_dropped_lane_is_not_sent_later() {
+        let port = "test-port-owed-due";
+        let mut dropped = MidiOut::new();
+        dropped.set_port(port);
+        let t0 = Instant::now();
+        assert!(dropped.send_anywhere(t0 + Duration::from_millis(20), &[0x80, 60, 0]));
+        drop(dropped);
+        std::thread::sleep(Duration::from_millis(40));
+        // Another lane takes the port after the owed note-off fell due: it must not leave now.
+        let mut other = MidiOut::new();
+        other.set_port(port);
+        assert_eq!(
+            drain_all(port, t0 + Duration::from_millis(100)),
+            Vec::<Vec<u8>>::new()
+        );
+        drop(other);
+    }
+
+    #[test]
+    fn an_owed_note_off_still_to_come_on_a_dropped_lane_is_sent_when_due() {
+        let port = "test-port-owed-later";
+        let mut dropped = MidiOut::new();
+        dropped.set_port(port);
+        let t0 = Instant::now();
+        assert!(dropped.send_anywhere(t0 + Duration::from_millis(300), &[0x80, 60, 0]));
+        drop(dropped);
+        std::thread::sleep(Duration::from_millis(20));
+        let mut other = MidiOut::new();
+        other.set_port(port);
+        assert_eq!(
+            drain_all(port, t0 + Duration::from_millis(400)),
+            vec![vec![0x80, 60, 0]]
+        );
+        drop(other);
     }
 
     #[test]

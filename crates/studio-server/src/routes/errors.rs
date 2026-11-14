@@ -93,11 +93,13 @@ mod tests {
         let path = dir.join("errors.jsonl");
         studio_errors::open(&path).unwrap();
         studio_errors::install_panic_hook();
-        studio_errors::note_action(55);
         let app = axum::Router::new()
             .route(
                 "/api/route-boom",
                 axum::routing::get(|| async {
+                    // The action sequence is process-wide: noted as late as possible, since the
+                    // other tests of this binary write their own actions meanwhile.
+                    studio_errors::note_action(55);
                     panic!("route kaboom");
                     #[allow(unreachable_code)]
                     ""

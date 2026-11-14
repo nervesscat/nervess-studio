@@ -38,6 +38,7 @@ export function Inbox() {
   const [track, setTrack] = useState<number>(-1);
   const inflight = useRef(false);
   const last = useRef<InboxRequest[] | null>(null);
+  const lastKey = useRef("");
 
   const refresh = useRef(() => {});
   refresh.current = () => {
@@ -47,6 +48,10 @@ export function Inbox() {
       .list()
       .then((l) => {
         const next = Array.isArray(l) ? l : [];
+        const key = JSON.stringify(next);
+        // Same answer, same list: no re-render.
+        if (key === lastKey.current) return;
+        lastKey.current = key;
         // An agent answered: say so, wherever the human is looking.
         for (const r of newlyHandled(last.current, next)) toast(replyText(r), "success");
         last.current = next;
@@ -57,11 +62,13 @@ export function Inbox() {
         inflight.current = false;
       });
   };
+  // Polled only while the inbox is open: a folded one reads nothing until it is opened again.
   useEffect(() => {
+    if (closed) return undefined;
     refresh.current();
     const t = setInterval(() => document.visibilityState !== "hidden" && refresh.current(), POLL_MS);
     return () => clearInterval(t);
-  }, []);
+  }, [closed]);
 
   const tracks = project?.tracks ?? [];
   const trackName = (id?: number) => tracks.find((t) => t.id === id)?.name;

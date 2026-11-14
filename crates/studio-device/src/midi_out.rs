@@ -12,8 +12,8 @@
 //! port changes (both off the audio thread) and by the pump.
 
 use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 /// Messages a lane holds before the pump has drained it; more are dropped.
@@ -47,6 +47,81 @@ struct Lane {
 }
 
 static LANES: Mutex<Vec<Arc<Lane>>> = Mutex::new(Vec::new());
+
+/// Bumped whenever a lane gets a port (or the pump is told to stop): a pump with nothing to
+/// send waits for it instead of polling.
+static WAKES: AtomicU64 = AtomicU64::new(0);
+static WAKE: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
+
+/// Pops the messages of a lane that are already due, without sending them.
+fn drop_due(lane: &Lane) {
+    let now = Instant::now();
+    let mut c = lane.consumer.lock().unwrap_or_else(|e| e.into_inner());
+    loop {
+        match c.peek() {
+            Ok(m) if m.at <= now => {}
+            _ => break,
+        }
+        let _ = c.pop();
+    }
+}
+
+impl Lane {
+    /// Gives the lane its port. The running pump drops what falls due with no port open, so a
+    /// message already due when a port is first claimed must not leave on it now. That covers
+    /// this lane's own queue (it had no port), and a lane still owing messages on this port when
+    /// no live lane holds it (the pump may be parked, so nothing has popped them). Messages still
+    /// to come are kept, and a switch from one port to another keeps the queue as it is.
+    fn set_port(self: &Arc<Self>, port: &str) {
+        if port.is_empty() {
+            *self.port.lock().unwrap_or_else(|e| e.into_inner()) = String::new();
+            return;
+        }
+        let lanes = LANES.lock().unwrap_or_else(|e| e.into_inner());
+        let was_empty = self
+            .port
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_empty();
+        let held = lanes.iter().any(|l| {
+            !Arc::ptr_eq(l, self)
+                && l.alive.load(Ordering::Acquire)
+                && *l.port.lock().unwrap_or_else(|e| e.into_inner()) == port
+        });
+        for l in lanes.iter() {
+            let own = Arc::ptr_eq(l, self);
+            let on_port = *l.port.lock().unwrap_or_else(|e| e.into_inner()) == port;
+            if (own && was_empty) || (!own && !held && on_port) {
+                drop_due(l);
+            }
+        }
+        *self.port.lock().unwrap_or_else(|e| e.into_inner()) = port.to_string();
+        drop(lanes);
+        wake_pump();
+    }
+}
+
+/// Wakes a pump waiting in [`wait_for_port`]: a lane got a port, or the pump is stopping.
+pub fn wake_pump() {
+    WAKES.fetch_add(1, Ordering::AcqRel);
+    let _g = WAKE.0.lock().unwrap_or_else(|e| e.into_inner());
+    WAKE.1.notify_all();
+}
+
+/// How many times the pump was woken so far. Read it before checking [`ports_in_use`], then
+/// pass it to [`wait_for_port`], so a wake-up in between is not missed.
+pub fn wake_generation() -> u64 {
+    WAKES.load(Ordering::Acquire)
+}
+
+/// Waits until the pump is woken after generation `seen`, or `timeout`. A pump calls it when
+/// no lane plays a port: nothing it could send would leave before a lane gets one.
+pub fn wait_for_port(seen: u64, timeout: Duration) {
+    let g = WAKE.0.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = WAKE
+        .1
+        .wait_timeout_while(g, timeout, |_| WAKES.load(Ordering::Acquire) == seen);
+}
 
 thread_local! {
     static LIVE: Cell<bool> = const { Cell::new(false) };
@@ -94,7 +169,7 @@ impl MidiOut {
     /// Which output port (by name, as the port list gives it) this lane plays; empty for none.
     /// Locks: call it off the audio thread (from `set_data`).
     pub fn set_port(&self, port: &str) {
-        *self.lane.port.lock().unwrap_or_else(|e| e.into_inner()) = port.to_string();
+        self.lane.set_port(port);
     }
 
     /// A handle that sets this lane's port from elsewhere, once the lane itself has moved to
@@ -142,7 +217,7 @@ pub struct PortHandle(Arc<Lane>);
 impl PortHandle {
     /// As [`MidiOut::set_port`]; empty for none.
     pub fn set_port(&self, port: &str) {
-        *self.0.port.lock().unwrap_or_else(|e| e.into_inner()) = port.to_string();
+        self.0.set_port(port);
     }
 
     pub fn port(&self) -> String {
@@ -291,6 +366,81 @@ mod tests {
         assert!(ports_in_use().contains(&port.to_string()));
         drop(out);
         assert!(!ports_in_use().contains(&port.to_string()));
+    }
+
+    #[test]
+    fn a_port_set_after_queuing_sends_nothing_stale() {
+        let port = "test-port-stale";
+        let mut out = MidiOut::new();
+        let t0 = Instant::now();
+        set_live_thread(true);
+        assert!(out.send(t0, &[0x90, 60, 100]));
+        assert!(out.send(t0 + Duration::from_millis(400), &[0x80, 60, 0]));
+        set_live_thread(false);
+        std::thread::sleep(Duration::from_millis(20));
+        out.set_port(port);
+        // The note-on fell due while the lane had no port, so it is gone; the note-off is kept.
+        assert_eq!(
+            drain_all(port, t0 + Duration::from_millis(100)),
+            Vec::<Vec<u8>>::new()
+        );
+        assert_eq!(
+            drain_all(port, t0 + Duration::from_millis(500)),
+            vec![vec![0x80, 60, 0]]
+        );
+        drop(out);
+    }
+
+    #[test]
+    fn an_owed_note_off_that_fell_due_on_a_dropped_lane_is_not_sent_later() {
+        let port = "test-port-owed-due";
+        let mut dropped = MidiOut::new();
+        dropped.set_port(port);
+        let t0 = Instant::now();
+        assert!(dropped.send_anywhere(t0 + Duration::from_millis(20), &[0x80, 60, 0]));
+        drop(dropped);
+        std::thread::sleep(Duration::from_millis(40));
+        // Another lane takes the port after the owed note-off fell due: it must not leave now.
+        let mut other = MidiOut::new();
+        other.set_port(port);
+        assert_eq!(
+            drain_all(port, t0 + Duration::from_millis(100)),
+            Vec::<Vec<u8>>::new()
+        );
+        drop(other);
+    }
+
+    #[test]
+    fn an_owed_note_off_still_to_come_on_a_dropped_lane_is_sent_when_due() {
+        let port = "test-port-owed-later";
+        let mut dropped = MidiOut::new();
+        dropped.set_port(port);
+        let t0 = Instant::now();
+        assert!(dropped.send_anywhere(t0 + Duration::from_millis(300), &[0x80, 60, 0]));
+        drop(dropped);
+        std::thread::sleep(Duration::from_millis(20));
+        let mut other = MidiOut::new();
+        other.set_port(port);
+        assert_eq!(
+            drain_all(port, t0 + Duration::from_millis(400)),
+            vec![vec![0x80, 60, 0]]
+        );
+        drop(other);
+    }
+
+    #[test]
+    fn switching_between_two_ports_keeps_the_queue() {
+        let (a, b) = ("test-port-switch-a", "test-port-switch-b");
+        let mut out = MidiOut::new();
+        out.set_port(a);
+        let t0 = Instant::now();
+        set_live_thread(true);
+        assert!(out.send(t0, &[0x90, 60, 100]));
+        set_live_thread(false);
+        // Due but not yet pumped: the new port sends it, as it would have before the switch.
+        out.set_port(b);
+        assert_eq!(drain_all(b, t0), vec![vec![0x90, 60, 100]]);
+        drop(out);
     }
 
     #[test]

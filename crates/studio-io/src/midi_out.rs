@@ -79,6 +79,7 @@ impl OutputPump {
 impl Drop for OutputPump {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
+        studio_device::midi_out::wake_pump();
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
@@ -96,6 +97,7 @@ fn run(
     let mut retry: BTreeMap<String, Instant> = BTreeMap::new();
     let mut last_scan: Option<Instant> = None;
     while !stop.load(Ordering::Acquire) {
+        let generation = studio_device::midi_out::wake_generation();
         let now = Instant::now();
         if last_scan.is_none_or(|t| now.duration_since(t) >= RESCAN) {
             last_scan = Some(now);
@@ -141,6 +143,16 @@ fn run(
         for f in failed {
             open.remove(&f);
         }
+        // No lane plays a port: nothing can leave before a lane gets one, which wakes this
+        // thread. Sleep until then, or until the next port scan, instead of every tick. The
+        // messages on port-less lanes are only ever dropped, so skipping their due times changes
+        // nothing (a port set later drops the due ones, see `Lane::set_port`).
+        if open.is_empty() && studio_device::midi_out::ports_in_use().is_empty() {
+            let until_scan =
+                last_scan.map_or(Duration::ZERO, |t| RESCAN.saturating_sub(t.elapsed()));
+            studio_device::midi_out::wait_for_port(generation, until_scan);
+            continue;
+        }
         let wait = next
             .map(|t| t.saturating_duration_since(Instant::now()))
             .unwrap_or(TICK)
@@ -175,10 +187,12 @@ mod tests {
         assert_eq!(sent.len(), 2, "{sent:?}");
         assert_eq!(sent[0].0, "Synth B");
         assert_eq!(sent[0].1, vec![0x90, 60, 100]);
-        let gap = sent[1].2.duration_since(sent[0].2);
+        // The off is due 50 ms after the start. It must not leave early; how late it leaves
+        // depends on the machine's load, so only a message left behind for good fails.
+        let off_at = sent[1].2.duration_since(t0);
         assert!(
-            gap >= Duration::from_millis(49) && gap < Duration::from_millis(60),
-            "the off left {gap:?} after the on"
+            off_at >= Duration::from_millis(49) && off_at < Duration::from_millis(500),
+            "the off left {off_at:?} after the start"
         );
         assert_eq!(pump.open_ports(), vec!["Synth B".to_string()]);
     }

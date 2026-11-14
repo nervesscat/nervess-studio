@@ -22,6 +22,7 @@ pub mod meters;
 pub mod output;
 pub mod pdc;
 mod pool;
+pub mod profile;
 pub mod realtime;
 pub mod renderer;
 pub mod rt;
@@ -323,6 +324,124 @@ mod tests {
         });
         assert!(cancelled.is_none());
         assert_eq!(calls, 2);
+    }
+
+    /// A synth playing a note into a delay return, with the bench's shape of tail.
+    fn profile_session() -> Session {
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let run = |s: &mut Session, c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+        let t = run(
+            &mut s,
+            Command::AddTrack {
+                name: "Pad".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        );
+        let clip = run(
+            &mut s,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 2.0,
+                name: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::AddNotes {
+                clip,
+                notes: vec![NoteSpec {
+                    pitch: 60,
+                    start: 0.0,
+                    length: 0.5,
+                    velocity: 0.8,
+                }],
+            },
+        );
+        let ret = run(
+            &mut s,
+            Command::AddTrack {
+                name: "Echo".into(),
+                kind: TrackKind::Return,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::AddEffect {
+                track: Some(ret),
+                kind: "fx.delay".into(),
+                name: None,
+                index: None,
+            },
+        );
+        run(
+            &mut s,
+            Command::SetSend {
+                track: t,
+                target: ret,
+                level_db: 0.0,
+                pre_fader: false,
+            },
+        );
+        s
+    }
+
+    /// Whether the offline render of `s` is bit-identical to the one of the first profile's.
+    #[test]
+    fn the_offline_render_is_the_same_whatever_the_live_profile() {
+        let s = profile_session();
+        let hash = |out: &Stereo| {
+            out.left
+                .iter()
+                .chain(&out.right)
+                .fold(0xcbf2_9ce4_8422_2325u64, |h, x| {
+                    (h ^ x.to_bits() as u64).wrapping_mul(0x100_0000_01b3)
+                })
+        };
+        let mut hashes = Vec::new();
+        for profile in crate::profile::Profile::ALL {
+            // The live path plays a second, then runs stopped for 12 s: long enough for a
+            // sleeping return, where the profile allows one.
+            let (mut ctl, mut proc) = crate::realtime::channel(48_000.0);
+            ctl.set_profile(profile);
+            ctl.set_project(s.project());
+            ctl.play();
+            let mut buf = vec![0f32; 2 * 256];
+            for _ in 0..188 {
+                ctl.poll();
+                proc.process(&mut buf, 2);
+            }
+            ctl.stop();
+            for _ in 0..(60 * 48_000 / 256) {
+                proc.process(&mut buf, 2);
+            }
+            let out = render_with_progress(
+                &mut Syncer::new(48_000.0),
+                s.project(),
+                0.0,
+                Some(3.0),
+                |_| true,
+            )
+            .unwrap();
+            hashes.push(hash(&out));
+        }
+        assert!(
+            hashes.windows(2).all(|w| w[0] == w[1]),
+            "offline renders differ by profile: {hashes:x?}"
+        );
     }
 
     #[test]

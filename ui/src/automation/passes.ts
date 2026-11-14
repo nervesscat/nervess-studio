@@ -1,6 +1,6 @@
 import type { AutomationMode, AutomationTarget } from "../api/types";
 import { playheadAt } from "../lib/time";
-import { currentBeat, useStudio } from "../store";
+import { currentBeat, transportNow, useStudio } from "../store";
 import { targetKey } from "./model";
 import { startPass, type Pass } from "./recorder";
 
@@ -16,7 +16,8 @@ function watchStop() {
   watching = true;
   useStudio.subscribe((s, prev) => {
     if (!prev.transport.playing || s.transport.playing || !open.size) return;
-    const stoppedAt = playheadAt(prev.transport, now(), prev.project?.tempo_bpm ?? 120, prev.project?.loop_region);
+    // The stopped transport holds the exact position where it stopped (the store's, not an extrapolation).
+    const stoppedAt = playheadAt(s.transport, now(), prev.project?.tempo_bpm ?? 120, prev.project?.loop_region);
     const cmds = [...open.values()].flatMap((p) => p.finish(stoppedAt) ?? []);
     open.clear();
     if (cmds.length) void s.run(...cmds);
@@ -32,8 +33,8 @@ export function recordMove(mode: AutomationMode, target: AutomationTarget, value
   const key = targetKey(target);
   let pass = open.get(key);
   if (!pass) {
-    const { transport } = useStudio.getState();
-    pass = startPass(mode, transport.playing, target, transport.position_beats) ?? undefined;
+    const transport = useStudio.getState().transport;
+    pass = startPass(mode, transport.playing, target, transportNow().position_beats) ?? undefined;
     if (!pass) return false;
     open.set(key, pass);
     watchStop();

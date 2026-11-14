@@ -5,7 +5,7 @@ import { Segmented } from "../../components";
 import { useVirtualRows } from "../../components/useVirtualRows";
 import { presetParams } from "../../lib/devices";
 import { beatsPerBar } from "../../lib/time";
-import { useStudio } from "../../store";
+import { transportNow, useStudio } from "../../store";
 import { ownerOf } from "../DeviceRack/helpers";
 import { FormDialog, type FormDialogProps } from "./FormDialog";
 import {
@@ -177,7 +177,7 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
       api.audition(t.id, AUDITION_PITCH, true).catch(() => {});
       setTimeout(() => api.audition(t.id, AUDITION_PITCH, false).catch(() => {}), AUDITION_NOTE_MS);
     }
-    const from = project.loop_region?.[0] ?? useStudio.getState().transport.position_beats;
+    const from = project.loop_region?.[0] ?? transportNow().position_beats;
     const seconds = (beatsPerBar(project.time_signature) * AUDITION_BARS * 60) / project.tempo_bpm;
     let analysis: Analysis | null = null;
     try {

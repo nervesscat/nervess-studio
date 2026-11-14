@@ -3,6 +3,7 @@
 
 pub mod adjust;
 pub mod brief;
+pub mod cache;
 pub mod corrections;
 pub mod inbox;
 pub mod privacy;

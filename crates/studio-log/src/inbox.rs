@@ -2,7 +2,7 @@
 //! agents mark them handled with. Neither is a project edit: both are taste events in the action
 //! log, and the inbox is derived from the log, so it survives restarts.
 
-use crate::{privacy, read_all_rotated, Entry};
+use crate::{privacy, Entry};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::path::Path;
@@ -76,7 +76,8 @@ pub fn requests(entries: &[Entry]) -> Vec<Request> {
 
 /// The inbox of the log at `log`, oldest first.
 pub fn read(log: &Path) -> Vec<Request> {
-    requests(&read_all_rotated(log).unwrap_or_default())
+    // Polled every few seconds: parse only what the log gained since the last call.
+    crate::cache::with_rotated(log, requests)
 }
 
 fn clean(text: &str, what: &str) -> Result<String, String> {

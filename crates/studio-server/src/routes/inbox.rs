@@ -22,7 +22,10 @@ pub fn router() -> Router<AppState> {
 
 async fn get_inbox(State(st): State<AppState>) -> Response {
     let path = st.studio.lock().unwrap().data_dir.join("actions.jsonl");
-    Json(inbox::read(&path)).into_response()
+    let list = tokio::task::spawn_blocking(move || inbox::read(&path))
+        .await
+        .unwrap_or_default();
+    Json(list).into_response()
 }
 
 #[derive(Deserialize)]

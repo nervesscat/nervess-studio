@@ -236,6 +236,15 @@ impl studio_mcp::Host for Host<'_> {
             .map_err(|e| e.to_string())
     }
 
+    fn performance(&mut self, set: Option<&str>) -> Result<serde_json::Value, String> {
+        match set {
+            Some(name) => {
+                super::profile::change(self.st, name, Some(&crate::config::active_file()))
+            }
+            None => Ok(super::profile::status(self.st)),
+        }
+    }
+
     fn meters(&mut self) -> Result<studio_mcp::LiveMeters, String> {
         let monitor = self.st.audio.lock().unwrap().monitor();
         Ok(crate::transport::live_meters(&monitor))

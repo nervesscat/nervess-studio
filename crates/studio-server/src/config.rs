@@ -53,6 +53,7 @@ pub struct Config {
     pub allowed_origins: Option<Vec<String>>,
     pub max_body_mb: Option<u64>,
     pub audio: AudioConfig,
+    pub performance: PerformanceConfig,
     pub plugins: PluginsConfig,
     pub autosave: AutosaveConfig,
     pub log: LogConfig,
@@ -66,6 +67,14 @@ pub struct AudioConfig {
     pub device: Option<String>,
     pub buffer_size: Option<u32>,
     pub sample_rate: Option<u32>,
+}
+
+/// `[performance]`: the live path's profile (`draft`, `balanced`, `quality` or `precise`), chosen
+/// per user and set from the status bar. Absent is `balanced`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PerformanceConfig {
+    pub profile: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -100,6 +109,11 @@ impl Config {
         c.auth_token_file = c.auth_token_file.map(|p| expand_home(&p));
         if c.audio.buffer_size == Some(0) {
             anyhow::bail!("audio.buffer_size must be at least 1 frame");
+        }
+        if let Some(name) = &c.performance.profile {
+            if studio_engine::profile::Profile::parse(name).is_none() {
+                anyhow::bail!("performance.profile must be draft, balanced, quality or precise");
+            }
         }
         if let Some(r) = c.audio.sample_rate.filter(|r| !RATE_RANGE.contains(r)) {
             anyhow::bail!("audio.sample_rate {r} is outside 8000-384000 Hz");
@@ -232,6 +246,15 @@ pub fn remember_audio(
     )
 }
 
+/// Writes the live path's performance profile to `[performance]`.
+pub fn remember_profile(path: &Path, profile: &str) -> anyhow::Result<()> {
+    write_keys(
+        path,
+        "performance",
+        &[("profile", Some(toml_edit::Value::from(profile)))],
+    )
+}
+
 /// Writes the audio API and sample rate (`None`: removed, the defaults) into `[audio]`.
 pub fn remember_backend(
     path: &Path,
@@ -353,5 +376,21 @@ mod tests {
         assert!(remember_audio(&file, None, None).is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "port = [");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_profile_is_saved_under_performance() {
+        let dir =
+            std::env::temp_dir().join(format!("studio-config-profile-{}", std::process::id()));
+        let file = dir.join("config.toml");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&file, "# mine\nport = 7400\n").unwrap();
+        remember_profile(&file, "draft").unwrap();
+        let c = Config::load(&file, true).unwrap();
+        assert_eq!(c.performance.profile.as_deref(), Some("draft"));
+        assert_eq!(c.port, Some(7400));
+        assert!(std::fs::read_to_string(&file).unwrap().contains("# mine"));
+        assert!(Config::parse("[performance]\nprofile = \"loud\"\n").is_err());
     }
 }

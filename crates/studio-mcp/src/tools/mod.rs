@@ -60,6 +60,7 @@ pub mod plugin_presets;
 pub mod plugin_sandbox;
 pub mod plugins;
 pub mod presets;
+pub mod profile;
 pub mod project;
 pub mod project_info;
 pub mod range;
@@ -170,6 +171,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(recording::tools());
     v.extend(comping::tools());
     v.extend(record_settings::tools());
+    v.extend(profile::tools());
     v.extend(control_surfaces::tools());
     v.extend(inputs::tools());
     v.extend(midi_io::tools());

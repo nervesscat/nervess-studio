@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use studio_core::{Beats, Id, Project};
+use studio_engine::profile::Profile;
 use studio_engine::realtime::{channel, Controller, Monitor, Processor};
 use studio_engine::MeterFrame;
 
@@ -43,6 +44,15 @@ pub enum AudioMode {
 /// `--buffer-size`, `[audio]` in the config file).
 static OUTPUT: std::sync::RwLock<(Option<String>, Option<u32>)> =
     std::sync::RwLock::new((None, None));
+
+/// The performance profile the live path starts with and every reopened output keeps: set from
+/// `[performance] profile` in the config file, or by the UI and the MCP tools.
+static PROFILE: std::sync::RwLock<Profile> = std::sync::RwLock::new(Profile::Balanced);
+
+/// Sets the profile a (re)opened output starts with (see [`Audio::set_profile`]).
+pub fn set_startup_profile(profile: Profile) {
+    *PROFILE.write().unwrap_or_else(|e| e.into_inner()) = profile;
+}
 
 /// Sets the device (by name; `None` is the default) and the buffer size in frames (`None` is
 /// the device's default) that opening the output asks for from now on.
@@ -216,7 +226,21 @@ impl Audio {
     pub fn open(mode: AudioMode) -> Self {
         let mut a = Self::open_output(mode);
         a.mode = mode;
+        let profile = *PROFILE.read().unwrap_or_else(|e| e.into_inner());
+        a.ctl().set_profile(profile);
         a
+    }
+
+    /// The live path's performance profile.
+    pub fn profile(&mut self) -> Profile {
+        self.ctl().profile()
+    }
+
+    /// Sets the live path's performance profile, and the one the next opened output starts with.
+    /// Takes effect within a block; offline renders never read it.
+    pub fn set_profile(&mut self, profile: Profile) {
+        set_startup_profile(profile);
+        self.ctl().set_profile(profile);
     }
 
     fn open_output(mode: AudioMode) -> Self {

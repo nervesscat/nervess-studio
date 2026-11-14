@@ -58,6 +58,8 @@ fn big(name: &str, pitch: u8) -> Project {
 /// The child: saves the two versions in turn until it is killed.
 #[test]
 #[ignore = "run by kill_mid_save_never_leaves_a_broken_file"]
+// Saves until the parent kills it, so the unbounded loop is the point.
+#[allow(clippy::for_unbounded_range)]
 fn saver_child() {
     let Some(path) = std::env::var_os(PATH_VAR) else {
         return;

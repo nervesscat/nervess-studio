@@ -257,6 +257,15 @@ impl ClipEnvelopes {
         })
     }
 
+    /// Whether any device envelope plays between `from` and `to`, still or moving.
+    pub(crate) fn devices_play(&self, from: f64, to: f64) -> bool {
+        self.devices.iter().any(|d| {
+            let spans = self.spans(d.spans);
+            let i = spans.partition_point(|s| s.end <= from);
+            spans[i..].iter().any(|s| s.start < to)
+        })
+    }
+
     /// Hands over from the plan the renderer had (`old`). A param an old envelope had set that
     /// no envelope here plays goes back through `restore(device, param)`; one still played is
     /// set again on the next block. Audio thread: does not allocate.

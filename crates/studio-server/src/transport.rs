@@ -351,8 +351,13 @@ impl Audio {
         }
     }
 
-    pub fn info(&self) -> &AudioInfo {
-        &self.info
+    /// What the studio plays on now: the render workers' results are read as they are.
+    pub fn info(&self) -> AudioInfo {
+        let mut info = self.info.clone();
+        if let Some(r) = info.realtime.as_mut() {
+            r.workers = studio_engine::rt::worker_statuses();
+        }
+        info
     }
 
     /// Lock-free reads of the engine's transport, load and meters.

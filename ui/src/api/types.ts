@@ -827,6 +827,8 @@ export interface RealtimeStatus {
   /** already (the sound server's), direct, rtkit, off (NERVESS_NO_REALTIME), none, unknown. */
   via: string;
   error?: string;
+  /** Each render worker's own result, when the engine has realtime workers. */
+  workers?: RealtimeStatus[];
 }
 
 /** What the studio plays on (GET /api/audio); `device` is null on the silent clock. */

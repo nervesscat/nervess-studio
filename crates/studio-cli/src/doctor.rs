@@ -52,9 +52,21 @@ fn audio() -> Value {
     let hosts = studio_engine::output::hosts();
     let mut v = match studio_engine::AudioEngine::start() {
         Ok(e) => {
+            // Each render worker records its own promotion a moment after the engine starts:
+            // wait for the reports (at most two seconds, as they are short).
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while studio_engine::rt::worker_statuses()
+                .iter()
+                .any(|w| w.via == "unknown")
+                && std::time::Instant::now() < deadline
+            {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            let mut realtime = e.info().realtime.clone();
+            realtime.workers = studio_engine::rt::worker_statuses();
             json!({ "ok": true, "host": e.info().host, "device": e.info().device,
             "sample_rate": e.info().sample_rate, "channels": e.info().channels, "outputs": outputs,
-            "realtime": e.info().realtime })
+            "realtime": realtime })
         }
         Err(e) => json!({ "ok": false, "error": e.to_string(), "outputs": outputs }),
     };
@@ -143,6 +155,20 @@ pub fn report(data: &Path, check_audio: bool) -> Value {
                 format!(
                     "the audio thread runs at normal priority ({})",
                     t["error"].as_str().unwrap_or("?")
+                ),
+            ));
+        }
+        let slow = t["workers"].as_array().map_or(0, |ws| {
+            ws.iter()
+                .filter(|w| w["realtime"] == false && w["via"] != "unknown")
+                .count()
+        });
+        if slow > 0 {
+            found.push((
+                "realtime",
+                format!(
+                    "{slow} render worker(s) run at normal priority: a busy callback waits on \
+                     them, so other programs can make it drop out"
                 ),
             ));
         }

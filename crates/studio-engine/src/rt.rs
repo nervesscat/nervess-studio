@@ -17,6 +17,7 @@
 
 use serde::Serialize;
 use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// The priority asked for when the user may set it directly (JACK's default is 70-80; staying
@@ -44,6 +45,10 @@ pub struct RealtimeStatus {
     /// Why it is not realtime, when it tried.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The render workers' own results, by worker, when the engine has realtime workers (see
+    /// [`worker_statuses`]); empty otherwise.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub workers: Vec<RealtimeStatus>,
 }
 
 impl RealtimeStatus {
@@ -54,6 +59,7 @@ impl RealtimeStatus {
             priority: 0,
             via: "unknown",
             error: None,
+            workers: Vec::new(),
         }
     }
 
@@ -127,6 +133,30 @@ pub fn promote_worker() -> RealtimeStatus {
     promote_at(current_tid(), -1)
 }
 
+/// What each render worker of the engine's realtime pool got, by worker number. Set on the
+/// control side when the pool starts and by each worker as it promotes itself: a worker's
+/// result is kept, not thrown away, so a worker that could not get realtime priority is shown.
+static WORKERS: Mutex<Vec<RealtimeStatus>> = Mutex::new(Vec::new());
+
+/// The results of the render workers of the latest realtime pool (empty when it has none). A
+/// worker that has not promoted itself yet reads as [`RealtimeStatus::unknown`].
+pub fn worker_statuses() -> Vec<RealtimeStatus> {
+    WORKERS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Starts a new report of `n` workers, all unknown until each records its result.
+pub(crate) fn start_worker_report(n: usize) {
+    *WORKERS.lock().unwrap_or_else(|e| e.into_inner()) = vec![RealtimeStatus::unknown(); n];
+}
+
+/// Records worker `w`'s result in the report started by [`start_worker_report`].
+pub(crate) fn record_worker(w: usize, status: RealtimeStatus) {
+    let mut v = WORKERS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(slot) = v.get_mut(w) {
+        *slot = status;
+    }
+}
+
 /// Makes thread `tid` (of this process) realtime: directly when allowed, else through rtkit.
 pub fn promote(tid: i32, _sample_rate: u32) -> RealtimeStatus {
     promote_at(tid, 0)
@@ -183,6 +213,7 @@ fn status(
         priority,
         via,
         error,
+        workers: Vec::new(),
     }
 }
 

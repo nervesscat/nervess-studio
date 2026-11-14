@@ -102,6 +102,9 @@ impl Pool {
             sleeping: (0..workers).map(|_| AtomicBool::new(false)).collect(),
             quit: AtomicBool::new(false),
         });
+        if realtime {
+            crate::rt::start_worker_report(workers);
+        }
         let handles: Vec<JoinHandle<()>> = (0..workers)
             .map(|w| {
                 let shared = shared.clone();
@@ -109,7 +112,7 @@ impl Pool {
                     .name(format!("audio-worker-{w}"))
                     .spawn(move || {
                         if realtime {
-                            boost_priority();
+                            crate::rt::record_worker(w, boost_priority());
                         }
                         worker(&shared, w)
                     })
@@ -164,8 +167,10 @@ impl Drop for Pool {
     }
 }
 
+/// Raises the calling worker's priority, and says what it got. Windows does not report it here
+/// (`unknown`).
 #[cfg(windows)]
-fn boost_priority() {
+fn boost_priority() -> crate::rt::RealtimeStatus {
     type Handle = *mut std::ffi::c_void;
     #[link(name = "kernel32")]
     extern "system" {
@@ -177,19 +182,22 @@ fn boost_priority() {
     unsafe {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
     }
+    crate::rt::RealtimeStatus::unknown()
 }
 
 /// On Linux the audio thread is made realtime (`crate::rt`), so its workers are too, a step
 /// below it: a worker holding a task must not be preempted by a desktop program while the
 /// callback waits for it (priority inversion).
 #[cfg(target_os = "linux")]
-fn boost_priority() {
-    let _ = crate::rt::promote_worker();
+fn boost_priority() -> crate::rt::RealtimeStatus {
+    crate::rt::promote_worker()
 }
 
 /// Elsewhere the audio thread's priority is up to the audio backend; workers keep the default.
 #[cfg(not(any(windows, target_os = "linux")))]
-fn boost_priority() {}
+fn boost_priority() -> crate::rt::RealtimeStatus {
+    crate::rt::RealtimeStatus::unknown()
+}
 
 fn worker(s: &Shared, w: usize) {
     // Devices run here as on the audio thread.

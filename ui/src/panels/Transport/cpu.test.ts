@@ -32,6 +32,9 @@ describe("transport CPU gauge", () => {
     expect(describeAudio({ ...info, realtime: normal }, 0.3)).toContain("normal priority");
     const fifo = { realtime: true, policy: "fifo", priority: 70, via: "direct" };
     expect(describeAudio({ ...info, realtime: fifo }, 0.3)).not.toContain("normal priority");
+    const late = { ...fifo, workers: [fifo, normal, { ...normal, via: "unknown" }] };
+    expect(describeAudio({ ...info, realtime: late }, 0.3)).toContain("1 render worker runs at normal priority");
+    expect(describeAudio({ ...info, realtime: { ...fifo, workers: [fifo] } }, 0.3)).not.toContain("render worker");
     expect(describeAudio(info, 0.3)).not.toContain("ms out");
     expect(describeAudio({ ...info, output_latency_ms: 10.66 }, 0.3)).toContain("2 ch, 10.7 ms out");
     expect(describeAudio({ ...info, host: "jack" }, 0.3)).toContain("Built-in via JACK, 48.0 kHz");

@@ -52,9 +52,11 @@ fn audio() -> Value {
     let hosts = studio_engine::output::hosts();
     let mut v = match studio_engine::AudioEngine::start() {
         Ok(e) => {
+            let mut realtime = e.info().realtime.clone();
+            realtime.workers = studio_engine::rt::worker_statuses();
             json!({ "ok": true, "host": e.info().host, "device": e.info().device,
             "sample_rate": e.info().sample_rate, "channels": e.info().channels, "outputs": outputs,
-            "realtime": e.info().realtime })
+            "realtime": realtime })
         }
         Err(e) => json!({ "ok": false, "error": e.to_string(), "outputs": outputs }),
     };
@@ -143,6 +145,20 @@ pub fn report(data: &Path, check_audio: bool) -> Value {
                 format!(
                     "the audio thread runs at normal priority ({})",
                     t["error"].as_str().unwrap_or("?")
+                ),
+            ));
+        }
+        let slow = t["workers"].as_array().map_or(0, |ws| {
+            ws.iter()
+                .filter(|w| w["realtime"] == false && w["via"] != "unknown")
+                .count()
+        });
+        if slow > 0 {
+            found.push((
+                "realtime",
+                format!(
+                    "{slow} render worker(s) run at normal priority: a busy callback waits on \
+                     them, so other programs can make it drop out"
                 ),
             ));
         }

@@ -38,6 +38,10 @@ export function describeAudio(a: AudioInfo | null, load: number): string {
   if (a.realtime && !a.realtime.realtime && a.realtime.via !== "unknown") {
     lines.push("The audio thread runs at normal priority (nervess doctor says how to fix it)");
   }
+  const slow = (a.realtime?.workers ?? []).filter((w) => !w.realtime && w.via !== "unknown").length;
+  if (slow) {
+    lines.push(`${slow} render worker${slow === 1 ? " runs" : "s run"} at normal priority: a busy callback can wait on ${slow === 1 ? "it" : "them"}`);
+  }
   if (a.stalled) lines.push("The device stopped calling back: reopening it");
   lines.push("Click to reopen the audio output; right-click for the audio settings");
   return lines.join("\n");

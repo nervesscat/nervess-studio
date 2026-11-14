@@ -54,10 +54,25 @@ prepare() {
   (cd src-tauri && cargo fetch --target "$target")
 }
 
+# The x86-64-v3 feature set (AVX2, FMA, BMI2 and the rest; LZCNT is reported as "abm"). Only a machine that
+# has all of them is built for it: the package is built where it is installed, and a binary
+# built for v3 does not start on an older CPU.
+has_x86_64_v3() {
+  local flags f
+  flags=" $(sed -n 's/^flags[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo | sort -u | tr '\n' ' ') "
+  for f in avx avx2 bmi1 bmi2 f16c fma abm movbe xsave; do
+    [[ "$flags" == *" $f "* ]] || return 1
+  done
+}
+
 build() {
   cd nervess-studio
   export CARGO_HOME="$srcdir/cargo-home"
   export CARGO_TARGET_DIR=target
+  if has_x86_64_v3; then
+    export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C target-cpu=x86-64-v3"
+    echo "==> Building for x86-64-v3 (this CPU has AVX2, FMA and BMI2)"
+  fi
   (cd ui && pnpm build)
   # The desktop app, as a .deb (no AppImage: it would download linuxdeploy).
   (cd src-tauri && CARGO_TARGET_DIR=target cargo tauri build --bundles deb --ci)

@@ -36,6 +36,11 @@ const SLEEP_AFTER_SECONDS: f32 = 10.0;
 /// because a decaying feedback path can settle into a limit cycle at the smallest normal floats
 /// and never reach it.
 const SILENCE: f32 = 1e-10;
+
+/// Whether a stereo block is silent (see [`SILENCE`]).
+fn silent(left: &[f32], right: &[f32]) -> bool {
+    left.iter().all(|x| x.abs() <= SILENCE) && right.iter().all(|x| x.abs() <= SILENCE)
+}
 /// Seconds the CPU meters average over (see [`CpuMeter`]).
 const CPU_SECONDS: f32 = 0.3;
 
@@ -337,7 +342,10 @@ impl TrackState {
                 s.lane.effects.reserve_exact(t.bus.effects.len());
                 s.fx_cpu = vec![0.0; t.bus.effects.len()];
                 // Hosted plugins may make sound on their own (an internal sequencer, a drone).
-                s.can_sleep = t.kind == TrackKind::Instrument
+                // Returns may sleep too, when the renderer's returns-sleep knob is on (see
+                // `Renderer::set_returns_sleep`); they are never early, so instrument rules do
+                // not reach them.
+                s.can_sleep = matches!(t.kind, TrackKind::Instrument | TrackKind::Return)
                     && t.instrument
                         .iter()
                         .chain(&t.bus.effects)
@@ -1011,6 +1019,12 @@ pub struct Renderer {
     master_last: [f32; 2],
     master_offset: [f32; 2],
     master_declick: bool,
+    /// Whether returns and the master chain may sleep when silent (see
+    /// [`Renderer::set_returns_sleep`]), the master chain's built-in-only flag, and the frames
+    /// its input has been silent for.
+    returns_sleep: bool,
+    master_can_sleep: bool,
+    master_quiet: u32,
     /// Per-sample coefficient of the [`GAIN_GLIDE_SECONDS`] glide.
     glide: f32,
     /// Per-sample step of the [`MUTE_FADE_SECONDS`] fade.
@@ -1093,6 +1107,9 @@ impl Renderer {
             master_last: [0.0; 2],
             master_offset: [0.0; 2],
             master_declick: false,
+            returns_sleep: false,
+            master_can_sleep: false,
+            master_quiet: 0,
             glide: 1.0 - (-1.0 / (GAIN_GLIDE_SECONDS * sample_rate.max(1.0))).exp(),
             fade_step: 1.0 / (MUTE_FADE_SECONDS * sample_rate.max(1.0)),
             declick_decay: (-1.0 / (DECLICK_SECONDS * sample_rate.max(1.0))).exp(),
@@ -1127,6 +1144,22 @@ impl Renderer {
 
     pub fn set_threads(&mut self, threads: usize) {
         self.make_pool(threads, false);
+    }
+
+    /// Lets returns and the master chain sleep once their input and output have been silent
+    /// for the sleep time (the rule instrument tracks follow). A sleeping effect chain keeps
+    /// its internal state, so after a wake-up its output can differ from an awake chain's:
+    /// this is a live performance knob, and the offline render never sets it.
+    pub fn set_returns_sleep(&mut self, on: bool) {
+        if on != self.returns_sleep {
+            // Silence is counted only while the knob is on: a count left over from an earlier
+            // stretch would let a return sleep (or wake) at once, so each switch starts from zero.
+            for t in self.tracks.iter_mut().filter(|t| t.return_slot.is_some()) {
+                t.quiet_frames = 0;
+            }
+            self.master_quiet = 0;
+        }
+        self.returns_sleep = on;
     }
 
     /// As [`Renderer::set_threads`], for a renderer driven by a realtime audio callback: the
@@ -1373,6 +1406,12 @@ impl Renderer {
                     .iter()
                     .filter(|d| !d.bypass)
                     .map(|d| d.id));
+        self.master_can_sleep = !p
+            .project
+            .master
+            .effects
+            .iter()
+            .any(|d| studio_host::is_hosted_kind(&d.kind));
         let garbage = Garbage {
             project: std::mem::replace(&mut self.project, p.project),
             instruments: std::mem::replace(&mut self.instruments, p.instruments),
@@ -1781,12 +1820,31 @@ impl Renderer {
                     continue;
                 };
                 let (rl, rr) = (&mut rl[..frames], &mut rr[..frames]);
+                if self.returns_sleep && state.asleep(sleep_after) && silent(rl, rr) {
+                    // Nothing has been sent to it and its output has been silent for long
+                    // enough: its effects would only give silence back.
+                    rl.fill(0.0);
+                    rr.fill(0.0);
+                    state.quiet_frames = state.quiet_frames.saturating_add(frames as u32);
+                    store_key(&mut sc.keys, key, rl, rr);
+                    state.compensation.process(delay, rl, rr);
+                    state.level = state.level.then(Level::default(), sub, frames);
+                    continue;
+                }
+                let quiet_in = self.returns_sleep && silent(rl, rr);
                 crate::strip::apply_input(&track.bus, rl, rr);
                 let t0 = Instant::now();
                 let mut t = t0;
                 let costs = (&mut state.fx_cpu[..], meter, &mut t);
                 run_chain(&track.bus.effects, &mut self.effects, sc, rl, rr, costs);
                 meter.add(&mut state.cpu, t.duration_since(t0).as_nanos() as f32);
+                if self.returns_sleep {
+                    state.quiet_frames = if quiet_in && silent(rl, rr) {
+                        state.quiet_frames.saturating_add(frames as u32)
+                    } else {
+                        0
+                    };
+                }
                 bridge_step(state, self.declick_decay, rl, rr);
                 store_key(&mut sc.keys, key, rl, rr);
                 let (vca_db, vca_mute) = project.vca_gain(track);
@@ -2021,14 +2079,33 @@ impl Renderer {
         let (ml, mr) = (&mut left[..frames], &mut right[..frames]);
         let t0 = Instant::now();
         let mut t = t0;
-        run_chain(
-            &project.master.effects,
-            &mut self.effects,
-            sc,
-            ml,
-            mr,
-            (&mut self.master_fx_cpu[..], meter, &mut t),
-        );
+        if self.returns_sleep
+            && self.master_can_sleep
+            && self.master_quiet >= sleep_after
+            && silent(ml, mr)
+        {
+            // Silent in for long enough: the master chain would only give silence back.
+            ml.fill(0.0);
+            mr.fill(0.0);
+            self.master_quiet = self.master_quiet.saturating_add(frames as u32);
+        } else {
+            let quiet_in = self.returns_sleep && silent(ml, mr);
+            run_chain(
+                &project.master.effects,
+                &mut self.effects,
+                sc,
+                ml,
+                mr,
+                (&mut self.master_fx_cpu[..], meter, &mut t),
+            );
+            if self.returns_sleep {
+                self.master_quiet = if quiet_in && silent(ml, mr) {
+                    self.master_quiet.saturating_add(frames as u32)
+                } else {
+                    0
+                };
+            }
+        }
         let ns = t.duration_since(t0).as_nanos() as f32;
         meter.add(&mut self.master_cpu, ns);
         bridge(
@@ -3386,6 +3463,56 @@ mod tests {
 
     fn peak(x: &[f32]) -> f32 {
         x.iter().fold(0f32, |m, v| m.max(v.abs()))
+    }
+
+    #[test]
+    fn returns_sleep_only_while_the_live_knob_is_on() {
+        let (s, _t, ret) = with_return(0.0, false);
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(Syncer::new(48_000.0).prepare(s.project())));
+        let sleep_after = (SLEEP_AFTER_SECONDS * 48_000.0) as u32;
+        let slot = r.tracks.iter().position(|x| x.id == ret).unwrap();
+        let stopped = |r: &mut Renderer, seconds: usize| {
+            for _ in 0..(seconds * 48_000 / BLOCK) {
+                let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
+                r.render_idle(&mut l, &mut rr);
+            }
+        };
+        stopped(&mut r, 12);
+        assert!(!r.tracks[slot].asleep(sleep_after), "off by default");
+        assert_eq!(
+            r.master_quiet, 0,
+            "the master counts only while the knob is on"
+        );
+        r.set_returns_sleep(true);
+        stopped(&mut r, 12);
+        assert!(r.tracks[slot].asleep(sleep_after), "the return sleeps");
+        assert!(r.master_quiet >= sleep_after, "the master sleeps");
+        r.set_returns_sleep(false);
+        assert_eq!(r.master_quiet, 0);
+    }
+
+    #[test]
+    fn a_switch_restarts_the_silence_count_of_returns() {
+        let (s, _t, ret) = with_return(0.0, false);
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(Syncer::new(48_000.0).prepare(s.project())));
+        let sleep_after = (SLEEP_AFTER_SECONDS * 48_000.0) as u32;
+        let slot = r.tracks.iter().position(|x| x.id == ret).unwrap();
+        let stopped = |r: &mut Renderer, seconds: usize| {
+            for _ in 0..(seconds * 48_000 / BLOCK) {
+                let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
+                r.render_idle(&mut l, &mut rr);
+            }
+        };
+        r.set_returns_sleep(true);
+        stopped(&mut r, 12);
+        assert!(r.tracks[slot].asleep(sleep_after));
+        // Off, then on again: the old silence does not count, so the return is awake at once.
+        r.set_returns_sleep(false);
+        r.set_returns_sleep(true);
+        assert!(!r.tracks[slot].asleep(sleep_after), "the count restarts");
+        assert_eq!(r.master_quiet, 0);
     }
 
     #[test]

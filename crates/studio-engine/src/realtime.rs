@@ -59,6 +59,8 @@ enum Msg {
 
 /// State the audio thread publishes for everyone else.
 struct Shared {
+    /// The performance profile the audio thread reads at each callback.
+    profile: crate::profile::LiveProfile,
     playing: AtomicBool,
     counting_in: AtomicBool,
     position: AtomicU64,
@@ -296,6 +298,7 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
     let (gtx, grx) = rtrb::RingBuffer::new(RING);
     let (htx, hrx) = rtrb::RingBuffer::new(RING);
     let shared = Arc::new(Shared {
+        profile: Default::default(),
         playing: AtomicBool::new(false),
         counting_in: AtomicBool::new(false),
         position: AtomicU64::new(0f64.to_bits()),
@@ -432,6 +435,17 @@ impl Controller {
     }
 
     /// Sets the speakers' mono, dim and cut (see [`MonitorControls`]).
+    /// Sets the performance profile of the live path. Offline renders do not read it.
+    pub fn set_profile(&mut self, profile: crate::profile::Profile) {
+        self.shared.profile.set(profile);
+    }
+
+    /// The performance profile of the live path.
+    pub fn profile(&self) -> crate::profile::Profile {
+        self.shared.profile.get()
+    }
+
+    /// Sets what the monitor passes through to the output (the input heard while not recording).
     pub fn set_monitoring(&mut self, controls: MonitorControls) {
         self.send(Msg::Monitoring(controls));
     }
@@ -550,6 +564,8 @@ impl Processor {
         // into subnormal limit cycles on silence (each a microcode assist on Intel cores).
         let _ftz = studio_dsp::FlushDenormals::new();
         let t0 = Instant::now();
+        self.renderer
+            .set_returns_sleep(self.shared.profile.get().knobs().returns_sleep);
         self.receive();
         let channels = channels.max(1);
         let frames = out.len() / channels;

@@ -61,6 +61,8 @@ pub struct Options {
     pub audio_device: Option<String>,
     /// A fixed audio buffer size in frames (`--buffer-size`); `None` is the device's default.
     pub buffer_size: Option<u32>,
+    /// The live path's performance profile, from `[performance]` in the config file.
+    pub profile: studio_engine::profile::Profile,
     /// Folders looked in for plugins before the standard ones (`--plugin-path`, repeatable).
     pub plugin_paths: Vec<PathBuf>,
     /// Seconds between autosaves of unsaved changes (`--autosave <secs>`); 0 turns it off.
@@ -100,6 +102,7 @@ impl Default for Options {
             sample_rate: None,
             audio_device: None,
             buffer_size: None,
+            profile: Default::default(),
             plugin_paths: Vec::new(),
             autosave_secs: 60,
             auth_token: std::env::var("NERVESS_STUDIO_TOKEN")
@@ -186,6 +189,14 @@ impl Options {
         }
         if c.audio.buffer_size.is_some() {
             self.buffer_size = c.audio.buffer_size;
+        }
+        if let Some(p) = c
+            .performance
+            .profile
+            .as_deref()
+            .and_then(studio_engine::profile::Profile::parse)
+        {
+            self.profile = p;
         }
         self.plugin_paths.extend(c.plugins.paths.iter().cloned());
         if let Some(secs) = c.autosave.interval_secs {
@@ -421,6 +432,7 @@ fn apply_process_settings(opts: &Options) {
     );
     studio_host::scan::set_extra_paths(opts.plugin_paths.clone());
     transport::set_output(opts.audio_device.clone(), opts.buffer_size);
+    transport::set_startup_profile(opts.profile);
 }
 
 /// A listen failure that says what to do: a taken port is usually another studio.

@@ -7,6 +7,7 @@ import { useStatusInfo } from "./status/useStatusInfo";
 import { autosavedLabel, useAutosaved } from "./status/useAutosaved";
 import { useHoverHint } from "./status/hint";
 import { MidiLed } from "./status/MidiLed";
+import { ProfileSelect } from "./status/ProfileSelect";
 import "./status/status.css";
 
 /**
@@ -76,6 +77,7 @@ export function StatusBar() {
           <b>{formatRate(audio.sample_rate)}</b> · {formatBuffer(audio.block_frames, audio.sample_rate)}
         </span>
       )}
+      <ProfileSelect />
       <MidiLed />
       {audio && (
         <span className={`status-seg is-cpu-${cpuBand(audio.cpu_load)}`} title="DSP load: render time against the audio deadline">

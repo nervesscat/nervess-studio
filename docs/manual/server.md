@@ -33,6 +33,9 @@ sample_rate = 48000          # Hz; default: the device's
 device = "USB Audio"         # an output by name; default: the system's
 buffer_size = 256            # frames; default: the device's
 
+[performance]
+profile = "balanced"         # draft, balanced, quality or precise; the status bar sets it too
+
 [plugins]
 paths = ["~/plugins"]        # looked in before the standard CLAP/VST3 folders
 
@@ -61,6 +64,7 @@ together) in this format, without the token: a good start for your own file.
 | `audio.sample_rate` | `--sample-rate <hz>` | the device's default |
 | `audio.device` | `--audio-device <name>` | the system's default |
 | `audio.buffer_size` | `--buffer-size <frames>` | the device's default |
+| `performance.profile` | none (set from the status bar or `POST /api/profile`) | balanced |
 | `plugins.paths` | `--plugin-path <dir>` (repeatable, added to the file's) | none |
 | `autosave.enabled`, `autosave.interval_secs` | `--autosave <secs>`, `--no-autosave` | every 60 s |
 | `log.level` | `--log-level <level>` (`RUST_LOG` overrides) | info |

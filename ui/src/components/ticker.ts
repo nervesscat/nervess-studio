@@ -13,6 +13,11 @@ type Tick = (now: number) => boolean | void;
 
 const ticks = new Set<Tick>();
 let frame = 0;
+/** Frames per second the loop may tick at (`null`: the display's rate), set by the profile. */
+let cap: number | null = null;
+/** When the loop last ticked, and the timer that wakes it when the cap's next frame is due. */
+let last = -Infinity;
+let timer = 0;
 
 /** Watched elements: whether each is on screen (unknown counts as shown), and how many watch it. */
 const visible = new Map<Element, { shown: boolean; users: number }>();
@@ -35,14 +40,35 @@ function watcher(): IntersectionObserver | null {
 }
 
 function loop(now: number) {
+  frame = 0;
+  const gap = cap ? 1000 / cap : 0;
+  const wait = gap - (now - last);
+  if (gap && wait > 1) {
+    // Too soon for a capped frame: sleep until it is due, without waking the page for each
+    // display frame in between.
+    timer = setTimeout(() => {
+      timer = 0;
+      frame = requestAnimationFrame(loop);
+    }, wait) as unknown as number;
+    return;
+  }
+  last = now;
   let busy = false;
   for (const t of ticks) if (t(now) !== false) busy = true;
-  frame = busy ? requestAnimationFrame(loop) : 0;
+  if (busy) frame = requestAnimationFrame(loop);
 }
 
 /** Runs the frame loop again (from the next frame) if it had gone idle. */
 export function wakeFrames(): void {
-  if (!frame && ticks.size && typeof requestAnimationFrame !== "undefined") frame = requestAnimationFrame(loop);
+  if (!frame && !timer && ticks.size && typeof requestAnimationFrame !== "undefined") frame = requestAnimationFrame(loop);
+}
+
+/**
+ * Caps the loop's frames per second (`null`: the display's rate). Skipped frames are timer-scheduled,
+ * so a capped page is not woken for every display frame.
+ */
+export function setFrameCap(fps: number | null): void {
+  cap = fps && fps > 0 ? fps : null;
 }
 
 /**

@@ -102,3 +102,26 @@ describe("onFrame", () => {
     expect(observers[0].els.has(el)).toBe(false);
   });
 });
+
+describe("setFrameCap", () => {
+  it("ticks at the cap, and sleeps on a timer between the frames it skips", async () => {
+    const { onFrame, setFrameCap } = await import("./ticker");
+    const timers: (() => void)[] = [];
+    vi.stubGlobal("setTimeout", (f: () => void) => timers.push(f));
+    setFrameCap(20);
+    const tick = vi.fn();
+    onFrame(tick);
+    frame(0);
+    expect(tick).toHaveBeenCalledTimes(1);
+    // 16 ms later, a display frame: too soon for 20 fps, so no tick and no rAF, only a timer.
+    frame(16);
+    expect(tick).toHaveBeenCalledTimes(1);
+    expect(queued).toHaveLength(0);
+    expect(timers).toHaveLength(1);
+    timers[0]();
+    frame(51);
+    expect(tick).toHaveBeenCalledTimes(2);
+    setFrameCap(null);
+    vi.unstubAllGlobals();
+  });
+});

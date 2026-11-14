@@ -26,6 +26,7 @@ pub mod music;
 pub mod peaks;
 pub mod plugins;
 pub mod presets;
+pub mod profile;
 
 pub mod project;
 pub mod recovery;
@@ -64,6 +65,7 @@ pub fn app(state: AppState) -> Router {
         .merge(start::router())
         .merge(media::router())
         .merge(io::router())
+        .merge(profile::router())
         .merge(controllers::router())
         .merge(midi::router())
         .merge(dawproject::router())

@@ -103,6 +103,13 @@ pub trait Host {
         Err("no live input here: this MCP server is not running inside the studio".into())
     }
 
+    /// The live path's performance profile (`draft`, `balanced`, `quality` or `precise`): sets it
+    /// when `set` names one, reads it otherwise. Answers `GET /api/profile`'s status, with
+    /// `before`, the profile it was.
+    fn performance(&mut self, _set: Option<&str>) -> Result<serde_json::Value, String> {
+        Err("no live engine here: this MCP server is not running inside the studio".into())
+    }
+
     /// The realtime engine's meters right now; reading them clears the master's clip flag.
     fn meters(&mut self) -> Result<LiveMeters, String> {
         Err("no live meters here: this MCP server is not running inside the studio".into())

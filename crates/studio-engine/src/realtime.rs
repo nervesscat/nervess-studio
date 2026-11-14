@@ -545,6 +545,10 @@ impl Processor {
     pub fn process(&mut self, out: &mut [f32], channels: usize) {
         // Devices that play hardware (an external instrument) send from here and only here.
         studio_device::midi_out::set_live_thread(true);
+        // The whole callback flushes subnormals, not only `Renderer::render`: the master
+        // analysis, the loudness meter and the live hook run after it, and their filters fall
+        // into subnormal limit cycles on silence (each a microcode assist on Intel cores).
+        let _ftz = studio_dsp::FlushDenormals::new();
         let t0 = Instant::now();
         self.receive();
         let channels = channels.max(1);
@@ -1192,6 +1196,45 @@ mod tests {
         assert!(buf.iter().all(|x| *x == 0.0));
         c.poll();
         assert_eq!(Arc::strong_count(&log), 1);
+    }
+
+    /// Records whether denormals are flushed while the hook runs (it runs after the mix, like
+    /// the master analysis), and that the caller's mode is back afterwards.
+    struct FlushProbe(Arc<AtomicBool>);
+
+    impl LiveHook for FlushProbe {
+        fn process(
+            &mut self,
+            _: &BlockInfo,
+            _: &mut [f32],
+            _: &mut [f32],
+            _: &mut [f32],
+            _: &mut [f32],
+        ) {
+            let tiny = std::hint::black_box(f32::MIN_POSITIVE) * std::hint::black_box(0.25f32);
+            self.0.store(tiny == 0.0, Relaxed);
+        }
+    }
+
+    #[test]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    fn the_whole_callback_flushes_denormals_and_restores_the_mode() {
+        let (s, _) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        let flushed = Arc::new(AtomicBool::new(false));
+        c.set_hook(Some(Box::new(FlushProbe(flushed.clone()))));
+        let mut buf = vec![0f32; 2 * 256];
+        p.process(&mut buf, 2);
+        assert!(
+            flushed.load(Relaxed),
+            "a hook after the mix sees flushed denormals"
+        );
+        let tiny = std::hint::black_box(f32::MIN_POSITIVE) * std::hint::black_box(0.25f32);
+        assert!(
+            tiny > 0.0,
+            "the caller's float mode is restored after the callback"
+        );
     }
 
     /// Blows up once: writes a NaN and an infinity into its first block.

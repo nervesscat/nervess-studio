@@ -378,9 +378,22 @@ async fn the_action_log_records_edits_and_events() {
     assert_eq!(st, 200);
     let api = api.as_array().unwrap().clone();
     let file = s.log();
+    // The answer is the file's entries without the project each event's detail carries.
+    let expected: Vec<Value> = file
+        .iter()
+        .map(|e| {
+            let mut e = e.clone();
+            if e["action"] == "event" {
+                if let Some(d) = e["detail"].as_object_mut() {
+                    d.remove("project");
+                }
+            }
+            e
+        })
+        .collect();
     assert!(
-        same(&json!(api), &json!(file)),
-        "/api/actions serves actions.jsonl"
+        same(&json!(api), &json!(expected)),
+        "/api/actions serves actions.jsonl without the project snapshots"
     );
 
     let seqs: Vec<u64> = file.iter().map(|e| e["seq"].as_u64().unwrap()).collect();

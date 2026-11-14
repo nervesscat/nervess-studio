@@ -121,22 +121,30 @@ fn identity(m: &std::fs::Metadata) -> (u64, u64) {
     )
 }
 
+/// The entries of `bytes` (whole log lines) that parse and whose line contains `needle`.
+fn parse_lines<'a>(bytes: &'a [u8], needle: &'a [u8]) -> impl Iterator<Item = Entry> + 'a {
+    bytes
+        .split(|b| *b == b'\n')
+        .filter(move |l| l.windows(needle.len()).any(|w| w == needle))
+        .filter_map(|l| serde_json::from_slice::<Entry>(l).ok())
+}
+
 impl Cached {
-    fn reload(&mut self, path: &Path) {
+    fn reload(&mut self, path: &Path, needle: &[u8]) {
         *self = Cached::default();
         for n in (1..=ROTATED_KEPT).rev() {
             let p = rotated_path(path, n);
             self.rotated.push(stamp(&p));
-            if let Ok(mut e) = read_all(&p) {
-                self.entries.append(&mut e);
+            if let Ok(bytes) = std::fs::read(&p) {
+                self.entries.extend(parse_lines(&bytes, needle));
             }
         }
-        self.read_live(path);
+        self.read_live(path, needle);
     }
 
     /// Parses what the live file gained since it was last read. Returns false when what was
     /// read before is no longer there as it was (the caller then reloads).
-    fn read_live(&mut self, path: &Path) -> bool {
+    fn read_live(&mut self, path: &Path, needle: &[u8]) -> bool {
         let Ok(mut f) = File::open(path) else {
             return self.live_read == 0;
         };
@@ -167,11 +175,7 @@ impl Cached {
             return true;
         };
         let whole = &buf[..=end];
-        self.entries.extend(
-            whole
-                .split(|b| *b == b'\n')
-                .filter_map(|l| serde_json::from_slice::<Entry>(l).ok()),
-        );
+        self.entries.extend(parse_lines(whole, needle));
         self.live_read += whole.len() as u64;
         let keep = (whole.len() as u64).min(CHECK) as usize;
         let mut t = std::mem::take(&mut self.live_tail);
@@ -191,18 +195,20 @@ impl Cached {
     }
 }
 
-static CACHE: Mutex<Option<HashMap<PathBuf, Cached>>> = Mutex::new(None);
+static CACHE: Mutex<Option<HashMap<(PathBuf, &'static [u8]), Cached>>> = Mutex::new(None);
 
-/// Runs `f` on every entry of the live log at `path` and its rotated files, oldest first (as
-/// [`crate::read_all_rotated`] gives them), parsing only what was appended since the last call.
-pub fn with_rotated<R>(path: &Path, f: impl FnOnce(&[Entry]) -> R) -> R {
+/// Runs `f` on the entries of the live log at `path` and its rotated files, oldest first, as
+/// [`crate::read_all_rotated`] gives them, but only those whose line contains `needle` (a
+/// substring every entry `f` reads has in its JSON; the others are never parsed). Parses only
+/// what was appended since the last call.
+pub fn with_rotated<R>(path: &Path, needle: &'static [u8], f: impl FnOnce(&[Entry]) -> R) -> R {
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let c = cache
         .get_or_insert_with(HashMap::new)
-        .entry(path.to_path_buf())
+        .entry((path.to_path_buf(), needle))
         .or_default();
-    if c.rotated.is_empty() || !c.rotated_unchanged(path) || !c.read_live(path) {
-        c.reload(path);
+    if c.rotated.is_empty() || !c.rotated_unchanged(path) || !c.read_live(path, needle) {
+        c.reload(path, needle);
     }
     f(&c.entries)
 }
@@ -211,6 +217,7 @@ pub fn with_rotated<R>(path: &Path, f: impl FnOnce(&[Entry]) -> R) -> R {
 mod tests {
     use super::*;
     use crate::{read_all_rotated, ActionLog};
+    use serde_json::json;
     use studio_core::{Actor, Command, Project, Session, Source};
 
     fn dir(name: &str) -> PathBuf {
@@ -274,11 +281,60 @@ mod tests {
     }
 
     #[test]
+    fn the_inbox_answers_equal_the_requests_of_the_whole_log() {
+        use crate::inbox::{read, requests};
+        let path = dir("inbox").join("actions.jsonl");
+        let post = |n: usize, cap: u64| {
+            let log = ActionLog::open(&path).unwrap().with_cap(cap);
+            let mut s = Session::new(Project::default()).with_sink(Box::new(log));
+            for i in 0..n {
+                let id = i as u64 + 1;
+                let at = Actor::human();
+                s.note_event(
+                    &at,
+                    Source::Api,
+                    "agent_request",
+                    json!({ "id": id, "text": "darker" }),
+                );
+                if i % 3 == 0 {
+                    s.note_event(&at, Source::Api, "render", json!({ "seconds": 1 }));
+                }
+                s.note_event(
+                    &Actor::agent("bot"),
+                    Source::Api,
+                    "agent_request_handled",
+                    json!({ "id": id, "reply": "done", "by": "bot" }),
+                );
+            }
+        };
+        let check = |what: &str| {
+            let want = requests(&read_all_rotated(&path).unwrap());
+            assert_eq!(read(&path), want, "{what}");
+        };
+        post(10, 4096);
+        check("first read");
+        post(7, 4096);
+        check("appended");
+        post(300, 4096);
+        check("rotated");
+        std::fs::write(&path, b"").unwrap();
+        check("emptied");
+        post(3, 4096);
+        check("written again");
+    }
+
+    #[test]
     fn the_cache_follows_appends_rotations_and_rewrites() {
         let path = dir("cache").join("actions.jsonl");
         let check = |what: &str| {
-            let want = read_all_rotated(&path).unwrap();
-            with_rotated(&path, |got| assert_eq!(got, &want[..], "{what}"));
+            let want: Vec<Entry> = read_all_rotated(&path)
+                .unwrap()
+                .into_iter()
+                .filter(|e| serde_json::to_string(e).unwrap().contains("SetTempo"))
+                .collect();
+            with_rotated(&path, b"SetTempo", |got| {
+                assert_eq!(got, &want[..], "{what}")
+            });
         };
         edits(&path, 4096, 10);
         check("first read");

@@ -428,7 +428,14 @@ impl Instrument for Additive {
         let i = self.voices[..limit]
             .iter()
             .position(|v| !v.amp.is_active())
-            .unwrap_or_else(|| (0..limit).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
+            // The oldest voice of all: a cap lowered while notes sound must steal the oldest
+            // note, not the oldest in the first `limit` slots.
+            .unwrap_or_else(|| {
+                (0..VOICES)
+                    .filter(|&i| self.voices[i].amp.is_active())
+                    .min_by_key(|&i| self.voices[i].age)
+                    .unwrap_or(0)
+            });
         if self.voices[i].amp.is_active() {
             // Stealing: the old note fades out in a tail slot (a free one, else the one
             // furthest along) and this note starts afresh where it was.

@@ -375,9 +375,12 @@ impl Poly {
                         .filter(untaken)
                         .find(|&i| !self.voice_active(&self.voices[i]))
                 })
+                // The oldest note of all, held above the cap or not: a cap lowered while
+                // notes sound must steal the oldest one, not the oldest in the first `limit`.
                 .or_else(|| {
-                    (0..limit)
+                    (0..VOICES)
                         .filter(untaken)
+                        .filter(|&i| self.voice_active(&self.voices[i]))
                         .min_by_key(|&i| self.voices[i].age)
                 })
                 .unwrap_or(0);
@@ -1170,6 +1173,24 @@ mod tests {
         }
         render_secs(&mut s, 256);
         assert_eq!(sounding(&s), 4);
+    }
+
+    #[test]
+    fn a_cap_lowered_while_notes_sound_steals_the_oldest_note() {
+        let mut s = Poly::new(48_000.0);
+        for pitch in 60..68 {
+            s.note_on(pitch, 0.8);
+        }
+        render_secs(&mut s, 256);
+        s.set_voice_limit(Some(4));
+        s.note_on(68, 0.8);
+        // The oldest held note, 60, gives its voice up; the others keep theirs.
+        assert!(!s.voices.iter().any(|v| v.held && v.pitch == 60));
+        assert_eq!(
+            s.voices.iter().filter(|v| v.held && v.pitch == 68).count(),
+            1
+        );
+        assert_eq!(s.voices.iter().filter(|v| v.held).count(), 8);
     }
 
     #[test]

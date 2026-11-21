@@ -139,6 +139,8 @@ impl Default for LiveVoices {
 /// Plays a note on `inst`, releasing the oldest held note first when the live cap is reached.
 fn voice_note_on(inst: &mut dyn Instrument, v: &mut LiveVoices, pitch: u8, velocity: f32) {
     let pitch = pitch.min(127);
+    // Every note is stamped, also while uncapped: a cap set while notes already sound must
+    // count them, or the instrument plays past it until they are released.
     if let Some(limit) = v.limit.filter(|_| !v.native) {
         if v.held[pitch as usize] == 0 {
             let held = v.held.iter().filter(|&&stamp| stamp != 0).count();
@@ -152,9 +154,9 @@ fn voice_note_on(inst: &mut dyn Instrument, v: &mut LiveVoices, pitch: u8, veloc
                 }
             }
         }
-        v.clock = v.clock.wrapping_add(1).max(1);
-        v.held[pitch as usize] = v.clock;
     }
+    v.clock = v.clock.wrapping_add(1).max(1);
+    v.held[pitch as usize] = v.clock;
     inst.note_on(pitch, velocity);
 }
 
@@ -5269,6 +5271,21 @@ mod live_voice_tests {
         voice_note_off(&mut inst, &mut v, 64);
         voice_note_on(&mut inst, &mut v, 67, 1.0);
         assert_eq!(log.lock().unwrap()[5..], [(false, 64), (true, 67)]);
+    }
+
+    #[test]
+    fn a_cap_set_while_notes_sound_counts_them() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut inst = Rec { log: log.clone() };
+        // Uncapped: four notes sound.
+        let mut v = LiveVoices::default();
+        for pitch in [60u8, 62, 64, 65] {
+            voice_note_on(&mut inst, &mut v, pitch, 1.0);
+        }
+        // The cap arrives with them held: the next note releases the oldest of the four.
+        v.limit = Some(4);
+        voice_note_on(&mut inst, &mut v, 67, 1.0);
+        assert_eq!(log.lock().unwrap()[4..], [(false, 60), (true, 67)]);
     }
 
     #[test]

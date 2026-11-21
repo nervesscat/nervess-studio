@@ -600,7 +600,14 @@ impl Dx {
                     .iter()
                     .position(|v| !self.voice_active(v))
             })
-            .unwrap_or_else(|| (0..limit).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
+            // The oldest voice of all: a cap lowered while notes sound must steal the oldest
+            // note, not the oldest in the first `limit` slots.
+            .unwrap_or_else(|| {
+                (0..VOICES)
+                    .filter(|&i| self.voice_active(&self.voices[i]))
+                    .min_by_key(|&i| self.voices[i].age)
+                    .unwrap_or(0)
+            });
         if same.is_none() && self.voice_active(&self.voices[i]) {
             // Stealing: the old note fades out in a tail slot (a free one, else the one
             // furthest along) and this note starts afresh where it was.

@@ -222,3 +222,118 @@ fn it_loads_as_vst3_and_plays_the_linked_bank() {
     check_described(&d, &format!("vst3:{}", d.id));
     check_sound(|| vst3::instrument(&d, leak_info(&d), 48_000.0, 0).unwrap());
 }
+
+/// A four-bar project with the plugin on a track, rendered offline through the studio's engine.
+fn render_project(kind: &str, desc: &PluginDesc) -> studio_engine::Stereo {
+    use studio_core::{Actor, Command, NoteSpec, Project, Session, Source, TrackKind};
+    studio_host::set_plugins(vec![desc.clone()]);
+    let mut s = Session::new(Project::default());
+    let h = Actor::human();
+    let track = s
+        .execute(
+            &h,
+            Source::Api,
+            Command::AddTrack {
+                name: "Bank".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    s.execute(
+        &h,
+        Source::Api,
+        Command::SetInstrument {
+            track,
+            kind: kind.into(),
+            name: None,
+        },
+    )
+    .unwrap();
+    let clip = s
+        .execute(
+            &h,
+            Source::Api,
+            Command::AddMidiClip {
+                track,
+                start: 0.0,
+                length: 8.0,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let notes = [
+        (60, 0.0),
+        (64, 1.0),
+        (67, 2.0),
+        (72, 3.0),
+        (67, 4.0),
+        (64, 5.0),
+        (60, 6.0),
+    ]
+    .iter()
+    .map(|&(pitch, start)| NoteSpec {
+        pitch,
+        start,
+        length: 0.9,
+        velocity: 0.7,
+    })
+    .collect();
+    s.execute(&h, Source::Api, Command::AddNotes { clip, notes })
+        .unwrap();
+    let audio = studio_engine::render(s.project(), 48_000, 0.0, Some(5.0));
+    studio_host::set_plugins(vec![]);
+    audio
+}
+
+fn fingerprint(a: &studio_engine::Stereo) -> u64 {
+    // FNV-1a over the sample bits.
+    a.left
+        .iter()
+        .chain(&a.right)
+        .fold(0xcbf29ce484222325u64, |h, x| {
+            (h ^ x.to_bits() as u64).wrapping_mul(0x100000001b3)
+        })
+}
+
+/// The ticket's measurement: a short project that uses the plugin renders sound (not silence),
+/// does not clip, and renders the same every time.
+#[test]
+fn a_project_using_the_plugin_renders_audibly_and_repeatably() {
+    let _s = serial();
+    for (kind, desc) in [("clap", clap_desc()), ("vst3", vst3_desc())] {
+        let kind = format!("{kind}:{}", desc.id);
+        let a = render_project(&kind, &desc);
+        let an = studio_engine::analysis::analyze(&a);
+        eprintln!(
+            "{kind}: peak {:.1} dB, rms {:.1} dB, clipped {}, lufs {:?}, hash {:016x}",
+            an.peak_db,
+            an.rms_db,
+            an.clipped_samples,
+            an.loudness_lufs,
+            fingerprint(&a)
+        );
+        assert!(
+            an.rms_db > -50.0,
+            "{kind}: not silent (rms {} dB)",
+            an.rms_db
+        );
+        assert!(
+            an.peak_db < -0.5,
+            "{kind}: no clipping (peak {} dB)",
+            an.peak_db
+        );
+        assert_eq!(an.clipped_samples, 0);
+        assert!(a.left.iter().chain(&a.right).all(|x| x.is_finite()));
+        for _ in 0..2 {
+            assert_eq!(
+                fingerprint(&render_project(&kind, &desc)),
+                fingerprint(&a),
+                "{kind}: a render is repeatable"
+            );
+        }
+    }
+}

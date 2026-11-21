@@ -2928,6 +2928,7 @@ dependencies = [
  "serde_json",
  "studio-core",
  "studio-device",
+ "studio-engine",
  "studio-host",
  "studio-soundbank",
  "studio-synths",

@@ -22,3 +22,4 @@ rtrb = "0.4.1"
 
 [dev-dependencies]
 studio-host.workspace = true
+studio-engine.workspace = true

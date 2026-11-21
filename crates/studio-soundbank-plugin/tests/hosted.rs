@@ -194,7 +194,14 @@ fn check_sound(make: impl Fn() -> Box<dyn Instrument>) {
     let mut b = make();
     let again = play(&mut b);
     let first = out.iter().zip(&again).position(|(x, y)| x != y);
-    assert!(first.is_none(), "differs at {first:?}: {:?} vs {:?} (peaks {} {})", first.map(|i| out[i]), first.map(|i| again[i]), peak(&out), peak(&again));
+    assert!(
+        first.is_none(),
+        "differs at {first:?}: {:?} vs {:?} (peaks {} {})",
+        first.map(|i| out[i]),
+        first.map(|i| again[i]),
+        peak(&out),
+        peak(&again)
+    );
 }
 
 #[test]

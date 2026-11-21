@@ -394,16 +394,18 @@ impl Core {
         // Build the selected bank at this rate now, here (activation may block; the audio thread
         // never does): the first block already plays it, which is also what makes an offline
         // render the same every time.
-        let gen = self.shared.generation.fetch_add(1, Ordering::AcqRel) + 1;
         {
             let _building = self
                 .shared
                 .loading
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
+            // Marked done inside the lock: the worker, which may already have seen the bump,
+            // checks again once it holds the lock and finds nothing left to do.
+            let gen = self.shared.generation.fetch_add(1, Ordering::AcqRel) + 1;
             load(&self.shared);
+            self.shared.seen.fetch_max(gen, Ordering::AcqRel);
         }
-        self.shared.seen.fetch_max(gen, Ordering::AcqRel);
         Engine {
             shared: self.shared.clone(),
             ms: None,
@@ -688,9 +690,13 @@ fn worker_loop(sh: Arc<Shared>) {
         if gen != sh.seen.load(Ordering::Acquire) {
             {
                 let _building = sh.loading.lock().unwrap_or_else(|e| e.into_inner());
-                load(&sh);
+                // Someone else (activation) may have built it while this waited for the lock.
+                let gen = sh.generation.load(Ordering::Acquire);
+                if gen != sh.seen.load(Ordering::Acquire) {
+                    load(&sh);
+                    sh.seen.fetch_max(gen, Ordering::AcqRel);
+                }
             }
-            sh.seen.fetch_max(gen, Ordering::AcqRel);
             continue;
         }
         let f = sh.fetches.load(Ordering::Acquire);

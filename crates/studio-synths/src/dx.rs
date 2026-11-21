@@ -591,7 +591,9 @@ impl Dx {
         }
         // The same key retriggers its own voice, as on the DX7; else a free voice.
         let limit = self.voice_limit;
-        let same = self.voices[..limit]
+        // A key already held retriggers its own voice, in any slot (a cap lowered while it is
+        // held can leave it above the cap).
+        let same = self.voices[..VOICES]
             .iter()
             .position(|v| v.pitch == pitch && self.voice_active(v));
         let i = same

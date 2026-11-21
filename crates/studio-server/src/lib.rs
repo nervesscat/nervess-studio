@@ -59,7 +59,7 @@ pub struct Options {
     pub sample_rate: Option<u32>,
     /// The output device by name (`--audio-device`); `None` is the system's default.
     pub audio_device: Option<String>,
-    /// A fixed audio buffer size in frames (`--buffer-size`); `None` is the device's default.
+    /// A fixed audio buffer size in frames (`--buffer-size`); `None` is the profile's (256, or 1024 in Draft).
     pub buffer_size: Option<u32>,
     /// The live path's performance profile, from `[performance]` in the config file.
     pub profile: studio_engine::profile::Profile,

@@ -27,7 +27,7 @@ OPTIONS:
     --no-audio               Play on a silent clock (NERVESS_STUDIO_NO_AUDIO=1)
     --audio-host <name>      Audio API: alsa or jack (PipeWire's JACK); default: alsa
     --audio-device <name>    Output device by name (default: the system's)
-    --buffer-size <frames>   Audio buffer size (default: the device's)
+    --buffer-size <frames>   Audio buffer size (default: the profile's, 256 or 1024 in Draft)
     --sample-rate <hz>       Sample rate (default: the device's)
     --plugin-path <dir>      Look for CLAP/VST3 plugins here first (repeatable)
     --autosave <secs>        Autosave unsaved changes this often (default 60; 0 turns it off)
@@ -123,7 +123,7 @@ pub fn config_toml(o: &Options) -> String {
     }
     match o.buffer_size {
         Some(n) => line(format!("buffer_size = {n}")),
-        None => line("# buffer_size: the device's default".into()),
+        None => line("# buffer_size: the profile's (256, or 1024 in Draft)".into()),
     }
     match o.sample_rate {
         Some(n) => line(format!("sample_rate = {n}")),

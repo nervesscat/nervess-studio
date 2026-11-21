@@ -143,15 +143,15 @@ fn voice_note_on(inst: &mut dyn Instrument, v: &mut LiveVoices, pitch: u8, veloc
     // count them, or the instrument plays past it until they are released.
     if let Some(limit) = v.limit.filter(|_| !v.native) {
         if v.held[pitch as usize] == 0 {
-            let held = v.held.iter().filter(|&&stamp| stamp != 0).count();
-            if held >= limit {
+            // Release the oldest held notes until this one fits: a cap lowered while notes
+            // are held can leave more than one over it.
+            while v.held.iter().filter(|&&stamp| stamp != 0).count() >= limit {
                 let oldest = (0..128)
                     .filter(|&p| v.held[p] != 0)
                     .min_by_key(|&p| v.held[p]);
-                if let Some(p) = oldest {
-                    v.held[p] = 0;
-                    inst.note_off(p as u8);
-                }
+                let Some(p) = oldest else { break };
+                v.held[p] = 0;
+                inst.note_off(p as u8);
             }
         }
     }
@@ -5271,6 +5271,21 @@ mod live_voice_tests {
         voice_note_off(&mut inst, &mut v, 64);
         voice_note_on(&mut inst, &mut v, 67, 1.0);
         assert_eq!(log.lock().unwrap()[5..], [(false, 64), (true, 67)]);
+    }
+
+    #[test]
+    fn a_cap_lowered_mid_hold_brings_the_held_notes_down_to_it() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut inst = Rec { log: log.clone() };
+        let mut v = LiveVoices::default();
+        for pitch in [60u8, 62, 64, 65, 67, 69, 70, 71] {
+            voice_note_on(&mut inst, &mut v, pitch, 1.0);
+        }
+        v.limit = Some(4);
+        voice_note_on(&mut inst, &mut v, 72, 1.0);
+        assert_eq!(v.held.iter().filter(|&&stamp| stamp != 0).count(), 4);
+        // The oldest five go (60 to 67), the newest four stay.
+        assert!(v.held[72] != 0 && v.held[71] != 0 && v.held[67] == 0);
     }
 
     #[test]

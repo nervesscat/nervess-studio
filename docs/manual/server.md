@@ -31,7 +31,7 @@ enabled = true               # false: play on a silent clock
 host = "alsa"                # alsa, or jack (PipeWire's JACK)
 sample_rate = 48000          # Hz; default: the device's
 device = "USB Audio"         # an output by name; default: the system's
-buffer_size = 256            # frames; default: the device's
+buffer_size = 256            # frames; default: the profile's (256, or 1024 in Draft)
 
 [performance]
 profile = "balanced"         # draft, balanced, quality or precise; the status bar sets it too
@@ -63,7 +63,7 @@ together) in this format, without the token: a good start for your own file.
 | `audio.host` | `--audio-host <name>` | the platform's default (ALSA on Linux) |
 | `audio.sample_rate` | `--sample-rate <hz>` | the device's default |
 | `audio.device` | `--audio-device <name>` | the system's default |
-| `audio.buffer_size` | `--buffer-size <frames>` | the device's default |
+| `audio.buffer_size` | `--buffer-size <frames>` | the profile's (256, or 1024 in Draft) |
 | `performance.profile` | none (set from the status bar or `POST /api/profile`) | balanced |
 | `plugins.paths` | `--plugin-path <dir>` (repeatable, added to the file's) | none |
 | `autosave.enabled`, `autosave.interval_secs` | `--autosave <secs>`, `--no-autosave` | every 60 s |

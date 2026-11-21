@@ -367,7 +367,9 @@ impl Poly {
         let mut taken = [usize::MAX; MAX_UNISON];
         for k in 0..n {
             let untaken = |i: &usize| !taken[..k].contains(i);
-            let i = (0..limit)
+            // A key already held retriggers its own voice, in any slot (a cap lowered while
+            // it is held can leave it above the cap).
+            let i = (0..VOICES)
                 .filter(untaken)
                 .find(|&i| self.voices[i].pitch == pitch && self.voice_active(&self.voices[i]))
                 .or_else(|| {
@@ -1173,6 +1175,22 @@ mod tests {
         }
         render_secs(&mut s, 256);
         assert_eq!(sounding(&s), 4);
+    }
+
+    #[test]
+    fn a_held_key_above_a_lowered_cap_retriggers_its_own_voice() {
+        let mut s = Poly::new(48_000.0);
+        for pitch in 60..68 {
+            s.note_on(pitch, 0.8);
+        }
+        render_secs(&mut s, 256);
+        s.set_voice_limit(Some(4));
+        s.note_on(66, 0.8);
+        assert_eq!(
+            s.voices.iter().filter(|v| v.held && v.pitch == 66).count(),
+            1
+        );
+        assert_eq!(s.voices.iter().filter(|v| v.held).count(), 8);
     }
 
     #[test]

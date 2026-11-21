@@ -3592,3 +3592,83 @@ fn thinning_a_send_lane_measures_it_like_volume() {
     let pts = [pt(0.0, -12.0), pt(1.0, -10.0), pt(2.0, -12.0)];
     assert_eq!(automation::thin(&target, &pts, 0.01, &pts).len(), 3);
 }
+
+fn bank_link(id: &str) -> SoundbankLink {
+    SoundbankLink {
+        id: id.into(),
+        name: "Xylophone".into(),
+        format: "sfz".into(),
+        file: "xylophone.sfz".into(),
+        source_url: "https://example.org/x.tar.gz".into(),
+        sha256: String::new(),
+        size_bytes: 0,
+        licence_id: "CC0-1.0".into(),
+        licence_name: String::new(),
+        licence_url: String::new(),
+        attribution: String::new(),
+    }
+}
+
+#[test]
+fn soundbank_links_add_replace_remove_and_undo() {
+    let mut s = Session::new(Project::default());
+    let h = Actor::human();
+    let link = |l| Command::LinkSoundbank { link: l };
+    s.execute(&h, Source::Ui, link(bank_link("xylo"))).unwrap();
+    let mut changed = bank_link("xylo");
+    changed.name = "Xylophone 2".into();
+    s.execute(&h, Source::Ui, link(changed)).unwrap();
+    assert_eq!(s.project().soundbanks.len(), 1);
+    assert_eq!(s.project().soundbanks[0].name, "Xylophone 2");
+    // Bad ids, escaping files and a missing licence are refused.
+    for bad in [
+        SoundbankLink {
+            id: "../x".into(),
+            ..bank_link("a")
+        },
+        SoundbankLink {
+            file: "../x.sf2".into(),
+            ..bank_link("a")
+        },
+        SoundbankLink {
+            file: "/etc/x.sf2".into(),
+            ..bank_link("a")
+        },
+        SoundbankLink {
+            licence_id: " ".into(),
+            ..bank_link("a")
+        },
+        SoundbankLink {
+            format: "exe".into(),
+            ..bank_link("a")
+        },
+    ] {
+        assert!(s.execute(&h, Source::Ui, link(bad)).is_err());
+    }
+    assert_eq!(s.project().soundbanks.len(), 1);
+    s.execute(
+        &h,
+        Source::Ui,
+        Command::UnlinkSoundbank { id: "xylo".into() },
+    )
+    .unwrap();
+    assert!(s.project().soundbanks.is_empty());
+    assert!(s
+        .execute(
+            &h,
+            Source::Ui,
+            Command::UnlinkSoundbank { id: "xylo".into() }
+        )
+        .is_err());
+    assert!(s.undo(&h, Source::Ui));
+    assert_eq!(s.project().soundbanks.len(), 1);
+    // The saved project leaves the field out when empty, and carries it when not.
+    let v = serde_json::to_value(s.project()).unwrap();
+    assert_eq!(v["soundbanks"][0]["id"], "xylo");
+    assert!(s.undo(&h, Source::Ui));
+    assert!(s.undo(&h, Source::Ui));
+    assert!(serde_json::to_value(s.project())
+        .unwrap()
+        .get("soundbanks")
+        .is_none());
+}

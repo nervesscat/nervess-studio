@@ -84,11 +84,16 @@ fn it_plays_the_linked_bank_from_the_first_block() {
     assert_eq!(core.shared.selected_id(), "tiny");
     let banks = core.shared.banks();
     assert!(banks.iter().any(|b| b.id == "tiny"));
-    let text = core
-        .shared
-        .text(PARAM_BANK, core.shared.value(PARAM_BANK).unwrap());
-    assert_eq!(text, "Tiny · CC0-1.0");
-    assert_eq!(core.shared.text(PARAM_PROGRAM, 0.0), "Test");
+    assert_eq!(core.shared.selected_label(), "Tiny · CC0-1.0");
+    assert_eq!(core.shared.selected_program(), "Test");
+    // The parameters say "as saved" until a host moves them.
+    assert_eq!(core.shared.text(PARAM_BANK, 0.0), "As saved");
+    let at = banks.iter().position(|b| b.id == "tiny").unwrap();
+    assert_eq!(
+        core.shared.text(PARAM_BANK, (at + 1) as f64),
+        "Tiny · CC0-1.0"
+    );
+    assert_eq!(core.shared.text(PARAM_PROGRAM, 1.0), "Test");
     // Notes off: it rings out and stops.
     let mut e = core.engine(48_000.0);
     let tail = render(&mut e, 400, &[(0, 69, true), (2, 69, false)]);
@@ -136,6 +141,9 @@ fn a_parameter_change_reaches_the_sound() {
     assert_eq!(core.shared.value(gain), Some(12.0));
     core.shared.set_value(PARAM_BANK, 0.4);
     assert_eq!(core.shared.value(PARAM_BANK), Some(0.0));
+    core.shared.set_value(PARAM_BANK, 1e9);
+    assert_eq!(core.shared.value(PARAM_BANK), Some(BANK_SLOTS as f64));
+    core.shared.set_value(PARAM_BANK, 0.0);
 }
 
 #[test]
@@ -149,7 +157,7 @@ fn a_bank_that_is_not_on_disk_is_silent_and_says_how_to_get_it() {
         .iter()
         .position(|b| b.id == "freepats-kalimba-sf2")
         .unwrap();
-    core.shared.set_value(PARAM_BANK, kalimba as f64);
+    core.shared.set_value(PARAM_BANK, (kalimba + 1) as f64);
     let mut e = core.engine(48_000.0);
     let out = render(&mut e, 6, &[(0, 69, true)]);
     assert_eq!(peak(&out), 0.0);
@@ -160,7 +168,7 @@ fn a_bank_that_is_not_on_disk_is_silent_and_says_how_to_get_it() {
     );
     assert!(core
         .shared
-        .text(PARAM_BANK, kalimba as f64)
+        .text(PARAM_BANK, (kalimba + 1) as f64)
         .contains("CC0-1.0 (not downloaded)"));
     // Nothing downloaded: the library has no files.
     assert!(!Library::open(&d).banks_dir().exists());
@@ -188,7 +196,7 @@ fn fetch_downloads_only_a_bank_the_licence_allows() {
         .iter()
         .position(|b| b.id == "locked")
         .unwrap();
-    core.shared.set_value(PARAM_BANK, i as f64);
+    core.shared.set_value(PARAM_BANK, (i + 1) as f64);
     let _e = core.engine(48_000.0);
     core.shared.set_value(PARAM_FETCH, 1.0);
     assert!(core.wait_idle(5_000));
@@ -274,8 +282,13 @@ fn moving_the_bank_parameter_switches_banks() {
     let _e = core.engine(48_000.0);
     let banks = core.shared.banks();
     let sine = banks.iter().position(|b| b.id == "sine").unwrap();
-    core.shared.set_value(PARAM_BANK, sine as f64);
+    core.shared.set_value(PARAM_BANK, (sine + 1) as f64);
     assert!(core.wait_idle(10_000));
     assert_eq!(core.shared.selected_id(), "sine");
     assert_eq!(core.shared.programs(), ["Default"]);
+    // A host sending the defaults again (Bank 0, Program 0) changes nothing.
+    core.shared.set_value(PARAM_BANK, 0.0);
+    core.shared.set_value(PARAM_PROGRAM, 0.0);
+    assert!(core.wait_idle(10_000));
+    assert_eq!(core.shared.selected_id(), "sine");
 }

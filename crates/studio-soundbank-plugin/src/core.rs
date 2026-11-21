@@ -23,9 +23,10 @@ use studio_soundbank::{
 };
 use studio_synths::multisampler::{self, Multisampler};
 
-/// Which soundbank (an index into the library's list, sorted by id).
+/// Which soundbank: 0 keeps the saved one, `n` picks the n-th of the library's list (sorted by
+/// id). A host that sends every parameter's default when it loads the plugin changes nothing.
 pub const PARAM_BANK: u32 = 0;
-/// Which preset of a SoundFont.
+/// Which preset of a SoundFont: 0 keeps the saved one, `n` picks the n-th.
 pub const PARAM_PROGRAM: u32 = 1;
 /// A trigger: downloads the selected bank when it is not on disk.
 pub const PARAM_FETCH: u32 = 2;
@@ -79,7 +80,7 @@ pub fn specs() -> &'static [ParamSpec] {
                 name: "Bank",
                 group: "Soundbank",
                 min: 0.0,
-                max: (BANK_SLOTS - 1) as f64,
+                max: BANK_SLOTS as f64,
                 default: 0.0,
                 stepped: true,
                 choices: &[],
@@ -91,7 +92,7 @@ pub fn specs() -> &'static [ParamSpec] {
                 name: "Program",
                 group: "Soundbank",
                 min: 0.0,
-                max: (PROGRAM_SLOTS - 1) as f64,
+                max: PROGRAM_SLOTS as f64,
                 default: 0.0,
                 stepped: true,
                 choices: &[],
@@ -159,7 +160,9 @@ impl BankRow {
 struct Selected {
     id: String,
     link: Option<SoundbankLink>,
-    /// A program to find by name once the bank's presets are known (state restored).
+    /// The preset (an index into the bank's presets).
+    program: usize,
+    /// A preset to find by name once the bank's presets are known (state restored).
     program_name: Option<String>,
 }
 
@@ -175,8 +178,10 @@ pub struct Shared {
     /// The generation the worker last finished.
     seen: AtomicU64,
     fetches: AtomicU64,
-    /// The Bank value the worker last matched to the selection (f64 bits).
+    /// The Bank and Program values the worker last acted on: a value that is the same again is
+    /// not a request.
     synced_bank: AtomicU64,
+    synced_program: AtomicU64,
     run: AtomicBool,
     /// Held while the selected bank is being built, by the worker or by `Core::engine`.
     loading: Mutex<()>,
@@ -264,16 +269,37 @@ impl Shared {
             .clone()
     }
 
+    /// The selected bank as the Bank parameter lists it ("Name · LICENCE"), "" when none.
+    pub fn selected_label(&self) -> String {
+        let id = self.selected_id();
+        self.banks()
+            .iter()
+            .find(|b| b.id == id)
+            .map(BankRow::label)
+            .unwrap_or_default()
+    }
+
+    /// The selected preset's name.
+    pub fn selected_program(&self) -> String {
+        let p = self
+            .selected
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .program;
+        self.programs().get(p).cloned().unwrap_or_default()
+    }
+
     /// The text a host shows for a parameter value.
     pub fn text(&self, id: u32, v: f64) -> String {
         match id {
+            PARAM_BANK | PARAM_PROGRAM if v.round() < 1.0 => "As saved".to_string(),
             PARAM_BANK => self
                 .banks()
-                .get(v.round().max(0.0) as usize)
+                .get(v.round() as usize - 1)
                 .map_or_else(|| "—".to_string(), BankRow::label),
             PARAM_PROGRAM => self
                 .programs()
-                .get(v.round().max(0.0) as usize)
+                .get(v.round() as usize - 1)
                 .cloned()
                 .unwrap_or_else(|| "—".to_string()),
             _ => {
@@ -320,7 +346,8 @@ impl Core {
             generation: AtomicU64::new(1),
             seen: AtomicU64::new(0),
             fetches: AtomicU64::new(0),
-            synced_bank: AtomicU64::new(0f64.to_bits()),
+            synced_bank: AtomicU64::new(0),
+            synced_program: AtomicU64::new(0),
             run: AtomicBool::new(true),
             loading: Mutex::new(()),
             sample_rate: AtomicU64::new(48_000f64.to_bits()),
@@ -394,7 +421,7 @@ impl Core {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        let program = self.shared.value(PARAM_PROGRAM).unwrap_or(0.0) as usize;
+        let program = sel.program;
         let name = self.shared.programs().get(program).cloned();
         let params: serde_json::Map<String, Value> = specs()
             .iter()
@@ -439,10 +466,10 @@ impl Core {
         }
         let id = v["bank"].as_str().unwrap_or("").to_string();
         let link = serde_json::from_value::<SoundbankLink>(v["link"].clone()).ok();
-        if let Some(p) = v["program"].as_u64() {
-            self.shared
-                .store(PARAM_PROGRAM, p.min((PROGRAM_SLOTS - 1) as u64) as f64);
-        }
+        let program = v["program"]
+            .as_u64()
+            .unwrap_or(0)
+            .min((PROGRAM_SLOTS - 1) as u64) as usize;
         *self
             .shared
             .pending_select
@@ -450,6 +477,7 @@ impl Core {
             .unwrap_or_else(|e| e.into_inner()) = Some(Selected {
             id,
             link,
+            program,
             program_name: v["program_name"].as_str().map(str::to_string),
         });
         self.shared.generation.fetch_add(1, Ordering::Release);
@@ -535,12 +563,21 @@ fn load(sh: &Shared) {
     let banks = sh.banks();
     {
         let mut sel = sh.selected.lock().unwrap_or_else(|e| e.into_inner());
-        let want = sh.value(PARAM_BANK).unwrap_or(0.0);
-        let synced = f64::from_bits(sh.synced_bank.load(Ordering::Relaxed));
-        if restored.is_none() && want != synced {
-            // The host moved the Bank parameter.
-            if let Some(b) = banks.get(want as usize) {
-                sel.id = b.id.clone();
+        let bank_v = sh.value(PARAM_BANK).unwrap_or(0.0) as u64;
+        let prog_v = sh.value(PARAM_PROGRAM).unwrap_or(0.0) as u64;
+        let bank_moved = bank_v != sh.synced_bank.swap(bank_v, Ordering::Relaxed);
+        let prog_moved = prog_v != sh.synced_program.swap(prog_v, Ordering::Relaxed);
+        // The host moved a parameter (a restored state is not a move).
+        if restored.is_none() {
+            if bank_moved && bank_v > 0 {
+                if let Some(b) = banks.get(bank_v as usize - 1) {
+                    sel.id = b.id.clone();
+                    sel.program = 0;
+                    sel.program_name = None;
+                }
+            }
+            if prog_moved && prog_v > 0 {
+                sel.program = prog_v as usize - 1;
                 sel.program_name = None;
             }
         }
@@ -553,11 +590,6 @@ fn load(sh: &Shared) {
             if let Some(b) = first {
                 sel.id = b.id.clone();
             }
-        }
-        if let Some(i) = banks.iter().position(|b| b.id == sel.id) {
-            sh.store(PARAM_BANK, i as f64);
-            sh.synced_bank
-                .store((i as f64).to_bits(), Ordering::Relaxed);
         }
     }
     let sel = sh
@@ -587,10 +619,17 @@ fn load(sh: &Shared) {
     }
     let programs = sh.lib.programs(&entry.id).unwrap_or_default();
     // A preset named in a restored state wins over the index.
+    let mut program = sel.program;
     if let Some(n) = &sel.program_name {
         if let Some(i) = programs.iter().position(|p| p == n) {
-            sh.store(PARAM_PROGRAM, i as f64);
+            program = i;
         }
+    }
+    program = program.min(programs.len().saturating_sub(1));
+    {
+        let mut s = sh.selected.lock().unwrap_or_else(|e| e.into_inner());
+        s.program = program;
+        s.program_name = None;
     }
     *sh.programs.lock().unwrap_or_else(|e| e.into_inner()) = programs.clone();
     let rate = f64::from_bits(sh.sample_rate.load(Ordering::Relaxed)) as f32;
@@ -610,11 +649,7 @@ fn load(sh: &Shared) {
         return;
     };
     if entry.format == studio_soundbank::Format::Sf2 {
-        let p = sh.value(PARAM_PROGRAM).unwrap_or(0.0) as usize;
-        ms.set_data(
-            "sf2_preset",
-            &p.min(programs.len().saturating_sub(1)).to_string(),
-        );
+        ms.set_data("sf2_preset", &program.to_string());
     }
     ms.set_data(entry.format.data_key(), &path);
     set_status(sh, format!("{} · {}", entry.name, entry.licence.id));

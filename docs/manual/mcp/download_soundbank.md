@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-Downloads a soundbank into the library, only because you asked for it. Allowed for banks whose licence permits redistribution and that have a source URL; checks the size limit and the SHA-256 when the source gives one; unpacks archives without running anything and refuses paths that escape the bank's folder. Runs in the background: it waits up to `wait_seconds` (default 30) and then returns the progress; call again or soundbank_status to follow it. Also re-fetches a bank a project links but this machine lacks (`id` of the project's link).
+Downloads a soundbank into the library, only because you asked for it. Allowed for banks whose licence permits redistribution and that have a source URL; checks the size limit and the SHA-256 when the source gives one; unpacks archives without running anything and refuses paths that escape the bank's folder. Runs in the background: it waits up to `wait_seconds` and then returns the progress (inside the studio at most 2 s, default none, because the studio is locked meanwhile; offline up to 600, default 30); follow it with soundbank_status. Also re-fetches a bank a project links but this machine lacks (`id` of the project's link).
 
 ## Arguments
 

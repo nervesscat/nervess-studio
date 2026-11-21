@@ -645,7 +645,7 @@ fn main() {
     // Plugin scans run this executable again with `--scan-plugin` (from `nervess mcp`).
     studio_host::scanner::serve_scans();
     // `soundbank:` paths in a project resolve through the studio's library (renders, replays).
-    studio_soundbank::Library::open(&studio_server::default_data_dir()).install_resolver();
+    studio_soundbank::Library::open(&studio_soundbank::default_data_dir()).install_resolver();
     let cli = Cli::parse();
     match dispatch(cli.cmd) {
         Ok(code) => std::process::exit(code),

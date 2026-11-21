@@ -56,7 +56,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "download_soundbank",
-            description: "Downloads a soundbank into the library, only because you asked for it. Allowed for banks whose licence permits redistribution and that have a source URL; checks the size limit and the SHA-256 when the source gives one; unpacks archives without running anything and refuses paths that escape the bank's folder. Runs in the background: it waits up to `wait_seconds` (default 30) and then returns the progress; call again or soundbank_status to follow it. Also re-fetches a bank a project links but this machine lacks (`id` of the project's link).",
+            description: "Downloads a soundbank into the library, only because you asked for it. Allowed for banks whose licence permits redistribution and that have a source URL; checks the size limit and the SHA-256 when the source gives one; unpacks archives without running anything and refuses paths that escape the bank's folder. Runs in the background: it waits up to `wait_seconds` and then returns the progress (inside the studio at most 2 s, default none, because the studio is locked meanwhile; offline up to 600, default 30); follow it with soundbank_status. Also re-fetches a bank a project links but this machine lacks (`id` of the project's link).",
             input_schema: || json!({ "type": "object", "properties": {
                 "id": { "type": "string" },
                 "wait_seconds": { "type": "integer", "minimum": 0, "maximum": 600 },
@@ -102,10 +102,10 @@ pub fn tools() -> Vec<Tool> {
     ]
 }
 
+/// The process's library (the one renders resolve banks through), else the one under the data
+/// dir: offline tools and tests that installed none.
 fn library(ctx: &Ctx) -> Library {
-    let lib = Library::open(&ctx.data_dir);
-    lib.install_resolver();
-    lib
+    Library::home().unwrap_or_else(|| Library::open(&ctx.data_dir))
 }
 
 /// The linked soundbanks this machine lacks (empty when the project links none or all are here):
@@ -275,7 +275,8 @@ fn progress_json(p: &Option<Progress>) -> Value {
 fn download_soundbank(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let lib = library(ctx);
     let id = args::str(a, "id")?.trim().to_string();
-    // A bank the project links but this library lacks: rebuild its entry from the link.
+    // A bank the project links but this library lacks: rebuild its entry from the link, and
+    // keep it only if it may be downloaded (a refused one leaves nothing behind).
     if lib.get(&id).is_none() {
         let link = ctx
             .session
@@ -285,7 +286,10 @@ fn download_soundbank(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             .find(|l| l.id == id)
             .cloned();
         match link.as_ref().and_then(entry_for_link) {
-            Some(e) => lib.put(e)?,
+            Some(e) => {
+                studio_soundbank::download::check_entry(&e)?;
+                lib.put(e)?
+            }
             None => {
                 return Err(format!(
                     "no soundbank `{id}` in the library, the catalog or the project's links"
@@ -296,7 +300,17 @@ fn download_soundbank(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let jobs = Downloads::global();
     jobs.start(&lib, &id, Arc::new(HttpFetch))?;
     note(ctx, "soundbank_download", json!({ "id": id }));
-    let wait = args::opt_u64(a, "wait_seconds")?.unwrap_or(30).min(600);
+    // Inside the studio this call holds the studio lock, so it waits only a moment (follow the
+    // download with soundbank_status); an offline tool call has nothing else to serve and waits
+    // for the transfer, which would otherwise end with the process.
+    let (default, most) = if ctx.host.is_some() {
+        (0, 2)
+    } else {
+        (30, 600)
+    };
+    let wait = args::opt_u64(a, "wait_seconds")?
+        .unwrap_or(default)
+        .min(most);
     let p = jobs.wait(&id, wait);
     let view = lib.get(&id).map(|e| lib.view(e));
     Ok(reply(
@@ -616,5 +630,32 @@ mod render_tests {
         s.ok("remove_soundbank", json!({ "id": "tiny" }));
         let v = s.ok("render_and_analyze", json!({ "seconds": 0.2 }));
         assert_eq!(v["missing_soundbanks"][0]["id"], "tiny");
+    }
+}
+
+#[cfg(test)]
+mod fetch_again_tests {
+    use crate::testing::Studio;
+    use serde_json::json;
+
+    #[test]
+    fn a_refused_fetch_again_leaves_no_entry_behind() {
+        let mut s = Studio::new();
+        s.ok(
+            "execute",
+            json!({ "commands": [{ "type": "link_soundbank", "link": {
+                "id": "prop", "name": "Prop", "format": "sf2", "file": "p.sf2",
+                "source_url": "https://example.org/p.zip", "licence_id": "Proprietary" } }] }),
+        );
+        let e = s
+            .call("download_soundbank", json!({ "id": "prop" }))
+            .unwrap_err();
+        assert!(e.contains("does not allow redistributing"), "{e}");
+        let v = s.ok("list_soundbanks", json!({}));
+        assert!(v["soundbanks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|b| b["id"] != "prop"));
     }
 }

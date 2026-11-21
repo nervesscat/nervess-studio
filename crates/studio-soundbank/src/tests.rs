@@ -355,6 +355,10 @@ fn urls_are_checked() {
         "https://192.168.1.2/a.sf2",
         "https://169.254.169.254/latest",
         "https://[::1]/a.sf2",
+        "https://[::ffff:10.0.0.1]/a.zip",
+        "https://[::ffff:169.254.169.254]/a.zip",
+        "https://[::ffff:a00:1]/a.zip",
+        "https://[::ffff:127.0.0.1]/a.zip",
         "https://127.0.0.1/a.sf2",
         "https:///a.sf2",
         "example.org/a.sf2",
@@ -627,4 +631,35 @@ fn real_catalog_downloads_load_and_sound() {
         eprintln!("{id}: peak {peak}");
         assert!(peak > 0.001, "{id} is silent");
     }
+}
+
+#[test]
+fn a_redirect_from_https_never_leads_to_plain_http() {
+    use crate::download::hop_allowed;
+    assert!(hop_allowed(
+        "https://example.org/a.zip",
+        "https://cdn.example.org/a.zip"
+    ));
+    assert!(!hop_allowed(
+        "https://example.org/a.zip",
+        "http://127.0.0.1:8080/a.zip"
+    ));
+    assert!(!hop_allowed(
+        "https://example.org/a.zip",
+        "http://localhost/a.zip"
+    ));
+    // A download that began at a local test server may stay on it.
+    assert!(hop_allowed("http://127.0.0.1:1/a", "http://127.0.0.1:1/b"));
+}
+
+#[test]
+fn a_tar_xz_bomb_is_cut_at_the_cap_not_decoded_into_memory() {
+    // A stream of zeros that unpacks to far more than the cap would hold: the decoder is read
+    // as a stream, and the write stops with an error. (Scaled: the cap is checked per read, so
+    // a small `left` stands in for 6 GiB.)
+    use std::io::Read;
+    let mut lim = crate::archive::tests_limited(std::io::repeat(0).take(10_000), 1_000);
+    let mut sink = Vec::new();
+    assert!(std::io::copy(&mut lim, &mut sink).is_err());
+    assert!(sink.len() <= 1_000 + 8192);
 }

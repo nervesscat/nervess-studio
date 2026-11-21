@@ -11,6 +11,8 @@ use std::path::{Component, Path, PathBuf};
 /// Linked files up to this size are hashed when added.
 const MAX_HASHED: u64 = 256 << 20;
 
+static HOME: std::sync::RwLock<Option<Library>> = std::sync::RwLock::new(None);
+
 /// The library file's format version.
 pub const VERSION: u32 = 1;
 
@@ -225,10 +227,19 @@ impl Library {
         p.exists().then_some(p)
     }
 
-    /// Installs the resolver the multisampler uses for `soundbank:` paths.
+    /// Makes this the process's library: the one the multisampler resolves `soundbank:` paths
+    /// through, and the one the MCP tools and routes use ([`Library::home`]), so a tool never
+    /// reads one library while renders read another. The studio, `nervess` and the stdio MCP
+    /// server call this once at start-up.
     pub fn install_resolver(&self) {
         let lib = self.clone();
+        *HOME.write().unwrap_or_else(|e| e.into_inner()) = Some(self.clone());
         studio_synths::bankref::set_resolver(move |id, rel| lib.path_of(id, rel));
+    }
+
+    /// The library [`Library::install_resolver`] installed, if any.
+    pub fn home() -> Option<Library> {
+        HOME.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Adds (or updates) an entry of the library file. Used by the downloader and the plugin.

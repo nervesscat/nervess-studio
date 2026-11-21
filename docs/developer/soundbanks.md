@@ -37,11 +37,12 @@ design of the soundbank **library** (`studio-soundbank`), how projects **link** 
 
 Explicit only: nothing downloads until the UI user or an agent asks for that entry.
 
-- https only (plain http only to loopback, for tests); redirects stay on https.
+- https only (plain http only to loopback, for tests); redirects are followed by hand, checked at every hop and only ever lead to https (a download that began at loopback http, a local test server, may stay there). The body timeout is three hours, for a big bank on a slow link.
+- `Fetch` in the plugin and "Get" in the UI only fetch a bank that is not on disk. Inside the studio `download_soundbank` waits at most 2 s (the studio is locked meanwhile): follow it with `soundbank_status`.
 - The entry's licence must be redistributable.
 - Size is capped (declared size, else 2 GiB); the stream is cut when it exceeds the cap. A
   `sha256` is verified when the entry has one (a mismatch deletes the download).
-- Written to `<id>.part` inside the data dir and renamed on success. Archives (`zip`, `tar`,
+- Written to `download.part` in a staging folder (`banks/.staging-<id>-<pid>/`) inside the data dir; the finished bank is moved into `banks/<id>` only after every check passed, and the staging folder is always removed. Archives (`zip`, `tar`,
   `tar.gz`, `tar.xz`) are unpacked into a fresh staging folder, then moved into place; every member
   is checked: no absolute paths, no `..`, no links, no device files, only inert file types (audio,
   `sf2`, `sfz`, text, licence and image files), bounded count and total size (zip-bomb guard).
@@ -57,7 +58,7 @@ the bank through its data (`sf2` / `sfz` / `folder` = `soundbank:<id>/<file>`).
 `assign_soundbank` is one batch: link, point the multisampler at the bank, pick the preset.
 
 **Missing banks:** `status` compares every link with the library: `ok`, `missing` (entry or file
-gone), `changed` (size differs). A missing bank says so (MCP `soundbank_status`, `GET
+gone), `changed` (the file's SHA-256 differs from the link's, checked only on request: it hashes the file). A missing bank says so (MCP `soundbank_status`, `GET
 /api/soundbanks/status`, a banner in the Soundbanks panel) and `can_fetch` tells whether
 the source allows downloading it again; "Fetch again" downloads it from the link's source.
 

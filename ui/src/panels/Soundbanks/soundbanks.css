@@ -1,6 +1,7 @@
 .sbk { display: flex; flex-direction: column; flex: 1; min-height: 0; container-type: inline-size; font-size: var(--fs-small); }
 .sbk-banner { flex: none; background: color-mix(in srgb, var(--warn) 18%, var(--panel-2)); border-bottom: 1px solid var(--warn); padding: 3px 6px; color: var(--text-bright); }
-.sbk-problem { display: flex; gap: 6px; align-items: center; justify-content: space-between; line-height: 18px; }
+.sbk-problem { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; justify-content: space-between; line-height: 18px; }
+.sbk-problem span { min-width: 0; overflow-wrap: anywhere; }
 .sbk-bar { flex: none; display: flex; gap: 4px; align-items: center; padding: 4px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .sbk-bar input { flex: 1 1 90px; min-width: 70px; height: 22px; }
 .sbk-bar button.on { color: var(--on-accent); background: var(--accent); }
@@ -45,7 +46,11 @@
 .sbk-actions button.primary, .sbk-add button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .sbk-actions button:disabled, .sbk-add button:disabled { opacity: .45; }
 .sbk-status { flex: none; border-top: 1px solid var(--line); padding: 3px 8px; font: var(--fs-tiny) var(--mono); color: var(--muted); background: var(--panel-2); }
-@container (max-width: 330px) {
-  .sbk-head, .sbk-row { grid-template-columns: minmax(70px, 1fr) 30px 66px 70px; }
-  .sbk-head span:nth-child(3), .sbk-row > span:nth-child(3) { display: none; }
+/* Narrow (the browser's default width): name and action only; format, size and licence are in
+   the detail pane. */
+@container (max-width: 380px) {
+  .sbk-head, .sbk-row { grid-template-columns: minmax(40px, 1fr) 64px; }
+  .sbk-head span:nth-child(2), .sbk-head span:nth-child(3), .sbk-head span:nth-child(4),
+  .sbk-row > span:nth-child(2), .sbk-row > span:nth-child(3), .sbk-row > span:nth-child(4) { display: none; }
+  .sbk-act button { padding: 0 6px; }
 }

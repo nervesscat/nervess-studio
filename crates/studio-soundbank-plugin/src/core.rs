@@ -717,6 +717,13 @@ fn fetch(sh: &Shared) {
         .unwrap_or_else(|e| e.into_inner())
         .id
         .clone();
+    // Only a bank that is not on disk is fetched; one that is here stays as it is.
+    if let Some(e) = sh.lib.get(&id) {
+        if matches!(sh.lib.view(e).state, State::Downloaded | State::Linked) {
+            set_status(sh, format!("{id} is already on disk"));
+            return;
+        }
+    }
     let jobs = Downloads::global();
     if let Err(e) = jobs.start(&sh.lib, &id, Arc::new(HttpFetch)) {
         set_status(sh, e);

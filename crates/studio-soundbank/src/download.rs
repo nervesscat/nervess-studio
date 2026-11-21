@@ -40,13 +40,18 @@ impl Fetch for HttpFetch {
             .max_redirects(0)
             .http_status_as_error(false)
             .timeout_connect(Some(std::time::Duration::from_secs(20)))
-            .timeout_recv_body(Some(std::time::Duration::from_secs(600)))
+            // A big bank on a slow link takes hours; a stalled one is the user's to cancel.
+            .timeout_recv_body(Some(std::time::Duration::from_secs(3 * 3600)))
             .user_agent("nervess-studio-soundbanks")
             .build()
             .into();
-        let mut url = url.to_string();
-        for _ in 0..=REDIRECTS {
+        let start = url.to_string();
+        let mut url = start.clone();
+        for hop in 0..=REDIRECTS {
             check_url(&url)?;
+            if hop > 0 && !hop_allowed(&start, &url) {
+                return Err(format!("`{url}`: a redirect may only lead to https"));
+            }
             let resp = agent.get(&url).call().map_err(|e| format!("{url}: {e}"))?;
             let status = resp.status().as_u16();
             if matches!(status, 301 | 302 | 303 | 307 | 308) {
@@ -71,6 +76,14 @@ impl Fetch for HttpFetch {
         }
         Err("too many redirects".into())
     }
+}
+
+/// Whether a redirect from a download that began at `start` may go to `next`: to https always;
+/// to plain http only when the download itself began at a loopback http address (a local test
+/// server), never when a server out there sends it back to this machine.
+pub(crate) fn hop_allowed(start: &str, next: &str) -> bool {
+    let https = |u: &str| u.to_ascii_lowercase().starts_with("https://");
+    https(next) || !https(start)
 }
 
 fn resolve_location(base: &str, loc: &str) -> String {
@@ -103,7 +116,11 @@ pub fn check_url(url: &str) -> Result<(), String> {
         authority.split(':').next().unwrap_or("")
     };
     let ip: Option<IpAddr> = host.parse().ok();
-    let loopback = host.eq_ignore_ascii_case("localhost") || ip.is_some_and(|i| i.is_loopback());
+    let loopback = host.eq_ignore_ascii_case("localhost")
+        || ip.is_some_and(|i| {
+            i.is_loopback()
+                || matches!(i, IpAddr::V6(v) if v.to_ipv4_mapped().is_some_and(|m| m.is_loopback()))
+        });
     match scheme.to_ascii_lowercase().as_str() {
         "https" if loopback => Err("a download may not come from this machine over https".into()),
         "https" => {
@@ -121,6 +138,11 @@ pub fn check_url(url: &str) -> Result<(), String> {
 }
 
 fn public(ip: IpAddr) -> bool {
+    // `::ffff:10.0.0.1` is 10.0.0.1: judged as the IPv4 address it carries.
+    let ip = match ip {
+        IpAddr::V6(v) => v.to_ipv4_mapped().map_or(ip, IpAddr::V4),
+        v4 => v4,
+    };
     match ip {
         IpAddr::V4(v) => {
             !(v.is_private()
@@ -269,6 +291,12 @@ impl Downloads {
 /// at an allowed URL.
 pub fn check(lib: &Library, id: &str) -> Result<Entry, String> {
     let entry = lib.get(id).ok_or_else(|| format!("no soundbank `{id}`"))?;
+    check_entry(&entry)?;
+    Ok(entry)
+}
+
+/// The rules of [`check`] for an entry that is not in the library (yet).
+pub fn check_entry(entry: &Entry) -> Result<(), String> {
     let src = entry
         .source
         .as_ref()
@@ -286,7 +314,7 @@ pub fn check(lib: &Library, id: &str) -> Result<Entry, String> {
         ));
     }
     check_url(&src.url)?;
-    Ok(entry)
+    Ok(())
 }
 
 /// Downloads and unpacks a bank into the library, then records it. `progress(bytes, total,
@@ -342,11 +370,12 @@ pub fn download(
                 match library::find_main(&out)? {
                     Some((f, rel)) if f == entry.format => entry.file = rel,
                     _ => {
-                        return Err(format!(
-                            "the archive has no `{}` ({} file)",
-                            entry.file,
-                            entry.format.as_str()
-                        ))
+                        let wanted = if entry.file.is_empty() {
+                            format!("a single .{} file", entry.format.as_str())
+                        } else {
+                            format!("`{}`", entry.file)
+                        };
+                        return Err(format!("the archive has no {wanted}"));
                     }
                 }
             }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { soundbanksApi } from "../../api/soundbanks";
 import type { Soundbank, SoundbankFormat, SoundbankStatus } from "../../api/types";
 import { Segmented } from "../../components/Segmented";
@@ -60,6 +60,21 @@ export function Soundbanks() {
   useEffect(() => {
     if (doneCount) refresh();
   }, [doneCount, refresh]);
+
+  // A download that failed says why, once (the transfer runs in the background, so the call that
+  // started it had already answered).
+  const reported = useRef(new Set<string>());
+  useEffect(() => {
+    for (const d of status?.downloads ?? []) {
+      // A new attempt may fail the same way again: it is reported again.
+      if (d.progress.state === "running") for (const k of [...reported.current]) if (k.startsWith(`${d.id}:`)) reported.current.delete(k);
+      if (d.progress.state !== "failed") continue;
+      const key = `${d.id}:${d.progress.error}`;
+      if (reported.current.has(key)) continue;
+      reported.current.add(key);
+      setError(`Download of ${d.id} failed: ${d.progress.error}`);
+    }
+  }, [status]);
 
   const progress = useCallback((id: string) => status?.downloads.find((d) => d.id === id)?.progress, [status]);
   const shown = useMemo(() => filterBanks(banks, text, family, scope), [banks, text, family, scope]);

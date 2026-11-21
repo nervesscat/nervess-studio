@@ -59,6 +59,12 @@ async fn post_tool(
     let mut args = body
         .map(|Json(v)| v)
         .unwrap_or_else(|| Value::Object(Default::default()));
+    if !args.is_object() {
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "the body must be a JSON object",
+        );
+    }
     if *name == "download_soundbank" {
         // The UI follows a download by polling; a call never waits for the transfer.
         args["wait_seconds"] = json!(0);
@@ -172,6 +178,11 @@ mod tests {
         // A tool that is not a soundbank tool is not reachable here; an unknown bank is a 422.
         let (code, _) = call(&app, "POST", "/api/soundbanks/delete_track", json!({})).await;
         assert_eq!(code, StatusCode::NOT_FOUND);
+        // A body that is not an object is a 422, not a panic.
+        for body in [json!([1]), json!("x"), json!(5)] {
+            let (code, _) = call(&app, "POST", "/api/soundbanks/download_soundbank", body).await;
+            assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY);
+        }
         let (code, v) = call(
             &app,
             "POST",

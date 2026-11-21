@@ -160,7 +160,7 @@ export function Browser() {
         Samples
       </button>
       <button className={`br-tab${tab === "soundbanks" ? " on" : ""}`} onClick={() => showTab("soundbanks")} data-testid="browser-tab-soundbanks">
-        Soundbanks
+        Banks
       </button>
     </div>
   );

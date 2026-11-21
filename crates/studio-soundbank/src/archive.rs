@@ -71,10 +71,26 @@ pub fn safe_join(dest: &Path, member: &str) -> Result<PathBuf, String> {
     Ok(out)
 }
 
-/// A reader that fails past `limit` bytes.
+/// A reader that fails past [`MAX_UNPACKED`] bytes: what an archive's decoder may produce in
+/// all, members that are skipped included.
 struct Limited<R> {
     inner: R,
     left: u64,
+}
+
+impl<R> Limited<R> {
+    fn new(inner: R) -> Self {
+        Limited {
+            inner,
+            left: MAX_UNPACKED,
+        }
+    }
+}
+
+/// A `Limited` with a chosen cap, for the tests of the limit itself.
+#[cfg(test)]
+pub(crate) fn tests_limited<R: Read>(inner: R, left: u64) -> impl Read {
+    Limited { inner, left }
 }
 
 impl<R: Read> Read for Limited<R> {
@@ -129,57 +145,27 @@ pub fn extract(archive: &Path, kind: Archive, dest: &Path) -> Result<Stats, Stri
         Archive::None => return Err("not an archive".into()),
         Archive::Zip => extract_zip(archive, dest, &mut stats)?,
         Archive::Tar => extract_tar(
-            File::open(archive).map_err(|e| e.to_string())?,
+            Limited::new(File::open(archive).map_err(|e| e.to_string())?),
             dest,
             &mut stats,
         )?,
         Archive::TarGz => extract_tar(
-            flate2::read::GzDecoder::new(File::open(archive).map_err(|e| e.to_string())?),
+            Limited::new(flate2::read::GzDecoder::new(
+                File::open(archive).map_err(|e| e.to_string())?,
+            )),
             dest,
             &mut stats,
         )?,
-        Archive::TarXz => {
-            // lzma-rs decodes whole streams: into a bounded temp file, then as a tar.
-            let tmp = dest.with_extension("xz.tar");
-            let r = (|| -> Result<(), String> {
-                let mut input = io::BufReader::new(File::open(archive).map_err(|e| e.to_string())?);
-                let out = File::create(&tmp).map_err(|e| e.to_string())?;
-                let mut out = LimitedWrite {
-                    inner: out,
-                    left: MAX_UNPACKED,
-                };
-                lzma_rs::xz_decompress(&mut input, &mut out).map_err(|e| format!("xz: {e}"))?;
-                out.inner.flush().map_err(|e| e.to_string())?;
-                extract_tar(
-                    File::open(&tmp).map_err(|e| e.to_string())?,
-                    dest,
-                    &mut stats,
-                )
-            })();
-            let _ = fs::remove_file(&tmp);
-            r?;
-        }
+        // Decoded as a stream, so a bomb is cut at the cap instead of filling memory first.
+        Archive::TarXz => extract_tar(
+            Limited::new(xz2::read::XzDecoder::new(
+                File::open(archive).map_err(|e| e.to_string())?,
+            )),
+            dest,
+            &mut stats,
+        )?,
     }
     Ok(stats)
-}
-
-struct LimitedWrite<W> {
-    inner: W,
-    left: u64,
-}
-
-impl<W: Write> Write for LimitedWrite<W> {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if buf.len() as u64 > self.left {
-            return Err(io::Error::other("the archive unpacks to more than allowed"));
-        }
-        self.left -= buf.len() as u64;
-        self.inner.write(buf)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.inner.flush()
-    }
 }
 
 fn extract_zip(archive: &Path, dest: &Path, stats: &mut Stats) -> Result<(), String> {

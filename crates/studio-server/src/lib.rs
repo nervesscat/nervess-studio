@@ -433,6 +433,9 @@ fn apply_process_settings(opts: &Options) {
     studio_host::scan::set_extra_paths(opts.plugin_paths.clone());
     transport::set_output(opts.audio_device.clone(), opts.buffer_size);
     transport::set_startup_profile(opts.profile);
+    // Projects link banks as `soundbank:<id>/<file>`; the multisampler finds them here. Both the
+    // HTTP and the stdio server need it before the first render.
+    studio_soundbank::Library::open(&opts.data).install_resolver();
 }
 
 /// A listen failure that says what to do: a taken port is usually another studio.
@@ -513,8 +516,6 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
         datalock::DataLock::acquire(&opts.data, &format!("on http://{}", listener.local_addr()?))?;
     transport::set_backend(opts.audio_host.clone(), opts.sample_rate);
     let studio = open_studio(opts)?;
-    // Projects link banks as `soundbank:<id>/<file>`; the multisampler finds them here.
-    studio_soundbank::Library::open(&opts.data).install_resolver();
     autosave::begin_session(&opts.data);
     studio_files::recovery::set_default_settings(
         &opts.data,

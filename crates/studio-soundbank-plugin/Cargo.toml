@@ -1,0 +1,24 @@
+[package]
+name = "studio-soundbank-plugin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Nervess Soundbank: an instrument plugin (CLAP and VST3) that browses the soundbank library, downloads a bank on request and plays it."
+publish = false
+
+[lib]
+name = "nervess_soundbank"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+studio-core.workspace = true
+studio-device.workspace = true
+studio-synths.workspace = true
+studio-soundbank.workspace = true
+serde_json.workspace = true
+clap-sys = "0.5"
+vst3 = "0.3"
+rtrb = "0.4.1"
+
+[dev-dependencies]
+studio-host.workspace = true

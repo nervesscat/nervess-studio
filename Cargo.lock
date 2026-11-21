@@ -2920,6 +2920,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-soundbank-plugin"
+version = "0.1.0"
+dependencies = [
+ "clap-sys",
+ "rtrb",
+ "serde_json",
+ "studio-core",
+ "studio-device",
+ "studio-host",
+ "studio-soundbank",
+ "studio-synths",
+ "vst3",
+]
+
+[[package]]
 name = "studio-synths"
 version = "0.1.0"
 dependencies = [

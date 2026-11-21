@@ -16,7 +16,7 @@ pub mod status;
 mod tests;
 
 pub use download::{Downloads, Fetch, HttpFetch, Progress};
-pub use library::{Library, LinkRequest};
+pub use library::{default_data_dir, Library, LinkRequest};
 pub use model::*;
 pub use status::{credits, credits_text, status, Credit, LinkState, LinkStatus};
 

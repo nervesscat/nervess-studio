@@ -543,3 +543,22 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
+
+/// The studio's data dir as a plugin in another host finds it: `NERVESS_DATA_DIR`, else the
+/// studio's default (`%APPDATA%\nervess-studio` on Windows, `~/Library/Application
+/// Support/nervess-studio` on macOS, `$XDG_DATA_HOME/nervess-studio` or
+/// `~/.local/share/nervess-studio` elsewhere).
+pub fn default_data_dir() -> PathBuf {
+    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if let Some(d) = var("NERVESS_DATA_DIR") {
+        return d;
+    }
+    let dir = if cfg!(windows) {
+        var("APPDATA").or_else(|| var("USERPROFILE").map(|h| h.join("AppData").join("Roaming")))
+    } else if cfg!(target_os = "macos") {
+        var("HOME").map(|h| h.join("Library/Application Support"))
+    } else {
+        var("XDG_DATA_HOME").or_else(|| var("HOME").map(|h| h.join(".local/share")))
+    };
+    dir.map_or_else(|| PathBuf::from(".nervess-studio"), |d| d.join("nervess-studio"))
+}

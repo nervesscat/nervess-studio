@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 118;
+const VARIANTS: usize = 120;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -145,6 +145,8 @@ fn variant_index(c: &Command) -> usize {
         SetTrackDelay { .. } => 112,
         WriteAutomation { .. } => 116,
         ThinAutomation { .. } => 117,
+        LinkSoundbank { .. } => 118,
+        UnlinkSoundbank { .. } => 119,
     }
 }
 
@@ -1357,6 +1359,34 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             to: opt(s.some[1], b0.max(b1)),
             tolerance: if s.flag { 0.01 } else { s.level },
         },
+        // Banks `bank0`..`bank2`: some of them linked in the furnished project, so unlinking
+        // sometimes succeeds. A bad link (a file that escapes, no licence) is made from the flag.
+        118 => LinkSoundbank {
+            link: SoundbankLink {
+                id: format!("bank{}", s.index % 3),
+                name: s.text.clone(),
+                format: "sf2".into(),
+                file: if s.flag {
+                    "a/b.sf2".into()
+                } else {
+                    "../b.sf2".into()
+                },
+                source_url: String::new(),
+                sha256: String::new(),
+                size_bytes: s.u8s[0] as u64,
+                licence_id: if s.some[0] {
+                    "CC0-1.0".into()
+                } else {
+                    " ".into()
+                },
+                licence_name: String::new(),
+                licence_url: String::new(),
+                attribution: s.text.clone(),
+            },
+        },
+        119 => UnlinkSoundbank {
+            id: format!("bank{}", s.index % 3),
+        },
         _ => unreachable!(),
     }
 }
@@ -1417,6 +1447,25 @@ fn check_project(p: &Project) -> Result<(), String> {
         id("vca", v.id, &mut bad);
         if !(v.volume_db.is_finite() && (-144.0..=24.0).contains(&v.volume_db)) {
             bad(format!("vca {} volume {}", v.id, v.volume_db));
+        }
+    }
+    // Soundbank links: unique ids a folder name can take, files inside their bank, a licence.
+    let mut bank_ids = BTreeSet::new();
+    for l in &p.soundbanks {
+        if !bank_ids.insert(l.id.clone()) {
+            bad(format!("soundbank {} linked twice", l.id));
+        }
+        if l.id.is_empty() || l.id.contains(['/', '\\']) || l.id.starts_with('.') {
+            bad(format!("soundbank id {:?}", l.id));
+        }
+        if l.file.starts_with('/') || l.file.split('/').any(|c| c == "..") {
+            bad(format!(
+                "soundbank {} file {:?} leaves its folder",
+                l.id, l.file
+            ));
+        }
+        if l.licence_id.trim().is_empty() {
+            bad(format!("soundbank {} has no licence", l.id));
         }
     }
     let mut devices: Vec<&Device> = p.master.effects.iter().collect();
@@ -1691,6 +1740,26 @@ fn furnished() -> Project {
     let me = Actor::agent("setup");
     let mut s = Session::new(Project::default());
     let run = |s: &mut Session, c: Command| s.execute(&me, Source::Script, c).unwrap().created;
+    for i in 0..3 {
+        run(
+            &mut s,
+            LinkSoundbank {
+                link: SoundbankLink {
+                    id: format!("bank{i}"),
+                    name: format!("Bank {i}"),
+                    format: "sf2".into(),
+                    file: "bank.sf2".into(),
+                    source_url: String::new(),
+                    sha256: String::new(),
+                    size_bytes: 0,
+                    licence_id: "CC0-1.0".into(),
+                    licence_name: String::new(),
+                    licence_url: String::new(),
+                    attribution: String::new(),
+                },
+            },
+        );
+    }
     run(
         &mut s,
         AddTempoChange {

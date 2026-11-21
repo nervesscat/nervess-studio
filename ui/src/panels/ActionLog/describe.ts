@@ -127,6 +127,10 @@ export function describeCommand(c: Command, ctx: Context): string {
   switch (c.type) {
     case "set_project_name":
       return `Renamed the project to ${quote(str(f.name) ?? "")}`;
+    case "link_soundbank":
+      return `Linked the soundbank ${quote(str((f.link as { name?: unknown } | undefined)?.name) ?? "")}`;
+    case "unlink_soundbank":
+      return `Unlinked the soundbank ${quote(str(f.id) ?? "")}`;
     case "set_tempo":
       return `Tempo → ${trimNum(num(f.bpm) ?? 0)} BPM`;
     case "set_time_signature":

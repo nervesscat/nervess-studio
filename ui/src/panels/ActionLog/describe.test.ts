@@ -46,6 +46,10 @@ suite("action log descriptions", () => {
     expect(describeCommand({ type: "add_notes", clip: 3, notes: [{ pitch: 60 }, { pitch: 64 }] }, ctx)).toBe("Added 2 notes to “Riff” (C4 E4)");
     expect(describeCommand({ type: "move_clip", clip: 3, start: 8, track: null }, ctx)).toBe("Moved “Riff” to bar 3");
     expect(describeCommand({ type: "add_effect", track: null, kind: "fx.unknown" }, ctx)).toBe("Added fx.unknown to Master");
+    expect(
+      describeCommand({ type: "link_soundbank", link: { id: "x", name: "Xylophone", format: "sfz", file: "x.sfz", licence_id: "CC0-1.0" } }, ctx),
+    ).toBe("Linked the soundbank “Xylophone”");
+    expect(describeCommand({ type: "unlink_soundbank", id: "x" }, ctx)).toBe("Unlinked the soundbank “x”");
     expect(describeCommand({ type: "remove_track", track: 99 }, ctx)).toBe("Removed track #99");
     expect(describeCommand({ type: "brand_new_thing" }, ctx)).toBe("Brand new thing");
   });

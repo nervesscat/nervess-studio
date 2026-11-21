@@ -666,7 +666,11 @@ export type AutomationCommand =
    * target's range (volumes -60..24 dB, pan -1..1, device params the lane's own value span). */
   | { type: "thin_automation"; lane: Id; from?: Beats | null; to?: Beats | null; tolerance: number }
   /** A track's mode, or the master's with `track` null or absent. */
-  | { type: "set_automation_mode"; track?: Id | null; mode: AutomationMode };
+  | { type: "set_automation_mode"; track?: Id | null; mode: AutomationMode }
+  /** Links a soundbank of the library to the project (replacing the link with the same id). */
+  | { type: "link_soundbank"; link: SoundbankLink }
+  /** Removes a soundbank link; devices still pointing at it stay silent until re-pointed. */
+  | { type: "unlink_soundbank"; id: string };
 
 /** Points every audio clip playing `from` at `to` instead (one undo step). */
 export type RelinkAudioCommand = { type: "relink_audio"; from: string; to: string };

@@ -172,6 +172,14 @@ pub trait Instrument: Send {
     fn sequences(&self) -> bool {
         false
     }
+    /// A live performance cap on the voices sounding at once: `Some(n)` caps them at `n`, `None`
+    /// is the device's own maximum. Returns `true` when the device steals its own voices (the
+    /// oldest goes when a new note needs one); `false` leaves the cap to the engine, which
+    /// releases the oldest held note instead. Called on the audio thread when the profile
+    /// changes: must not allocate, lock or block.
+    fn set_voice_limit(&mut self, _limit: Option<usize>) -> bool {
+        false
+    }
 }
 
 pub trait Effect: Send {
@@ -227,6 +235,15 @@ pub trait Effect: Send {
     fn take_data(&mut self) -> Vec<(String, String)> {
         Vec::new()
     }
+    /// A live performance cap on the oversampling (1, 2 or 4): the device runs at its own
+    /// setting or at `cap`, whichever is lower. Changes the latency, which delay compensation
+    /// follows. Called on the audio thread when the profile changes: must not allocate, lock or
+    /// block.
+    fn set_oversampling_cap(&mut self, _cap: Option<usize>) {}
+    /// Whether the noise the device makes on its own (tape hiss, chorus noise, lofi crackle)
+    /// runs. `false` fades it out, for the transport stopped. Called on the audio thread when
+    /// it changes: must not allocate, lock or block.
+    fn set_noise_gate(&mut self, _on: bool) {}
 }
 
 /// Default value of a parameter, by id.

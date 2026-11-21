@@ -15,7 +15,7 @@
 
 use crate::master_analysis::Analyzer;
 use crate::meters::Meters;
-use crate::renderer::{tempo_span, Garbage, Prepared, Renderer, Syncer, BLOCK};
+use crate::renderer::{tempo_span, Garbage, LiveSound, Prepared, Renderer, Syncer, BLOCK};
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
@@ -61,6 +61,8 @@ enum Msg {
 struct Shared {
     /// The performance profile the audio thread reads at each callback.
     profile: crate::profile::LiveProfile,
+    /// Whether a spectrum view is shown (see [`Controller::set_spectrum_wanted`]).
+    spectrum_wanted: AtomicBool,
     playing: AtomicBool,
     counting_in: AtomicBool,
     position: AtomicU64,
@@ -299,6 +301,7 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
     let (htx, hrx) = rtrb::RingBuffer::new(RING);
     let shared = Arc::new(Shared {
         profile: Default::default(),
+        spectrum_wanted: AtomicBool::new(false),
         playing: AtomicBool::new(false),
         counting_in: AtomicBool::new(false),
         position: AtomicU64::new(0f64.to_bits()),
@@ -434,7 +437,6 @@ impl Controller {
         self.send(Msg::Seek(beats));
     }
 
-    /// Sets the speakers' mono, dim and cut (see [`MonitorControls`]).
     /// Sets the performance profile of the live path. Offline renders do not read it.
     pub fn set_profile(&mut self, profile: crate::profile::Profile) {
         self.shared.profile.set(profile);
@@ -443,6 +445,12 @@ impl Controller {
     /// The performance profile of the live path.
     pub fn profile(&self) -> crate::profile::Profile {
         self.shared.profile.get()
+    }
+
+    /// Whether a spectrum view is on screen. The master's spectrum is analysed while it is, and
+    /// otherwise only in the profiles that always analyse it.
+    pub fn set_spectrum_wanted(&self, wanted: bool) {
+        self.shared.spectrum_wanted.store(wanted, Relaxed);
     }
 
     /// Sets what the monitor passes through to the output (the input heard while not recording).
@@ -554,6 +562,21 @@ impl Processor {
         self.renderer.sample_rate()
     }
 
+    /// Applies the live profile's knobs that the audio thread owns: returns sleep, the sound
+    /// knobs of the devices (their noise runs only while the transport plays, unless the
+    /// profile models it) and the spectrum analysis. Each is a no-op while nothing changed.
+    fn apply_profile(&mut self) {
+        let k = self.shared.profile.get().knobs();
+        self.renderer.set_returns_sleep(k.returns_sleep);
+        self.renderer.set_live(LiveSound {
+            voice_cap: k.voice_cap,
+            oversampling_cap: k.oversampling_cap,
+            noise_on: k.noise_while_stopped || self.playing,
+        });
+        self.analyzer
+            .set_spectrum(k.spectrum_when_hidden || self.shared.spectrum_wanted.load(Relaxed));
+    }
+
     /// Fills an interleaved output buffer of `channels` channels (left, right, then silence; a
     /// mono output gets the sum).
     pub fn process(&mut self, out: &mut [f32], channels: usize) {
@@ -564,9 +587,9 @@ impl Processor {
         // into subnormal limit cycles on silence (each a microcode assist on Intel cores).
         let _ftz = studio_dsp::FlushDenormals::new();
         let t0 = Instant::now();
-        self.renderer
-            .set_returns_sleep(self.shared.profile.get().knobs().returns_sleep);
         self.receive();
+        // After the updates: a device added in this callback takes the live caps from its first block.
+        self.apply_profile();
         let channels = channels.max(1);
         let frames = out.len() / channels;
         let sr = self.renderer.sample_rate() as f64;
@@ -885,10 +908,45 @@ mod tests {
     }
 
     #[test]
+    fn the_spectrum_is_analysed_while_a_view_shows_it_in_balanced() {
+        let (s, _t) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.play();
+        // Balanced (the default) analyses the spectrum only while a view shows it.
+        pump(&mut p, 0.25);
+        let hidden = c.monitor().meters().frame().master_analysis;
+        assert!(hidden.bands.iter().all(|&b| b == 0.0), "{hidden:?}");
+        assert!(hidden.correlation > 0.5, "the stereo figures are kept");
+        c.set_spectrum_wanted(true);
+        pump(&mut p, 0.25);
+        assert!(c
+            .monitor()
+            .meters()
+            .frame()
+            .master_analysis
+            .bands
+            .iter()
+            .any(|&b| b > 0.01));
+        c.set_profile(crate::profile::Profile::Quality);
+        pump(&mut p, 0.25);
+        // Quality always analyses it.
+        assert!(c
+            .monitor()
+            .meters()
+            .frame()
+            .master_analysis
+            .bands
+            .iter()
+            .any(|&b| b > 0.01));
+    }
+
+    #[test]
     fn plays_stops_and_reports_position() {
         let (s, t) = project();
         let (mut c, mut p) = channel(48_000.0);
         c.set_project(s.project());
+        c.set_spectrum_wanted(true);
         assert_eq!(pump(&mut p, 0.1), 0.0, "stopped: silent");
         c.play();
         assert!(pump(&mut p, 0.25) > 0.01);

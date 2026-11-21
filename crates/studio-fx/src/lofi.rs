@@ -181,8 +181,14 @@ struct Channel {
     hiss: PinkNoise,
 }
 
+/// How long the noise takes to fade in or out when the transport starts or stops, in seconds.
+const NOISE_FADE_SECONDS: f32 = 0.05;
+
 pub struct LoFi {
     sr: f32,
+    /// The noise's level, 0..1, glided towards `noise_target` (see [`Effect::set_noise_gate`]).
+    noise_gain: f32,
+    noise_target: f32,
     crackle_amt: f32,
     density: f32,
     hiss: f32,
@@ -213,6 +219,8 @@ impl LoFi {
         };
         let mut f = Self {
             sr: sample_rate,
+            noise_gain: 1.0,
+            noise_target: 1.0,
             crackle_amt: 0.0,
             density: 8.0,
             hiss: 0.0,
@@ -253,6 +261,10 @@ impl Effect for LoFi {
         &INFO
     }
 
+    fn set_noise_gate(&mut self, on: bool) {
+        self.noise_target = if on { 1.0 } else { 0.0 };
+    }
+
     fn set_param(&mut self, id: &str, value: f32) {
         let level = |db: f32, min: f32| if db <= min { 0.0 } else { db_to_gain(db) };
         match id {
@@ -276,6 +288,8 @@ impl Effect for LoFi {
     }
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let k = 1.0 - (-(left.len() as f32) / (NOISE_FADE_SECONDS * self.sr)).exp();
+        self.noise_gain += (self.noise_target - self.noise_gain) * k;
         let ms = 0.001 * self.sr;
         let (wow_amp, flut_amp) = (self.wow * WOW_MS * ms, self.flutter * FLUTTER_MS * ms);
         let wobble = wow_amp > 0.0 || flut_amp > 0.0;
@@ -305,11 +319,11 @@ impl Effect for LoFi {
                 if self.drive > 0.0 {
                     x = (g * x).tanh() / g * (1.0 + self.drive);
                 }
-                wet[i] = x + c.hiss.next() * self.hiss;
+                wet[i] = x + c.hiss.next() * self.hiss * self.noise_gain;
             }
             let mid = 0.5 * (wet[0] + wet[1]);
             let side = 0.5 * (wet[0] - wet[1]) * width;
-            let mut noise = self.crackle.next() * self.crackle_amt;
+            let mut noise = self.crackle.next() * self.crackle_amt * self.noise_gain;
             if hum_inc > 0.0 {
                 self.hum_phase = (self.hum_phase + hum_inc).fract();
                 let p = self.hum_phase * TAU;

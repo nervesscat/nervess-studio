@@ -113,7 +113,7 @@ over the file):
 # macOS, %APPDATA%\nervess-studio\ on Windows, or the file --config / NERVESS_STUDIO_CONFIG names
 [audio]
 device = "USB Audio"   # an output by name, as doctor's "Audio outputs:" lists them
-buffer_size = 256      # frames; default: the device's own
+buffer_size = 256      # frames; default: the profile's (256, or 1024 in Draft)
 ```
 
 ```sh
@@ -265,7 +265,7 @@ What helps, roughly in order:
 - **Lower the load:** see [High CPU](#high-cpu) below. Dropouts start well before 100%.
 - **A bigger buffer:** set `buffer_size` under `[audio]` in `config.toml`, or start with
   `--buffer-size <frames>` (try 512, then 1024; more frames means more latency when playing
-  live). Without it the studio uses the device's default size. Restart the studio after the
+  live). Without it the studio uses the profile's size (256 frames, 1024 in Draft). Restart the studio after the
   change. The system's own buffer (PipeWire's quantum, the driver panel on Windows) can limit
   what the device accepts.
 - **Other programs:** a busy machine, power saving or a browser playing video can starve the

@@ -1,6 +1,6 @@
 //! The live path's performance profile, `/api/profile`:
 //!
-//! - `GET /api/profile` → `{profile, knobs: {returns_sleep, ui_fps}, profiles: [names]}`.
+//! - `GET /api/profile` → `{profile, knobs: {…every knob of `Knobs`…}, profiles: [names]}`.
 //! - `POST /api/profile {profile}` sets it (`draft`, `balanced`, `quality` or `precise`), saves it
 //!   to `[performance]` in the config file, and logs a `profile` event when it changes. Answers
 //!   the same as the GET, with `before`, `saved` and `save_error`.
@@ -59,7 +59,17 @@ fn describe(profile: Profile) -> Value {
     let k = profile.knobs();
     json!({
         "profile": profile.name(),
-        "knobs": { "returns_sleep": k.returns_sleep, "ui_fps": k.ui_fps },
+        "knobs": {
+            "returns_sleep": k.returns_sleep,
+            "ui_fps": k.ui_fps,
+            "voice_cap": k.voice_cap,
+            "oversampling_cap": k.oversampling_cap,
+            "noise_while_stopped": k.noise_while_stopped,
+            "spectrum_when_hidden": k.spectrum_when_hidden,
+            "meter_hz": k.meter_hz,
+            "transport_hz": k.transport_hz,
+            "buffer_frames": k.buffer_frames,
+        },
         "profiles": Profile::ALL.map(|p| p.name()),
     })
 }

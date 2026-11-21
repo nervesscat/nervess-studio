@@ -54,8 +54,44 @@ pub fn set_startup_profile(profile: Profile) {
     *PROFILE.write().unwrap_or_else(|e| e.into_inner()) = profile;
 }
 
+/// The profile now, as the audio side reads it.
+fn startup_profile() -> Profile {
+    *PROFILE.read().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The buffer a device output asks for: the one set on the command line or in the config file,
+/// else the profile's (see [`Knobs::buffer_frames`]).
+fn wanted_buffer(profile: Profile) -> Option<u32> {
+    OUTPUT
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .1
+        .or(Some(profile.knobs().buffer_frames))
+}
+
+/// Viewers of a spectrum on screen, summed over the open sockets (see [`spectrum_view`]).
+static SPECTRUM_VIEWS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Records that a socket started (`shown`) or stopped showing a spectrum, and tells the engine
+/// whether one is on screen at all. Takes the audio lock only.
+pub fn spectrum_view(st: &AppState, shown: bool) {
+    // Counted under the audio lock, so the count and the engine's flag change together.
+    let mut audio = st.audio.lock().unwrap();
+    let n = if shown {
+        SPECTRUM_VIEWS.fetch_add(1, Ordering::Relaxed) + 1
+    } else {
+        SPECTRUM_VIEWS
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                Some(n.saturating_sub(1))
+            })
+            .unwrap_or(0)
+            .saturating_sub(1)
+    };
+    audio.set_spectrum_wanted(n > 0);
+}
+
 /// Sets the device (by name; `None` is the default) and the buffer size in frames (`None` is
-/// the device's default) that opening the output asks for from now on.
+/// the live profile's `buffer_frames` knob) that opening the output asks for from now on.
 pub fn set_output(device: Option<String>, buffer_frames: Option<u32>) {
     *OUTPUT.write().unwrap_or_else(|e| e.into_inner()) = (device, buffer_frames);
 }
@@ -217,6 +253,8 @@ pub struct Audio {
     sample_dir: Option<std::path::PathBuf>,
     /// A count-in the engine has not started yet: where it counts from.
     count_from: Option<Beats>,
+    /// The buffer the device was asked for when it opened (see [`Audio::buffer_changed`]).
+    asked_buffer: Option<u32>,
 }
 
 /// A playing engine whose position has not moved for this long has stalled.
@@ -228,6 +266,9 @@ impl Audio {
         a.mode = mode;
         let profile = *PROFILE.read().unwrap_or_else(|e| e.into_inner());
         a.ctl().set_profile(profile);
+        // A reopened engine starts with no spectrum flag: a view still on screen keeps it.
+        let viewed = SPECTRUM_VIEWS.load(Ordering::Relaxed) > 0;
+        a.ctl().set_spectrum_wanted(viewed);
         a
     }
 
@@ -241,6 +282,20 @@ impl Audio {
     pub fn set_profile(&mut self, profile: Profile) {
         set_startup_profile(profile);
         self.ctl().set_profile(profile);
+    }
+
+    /// Whether a spectrum view is on screen (see [`spectrum_view`]).
+    pub fn set_spectrum_wanted(&mut self, wanted: bool) {
+        self.ctl().set_spectrum_wanted(wanted);
+    }
+
+    /// Whether the device should be reopened because the profile now asks for another buffer
+    /// than the one it was opened with. Only a device output counts: the silent clock has none.
+    /// Never true twice for the same request, so a device that refuses a size is not reopened
+    /// over and over.
+    pub fn buffer_changed(&self) -> bool {
+        matches!(self.out, Output::Device(_))
+            && wanted_buffer(startup_profile()) != self.asked_buffer
     }
 
     fn open_output(mode: AudioMode) -> Self {
@@ -259,12 +314,13 @@ impl Audio {
 
     #[cfg(feature = "audio")]
     fn device() -> Result<Self, String> {
-        let (device, buffer_frames) = OUTPUT.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let device = OUTPUT.read().unwrap_or_else(|e| e.into_inner()).0.clone();
+        let asked_buffer = wanted_buffer(startup_profile());
         let (host, sample_rate) = backend_choice();
         let config = studio_engine::output::OutputConfig {
             host,
             device,
-            buffer_frames,
+            buffer_frames: asked_buffer,
             sample_rate,
         };
         let engine = studio_engine::output::AudioEngine::start_with(&config).map_err(|e| e.0)?;
@@ -276,7 +332,7 @@ impl Audio {
             );
         }
         let monitor = engine.monitor();
-        Ok(Self::with(
+        let mut a = Self::with(
             Output::Device(engine),
             monitor,
             AudioInfo {
@@ -287,7 +343,9 @@ impl Audio {
                 fallback: None,
                 realtime: Some(i.realtime),
             },
-        ))
+        );
+        a.asked_buffer = asked_buffer;
+        Ok(a)
     }
 
     #[cfg(not(feature = "audio"))]
@@ -323,6 +381,7 @@ impl Audio {
             moved: (0.0, Instant::now()),
             sample_dir: None,
             count_from: None,
+            asked_buffer: None,
         }
     }
 
@@ -700,15 +759,51 @@ fn cpu_json(cpu: &studio_engine::meters::CpuFrame) -> Option<Value> {
 
 /// Pushes transport and meter messages to the sockets: the position while playing, the meters
 /// while anything sounds (playback, auditioned notes, tails) and one silent frame after.
+/// How often the transport and the meters are pushed, for the live profile: `(transport, meters)`
+/// periods.
+fn push_periods(profile: Profile) -> (Duration, Duration) {
+    let k = profile.knobs();
+    (
+        Duration::from_secs_f64(1.0 / f64::from(k.transport_hz)),
+        Duration::from_secs_f64(1.0 / f64::from(k.meter_hz)),
+    )
+}
+
+fn interval(period: Duration) -> tokio::time::Interval {
+    let mut t = tokio::time::interval(period);
+    t.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    t
+}
+
+/// How often the loop checks the profile for a new push rate or buffer size.
+const PROFILE_CHECK: Duration = Duration::from_millis(250);
+
 pub async fn run(st: AppState) {
-    let mut transport_tick = tokio::time::interval(Duration::from_millis(33));
-    let mut meter_tick = tokio::time::interval(Duration::from_millis(50));
-    transport_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    meter_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut periods = push_periods(st.audio.lock().unwrap().profile());
+    let mut transport_tick = interval(periods.0);
+    let mut meter_tick = interval(periods.1);
+    let mut profile_tick = interval(PROFILE_CHECK);
     let mut was_lit = false;
     let mut reconnect = crate::reconnect::Reconnect::new();
     loop {
         tokio::select! {
+            _ = profile_tick.tick() => {
+                // A profile switch changes the push rates at once; a buffer it asks for reopens
+                // the device here (the studio lock is not held), which drops the audio briefly.
+                let (wanted, retune) = {
+                    let mut a = st.audio.lock().unwrap();
+                    (push_periods(a.profile()), a.buffer_changed())
+                };
+                if wanted != periods {
+                    periods = wanted;
+                    transport_tick = interval(periods.0);
+                    meter_tick = interval(periods.1);
+                }
+                if retune {
+                    let st2 = st.clone();
+                    let _ = tokio::task::spawn_blocking(move || reopen(&st2, None)).await;
+                }
+            }
             _ = transport_tick.tick() => {
                 let (status, why) = {
                     let mut a = st.audio.lock().unwrap();

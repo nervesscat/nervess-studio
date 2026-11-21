@@ -465,6 +465,8 @@ impl Voice {
 pub struct Dx {
     sr: f32,
     voices: Vec<Voice>,
+    /// Voices a note may take (the live cap, see [`Instrument::set_voice_limit`]).
+    voice_limit: usize,
     clock: u64,
     ops: [OpParams; 6],
     algo: usize,
@@ -521,6 +523,7 @@ impl Dx {
         let mut s = Self {
             sr: sample_rate,
             voices,
+            voice_limit: VOICES,
             clock: 0,
             ops: [OpParams::default(); 6],
             algo: 0,
@@ -587,16 +590,26 @@ impl Dx {
             self.lfo_phase = 0.5;
         }
         // The same key retriggers its own voice, as on the DX7; else a free voice.
+        let limit = self.voice_limit;
+        // A key already held retriggers its own voice, in any slot (a cap lowered while it is
+        // held can leave it above the cap).
         let same = self.voices[..VOICES]
             .iter()
             .position(|v| v.pitch == pitch && self.voice_active(v));
         let i = same
             .or_else(|| {
-                self.voices[..VOICES]
+                self.voices[..limit]
                     .iter()
                     .position(|v| !self.voice_active(v))
             })
-            .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
+            // The oldest voice of all: a cap lowered while notes sound must steal the oldest
+            // note, not the oldest in the first `limit` slots.
+            .unwrap_or_else(|| {
+                (0..VOICES)
+                    .filter(|&i| self.voice_active(&self.voices[i]))
+                    .min_by_key(|&i| self.voices[i].age)
+                    .unwrap_or(0)
+            });
         if same.is_none() && self.voice_active(&self.voices[i]) {
             // Stealing: the old note fades out in a tail slot (a free one, else the one
             // furthest along) and this note starts afresh where it was.
@@ -952,6 +965,11 @@ impl Instrument for Dx {
         self.arp.clear();
         self.nkeys = 0;
         self.release_voices();
+    }
+
+    fn set_voice_limit(&mut self, limit: Option<usize>) -> bool {
+        self.voice_limit = limit.map_or(VOICES, |n| n.clamp(1, VOICES));
+        true
     }
 
     fn pitch_bend(&mut self, bend: f32) {
@@ -2548,6 +2566,25 @@ mod tests {
 
     fn sounding(s: &Dx) -> usize {
         s.voices.iter().filter(|v| s.voice_active(v)).count()
+    }
+
+    #[test]
+    fn a_live_voice_limit_steals_within_the_cap_and_lifts_again() {
+        let mut s = Dx::new(48_000.0);
+        s.set_voice_limit(Some(4));
+        for pitch in 60..68 {
+            s.note_on(pitch, 0.8);
+        }
+        render_dx(&mut s, 256);
+        assert!(sounding(&s) <= 4, "{} sounding", sounding(&s));
+        assert!(sounding(&s) > 0);
+        // Lifting the cap lets the next notes take all the voices again.
+        s.set_voice_limit(None);
+        for pitch in 40..48 {
+            s.note_on(pitch, 0.8);
+        }
+        render_dx(&mut s, 256);
+        assert!(sounding(&s) > 4, "{} sounding", sounding(&s));
     }
 
     #[test]

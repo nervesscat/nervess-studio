@@ -18,7 +18,7 @@
 //! enabled = true              # false: play on a silent clock
 //! host = "jack"               # alsa or jack (PipeWire's JACK: lowest latency); default: alsa
 //! device = "USB Audio"        # an output device by name; default: the system's
-//! buffer_size = 256           # frames; default: the device's
+//! buffer_size = 256           # frames; default: the profile's (256, or 1024 in Draft)
 //! sample_rate = 48000         # Hz; default: the device's
 //!
 //! [plugins]

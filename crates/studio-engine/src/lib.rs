@@ -369,6 +369,64 @@ mod tests {
                 }],
             },
         );
+        // The pad's chain runs every oversampled device and the noise models, so the knobs that
+        // change the live sound are all in the session.
+        for kind in [
+            "fx.drive",
+            "fx.clipper",
+            "fx.exciter",
+            "fx.filter",
+            "fx.tape",
+            "fx.chorus",
+            "fx.lofi",
+        ] {
+            run(
+                &mut s,
+                Command::AddEffect {
+                    track: Some(t),
+                    kind: kind.into(),
+                    name: None,
+                    index: None,
+                },
+            );
+        }
+        // An FM voice with eight keys down at once: past the live voice cap of four.
+        let keys = run(
+            &mut s,
+            Command::AddTrack {
+                name: "Keys".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetInstrument {
+                track: keys,
+                kind: "synth.dx".into(),
+                name: None,
+            },
+        );
+        let clip = run(
+            &mut s,
+            Command::AddMidiClip {
+                track: keys,
+                start: 0.0,
+                length: 2.0,
+                name: None,
+            },
+        )[0];
+        let chord = [48, 52, 55, 59, 60, 64, 67, 72]
+            .into_iter()
+            .map(|pitch| NoteSpec {
+                pitch,
+                start: 0.0,
+                length: 2.0,
+                velocity: 0.7,
+            })
+            .collect();
+        run(&mut s, Command::AddNotes { clip, notes: chord });
         let ret = run(
             &mut s,
             Command::AddTrack {

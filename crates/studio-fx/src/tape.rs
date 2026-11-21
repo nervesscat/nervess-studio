@@ -193,6 +193,9 @@ impl Channel {
     }
 }
 
+/// How long the noise takes to fade in or out when the transport starts or stops, in seconds.
+const NOISE_FADE_SECONDS: f32 = 0.05;
+
 pub struct Tape {
     sr: f32,
     speed: usize,
@@ -209,6 +212,9 @@ pub struct Tape {
     mix: f32,
     /// Scales the hiss source to unit RMS.
     hiss_norm: f32,
+    /// The noise's level, 0..1, glided towards `noise_target` (see [`Effect::set_noise_gate`]).
+    noise_gain: f32,
+    noise_target: f32,
     ch: [Channel; 2],
     wow_lfo: Lfo,
     wow_drift: Drift,
@@ -246,6 +252,8 @@ impl Tape {
             output: Smoother::new(1.0, 10.0, sample_rate),
             mix: 1.0,
             hiss_norm: 1.0,
+            noise_gain: 1.0,
+            noise_target: 1.0,
             ch: [channel(101), channel(202)],
             wow_lfo: Lfo::new(LfoShape::Sine),
             wow_drift: Drift::new(303),
@@ -318,6 +326,10 @@ impl Effect for Tape {
         &INFO
     }
 
+    fn set_noise_gate(&mut self, on: bool) {
+        self.noise_target = if on { 1.0 } else { 0.0 };
+    }
+
     fn set_param(&mut self, id: &str, value: f32) {
         match id {
             "speed" => self.speed = (value.round().max(0.0) as usize).min(2),
@@ -342,6 +354,8 @@ impl Effect for Tape {
     }
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let k = 1.0 - (-(left.len() as f32) / (NOISE_FADE_SECONDS * self.sr)).exp();
+        self.noise_gain += (self.noise_target - self.noise_gain) * k;
         let ms = 0.001 * self.sr;
         let wow_amp = self.wow * WOW_MS * ms;
         let flut_amp = self.flutter * FLUTTER_MS * ms;
@@ -349,7 +363,7 @@ impl Effect for Tape {
         let (bias, amount) = (self.bias, self.saturation);
         // Drive into the tape, and take most of it back out after so the sweep stays usable.
         let (drive, take_back) = (self.drive, 1.0 / self.drive.sqrt());
-        let hiss = self.hiss * self.hiss_norm;
+        let hiss = self.hiss * self.hiss_norm * self.noise_gain;
         // The dry path lines up with the wet one, wow and flutter's mean delay included.
         let lat = self.latency().min(DRY_LEN - 1);
         let mix = self.mix;
@@ -408,6 +422,29 @@ mod tests {
     use studio_dsp::TAU;
 
     const SR: f32 = 48_000.0;
+
+    /// The loudest of `secs` seconds of silence in, blocks of 256 frames, as the live path runs.
+    fn silent_peak(t: &mut Tape, secs: f32) -> f32 {
+        let mut peak = 0f32;
+        for _ in 0..(secs * SR / 256.0) as usize {
+            let (mut l, mut r) = (vec![0f32; 256], vec![0f32; 256]);
+            t.process(&mut l, &mut r);
+            peak = l.iter().fold(peak, |m, x| m.max(x.abs()));
+        }
+        peak
+    }
+
+    #[test]
+    fn the_hiss_fades_out_while_gated_and_comes_back() {
+        let mut t = Tape::new(SR);
+        t.set_param("hiss", -40.0);
+        assert!(silent_peak(&mut t, 0.5) > 1e-3, "the hiss is there");
+        t.set_noise_gate(false);
+        silent_peak(&mut t, 0.5);
+        assert!(silent_peak(&mut t, 0.2) < 1e-4, "gated: silent");
+        t.set_noise_gate(true);
+        assert!(silent_peak(&mut t, 0.5) > 1e-3, "back when the gate opens");
+    }
 
     fn sine(freq: f32, amp: f32, n: usize) -> Vec<f32> {
         (0..n)

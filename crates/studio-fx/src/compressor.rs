@@ -371,6 +371,13 @@ impl Effect for Compressor {
         &INFO
     }
 
+    fn set_oversampling_cap(&mut self, cap: Option<usize>) {
+        let cap = cap.unwrap_or(4);
+        for o in &mut self.os {
+            o.set_cap(cap);
+        }
+    }
+
     fn set_param(&mut self, id: &str, value: f32) {
         match id {
             "mode" => self.fet = value >= 0.5,

@@ -122,7 +122,7 @@ in use, the buffer and any dropouts.
   ```toml
   [audio]
   device = "USB Audio"   # an output device by name; default: the system's
-  buffer_size = 256      # frames; default: the device's
+  buffer_size = 256      # frames; default: the profile's (256, or 1024 in Draft)
   ```
 
   or for one run: `--audio-device "USB Audio" --buffer-size 256`. Flags win over the file.

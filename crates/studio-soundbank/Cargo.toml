@@ -1,0 +1,21 @@
+[package]
+name = "studio-soundbank"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The soundbank library: banks (SF2, SFZ, WAV folders) with their licences, safe downloads, and the links projects keep to them."
+
+[dependencies]
+studio-core.workspace = true
+studio-synths.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+ureq = "3"
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+lzma-rs = "0.3"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+studio-device.workspace = true

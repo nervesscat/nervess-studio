@@ -549,7 +549,11 @@ pub fn hex(bytes: &[u8]) -> String {
 /// Support/nervess-studio` on macOS, `$XDG_DATA_HOME/nervess-studio` or
 /// `~/.local/share/nervess-studio` elsewhere).
 pub fn default_data_dir() -> PathBuf {
-    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let var = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
     if let Some(d) = var("NERVESS_DATA_DIR") {
         return d;
     }
@@ -560,5 +564,8 @@ pub fn default_data_dir() -> PathBuf {
     } else {
         var("XDG_DATA_HOME").or_else(|| var("HOME").map(|h| h.join(".local/share")))
     };
-    dir.map_or_else(|| PathBuf::from(".nervess-studio"), |d| d.join("nervess-studio"))
+    dir.map_or_else(
+        || PathBuf::from(".nervess-studio"),
+        |d| d.join("nervess-studio"),
+    )
 }

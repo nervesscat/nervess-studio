@@ -25,6 +25,8 @@
 | `studio-host` | Plugin hosting: CLAP, VST3 and LV2 scan (with a cache), load, activate, notes, parameters, saved plugin state. Hosted devices register as `clap:<id>` / `vst3:<id>` / `lv2:<uri>`. |
 | `studio-files` | Project documents (save/open with a format version, autosave, recent projects), MIDI import/export, WAV bounce, sample import. |
 | `studio-io` | Live input and recording: MIDI ports (midir) and audio inputs (cpal) behind traits with fakes, live notes to the armed tracks, MIDI learn, MIDI/audio recording, the metronome and input monitoring (the engine's live hook). |
+| `studio-soundbank` | The soundbank library (SF2, SFZ, WAV folders) with licences and attribution, the vetted catalog, safe explicit downloads, and the status of the banks a project links. See [`developer/soundbanks.md`](developer/soundbanks.md). |
+| `studio-soundbank-plugin` | `Nervess Soundbank`: one shared library exporting a CLAP and a VST3 instrument that browses the library, downloads a bank on request and plays it through the multisampler. |
 | `studio-log` | The action log: JSONL, one entry per action with actor and source. |
 | `studio-mcp` | MCP over JSON-RPC: `handle(ctx, msg)`, tools per area under `tools/`. |
 | `studio-server` | The `nervess-studio` binary: HTTP API, WebSocket updates, MCP over HTTP and stdio. |

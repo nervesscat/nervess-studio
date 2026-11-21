@@ -11,6 +11,18 @@ nervess studio is three things built from one checkout:
 `src-tauri` is deliberately **not** a member of the root workspace: `cargo build` and
 `cargo test` at the root never compile WebKit/GTK or the Tauri stack.
 
+## The soundbank plugin
+
+`cargo build --release -p studio-soundbank-plugin` builds `libnervess_soundbank.so` (`.dylib`,
+`nervess_soundbank.dll`), one library that is both a CLAP and a VST3 plugin. Install it as
+
+- CLAP: copy it to `~/.clap/nervess-soundbank.clap` (any CLAP search path);
+- VST3: make the bundle `Nervess Soundbank.vst3/Contents/x86_64-linux/Nervess Soundbank.so`
+  (`x86_64-win/Nervess Soundbank.vst3` on Windows) under `~/.vst3/`.
+
+It reads the studio's soundbank library from its data dir (`NERVESS_DATA_DIR`, else the studio's
+default), so banks linked or downloaded in the studio show up in any host.
+
 ## Toolchain
 
 - Rust stable (`rustup`, with `rustfmt` and `clippy`).

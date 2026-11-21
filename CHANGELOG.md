@@ -204,6 +204,17 @@ full list is `git log --oneline`. Add a line under **Unreleased** in the PR that
   plugins [#688]. Hosted effects take a sidechain (VST3 aux buses, CLAP non-main inputs) [#718].
 - LV2 hosting with a Turtle reader [#785], fast on big bundles, main channels by port group
   [#888]. An in-tree CLAP plugin the host is tested against [#653].
+- Soundbank library (`studio-soundbank`): SF2, SFZ and WAV-folder banks with their licence and
+  attribution, linked from the user's disk or downloaded on request from a vetted catalog (CC0
+  and CC-BY sets; size cap, SHA-256, https only, archives unpacked without running anything and
+  without escaping their folder); `soundbank:<id>/<file>` paths in the multisampler; projects
+  link banks (`LinkSoundbank`, `UnlinkSoundbank`) and report a missing one with `Fetch again`;
+  MCP tools `list_soundbanks`, `search_soundbanks`, `add_soundbank`, `download_soundbank`,
+  `remove_soundbank`, `soundbank_programs`, `assign_soundbank`, `soundbank_status`,
+  `soundbank_credits`; renders list the credits owed; a Soundbanks tab in the browser.
+- `Nervess Soundbank` (`studio-soundbank-plugin`): a CLAP and VST3 instrument that browses the
+  library, downloads a bank when asked and plays it (presets, velocity layers, round robins,
+  loops).
 
 ### MCP server
 - Groundwork: plans, argument and name resolution, resources, prompts [#7].

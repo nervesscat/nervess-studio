@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Rendering · `crates/studio-mcp/src/tools/render.rs`
 
-Render the project (or a range) offline and measure it: peak and RMS in dB, clipped samples, stereo correlation, integrated loudness (LUFS), and the RMS envelope (per 100 ms by default; `envelope` "1s", "bar" or "none" for less). For per-track levels and frequency balance use analyze_mix. Optionally writes a WAV and returns its path.
+Render the project (or a range) offline and measure it: peak and RMS in dB, clipped samples, stereo correlation, integrated loudness (LUFS), and the RMS envelope (per 100 ms by default; `envelope` "1s", "bar" or "none" for less). For per-track levels and frequency balance use analyze_mix. Optionally writes a WAV and returns its path. When the project links soundbanks, also `soundbank_credits` (the attribution text to credit) and `missing_soundbanks` (banks this machine lacks, which render silent; see soundbank_status).
 
 ## Arguments
 

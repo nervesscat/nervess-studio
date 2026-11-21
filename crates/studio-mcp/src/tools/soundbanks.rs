@@ -108,6 +108,18 @@ fn library(ctx: &Ctx) -> Library {
     lib
 }
 
+/// The linked soundbanks this machine lacks (empty when the project links none or all are here):
+/// what `open_project` and the renders report so a silent track is explained.
+pub(crate) fn missing(ctx: &Ctx) -> Vec<studio_soundbank::LinkStatus> {
+    if ctx.session.project().soundbanks.is_empty() {
+        return Vec::new();
+    }
+    status(ctx.session.project(), &library(ctx), false)
+        .into_iter()
+        .filter(|l| l.state != studio_soundbank::LinkState::Ok)
+        .collect()
+}
+
 fn view_json(v: &View) -> Value {
     let e = &v.entry;
     json!({
@@ -573,5 +585,36 @@ mod tests {
         let p = s.project();
         assert!(p.soundbanks.is_empty());
         assert_eq!(p.tracks[0].instrument.as_ref().unwrap().kind, "synth.basic");
+    }
+}
+
+#[cfg(test)]
+mod render_tests {
+    use crate::testing::Studio;
+    use serde_json::json;
+
+    #[test]
+    fn a_render_credits_the_banks_and_names_the_missing_ones() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Keys", "instrument": "synth.basic" }),
+        );
+        let plain = s.ok("render_and_analyze", json!({ "seconds": 0.2 }));
+        assert!(plain.get("soundbank_credits").is_none());
+        std::fs::create_dir_all(&s.data_dir).unwrap();
+        let p = s.data_dir.join("t.sf2");
+        std::fs::write(&p, studio_synths::sf2::tests_support::tiny_sf2()).unwrap();
+        s.ok("add_soundbank", json!({ "path": p, "name": "Tiny", "licence_id": "CC-BY-4.0", "attribution": "Tiny by Test (CC BY 4.0)" }));
+        s.ok("assign_soundbank", json!({ "track": "Keys", "id": "tiny" }));
+        let v = s.ok("render_and_analyze", json!({ "seconds": 0.2 }));
+        assert!(v["soundbank_credits"]
+            .as_str()
+            .unwrap()
+            .contains("Tiny by Test (CC BY 4.0)"));
+        assert!(v.get("missing_soundbanks").is_none());
+        s.ok("remove_soundbank", json!({ "id": "tiny" }));
+        let v = s.ok("render_and_analyze", json!({ "seconds": 0.2 }));
+        assert_eq!(v["missing_soundbanks"][0]["id"], "tiny");
     }
 }

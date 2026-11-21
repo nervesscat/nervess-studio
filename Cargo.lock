@@ -2830,6 +2830,7 @@ dependencies = [
  "studio-log",
  "studio-music",
  "studio-semantic",
+ "studio-soundbank",
  "studio-synths",
 ]
 

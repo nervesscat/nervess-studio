@@ -151,8 +151,8 @@ fn search_filters_and_the_catalog_is_listed() {
         lib.search("xylophone", None, Some(Format::Sf2), None).len(),
         1
     );
-    assert_eq!(lib.search("", Some("piano"), None, None).len(), 2);
-    assert_eq!(lib.search("cc-by", None, None, None).len(), 2);
+    assert_eq!(lib.search("", Some("piano"), None, None).len(), 1);
+    assert_eq!(lib.search("cc-by", None, None, None).len(), 1);
     assert!(lib.search("", None, None, Some(State::Linked)).is_empty());
     assert!(lib.get("freepats-kalimba-sf2").is_some());
     // A catalog id is never reused for a new bank.
@@ -602,14 +602,21 @@ fn an_assigned_bank_plays_through_the_multisampler() {
 #[test]
 #[ignore]
 fn real_catalog_downloads_load_and_sound() {
-    let ids = std::env::var("SB_REAL").unwrap_or_else(|_| "freepats-xylophone-sfz,freepats-xylophone-sf2".into());
+    let ids = std::env::var("SB_REAL")
+        .unwrap_or_else(|_| "freepats-xylophone-sfz,freepats-xylophone-sf2".into());
     let d = tmp("real");
     let lib = Library::open(&d);
     lib.install_resolver();
     for id in ids.split(',') {
         let t = std::time::Instant::now();
-        let e = download(&lib, id, &HttpFetch, &|_, _, _| {}).unwrap_or_else(|e| panic!("{id}: {e}"));
-        eprintln!("{id}: {} bytes on disk in {:?}, main {}", e.size_bytes, t.elapsed(), e.file);
+        let e =
+            download(&lib, id, &HttpFetch, &|_, _, _| {}).unwrap_or_else(|e| panic!("{id}: {e}"));
+        eprintln!(
+            "{id}: {} bytes on disk in {:?}, main {}",
+            e.size_bytes,
+            t.elapsed(),
+            e.file
+        );
         let mut ms = studio_synths::multisampler::Multisampler::new(48_000.0);
         let path = format!("soundbank:{id}/{}", e.file);
         ms.set_data(e.format.data_key(), &path);

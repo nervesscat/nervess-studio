@@ -269,12 +269,6 @@ impl Downloads {
 /// at an allowed URL.
 pub fn check(lib: &Library, id: &str) -> Result<Entry, String> {
     let entry = lib.get(id).ok_or_else(|| format!("no soundbank `{id}`"))?;
-    if !entry.licence.redistributable() {
-        return Err(format!(
-            "`{}` has the licence `{}`, which does not allow redistributing it: link it from your own disk instead",
-            entry.name, entry.licence.id
-        ));
-    }
     let src = entry
         .source
         .as_ref()
@@ -285,6 +279,12 @@ pub fn check(lib: &Library, id: &str) -> Result<Entry, String> {
                 entry.name
             )
         })?;
+    if !entry.licence.redistributable() {
+        return Err(format!(
+            "`{}` has the licence `{}`, which does not allow redistributing it: link it from your own disk instead",
+            entry.name, entry.licence.id
+        ));
+    }
     check_url(&src.url)?;
     Ok(entry)
 }

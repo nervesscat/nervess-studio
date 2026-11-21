@@ -131,39 +131,6 @@
     "sha256": ""
   },
   {
-    "id": "salamander-grand-piano-sf2",
-    "name": "Salamander Grand Piano V3, SF2",
-    "family": "Piano",
-    "format": "sf2",
-    "file": "SalamanderGrandPiano-SF2-V3+20200602/SalamanderGrandPiano-V3+20200602.sf2",
-    "origin": {
-      "kind": "catalog"
-    },
-    "source": {
-      "url": "https://freepats.zenvoid.org/Piano/SalamanderGrandPiano/SalamanderGrandPiano-SF2-V3+20200602.tar.xz",
-      "sha256": "15edb061d7ba60d58332f72dba8f8ce40988048cc703f935e6320f37d650e213",
-      "size": 310397984,
-      "archive": "tar_xz"
-    },
-    "licence": {
-      "id": "CC-BY-3.0",
-      "name": "Creative Commons Attribution 3.0",
-      "url": "https://creativecommons.org/licenses/by/3.0/"
-    },
-    "attribution": "Salamander Grand Piano V3 by Alexander Holm, licensed under CC BY 3.0 (http://creativecommons.org/licenses/by/3.0/); SoundFont packaging by the FreePats project.",
-    "homepage": "https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html",
-    "notes": "Yamaha C5 sampled in minor thirds; the SoundFont is a smaller derivative of the SFZ version. About 300 MB to download.",
-    "tags": [
-      "piano",
-      "grand piano",
-      "salamander",
-      "sf2",
-      "large"
-    ],
-    "size_bytes": 310397984,
-    "sha256": ""
-  },
-  {
     "id": "salamander-grand-piano-sfz",
     "name": "Salamander Grand Piano V3, SFZ+FLAC",
     "family": "Piano",

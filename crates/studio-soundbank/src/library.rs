@@ -8,6 +8,9 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
+/// Linked files up to this size are hashed when added.
+const MAX_HASHED: u64 = 256 << 20;
+
 /// The library file's format version.
 pub const VERSION: u32 = 1;
 
@@ -293,7 +296,12 @@ impl Library {
             sha256: String::new(),
         };
         entry.size_bytes = dir_size(&path);
-        if let Some(main) = self.main_path(&entry).filter(|p| p.is_file()) {
+        // Hashing a bank is only worth it while it is quick: a big file is left unhashed (the
+        // project's link then cannot tell a changed file from the original).
+        if let Some(main) = self.main_path(&entry).filter(|p| {
+            p.metadata()
+                .is_ok_and(|m| m.is_file() && m.len() <= MAX_HASHED)
+        }) {
             entry.sha256 = sha256_file(&main).unwrap_or_default();
         }
         self.put(entry.clone())?;

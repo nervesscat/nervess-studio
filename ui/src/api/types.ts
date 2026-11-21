@@ -33,6 +33,8 @@ export interface Project {
   vcas?: Vca[];
   /** Mixer scenes to recall; absent when there are none. */
   scenes?: MixerScene[];
+  /** Soundbanks of the library this project links (`SoundbankLink`); absent when there are none. */
+  soundbanks?: SoundbankLink[];
   revision?: number;
   can_undo?: boolean;
   can_redo?: boolean;
@@ -1959,4 +1961,77 @@ export interface ProfileStatus {
   before?: PerformanceProfile;
   saved?: boolean;
   save_error?: string;
+}
+
+// Soundbank library (studio-soundbank, studio-core `SoundbankLink`, routes/soundbanks.rs).
+
+export type SoundbankFormat = "sf2" | "sfz" | "wav_folder";
+/** `available`: in the catalog, not on disk. `missing`: known, but its file is gone. */
+export type SoundbankState = "available" | "downloaded" | "linked" | "missing";
+
+/** A bank a project links to (mirrors `studio_core::SoundbankLink`). */
+export interface SoundbankLink {
+  id: string;
+  name: string;
+  format: SoundbankFormat;
+  file: string;
+  source_url?: string;
+  sha256?: string;
+  size_bytes?: number;
+  licence_id: string;
+  licence_name?: string;
+  licence_url?: string;
+  attribution?: string;
+}
+
+/** One bank as `list_soundbanks` answers. */
+export interface Soundbank {
+  id: string;
+  name: string;
+  family: string;
+  format: SoundbankFormat;
+  file: string;
+  state: SoundbankState;
+  /** A redistributable licence and a source: `download_soundbank` may fetch it. */
+  downloadable: boolean;
+  size_bytes: number;
+  licence: { id: string; name: string; url: string; redistributable: boolean };
+  attribution: string;
+  source_url: string | null;
+  linked_path: string | null;
+  homepage: string;
+  notes: string;
+  tags: string[];
+}
+
+export interface SoundbankList {
+  count: number;
+  soundbanks: Soundbank[];
+}
+
+export type SoundbankLinkState = "ok" | "missing" | "changed";
+
+export interface SoundbankLinkStatus {
+  id: string;
+  name: string;
+  state: SoundbankLinkState;
+  /** Whether "fetch again" can work. */
+  can_fetch: boolean;
+  message: string;
+}
+
+export type SoundbankProgress =
+  | { state: "running"; stage: string; bytes: number; total: number | null }
+  | { state: "done" }
+  | { state: "failed"; error: string };
+
+export interface SoundbankStatus {
+  links: SoundbankLinkStatus[];
+  problems: number;
+  downloads: { id: string; progress: SoundbankProgress }[];
+}
+
+export interface SoundbankCredits {
+  credits: { id: string; name: string; licence_id: string; licence_name: string; licence_url: string; attribution: string; source_url: string; required: boolean }[];
+  text: string;
 }

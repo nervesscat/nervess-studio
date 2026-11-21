@@ -15,6 +15,7 @@ studio-errors.workspace = true
 studio-mcp.workspace = true
 studio-files.workspace = true
 studio-library.workspace = true
+studio-soundbank.workspace = true
 hound = "3"
 studio-export.workspace = true
 studio-host = { workspace = true, features = ["editor"] }

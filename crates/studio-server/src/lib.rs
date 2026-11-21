@@ -513,6 +513,8 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
         datalock::DataLock::acquire(&opts.data, &format!("on http://{}", listener.local_addr()?))?;
     transport::set_backend(opts.audio_host.clone(), opts.sample_rate);
     let studio = open_studio(opts)?;
+    // Projects link banks as `soundbank:<id>/<file>`; the multisampler finds them here.
+    studio_soundbank::Library::open(&opts.data).install_resolver();
     autosave::begin_session(&opts.data);
     studio_files::recovery::set_default_settings(
         &opts.data,

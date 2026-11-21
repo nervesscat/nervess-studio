@@ -2623,6 +2623,7 @@ dependencies = [
  "studio-log",
  "studio-mcp",
  "studio-server",
+ "studio-soundbank",
  "tempfile",
  "tokio",
 ]
@@ -2888,6 +2889,7 @@ dependencies = [
  "studio-log",
  "studio-mcp",
  "studio-semantic",
+ "studio-soundbank",
  "studio-synths",
  "tokio",
  "tokio-tungstenite",

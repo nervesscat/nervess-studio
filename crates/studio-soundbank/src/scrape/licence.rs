@@ -173,7 +173,7 @@ pub fn scan(line: &str) -> Option<(LicenceClass, Licence)> {
         };
         return Some((
             LicenceClass::Restricted,
-            lic(id, "Copyleft: not offered for download", &page_url),
+            lic(id, "Copyleft licence", &page_url),
         ));
     }
     if l.trim() == "commercial"

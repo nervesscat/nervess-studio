@@ -324,7 +324,7 @@ export function Soundbanks() {
                 <span>Class</span>
                 <span>
                   <b className={`sbk-class ${current.discovery.class}`}>{CLASS_LABEL[current.discovery.class]}</b>
-                  {!current.downloadable && current.state === "available" && <em> get it from the source: the studio does not download this one</em>}
+                  {!current.downloadable && current.state === "available" && <em> · get it from the source: the studio does not download this one</em>}
                 </span>
                 <span>Evidence</span>
                 <span data-testid="soundbank-evidence">

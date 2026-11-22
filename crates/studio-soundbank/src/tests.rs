@@ -666,3 +666,31 @@ fn a_tar_xz_bomb_is_cut_at_the_cap_not_decoded_into_memory() {
     assert!(std::io::copy(&mut lim, &mut sink).is_err());
     assert!(sink.len() <= 1_000 + 8192);
 }
+
+#[test]
+fn a_server_that_never_answers_does_not_hold_a_request_for_ever() {
+    use std::io::Read;
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    // Accepts, reads the request, never answers.
+    std::thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            let mut s = s;
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf);
+            std::thread::sleep(std::time::Duration::from_secs(20));
+        }
+    });
+    let t = std::time::Instant::now();
+    let r = crate::download::http_open_with(
+        &format!("http://127.0.0.1:{port}/page"),
+        std::time::Duration::from_secs(30),
+        std::time::Duration::from_millis(700),
+    );
+    assert!(r.is_err());
+    assert!(
+        t.elapsed() < std::time::Duration::from_secs(10),
+        "{:?}",
+        t.elapsed()
+    );
+}

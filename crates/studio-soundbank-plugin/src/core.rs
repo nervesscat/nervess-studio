@@ -529,10 +529,18 @@ fn refresh_banks(sh: &Shared) {
             let _ = sh.lib.put(e);
         }
     }
+    // A discovered candidate the plugin cannot get (a link to somebody's page) is no choice
+    // here; the bank the state names, and every bank the user added, stay in the list.
     let mut rows: Vec<BankRow> = sh
         .lib
         .list()
         .into_iter()
+        .filter(|v| {
+            v.entry.discovery.is_none()
+                || v.state != State::Available
+                || v.downloadable
+                || v.entry.id == sel.id
+        })
         .map(|v| BankRow {
             id: v.entry.id.clone(),
             name: v.entry.name.clone(),
@@ -542,6 +550,12 @@ fn refresh_banks(sh: &Shared) {
         })
         .collect();
     rows.sort_by(|a, b| a.id.cmp(&b.id));
+    // Discovery can list hundreds of banks to download: when they do not all fit, the ones on
+    // this machine come first (in id order), so a bank the user has is always selectable.
+    if rows.len() > BANK_SLOTS as usize {
+        let here = |r: &BankRow| matches!(r.state, State::Downloaded | State::Linked);
+        rows.sort_by_key(|r| !here(r));
+    }
     rows.truncate(BANK_SLOTS as usize);
     *sh.banks.lock().unwrap_or_else(|e| e.into_inner()) = rows;
 }

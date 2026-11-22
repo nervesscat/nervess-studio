@@ -37,7 +37,7 @@ design of the soundbank **library** (`studio-soundbank`), how projects **link** 
 
 Explicit only: nothing downloads until the UI user or an agent asks for that entry.
 
-- https only (plain http only to loopback, for tests); redirects are followed by hand, checked at every hop and only ever lead to https (a download that began at loopback http, a local test server, may stay there). The body timeout is three hours, for a big bank on a slow link.
+- https only (plain http only to loopback, for tests); redirects are followed by hand, checked at every hop and only ever lead to https (a download that began at loopback http, a local test server, may stay there). The body timeout is three hours, for a big bank on a slow link; a server has 60 s to start answering (30 s to take the request), so a silent one cannot hold a download or a discovery run.
 - `Fetch` in the plugin and "Get" in the UI only fetch a bank that is not on disk. Inside the studio `download_soundbank` waits at most 2 s (the studio is locked meanwhile): follow it with `soundbank_status`.
 - The entry's licence must be redistributable.
 - Size is capped (declared size, else 2 GiB); the stream is cut when it exceeds the cap. A
@@ -75,7 +75,8 @@ controller). Both are thin: `Core` (parameters, library, selection, state, a wor
 object follows the `vst3` crate's `gain` example (MIT / Apache-2.0).
 
 - **Parameters**, so any host's generic UI browses: `Bank` (0 = the saved bank, `n` = the n-th
-  entry of the library sorted by id; its value text is "Name · LICENCE", with "(not downloaded)"
+  entry of the library sorted by id, without the discovered candidates that are only a link to
+  their source; past 128 entries the banks on this machine come first; its value text is "Name · LICENCE", with "(not downloaded)"
   when it is not on disk), `Program` (0 = saved, `n` = the n-th preset), `Fetch` (a trigger that
   downloads the selected bank when it is not on disk), then every parameter of the multisampler
   from its own `DeviceInfo`. A host that sends all defaults when it loads the plugin (Bank 0)

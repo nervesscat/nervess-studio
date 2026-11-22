@@ -18,6 +18,8 @@ pub struct Node {
     /// A text node's (entity-decoded) text.
     pub text: String,
     pub parent: usize,
+    /// This node's index in its parent's `children`.
+    pub pos: usize,
     pub children: Vec<usize>,
 }
 
@@ -39,9 +41,11 @@ impl Doc {
                 if !t.trim().is_empty() {
                     let parent = *open.last().unwrap();
                     let id = nodes.len();
+                    let pos = nodes[parent].children.len();
                     nodes.push(Node {
                         text: t,
                         parent,
+                        pos,
                         ..Node::default()
                     });
                     nodes[parent].children.push(id);
@@ -91,9 +95,9 @@ impl Doc {
             }
             // Raw-text elements: skip to the matching end tag.
             if tag == "script" || tag == "style" {
-                let lower = src[i..].to_ascii_lowercase();
+                // Up to the end tag only: the rest of the page is not copied or scanned again.
                 let end_tag = format!("</{tag}");
-                i += lower.find(&end_tag).unwrap_or(lower.len());
+                i += find_ci(&b[i..], end_tag.as_bytes()).unwrap_or(b.len() - i);
                 text_start = i;
                 continue;
             }
@@ -119,10 +123,12 @@ impl Doc {
             }
             let parent = *open.last().unwrap();
             let id = nodes.len();
+            let pos = nodes[parent].children.len();
             nodes.push(Node {
                 tag: tag.clone(),
                 attrs,
                 parent,
+                pos,
                 ..Node::default()
             });
             nodes[parent].children.push(id);
@@ -218,36 +224,36 @@ impl Doc {
         squash(&out)
     }
 
-    /// The nodes after `n` in document order, until the end of the page.
-    pub fn following(&self, n: usize) -> Vec<usize> {
-        let mut out = Vec::new();
+    /// Calls `f` on the nodes after `n` in document order (its siblings and theirs below, then
+    /// its parent's following siblings, and so on) until `f` returns false. Only as much of the
+    /// page as `f` asks for is visited.
+    pub fn walk_after(&self, n: usize, mut f: impl FnMut(usize) -> bool) {
         let mut cur = n;
         loop {
             let parent = self.nodes[cur].parent;
-            let sibs = &self.nodes[parent].children;
-            if let Some(p) = sibs.iter().position(|&c| c == cur) {
-                for &s in &sibs[p + 1..] {
-                    out.push(s);
-                    out.extend(self.descendants(s));
+            for &s in &self.nodes[parent].children[self.nodes[cur].pos + 1..] {
+                let mut stack = vec![s];
+                while let Some(x) = stack.pop() {
+                    if !f(x) {
+                        return;
+                    }
+                    stack.extend(self.nodes[x].children.iter().rev());
                 }
             }
             if parent == 0 {
-                break;
+                return;
             }
             cur = parent;
         }
-        out
     }
+}
 
-    fn descendants(&self, n: usize) -> Vec<usize> {
-        let mut out = Vec::new();
-        let mut stack: Vec<usize> = self.nodes[n].children.iter().rev().copied().collect();
-        while let Some(x) = stack.pop() {
-            out.push(x);
-            stack.extend(self.nodes[x].children.iter().rev());
-        }
-        out
+/// The first place `needle` (lower-case ASCII) starts in `hay`, ignoring ASCII case.
+fn find_ci(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || hay.len() < needle.len() {
+        return None;
     }
+    (0..=hay.len() - needle.len()).find(|&i| hay[i..i + needle.len()].eq_ignore_ascii_case(needle))
 }
 
 /// Reads a tag from the name at `at`: (lower-case name, attributes, index after `>`, `/>` seen).
@@ -324,7 +330,8 @@ pub fn decode(s: &str) -> String {
     while let Some(p) = rest.find('&') {
         out.push_str(&rest[..p]);
         rest = &rest[p..];
-        let Some(semi) = rest.find(';').filter(|&e| e <= 10) else {
+        // An entity is short: look for its `;` only a few bytes ahead, not through the page.
+        let Some(semi) = rest.bytes().take(11).position(|c| c == b';') else {
             out.push('&');
             rest = &rest[1..];
             continue;
@@ -400,6 +407,46 @@ mod tests {
             .map(|&c| d.text(c))
             .collect();
         assert_eq!(cells, ["c", "d"]);
+    }
+
+    #[test]
+    fn hostile_pages_are_read_in_linear_time() {
+        let t = std::time::Instant::now();
+        let amps = "&".repeat(1 << 20);
+        let _ = Doc::parse(&amps);
+        let scripts = "<script></script>".repeat(1 << 16);
+        let _ = Doc::parse(&scripts);
+        let open = "<script>".repeat(1 << 18);
+        let _ = Doc::parse(&open);
+        let heads = "<h3>x</h3>".repeat(1 << 16);
+        let d = Doc::parse(&heads);
+        for h in d.find_all(0, "h3") {
+            let mut n = 0;
+            d.walk_after(h, |x| {
+                n += 1;
+                d.node(x).tag != "h3"
+            });
+            assert!(n <= 2);
+        }
+        assert!(t.elapsed().as_secs() < 10, "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn walk_after_goes_in_document_order_and_stops() {
+        let d = Doc::parse("<div><p>a</p><h3>x</h3><p>b<b>c</b></p></div><p>d</p>");
+        let h = d.find(0, "h3").unwrap();
+        let mut seen = Vec::new();
+        d.walk_after(h, |x| {
+            seen.push(d.text(x));
+            true
+        });
+        assert_eq!(seen, ["b c", "b", "c", "c", "d", "d"]);
+        let mut first = 0;
+        d.walk_after(h, |_| {
+            first += 1;
+            false
+        });
+        assert_eq!(first, 1);
     }
 
     #[test]

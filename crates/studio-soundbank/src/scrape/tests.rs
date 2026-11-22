@@ -711,3 +711,34 @@ fn a_run_on_its_own_thread_reports_when_done_and_refuses_a_second_at_once() {
         .is_some_and(|d| d.source == "musical-artifacts")));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_candidate_never_takes_the_id_of_a_catalog_entry() {
+    let dir = tmp("catalog-id");
+    let lib = Library::open(&dir);
+    let kalimba = crate::catalog::entries()
+        .into_iter()
+        .find(|e| e.id == "freepats-kalimba-sf2")
+        .expect("the shipped kalimba");
+    // A newer dated file of the same bank gets the catalog's id (the date is not part of the key).
+    let mut c = Candidate::new(
+        "Kalimba-SF2",
+        "Kalimba",
+        "https://freepats.zenvoid.org/x.html",
+        Format::Sf2,
+    );
+    c.licence_lines = vec!["CC0".into()];
+    c.download_url =
+        Some("https://freepats.zenvoid.org/Kalimba/Kalimba-SF2-20250101.tar.xz".into());
+    let e = entry_for("freepats", &c, 1);
+    assert_eq!(e.id, kalimba.id);
+    let m = lib.merge_discovered("freepats", vec![e], false).unwrap();
+    assert_eq!((m.added, m.skipped), (0, 1));
+    let got = lib.get(&kalimba.id).unwrap();
+    assert_eq!(
+        got.source, kalimba.source,
+        "the pinned entry is still the catalog's"
+    );
+    assert!(got.discovery.is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -58,6 +58,15 @@ pub(crate) fn http_open(
     url: &str,
     body_timeout: std::time::Duration,
 ) -> Result<(Box<dyn Read + Send>, Option<u64>), HttpError> {
+    http_open_with(url, body_timeout, std::time::Duration::from_secs(60))
+}
+
+/// [`http_open`] with the time a server may take to answer (send its response headers).
+pub(crate) fn http_open_with(
+    url: &str,
+    body_timeout: std::time::Duration,
+    response_timeout: std::time::Duration,
+) -> Result<(Box<dyn Read + Send>, Option<u64>), HttpError> {
     let fail = |message: String| HttpError {
         status: None,
         message,
@@ -66,6 +75,10 @@ pub(crate) fn http_open(
         .max_redirects(0)
         .http_status_as_error(false)
         .timeout_connect(Some(std::time::Duration::from_secs(20)))
+        // A server that accepts the connection and never answers must not hold a download or a
+        // discovery run for ever (ureq waits without end for the response by default).
+        .timeout_send_request(Some(std::time::Duration::from_secs(30)))
+        .timeout_recv_response(Some(response_timeout))
         .timeout_recv_body(Some(body_timeout))
         .user_agent(USER_AGENT)
         .build()

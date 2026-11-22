@@ -413,21 +413,24 @@ impl Library {
         found: Vec<Entry>,
         prune: bool,
     ) -> Result<Merge, String> {
-        let catalog_urls: Vec<String> = catalog::entries()
-            .into_iter()
-            .filter_map(|e| e.source.map(|s| s.url))
+        let catalog = catalog::entries();
+        let catalog_ids: Vec<&str> = catalog.iter().map(|e| e.id.as_str()).collect();
+        let catalog_urls: Vec<&str> = catalog
+            .iter()
+            .filter_map(|e| e.source.as_ref().map(|s| s.url.as_str()))
             .collect();
         self.edit_file(|f| {
             let mut m = Merge::default();
             let mut kept: Vec<String> = Vec::new();
             for mut e in found {
-                if f.dismissed.contains(&e.id) {
+                // A catalog entry is vetted and pinned: a candidate never takes its id.
+                if f.dismissed.contains(&e.id) || catalog_ids.contains(&e.id.as_str()) {
                     m.skipped += 1;
                     continue;
                 }
                 let url = e.source.as_ref().map(|s| s.url.clone());
                 let known_elsewhere = url.as_ref().is_some_and(|u| {
-                    catalog_urls.contains(u)
+                    catalog_urls.contains(&u.as_str())
                         || f.entries
                             .iter()
                             .any(|o| o.id != e.id && o.source.as_ref().is_some_and(|s| &s.url == u))

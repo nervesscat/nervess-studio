@@ -37,6 +37,8 @@ impl Robots {
         }
         let mut groups: Vec<Group> = Vec::new();
         let mut last_was_agent = false;
+        // A byte order mark in front of the first line (editors on Windows write one).
+        let text = text.trim_start_matches('\u{feff}');
         for raw in text.lines() {
             let line = raw.split('#').next().unwrap_or("").trim();
             let Some((k, v)) = line.split_once(':') else {
@@ -184,6 +186,12 @@ mod tests {
         assert!(Robots::parse("", AGENT).allowed("/x"));
         assert!(Robots::allow_all().allowed("/x"));
         assert!(!Robots::deny_all().allowed("/x"));
+    }
+
+    #[test]
+    fn a_byte_order_mark_does_not_hide_the_rules() {
+        let r = Robots::parse("\u{feff}User-agent: *\nDisallow: /\n", AGENT);
+        assert!(!r.allowed("/x"));
     }
 
     #[test]

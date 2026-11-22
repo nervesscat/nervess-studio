@@ -94,6 +94,8 @@ pub fn scan(line: &str) -> Option<(LicenceClass, Licence)> {
         .collect();
     let has = |t: &str| tokens.contains(&t);
     let any = |needles: &[&str]| needles.iter().any(|n| l.contains(n));
+    // Two words next to each other (`cc by`, not "recorded by Sarah" or "since samples").
+    let pair = |a: &str, b: &str| tokens.windows(2).any(|w| w[0] == a && w[1] == b);
     let page_url = find_url(line, "creativecommons.org");
 
     // Restrictions first.
@@ -102,7 +104,6 @@ pub fn scan(line: &str) -> Option<(LicenceClass, Licence)> {
         "noncommercial",
         "non commercial",
         "by-nc",
-        "by nc",
         "cc-nc",
         "not for commercial",
         "no commercial",
@@ -110,14 +111,13 @@ pub fn scan(line: &str) -> Option<(LicenceClass, Licence)> {
         "personal use only",
         "non-profit use only",
     ]);
-    if nc {
+    if nc || pair("by", "nc") {
         let sa = any(&[
             "nc-sa",
-            "nc sa",
             "noncommercial-sharealike",
             "non-commercial-sharealike",
-        ]);
-        let nd = any(&["nc-nd", "nc nd"]);
+        ]) || pair("nc", "sa");
+        let nd = any(&["nc-nd"]) || pair("nc", "nd");
         let id = format!(
             "CC-BY-NC{}{}",
             if sa {
@@ -134,13 +134,7 @@ pub fn scan(line: &str) -> Option<(LicenceClass, Licence)> {
             lic(&id, "Creative Commons, non-commercial", &page_url),
         ));
     }
-    if any(&[
-        "by-nd",
-        "by nd",
-        "noderiv",
-        "no derivative",
-        "no-derivative",
-    ]) {
+    if any(&["by-nd", "noderiv", "no derivative", "no-derivative"]) || pair("by", "nd") {
         return Some((
             LicenceClass::Restricted,
             lic("CC-BY-ND", "Creative Commons, no derivatives", &page_url),
@@ -190,13 +184,7 @@ pub fn scan(line: &str) -> Option<(LicenceClass, Licence)> {
     }
 
     // Open licences.
-    if any(&[
-        "publicdomain/zero",
-        "cc0",
-        "cc-0",
-        "cc 0",
-        "creative commons zero",
-    ]) {
+    if any(&["publicdomain/zero", "cc0", "cc-0", "creative commons zero"]) || pair("cc", "0") {
         return Some((
             LicenceClass::Open,
             lic(
@@ -212,20 +200,9 @@ pub fn scan(line: &str) -> Option<(LicenceClass, Licence)> {
             lic("Public-Domain", "Public domain", &page_url),
         ));
     }
-    let sa = any(&[
-        "by-sa",
-        "by sa",
-        "attribution-sharealike",
-        "attribution sharealike",
-    ]);
-    if sa
-        || any(&[
-            "cc-by",
-            "cc by",
-            "licenses/by/",
-            "creative commons attribution",
-        ])
-    {
+    let sa =
+        any(&["by-sa", "attribution-sharealike", "attribution sharealike"]) || pair("by", "sa");
+    if sa || any(&["cc-by", "licenses/by/", "creative commons attribution"]) || pair("cc", "by") {
         let v = version_near(&l);
         let id = format!("CC-BY{}{v}", if sa { "-SA" } else { "" });
         let url = if page_url.is_empty() {
@@ -378,6 +355,29 @@ mod tests {
 
     fn lic_of(text: &str) -> Licence {
         classify("p", &[text.into()]).licence
+    }
+
+    #[test]
+    fn words_that_only_look_like_a_licence_are_not_one() {
+        for text in [
+            "Samples recorded by Samuel Jones",
+            "Made by Sarah.",
+            "Thanks to Gary, recorded since samples were free",
+            "A piano by NCC or by NDR",
+            "Roland TR cc 8",
+        ] {
+            assert_eq!(
+                classify("p", &[text.into()]).class,
+                LicenceClass::Unclear,
+                "{text}"
+            );
+        }
+        // The real wordings still read.
+        assert_eq!(one("CC BY SA 4.0").1, "CC-BY-SA-4.0");
+        assert_eq!(one("licensed cc by 4.0").1, "CC-BY-4.0");
+        assert_eq!(one("CC 0").1, "CC0-1.0");
+        assert_eq!(one("CC BY NC SA 4.0").0, LicenceClass::Restricted);
+        assert_eq!(one("CC BY ND").0, LicenceClass::Restricted);
     }
 
     #[test]

@@ -77,10 +77,10 @@ impl Adapter for FreePats {
             // Everything up to the next bank's heading belongs to this one.
             let mut lines: Vec<String> = Vec::new();
             let mut rows: Vec<usize> = Vec::new();
-            for n in doc.following(h3) {
+            doc.walk_after(h3, |n| {
                 let node = doc.node(n);
                 if node.tag == "h3" {
-                    break;
+                    return false;
                 }
                 match node.tag.as_str() {
                     "p" => {
@@ -92,7 +92,8 @@ impl Adapter for FreePats {
                     "tr" => rows.push(n),
                     _ => {}
                 }
-            }
+                true
+            });
             // The sentence that says what the bank is published under decides; other
             // paragraphs count only where they state a restriction.
             let says = |l: &str| {

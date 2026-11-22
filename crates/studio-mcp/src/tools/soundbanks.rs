@@ -295,6 +295,15 @@ fn progress_json(p: &Option<Progress>) -> Value {
 fn download_soundbank(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let lib = library(ctx);
     let id = args::str(a, "id")?.trim().to_string();
+    // Every argument is checked before anything is touched or started.
+    let (default, most) = if ctx.host.is_some() {
+        (0, 2)
+    } else {
+        (30, 600)
+    };
+    let wait = args::opt_u64(a, "wait_seconds")?
+        .unwrap_or(default)
+        .min(most);
     // A bank the project links but this library lacks: rebuild its entry from the link, and
     // keep it only if it may be downloaded (a refused one leaves nothing behind).
     if lib.get(&id).is_none() {
@@ -323,14 +332,6 @@ fn download_soundbank(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     // Inside the studio this call holds the studio lock, so it waits only a moment (follow the
     // download with soundbank_status); an offline tool call has nothing else to serve and waits
     // for the transfer, which would otherwise end with the process.
-    let (default, most) = if ctx.host.is_some() {
-        (0, 2)
-    } else {
-        (30, 600)
-    };
-    let wait = args::opt_u64(a, "wait_seconds")?
-        .unwrap_or(default)
-        .min(most);
     let p = jobs.wait(&id, wait);
     let view = lib.get(&id).map(|e| lib.view(e));
     Ok(reply(
@@ -484,6 +485,15 @@ fn discover_soundbanks(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let source = args::opt_str(a, "source")?.map(|s| s.trim().to_string());
     let force = args::bool_or(a, "force", false)?;
     let ids: Vec<String> = source.into_iter().filter(|s| !s.is_empty()).collect();
+    // Every argument is checked before anything starts.
+    let (default, most) = if ctx.host.is_some() {
+        (0, 2)
+    } else {
+        (120, 900)
+    };
+    let wait = args::opt_u64(a, "wait_seconds")?
+        .unwrap_or(default)
+        .min(most);
     let jobs = Scrapes::global();
     jobs.start(&lib, &ids, Arc::new(scrape::polite_for(&lib, force)))?;
     note(
@@ -493,14 +503,6 @@ fn discover_soundbanks(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     );
     // As for a download: inside the studio this call holds the studio lock, so it waits only a
     // moment; an offline call has nothing else to serve and waits for the run.
-    let (default, most) = if ctx.host.is_some() {
-        (0, 2)
-    } else {
-        (120, 900)
-    };
-    let wait = args::opt_u64(a, "wait_seconds")?
-        .unwrap_or(default)
-        .min(most);
     let p = jobs.wait(wait);
     Ok(reply(ctx, json!({ "discovery": scrape_json(&p) })))
 }
@@ -641,6 +643,12 @@ mod tests {
         assert!(s
             .call("discover_soundbanks", json!({ "force": "yes" }))
             .is_err());
+        // A bad `wait_seconds` is refused before a run starts (so a corrected call is not told
+        // a run is already going).
+        assert!(s
+            .call("discover_soundbanks", json!({ "wait_seconds": "x" }))
+            .is_err());
+        assert!(studio_soundbank::Scrapes::global().progress().is_none());
         // Candidates in the library show with their licence evidence, and filter as discovered.
         let lib = studio_soundbank::Library::open(&s.data_dir);
         let c = studio_soundbank::scrape::Candidate::new(

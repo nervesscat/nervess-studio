@@ -292,3 +292,39 @@ fn moving_the_bank_parameter_switches_banks() {
     assert!(core.wait_idle(10_000));
     assert_eq!(core.shared.selected_id(), "sine");
 }
+
+#[test]
+fn a_bank_on_disk_stays_selectable_among_hundreds_of_discovered_candidates() {
+    use studio_soundbank::scrape::{entry_for, Candidate};
+    use studio_soundbank::Format;
+    let d = with_bank("many");
+    let lib = Library::open(&d);
+    // Discovery found 300 banks: half the plugin can download (open, a direct link), half are
+    // links to somebody's page. Their ids sort before `tiny`.
+    let found: Vec<_> = (0..300)
+        .map(|i| {
+            let mut c = Candidate::new(
+                &format!("a{i:03}"),
+                &format!("Found {i}"),
+                "https://t.example/p",
+                Format::Sf2,
+            );
+            c.licence_lines = vec!["CC0".into()];
+            if i % 2 == 0 {
+                c.download_url = Some(format!("https://t.example/a{i:03}.sf2"));
+            }
+            entry_for("t", &c, 1)
+        })
+        .collect();
+    lib.merge_discovered("t", found, false).unwrap();
+    let core = Core::new(Some(&d));
+    let mut e = core.engine(48_000.0);
+    let banks = core.shared.banks();
+    assert_eq!(banks.len(), BANK_SLOTS as usize);
+    // Links to a page are no choices; the bank on disk is listed and loaded by default.
+    assert!(banks.iter().all(|b| b.id == "tiny" || b.downloadable));
+    assert!(banks.iter().any(|b| b.id == "tiny"));
+    assert_eq!(core.shared.selected_id(), "tiny");
+    let out = render(&mut e, 6, &[(0, 69, true)]);
+    assert!(peak(&out) > 0.0);
+}

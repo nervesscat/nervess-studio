@@ -12,8 +12,9 @@ use std::path::Path;
 use std::sync::Arc;
 use studio_core::{Command, Source};
 use studio_soundbank::{
-    assign_commands, credits, credits_text, entry_for_link, status, Downloads, Entry, Format,
-    HttpFetch, Library, Licence, LinkRequest, Progress, State, View,
+    assign_commands, credits, credits_text, entry_for_link, scrape, status, Downloads, Entry,
+    Format, HttpFetch, Library, Licence, LinkRequest, Progress, ScrapeProgress, Scrapes, State,
+    View,
 };
 
 const KIND: &str = "synth.multisampler";
@@ -28,12 +29,13 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "search_soundbanks",
-            description: "Searches the soundbank library and catalog: every word of `query` must appear in a bank's name, family, licence, notes or tags (\"piano\", \"cc0 mallets\"); `family`, `format` and `state` narrow the result. Same fields as list_soundbanks.",
+            description: "Searches the soundbank library and catalog: every word of `query` must appear in a bank's name, family, licence, notes, tags or the source a discovered bank came from (\"piano\", \"cc0 mallets\", \"freepats\"); `family`, `format`, `state` and `discovered` narrow the result. Same fields as list_soundbanks.",
             input_schema: || json!({ "type": "object", "properties": {
                 "query": { "type": "string" },
                 "family": { "type": "string", "description": "Piano, Mallets, Organ, Strings, ..." },
                 "format": { "type": "string", "enum": ["sf2", "sfz", "wav_folder"] },
                 "state": { "type": "string", "enum": ["available", "downloaded", "linked", "missing"] },
+                "discovered": { "type": "boolean", "description": "true: only candidates the scraper found; false: only the others" },
             } }),
             call: search_soundbanks,
         },
@@ -99,6 +101,22 @@ pub fn tools() -> Vec<Tool> {
             input_schema: || json!({ "type": "object", "properties": {} }),
             call: soundbank_credits,
         },
+        Tool {
+            name: "discover_soundbanks",
+            description: "Looks for free and open-source soundbanks on the public sources the studio knows (see soundbank_sources) and adds what it finds to the library as candidates (`discovery` is set on them), grouped by source. Nothing is downloaded: it only reads the sources' pages, politely (robots.txt, a pause between requests, cached for a day; `force` asks again after an hour). Each candidate's licence is classified from what the page says, with the page and line kept as evidence: `open` (public domain, CC-BY, MIT-style) candidates with a direct link can be fetched with download_soundbank; `restricted` and `unclear` ones are links to the source's page, never downloaded by the studio. Re-running finds new and changed banks without duplicating. Runs in the background: it waits up to `wait_seconds` and returns the report so far (inside the studio at most 2 s, default none; offline up to 900, default 120); follow it with soundbank_sources.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "source": { "type": "string", "description": "One source's id (default: all of them)" },
+                "force": { "type": "boolean", "description": "Ask the sources again if the cached pages are older than an hour" },
+                "wait_seconds": { "type": "integer", "minimum": 0, "maximum": 900 },
+            } }),
+            call: discover_soundbanks,
+        },
+        Tool {
+            name: "soundbank_sources",
+            description: "The sources discover_soundbanks reads (id, name, site, what it offers), what the latest run of each found (pages read, candidates found, added, updated, removed, how many open, restricted and unclear, errors) and whether a run is going now.",
+            input_schema: || json!({ "type": "object", "properties": {} }),
+            call: soundbank_sources,
+        },
     ]
 }
 
@@ -139,6 +157,7 @@ fn view_json(v: &View) -> Value {
         "homepage": e.homepage,
         "notes": e.notes,
         "tags": e.tags,
+        "discovery": e.discovery,
     })
 }
 
@@ -178,6 +197,7 @@ fn search_soundbanks(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         args::opt_str(a, "family")?,
         format,
         state,
+        args::opt_bool(a, "discovered")?,
     );
     Ok(reply(
         ctx,
@@ -441,7 +461,68 @@ fn soundbank_status(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         .collect();
     Ok(reply(
         ctx,
-        json!({ "links": links, "problems": missing, "downloads": downloads }),
+        json!({ "links": links, "problems": missing, "downloads": downloads,
+                "discovery": scrape_json(&Scrapes::global().progress()) }),
+    ))
+}
+
+fn scrape_json(p: &Option<ScrapeProgress>) -> Value {
+    match p {
+        None => Value::Null,
+        Some(ScrapeProgress::Running {
+            source,
+            done,
+            total,
+        }) => json!({ "state": "running", "source": source, "done": done, "total": total }),
+        Some(ScrapeProgress::Done(r)) => json!({ "state": "done", "reports": r }),
+        Some(ScrapeProgress::Failed(e)) => json!({ "state": "failed", "error": e }),
+    }
+}
+
+fn discover_soundbanks(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let lib = library(ctx);
+    let source = args::opt_str(a, "source")?.map(|s| s.trim().to_string());
+    let force = args::bool_or(a, "force", false)?;
+    let ids: Vec<String> = source.into_iter().filter(|s| !s.is_empty()).collect();
+    let jobs = Scrapes::global();
+    jobs.start(&lib, &ids, Arc::new(scrape::polite_for(&lib, force)))?;
+    note(
+        ctx,
+        "soundbank_discovery",
+        json!({ "sources": if ids.is_empty() { json!("all") } else { json!(ids) }, "force": force }),
+    );
+    // As for a download: inside the studio this call holds the studio lock, so it waits only a
+    // moment; an offline call has nothing else to serve and waits for the run.
+    let (default, most) = if ctx.host.is_some() {
+        (0, 2)
+    } else {
+        (120, 900)
+    };
+    let wait = args::opt_u64(a, "wait_seconds")?
+        .unwrap_or(default)
+        .min(most);
+    let p = jobs.wait(wait);
+    Ok(reply(ctx, json!({ "discovery": scrape_json(&p) })))
+}
+
+fn soundbank_sources(ctx: &mut Ctx, _a: &Value) -> Result<Value, String> {
+    let lib = library(ctx);
+    let last = scrape::last_reports(&lib);
+    let sources: Vec<Value> = scrape::sources::all()
+        .iter()
+        .map(|s| {
+            json!({
+                "id": s.id(),
+                "name": s.name(),
+                "site": s.site(),
+                "about": s.about(),
+                "last_run": last.iter().find(|r| r.source == s.id()),
+            })
+        })
+        .collect();
+    Ok(reply(
+        ctx,
+        json!({ "sources": sources, "running": scrape_json(&Scrapes::global().progress()) }),
     ))
 }
 
@@ -538,6 +619,63 @@ mod tests {
         assert_eq!(v["removed"], "tiny");
         assert!(std::path::Path::new(&path).exists());
         assert!(s.call("remove_soundbank", json!({ "id": "tiny" })).is_err());
+    }
+
+    #[test]
+    fn the_discovery_sources_are_listed_and_a_bad_one_is_refused() {
+        let mut s = Studio::new();
+        let v = s.ok("soundbank_sources", json!({}));
+        let ids: Vec<&str> = v["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["id"].as_str().unwrap())
+            .collect();
+        assert!(ids.contains(&"freepats") && ids.contains(&"musical-artifacts"));
+        assert!(ids.len() >= 3);
+        // Refused before anything is fetched.
+        let e = s
+            .call("discover_soundbanks", json!({ "source": "nope" }))
+            .unwrap_err();
+        assert!(e.contains("no discovery source"), "{e}");
+        assert!(s
+            .call("discover_soundbanks", json!({ "force": "yes" }))
+            .is_err());
+        // Candidates in the library show with their licence evidence, and filter as discovered.
+        let lib = studio_soundbank::Library::open(&s.data_dir);
+        let c = studio_soundbank::scrape::Candidate::new(
+            "x",
+            "Found Bank",
+            "https://t.example/x",
+            studio_soundbank::Format::Sf2,
+        );
+        let mut c = c;
+        c.licence_lines = vec!["Non-commercial use only".into()];
+        lib.merge_discovered(
+            "test",
+            vec![studio_soundbank::scrape::entry_for("test", &c, 1)],
+            false,
+        )
+        .unwrap();
+        let v = s.ok("search_soundbanks", json!({ "discovered": true }));
+        assert_eq!(v["count"], 1);
+        let b = &v["soundbanks"][0];
+        assert_eq!(b["discovery"]["class"], "restricted");
+        assert_eq!(
+            b["discovery"]["evidence"]["line"],
+            "Non-commercial use only"
+        );
+        assert_eq!(b["downloadable"], false);
+        let e = s
+            .call("download_soundbank", json!({ "id": b["id"] }))
+            .unwrap_err();
+        assert!(e.contains("no download source"), "{e}");
+        assert!(
+            s.ok("search_soundbanks", json!({ "discovered": false }))["count"]
+                .as_u64()
+                .unwrap()
+                >= 4
+        );
     }
 
     #[test]

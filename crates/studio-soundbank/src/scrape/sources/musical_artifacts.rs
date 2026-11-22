@@ -1,7 +1,9 @@
 //! Musical Artifacts (musical-artifacts.com): a community collection of SoundFonts and SFZ banks
 //! with a JSON API. Each artifact states a licence in its own field. The API's `file_hash` is
-//! not the SHA-256 of the file it serves (checked against a real download), so it is not used to
-//! verify a download: the size cap and the archive rules are what protect it.
+//! not the SHA-256 of the file it serves (checked against a real download), and the file host
+//! challenges automated clients (a Cloudflare check, HTTP 403) that the studio does not get around:
+//! these candidates are listed with their licence and a link to their page ("get it from the
+//! source"), and no download is offered.
 //!
 //! The API is read a few pages at a time (20 artifacts a page, newest first); robots.txt asks
 //! for a five second delay between requests, which the client keeps.
@@ -31,7 +33,7 @@ impl Adapter for MusicalArtifacts {
     }
 
     fn about(&self) -> &'static str {
-        "Community SoundFonts and SFZ banks through its JSON API; each artifact states its licence."
+        "Community SoundFonts and SFZ banks through its JSON API; each artifact states its licence. Listed with a link: its file host does not serve automated clients."
     }
 
     fn seeds(&self) -> Vec<String> {
@@ -92,10 +94,9 @@ impl Adapter for MusicalArtifacts {
                 .unwrap_or_default();
             c.family = guess_family(&format!("{name} {}", tags.join(" "))).into();
             c.author = s("author").into();
-            let file = s("file");
-            if !file.is_empty() {
-                c.download_url = Some(file.into());
-            }
+            // The API gives a file address, but the file host answers automated clients with a
+            // Cloudflare challenge (HTTP 403), which the studio does not try to get around: the
+            // candidate is a link to its page, and the user fetches the file there.
             let label = s("license");
             // The field itself is the evidence, with its meaning spelled out so it reads on
             // its own (`by-3` is Creative Commons Attribution 3.0).

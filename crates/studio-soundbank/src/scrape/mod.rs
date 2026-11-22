@@ -31,6 +31,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
+/// The largest SoundFont the studio offers to download: the multisampler decodes a whole
+/// SoundFont into memory (the Salamander piano's, 310 MB packed, needs about 5 GB), where an SFZ
+/// streams its samples. Larger SoundFonts stay links to their source.
+pub const MAX_SF2_DOWNLOAD: u64 = 150 << 20;
+
 /// What an adapter found about one bank, before the licence is judged.
 #[derive(Debug, Clone)]
 pub struct Candidate {
@@ -133,12 +138,13 @@ pub struct SourceReport {
 /// The library entry for a candidate: licence judged, fields cleaned, download offered only for
 /// an open licence with a direct, acceptable link and a known format.
 pub fn entry_for(source: &str, c: &Candidate, now: u64) -> Entry {
-    let page_of_lines = if c.licence_page.is_empty() {
-        &c.page
-    } else {
-        &c.licence_page
+    let page = web_url(&c.page);
+    let page_of_lines = match web_url(&c.licence_page) {
+        p if p.is_empty() => page.clone(),
+        p => p,
     };
-    let j = classify(page_of_lines, &c.licence_lines);
+    let mut j = classify(&page_of_lines, &c.licence_lines);
+    j.licence.url = web_url(&j.licence.url);
     let name = clip(&c.name, 120);
     let family = match clip(&c.family, 40) {
         f if f.is_empty() => "Other".to_string(),
@@ -148,8 +154,9 @@ pub fn entry_for(source: &str, c: &Candidate, now: u64) -> Entry {
         .download_url
         .as_deref()
         .filter(|u| check_url(u).is_ok() && Archive::from_name(u).is_some());
-    let offered = j.class == LicenceClass::Open && j.licence.redistributable();
     let format = c.format;
+    let too_big = format == Format::Sf2 && c.size > MAX_SF2_DOWNLOAD;
+    let offered = j.class == LicenceClass::Open && j.licence.redistributable() && !too_big;
     let src = match url {
         Some(u) if offered => {
             let f = format;
@@ -192,7 +199,7 @@ pub fn entry_for(source: &str, c: &Candidate, now: u64) -> Entry {
         } else {
             &j.licence.name
         };
-        format!("{name}{by}, {lname} ({}).", c.page)
+        format!("{name}{by}, {lname} ({page}).")
     } else {
         String::new()
     };
@@ -209,20 +216,46 @@ pub fn entry_for(source: &str, c: &Candidate, now: u64) -> Entry {
         source: src,
         licence: j.licence,
         attribution,
-        homepage: c.page.clone(),
-        notes: clip(&c.notes, 400),
+        homepage: page.clone(),
+        notes: if too_big {
+            clip(
+                &format!(
+                    "{} Too big to offer as a download: a SoundFont is loaded into memory whole.",
+                    c.notes
+                ),
+                400,
+            )
+        } else {
+            clip(&c.notes, 400)
+        },
         tags,
         size_bytes: c.size,
         sha256: String::new(),
         discovery: Some(Discovery {
             source: source.into(),
-            page: c.page.clone(),
+            page,
             class: j.class,
             evidence: j.evidence,
-            download_url: c.download_url.clone().unwrap_or_default(),
+            download_url: web_url(c.download_url.as_deref().unwrap_or("")),
             found_at: now,
             last_seen: now,
         }),
+    }
+}
+
+/// `s` if it is an http(s) address without whitespace or control characters, else empty: the
+/// links a candidate carries are shown to the user and opened, so nothing else gets through
+/// (`javascript:`, `data:`, ...).
+pub fn web_url(s: &str) -> String {
+    let s = s.trim();
+    let lower = s.to_ascii_lowercase();
+    let ok = (lower.starts_with("https://") || lower.starts_with("http://"))
+        && s.len() <= 500
+        && !s.chars().any(|c| c.is_whitespace() || c.is_control());
+    if ok {
+        s.to_string()
+    } else {
+        String::new()
     }
 }
 

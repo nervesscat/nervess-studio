@@ -7,7 +7,10 @@
 //! - `POST /api/soundbanks/<tool>` with the tool's arguments as the JSON body runs one of the
 //!   soundbank MCP tools as the human (logged from the UI): `search_soundbanks`, `add_soundbank`,
 //!   `download_soundbank` (answers at once with its progress; poll the status), `remove_soundbank`,
-//!   `soundbank_programs`, `assign_soundbank` (an undoable edit), `soundbank_credits`.
+//!   `soundbank_programs`, `assign_soundbank` (an undoable edit), `soundbank_credits`,
+//!   `discover_soundbanks` (looks for free soundbanks on the known sources and adds them as
+//!   candidates; answers at once, poll the status's `discovery`).
+//! - `GET /api/soundbanks/sources` → the discovery sources and what their latest runs found.
 //!
 //! Downloads happen only when asked for, on their own thread: the studio lock is held for the
 //! few milliseconds a call takes, never for a transfer.
@@ -31,12 +34,14 @@ pub const TOOLS: &[&str] = &[
     "soundbank_programs",
     "assign_soundbank",
     "soundbank_credits",
+    "discover_soundbanks",
 ];
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/soundbanks", get(list))
         .route("/api/soundbanks/status", get(status))
+        .route("/api/soundbanks/sources", get(sources))
         .route("/api/soundbanks/{tool}", post(post_tool))
 }
 
@@ -46,6 +51,10 @@ async fn list(State(st): State<AppState>) -> Response {
 
 async fn status(State(st): State<AppState>) -> Response {
     run(st, "soundbank_status", json!({})).await
+}
+
+async fn sources(State(st): State<AppState>) -> Response {
+    run(st, "soundbank_sources", json!({})).await
 }
 
 async fn post_tool(
@@ -65,8 +74,8 @@ async fn post_tool(
             "the body must be a JSON object",
         );
     }
-    if *name == "download_soundbank" {
-        // The UI follows a download by polling; a call never waits for the transfer.
+    if matches!(*name, "download_soundbank" | "discover_soundbanks") {
+        // The UI follows a download or a discovery run by polling; a call never waits for it.
         args["wait_seconds"] = json!(0);
     }
     run(st, name, args).await

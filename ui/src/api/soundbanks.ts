@@ -1,7 +1,7 @@
 // The soundbank library's endpoints (`/api/soundbanks/*`, studio-server `routes/soundbanks.rs`).
 
 import { json } from "./client";
-import type { Id, SoundbankCredits, SoundbankFormat, SoundbankList, SoundbankStatus } from "./types";
+import type { DiscoverySource, Id, SoundbankCredits, SoundbankFormat, SoundbankList, SoundbankStatus } from "./types";
 
 const post = (tool: string, body: unknown = {}) =>
   fetch(`/api/soundbanks/${tool}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -32,5 +32,9 @@ export const soundbanksApi = {
   /** Plays the bank on a track (one undoable step). */
   assign: (track: Id, id: string, preset?: string) =>
     post("assign_soundbank", { track, id, ...(preset ? { preset } : {}) }).then((r) => json<unknown>(r)),
+  /** The sources discovery reads and what their latest runs found. */
+  sources: () => fetch("/api/soundbanks/sources").then((r) => json<{ sources: DiscoverySource[] }>(r)),
+  /** Looks for free soundbanks on the known sources (all, or one) and adds them as candidates; answers at once, follow it with `status`. Nothing is downloaded. */
+  discover: (source?: string, force = false) => post("discover_soundbanks", { ...(source ? { source } : {}), ...(force ? { force } : {}) }).then((r) => json<unknown>(r)),
   credits: () => post("soundbank_credits").then((r) => json<SoundbankCredits>(r)),
 };

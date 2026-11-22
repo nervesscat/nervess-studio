@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { soundbanksApi } from "../../api/soundbanks";
-import type { Soundbank, SoundbankFormat, SoundbankStatus } from "../../api/types";
+import type { DiscoverySource, Soundbank, SoundbankFormat, SoundbankStatus } from "../../api/types";
 import { Segmented } from "../../components/Segmented";
 import { Select } from "../../components/Select";
 import { useStudio } from "../../store";
-import { familiesOf, filterBanks, fmtBytes, licenceTone, percent, progressText, STATE_LABEL, type Scope } from "./model";
+import { CLASS_LABEL, discoveryText, familiesOf, filterBanks, fmtBytes, groupBySource, isFound, licenceTone, percent, progressText, safeHref, STATE_LABEL, type Scope } from "./model";
 import "./soundbanks.css";
 
-const SCOPES: Scope[] = ["all", "mine", "available"];
-const SCOPE_LABELS = ["All", "Mine", "Catalog"];
+const SCOPES: Scope[] = ["all", "mine", "available", "found"];
+const SCOPE_LABELS = ["All", "Mine", "Catalog", "Found"];
 const FORMATS: SoundbankFormat[] = ["sf2", "sfz", "wav_folder"];
 
 /**
  * The soundbank library: every bank the studio knows (downloaded, linked from the user's disk, or
  * offered by the vetted catalog) with its licence and attribution; download on request, link a
- * folder or a URL, and play one on the selected track. A project that links a bank this machine
+ * folder or a URL, and play one on the selected track. "Find free banks" reads the known public
+ * sources and lists what it finds as candidates under Found, grouped by source, with the licence
+ * as the scraper judged it and the line it judged it from; only open ones with a direct link can
+ * be downloaded, the rest are links to their source. A project that links a bank this machine
  * lacks says so at the top, with "Fetch again".
  */
 export function Soundbanks() {
@@ -22,6 +25,7 @@ export function Soundbanks() {
   const selectedTrack = useStudio((s) => s.selectedTrack);
   const [banks, setBanks] = useState<Soundbank[]>([]);
   const [status, setStatus] = useState<SoundbankStatus | null>(null);
+  const [sources, setSources] = useState<DiscoverySource[]>([]);
   const [text, setText] = useState("");
   const [family, setFamily] = useState("");
   const [scope, setScope] = useState<Scope>("all");
@@ -45,18 +49,23 @@ export function Soundbanks() {
       .status()
       .then(setStatus)
       .catch(() => undefined);
+    soundbanksApi
+      .sources()
+      .then((r) => setSources(r.sources))
+      .catch(() => undefined);
   }, []);
   // Load on open, and again when the project's links change (assign, undo, open another project).
   useEffect(refresh, [refresh, links]);
 
   // While a download runs, follow it; when one ends, the list changes.
-  const running = status?.downloads.some((d) => d.progress.state === "running") ?? false;
+  const discovering = status?.discovery?.state === "running";
+  const running = (status?.downloads.some((d) => d.progress.state === "running") ?? false) || discovering;
   useEffect(() => {
     if (!running) return;
     const t = setInterval(refresh, 1000);
     return () => clearInterval(t);
   }, [running, refresh]);
-  const doneCount = status?.downloads.filter((d) => d.progress.state === "done").length ?? 0;
+  const doneCount = (status?.downloads.filter((d) => d.progress.state === "done").length ?? 0) + (status?.discovery?.state === "done" ? 1 : 0);
   useEffect(() => {
     if (doneCount) refresh();
   }, [doneCount, refresh]);
@@ -74,11 +83,19 @@ export function Soundbanks() {
       reported.current.add(key);
       setError(`Download of ${d.id} failed: ${d.progress.error}`);
     }
+    if (status?.discovery?.state === "failed" && !reported.current.has(`discovery:${status.discovery.error}`)) {
+      reported.current.add(`discovery:${status.discovery.error}`);
+      setError(`Discovery failed: ${status.discovery.error}`);
+    }
   }, [status]);
 
   const progress = useCallback((id: string) => status?.downloads.find((d) => d.id === id)?.progress, [status]);
   const shown = useMemo(() => filterBanks(banks, text, family, scope), [banks, text, family, scope]);
   const families = useMemo(() => familiesOf(banks), [banks]);
+  const groups = useMemo(() => (scope === "found" ? groupBySource(shown, sources) : []), [scope, shown, sources]);
+  const sourceName = (id: string) => sources.find((s) => s.id === id)?.name ?? id;
+  const lastReports = useMemo(() => (status?.discovery?.state === "done" ? status.discovery.reports : sources.flatMap((s) => (s.last_run ? [s.last_run] : []))), [status, sources]);
+  const trouble = lastReports.flatMap((r) => r.errors.map((e) => `${r.name}: ${e}`));
   const current = banks.find((b) => b.id === selected) ?? null;
   const here = current && (current.state === "downloaded" || current.state === "linked");
 
@@ -107,6 +124,57 @@ export function Soundbanks() {
   const track = project?.tracks.find((t) => t.id === selectedTrack);
   const canUse = !!track && track.kind === "instrument";
   const problems = status?.links.filter((l) => l.state !== "ok") ?? [];
+
+  const row = (b: Soundbank) => {
+    const p = progress(b.id);
+    const pc = percent(p);
+    const busy = p?.state === "running";
+    const href = b.discovery && !b.downloadable ? safeHref(b.homepage) : null;
+    return (
+      <div
+        key={b.id}
+        role="option"
+        aria-selected={b.id === selected}
+        className={`sbk-row${b.id === selected ? " on" : ""} st-${b.state}`}
+        onClick={() => setSelected(b.id)}
+        title={b.notes || b.name}
+      >
+        <span className="sbk-name">
+          {b.name}
+          <small>{b.family}</small>
+        </span>
+        <span className="sbk-fmt">{b.format === "wav_folder" ? "WAV" : b.format.toUpperCase()}</span>
+        <span className="sbk-r sbk-dim">{fmtBytes(b.size_bytes)}</span>
+        <span className={`sbk-lic ${licenceTone(b)}`} title={b.discovery ? `${CLASS_LABEL[b.discovery.class]}: ${b.attribution || b.licence.name || b.licence.id}` : b.attribution || b.licence.name || b.licence.id}>
+          {b.licence.id}
+        </span>
+        <span className="sbk-act">
+          {busy ? (
+            <span className="sbk-prog" title={progressText(p)}>
+              <i style={{ width: `${pc ?? 100}%` }} className={pc === null ? "indeterminate" : ""} />
+            </span>
+          ) : href && b.state === "available" ? (
+            <a className="sbk-src" href={href} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()} title="Its licence or link does not allow the studio to download it: get it from the source">
+              Source
+            </a>
+          ) : b.state === "available" || (b.state === "missing" && b.downloadable) ? (
+            <button
+              disabled={!b.downloadable}
+              onClick={(e) => {
+                e.stopPropagation();
+                run(soundbanksApi.download(b.id));
+              }}
+              title={b.downloadable ? `Download ${fmtBytes(b.size_bytes)}` : "Its licence does not allow downloading"}
+            >
+              Get
+            </button>
+          ) : (
+            <span className={`sbk-state ${b.state}`}>{STATE_LABEL[b.state]}</span>
+          )}
+        </span>
+      </div>
+    );
+  };
 
   return (
     <div className="sbk" data-testid="soundbanks">
@@ -146,6 +214,19 @@ export function Soundbanks() {
           + Add
         </button>
       </div>
+      <div className="sbk-find">
+        <button
+          disabled={discovering}
+          onClick={() => run(soundbanksApi.discover())}
+          title="Read the known public sources (FreePats, SFZ Instruments, Musical Artifacts) and list the free banks they offer as candidates. Nothing is downloaded."
+        >
+          Find free banks
+        </button>
+        <span className="sbk-dim" title={trouble.join("\n") || undefined}>
+          {discoveryText(status?.discovery) ||
+            (lastReports.length ? `Last run: ${lastReports.reduce((n, r) => n + r.found, 0)} found in ${lastReports.length} sources` : "Searches public sources; nothing is downloaded")}
+        </span>
+      </div>
       {adding && (
         <AddForm
           onDone={(id) => {
@@ -169,51 +250,23 @@ export function Soundbanks() {
         <span />
       </div>
       <div className="sbk-list" role="listbox" aria-label="Soundbanks">
-        {shown.map((b) => {
-          const p = progress(b.id);
-          const pc = percent(p);
-          const busy = p?.state === "running";
-          return (
-            <div
-              key={b.id}
-              role="option"
-              aria-selected={b.id === selected}
-              className={`sbk-row${b.id === selected ? " on" : ""} st-${b.state}`}
-              onClick={() => setSelected(b.id)}
-              title={b.notes || b.name}
-            >
-              <span className="sbk-name">
-                {b.name}
-                <small>{b.family}</small>
-              </span>
-              <span className="sbk-fmt">{b.format === "wav_folder" ? "WAV" : b.format.toUpperCase()}</span>
-              <span className="sbk-r sbk-dim">{fmtBytes(b.size_bytes)}</span>
-              <span className={`sbk-lic ${licenceTone(b)}`} title={b.attribution || b.licence.name || b.licence.id}>
-                {b.licence.id}
-              </span>
-              <span className="sbk-act">
-                {busy ? (
-                  <span className="sbk-prog" title={progressText(p)}>
-                    <i style={{ width: `${pc ?? 100}%` }} className={pc === null ? "indeterminate" : ""} />
+        {scope === "found"
+          ? groups.map((g) => (
+              <div key={g.source} role="group" aria-label={g.name}>
+                <div className="sbk-group">
+                  <span>
+                    {g.name} <small>{g.banks.length}</small>
                   </span>
-                ) : b.state === "available" || (b.state === "missing" && b.downloadable) ? (
-                  <button
-                    disabled={!b.downloadable}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      run(soundbanksApi.download(b.id));
-                    }}
-                    title={b.downloadable ? `Download ${fmtBytes(b.size_bytes)}` : "Its licence does not allow downloading"}
-                  >
-                    Get
-                  </button>
-                ) : (
-                  <span className={`sbk-state ${b.state}`}>{STATE_LABEL[b.state]}</span>
-                )}
-              </span>
-            </div>
-          );
-        })}
+                  {safeHref(g.site) && (
+                    <a href={safeHref(g.site)!} target="_blank" rel="noreferrer noopener">
+                      site
+                    </a>
+                  )}
+                </div>
+                {g.banks.map(row)}
+              </div>
+            ))
+          : shown.map(row)}
         {loaded && shown.length === 0 && <div className="sbk-empty">No soundbanks match. Add one from disk, or clear the search.</div>}
         {!loaded && !error && <div className="sbk-empty">Loading the library…</div>}
       </div>
@@ -254,6 +307,39 @@ export function Soundbanks() {
                 <span>{current.notes}</span>
               </>
             )}
+            {current.discovery && (
+              <>
+                <span>Found by</span>
+                <span>
+                  {sourceName(current.discovery.source)}
+                  {safeHref(current.homepage) && (
+                    <>
+                      {" · "}
+                      <a href={safeHref(current.homepage)!} target="_blank" rel="noreferrer noopener">
+                        its page
+                      </a>
+                    </>
+                  )}
+                </span>
+                <span>Class</span>
+                <span>
+                  <b className={`sbk-class ${current.discovery.class}`}>{CLASS_LABEL[current.discovery.class]}</b>
+                  {!current.downloadable && current.state === "available" && <em> get it from the source: the studio does not download this one</em>}
+                </span>
+                <span>Evidence</span>
+                <span data-testid="soundbank-evidence">
+                  {current.discovery.evidence.line ? <q>{current.discovery.evidence.line}</q> : <i>nothing about a licence was found on the page</i>}
+                  {safeHref(current.discovery.evidence.page) && (
+                    <>
+                      {" "}
+                      <a href={safeHref(current.discovery.evidence.page)!} target="_blank" rel="noreferrer noopener">
+                        read at
+                      </a>
+                    </>
+                  )}
+                </span>
+              </>
+            )}
           </div>
           <div className="sbk-actions">
             {programs.length > 1 && (
@@ -273,22 +359,28 @@ export function Soundbanks() {
             >
               Use on {canUse ? track?.name : "track"}
             </button>
-            {current.state !== "available" && (
+            {(current.state !== "available" || isFound(current)) && (
               <button
-                title={current.linked_path ? "Forget it (the files on your disk stay)" : "Delete the downloaded files"}
+                title={
+                  isFound(current)
+                    ? "Drop this candidate; finding banks again does not bring it back"
+                    : current.linked_path
+                      ? "Forget it (the files on your disk stay)"
+                      : "Delete the downloaded files"
+                }
                 onClick={() => {
                   run(soundbanksApi.remove(current.id));
                   setSelected(null);
                 }}
               >
-                Remove
+                {isFound(current) ? "Dismiss" : "Remove"}
               </button>
             )}
           </div>
         </div>
       )}
       <div className="sbk-status">
-        {banks.filter((b) => b.state === "downloaded" || b.state === "linked").length} in your library · {banks.filter((b) => b.state === "available").length} in the catalog
+        {banks.filter((b) => b.state === "downloaded" || b.state === "linked").length} in your library · {banks.filter((b) => b.state === "available" && !b.discovery).length} in the catalog · {banks.filter(isFound).length} found
       </div>
     </div>
   );

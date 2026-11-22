@@ -11,7 +11,7 @@ describe("Soundbanks panel", () => {
   it("renders its search, scopes, columns and detail before anything loads", () => {
     const html = renderToStaticMarkup(<Soundbanks />);
     expect(html).toContain("Search soundbanks");
-    for (const label of ["All", "Mine", "Catalog", "Name", "Format", "Size", "Licence", "+ Add"]) expect(html).toContain(label);
+    for (const label of ["All", "Mine", "Catalog", "Found", "Find free banks", "Name", "Format", "Size", "Licence", "+ Add"]) expect(html).toContain(label);
     expect(html).toContain("Loading the library");
   });
 });

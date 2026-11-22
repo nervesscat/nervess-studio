@@ -258,7 +258,7 @@ fn sfz_instruments_rows_are_classified_and_paid_ones_left_out() {
 }
 
 #[test]
-fn musical_artifacts_api_gives_licences_and_downloads() {
+fn musical_artifacts_api_gives_licences_as_links() {
     let a = adapter("musical-artifacts");
     let url = format!("{MA}?formats=sf2&page=1");
     let (_, es) = entries(a.as_ref(), &url, &fixture("musical-artifacts-sf2.json"));
@@ -268,13 +268,10 @@ fn musical_artifacts_api_gives_licences_and_downloads() {
         (hip.licence.id.as_str(), class(hip)),
         ("Public-Domain", LicenceClass::Open)
     );
-    let src = hip.source.as_ref().unwrap();
-    assert_eq!((src.archive, hip.format), (Archive::None, Format::Sf2));
-    assert_eq!(hip.file, "Danger_Hiptop.sf2");
-    assert!(
-        src.sha256.is_empty(),
-        "the API's file_hash is not the file's SHA-256"
-    );
+    // The file host challenges automated clients: a link to the page, not a download.
+    assert!(hip.source.is_none() && hip.file.is_empty());
+    assert_eq!(hip.format, Format::Sf2);
+    assert!(!Library::open(&tmp("ma")).view(hip.clone()).downloadable);
     assert_eq!(
         hip.homepage,
         "https://musical-artifacts.com/artifacts/10457"
@@ -291,15 +288,8 @@ fn musical_artifacts_api_gives_licences_and_downloads() {
         (class(nc), nc.licence.id.as_str()),
         (LicenceClass::Restricted, "CC-BY-NC")
     );
-    assert!(
-        nc.source.is_none()
-            && nc
-                .discovery
-                .as_ref()
-                .unwrap()
-                .download_url
-                .ends_with(".sf2")
-    );
+    assert!(nc.source.is_none());
+
     assert_eq!(class(find(&es, "Brass")), LicenceClass::Restricted);
     assert_eq!(class(find(&es, "Sonic Adventure")), LicenceClass::Unclear);
     assert_eq!(find(&es, "Screenshot").licence.id, "WTFPL");
@@ -319,7 +309,7 @@ fn musical_artifacts_api_gives_licences_and_downloads() {
         "{}",
         cc.attribution
     );
-    assert!(cc.source.is_some());
+    assert!(cc.source.is_none());
     let no_file = es
         .iter()
         .find(|e| e.discovery.as_ref().unwrap().page.ends_with("/8622"))
@@ -665,6 +655,36 @@ fn hostile_page_text_is_cleaned_before_it_reaches_the_library() {
     }
     c.download_url = Some("https://t.example/x.sf2".into());
     assert!(entry_for("t", &c, 1).source.is_some());
+    // A SoundFont is decoded whole into memory: a big one is a link to its source, not a download.
+    c.size = MAX_SF2_DOWNLOAD + 1;
+    let e = entry_for("t", &c, 1);
+    assert!(
+        e.source.is_none() && e.notes.contains("Too big"),
+        "{}",
+        e.notes
+    );
+    assert_eq!(e.discovery.as_ref().unwrap().class, LicenceClass::Open);
+    c.size = MAX_SF2_DOWNLOAD;
+    assert!(entry_for("t", &c, 1).source.is_some());
+    c.size = 0;
+    // Links that are shown to the user and opened are web links or nothing.
+    c.page = "javascript://x%0aalert(1)".into();
+    c.licence_page = "data:text/html,x".into();
+    let e = entry_for("t", &c, 1);
+    let d = e.discovery.unwrap();
+    assert_eq!(
+        (
+            e.homepage.as_str(),
+            d.page.as_str(),
+            d.evidence.page.as_str()
+        ),
+        ("", "", "")
+    );
+    assert_eq!(
+        web_url("https://a.example/p?q=1"),
+        "https://a.example/p?q=1"
+    );
+    assert_eq!(web_url("https://a.example/ p"), "");
     let _ = std::fs::remove_dir_all(dir);
 }
 

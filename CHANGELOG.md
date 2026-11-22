@@ -212,6 +212,13 @@ full list is `git log --oneline`. Add a line under **Unreleased** in the PR that
   MCP tools `list_soundbanks`, `search_soundbanks`, `add_soundbank`, `download_soundbank`,
   `remove_soundbank`, `soundbank_programs`, `assign_soundbank`, `soundbank_status`,
   `soundbank_credits`; renders list the credits owed; a Soundbanks tab in the browser.
+- Soundbank discovery: a scraper for free and open-source soundbanks with source adapters for
+  FreePats, the SFZ Instruments catalogue and Musical Artifacts. It reads robots.txt, paces its
+  requests, caches pages and names itself generically; each candidate's licence is classified
+  (open / restricted / unclear) with the page and line it came from; candidates join the library
+  without duplicates on re-runs and are never downloaded unless asked (open ones with a direct
+  link only). From the Soundbanks tab (**Find free banks**, **Found**), the MCP tools
+  `discover_soundbanks` and `soundbank_sources`, and `nervess soundbanks discover|sources|list`.
 - `Nervess Soundbank` (`studio-soundbank-plugin`): a CLAP and VST3 instrument that browses the
   library, downloads a bank when asked and plays it (presets, velocity layers, round robins,
   loops).

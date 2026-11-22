@@ -93,6 +93,56 @@ object follows the `vst3` crate's `gain` example (MIT / Apache-2.0).
   Soundbanks tab is the browser), the pitch wheel and mod wheel in the VST3 build (CLAP takes
   MIDI), 7z archives.
 
+## Discovery (the scraper)
+
+`studio_soundbank::scrape` finds free and open-source soundbanks on public sources and adds them
+to the library as **candidates**. It never downloads a bank: downloading stays the explicit,
+per-bank step above. Run it from the Soundbanks tab (**Find free banks**), the MCP tool
+`discover_soundbanks` (`soundbank_sources` lists the sources and what each run found) or
+`nervess soundbanks discover [--source ID] [--force]` (also `nervess soundbanks sources|list`).
+
+- **Sources are adapters** (`scrape/sources/<name>.rs`, one line in `sources::all`): `seeds()` names
+  the pages a run starts from, `parse(url, body)` reads one page into candidates and further pages
+  of the same site, `max_pages()` bounds a run. Shipped: **FreePats** (the instrument pages state
+  their licence; direct SFZ/SF2 archives), the **SFZ Instruments** catalogue (a licence per row;
+  links to each instrument's page, paid products left out), **Musical Artifacts** (its JSON API,
+  a licence field per artifact; its file host answers automated clients with a Cloudflare challenge
+  (403) which is not worked around, so these are links to the artifact's page, never downloads). archive.org and GitHub were left out for now: archive.org's search is
+  keyword-based with no field for "a soundbank", GitHub's terms and rate limits ask for tokens.
+- **Behaviour** (`scrape/client.rs`): the generic client name `nervess-studio-soundbanks`; each
+  host's robots.txt is read first (a missing one allows, an unreadable one forbids; the group for
+  this client, else `*`; longest rule wins) and obeyed; at least 2 s between requests to one host,
+  or its `Crawl-delay` when longer (up to 30 s; Musical Artifacts asks for 5); pages are capped at
+  4 MiB, https only, public addresses only, redirects only to https; pages are cached in
+  `<data>/soundbanks/cache/` for a day (`force` / the CLI's `--force`: an hour), so a second run
+  within the day does not touch any site. A full run is about 55 pages: FreePats 40 and SFZ
+  Instruments 17 (2 s apart) and Musical Artifacts 6 (5 s apart), about 3 minutes the first time.
+- **Licences are classified, not trusted** (`scrape/licence.rs`): the adapter hands over the lines
+  of the page that state a licence; the classifier sorts them into `open` (CC0 / public domain,
+  CC-BY, CC-BY-SA, MIT-style), `restricted` (non-commercial, no derivatives, no redistribution,
+  copyleft, paid) or `unclear` (nothing found, or non-standard terms). Any restriction found beats
+  an open line elsewhere on the page. The class and its **evidence** (the page and the line) are
+  stored on the entry (`discovery`). Only an `open` candidate with a direct link in a format the
+  studio unpacks and loads (and, for a SoundFont, small enough to be decoded into memory whole:
+  150 MB) gets a `source`, and so can be downloaded; everything else is a link to
+  the source's page ("get it from the source") that `download_soundbank` refuses.
+- **Re-runs do not duplicate:** a candidate's id is `<source>-<key>` (the key is stable: a file name
+  without its version date, an artifact id, a page address). The same bank found again is the same
+  entry (`unchanged`); a changed page updates it (`updated`, keeping when it was first found); a
+  bank the user downloaded or linked is left alone; one whose download is already in the shipped
+  catalog is skipped; one the user removed (**Dismiss**) stays removed; what a source no longer
+  lists goes, but only after a complete reading (a page that failed, or a source that answered
+  nothing, removes nothing). A source that is down is reported and leaves the others and the
+  library as they were.
+- **What comes from a page is cleaned:** control characters are dropped, lengths are capped, a link
+  that is not http(s) is dropped (it is shown and opened), a download link must pass the same URL
+  check as any download.
+- **Runs in the background** (`Scrapes`, like `Downloads`): the studio never holds its lock for a
+  run; the status (`GET /api/soundbanks/status`, `discovery`) reports progress; the last report
+  of each source is kept in `<data>/soundbanks/discovery.json`.
+- **Tests** run on saved copies of the pages (`scrape/fixtures/`, trimmed): adapters, classification,
+  robots.txt, rate limit and cache (a fake HTTP layer), merging, re-runs. None reaches a network.
+
 ## Formats in the first version
 
 SF2 (presets by index, `bank:program` or name), SFZ (regions, velocity layers, round robins,

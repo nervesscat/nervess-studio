@@ -1988,6 +1988,25 @@ export interface SoundbankLink {
   attribution?: string;
 }
 
+/** How the scraper judged a licence: `open` may be downloaded (with a direct link), `restricted` and `unclear` are links to the source. */
+export type LicenceClass = "open" | "restricted" | "unclear";
+
+/** Set on a bank the scraper found (`studio_soundbank::Discovery`). */
+export interface SoundbankDiscovery {
+  /** The source's id (`freepats`, `musical-artifacts`, `sfz-instruments`). */
+  source: string;
+  /** The page that describes the bank. */
+  page: string;
+  class: LicenceClass;
+  /** The page and the line the licence was judged from (the line is empty when nothing was found). */
+  evidence: { page: string; line: string };
+  /** The download link the source gave, even when the studio will not offer it. */
+  download_url?: string;
+  /** Unix seconds. */
+  found_at: number;
+  last_seen: number;
+}
+
 /** One bank as `list_soundbanks` answers. */
 export interface Soundbank {
   id: string;
@@ -2006,6 +2025,8 @@ export interface Soundbank {
   homepage: string;
   notes: string;
   tags: string[];
+  /** Null for a bank that is not a scraper candidate. */
+  discovery: SoundbankDiscovery | null;
 }
 
 export interface SoundbankList {
@@ -2029,10 +2050,47 @@ export type SoundbankProgress =
   | { state: "done" }
   | { state: "failed"; error: string };
 
+/** One source's result in a discovery run (`studio_soundbank::SourceReport`). */
+export interface DiscoveryReport {
+  source: string;
+  name: string;
+  status: "ok" | "partial" | "failed";
+  pages: number;
+  from_cache: number;
+  found: number;
+  added: number;
+  updated: number;
+  unchanged: number;
+  removed: number;
+  skipped: number;
+  open: number;
+  restricted: number;
+  unclear: number;
+  downloadable: number;
+  errors: string[];
+  at: number;
+}
+
+export type DiscoveryProgress =
+  | { state: "running"; source: string; done: number; total: number }
+  | { state: "done"; reports: DiscoveryReport[] }
+  | { state: "failed"; error: string };
+
 export interface SoundbankStatus {
   links: SoundbankLinkStatus[];
   problems: number;
   downloads: { id: string; progress: SoundbankProgress }[];
+  /** The latest discovery run of this session; null before the first. */
+  discovery: DiscoveryProgress | null;
+}
+
+/** A place discovery reads (`soundbank_sources`). */
+export interface DiscoverySource {
+  id: string;
+  name: string;
+  site: string;
+  about: string;
+  last_run: DiscoveryReport | null;
 }
 
 export interface SoundbankCredits {

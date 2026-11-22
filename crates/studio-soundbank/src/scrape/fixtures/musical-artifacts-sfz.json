@@ -1,0 +1,90 @@
+[
+ {
+  "id": 8766,
+  "name": "D'Obelisco PA-500/Game Core PGC38 (2005)",
+  "author": "Nintendo/D'Obelisco Electronics",
+  "file_hash": "d9941a7bc5b8d4b8adc1d41cc0b0df21345ad7a9e7fa002790a229ad3bb63240",
+  "description": "This is the Nintendo's Game Core Console Soundfont from 2005! if you remember the sounds of your chinese keyboard or eve",
+  "license": "by-3",
+  "tags": [
+   "casio",
+   "yamaha",
+   "nintendo dsi"
+  ],
+  "formats": [
+   "sf3",
+   "sfz",
+   "dls",
+   "sf2"
+  ],
+  "url": "https://musical-artifacts.com/artifacts/8766.json",
+  "file": "https://musical-artifacts.com/artifacts/8766/D_Obelisco_PA-500.sf2",
+  "download_count": 349
+ },
+ {
+  "id": 8622,
+  "name": "Salsa Live Free Library SFZ",
+  "author": "Chelsy Instruments",
+  "file_hash": null,
+  "description": "This is a library for creating Latin-style salsa. I created it about 8 years ago; it was originally a free product, and ",
+  "license": "by-3",
+  "tags": [
+   "free",
+   "high quality samples",
+   "reaper",
+   "sfz"
+  ],
+  "formats": [
+   "sfz"
+  ],
+  "url": "https://musical-artifacts.com/artifacts/8622.json"
+ },
+ {
+  "id": 10086,
+  "name": "Kay 5-String Banjo (SFZ)",
+  "author": "FlameStudios, mirrored by Yingchun Soul",
+  "file_hash": null,
+  "description": "",
+  "license": "gpl-v3",
+  "tags": [
+   "banjo"
+  ],
+  "formats": [
+   "sfz"
+  ],
+  "url": "https://musical-artifacts.com/artifacts/10086.json"
+ },
+ {
+  "id": 9908,
+  "name": "Koto (Unreal Instruments)",
+  "author": "Unreal Instruments (Mirror by Yingchun Soul)",
+  "file_hash": null,
+  "description": "Original license text backup:",
+  "license": "by-nd-3",
+  "tags": [
+   "koto"
+  ],
+  "formats": [
+   "sfz"
+  ],
+  "url": "https://musical-artifacts.com/artifacts/9908.json"
+ },
+ {
+  "id": 8368,
+  "name": "Project CF-162",
+  "author": "Kryomel",
+  "file_hash": null,
+  "description": "Filename: [_____] Project CF-162 ... .sfz; Project CF-162.sf2",
+  "license": "by",
+  "tags": [
+   "piano grand",
+   "grand piano",
+   "piano"
+  ],
+  "formats": [
+   "sfz",
+   "sf2"
+  ],
+  "url": "https://musical-artifacts.com/artifacts/8368.json"
+ }
+]

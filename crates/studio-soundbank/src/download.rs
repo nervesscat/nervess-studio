@@ -36,46 +36,76 @@ pub struct HttpFetch;
 
 impl Fetch for HttpFetch {
     fn open(&self, url: &str) -> Result<(Box<dyn Read + Send>, Option<u64>), String> {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .timeout_connect(Some(std::time::Duration::from_secs(20)))
-            // A big bank on a slow link takes hours; a stalled one is the user's to cancel.
-            .timeout_recv_body(Some(std::time::Duration::from_secs(3 * 3600)))
-            .user_agent("nervess-studio-soundbanks")
-            .build()
-            .into();
-        let start = url.to_string();
-        let mut url = start.clone();
-        for hop in 0..=REDIRECTS {
-            check_url(&url)?;
-            if hop > 0 && !hop_allowed(&start, &url) {
-                return Err(format!("`{url}`: a redirect may only lead to https"));
-            }
-            let resp = agent.get(&url).call().map_err(|e| format!("{url}: {e}"))?;
-            let status = resp.status().as_u16();
-            if matches!(status, 301 | 302 | 303 | 307 | 308) {
-                let loc = resp
-                    .headers()
-                    .get("location")
-                    .and_then(|v| v.to_str().ok())
-                    .ok_or("a redirect without a Location")?;
-                url = resolve_location(&url, loc);
-                continue;
-            }
-            if status != 200 {
-                return Err(format!("{url}: the server answered {status}"));
-            }
-            let len = resp
-                .headers()
-                .get("content-length")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.parse().ok());
-            let (_, body) = resp.into_parts();
-            return Ok((Box::new(body.into_reader()), len));
-        }
-        Err("too many redirects".into())
+        // A big bank on a slow link takes hours; a stalled one is the user's to cancel.
+        http_open(url, std::time::Duration::from_secs(3 * 3600)).map_err(|e| e.message)
     }
+}
+
+/// Why a request failed: the HTTP status when the server answered with one.
+#[derive(Debug, Clone)]
+pub struct HttpError {
+    pub status: Option<u16>,
+    pub message: String,
+}
+
+/// The name the studio's downloads and the discovery scraper give themselves: generic, no
+/// personal details.
+pub const USER_AGENT: &str = "nervess-studio-soundbanks";
+
+/// GETs `url` over https (or loopback http), following redirects by hand and checking every hop
+/// the way a download is checked. `body_timeout` bounds the wait for the body.
+pub(crate) fn http_open(
+    url: &str,
+    body_timeout: std::time::Duration,
+) -> Result<(Box<dyn Read + Send>, Option<u64>), HttpError> {
+    let fail = |message: String| HttpError {
+        status: None,
+        message,
+    };
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .timeout_connect(Some(std::time::Duration::from_secs(20)))
+        .timeout_recv_body(Some(body_timeout))
+        .user_agent(USER_AGENT)
+        .build()
+        .into();
+    let start = url.to_string();
+    let mut url = start.clone();
+    for hop in 0..=REDIRECTS {
+        check_url(&url).map_err(fail)?;
+        if hop > 0 && !hop_allowed(&start, &url) {
+            return Err(fail(format!("`{url}`: a redirect may only lead to https")));
+        }
+        let resp = agent
+            .get(&url)
+            .call()
+            .map_err(|e| fail(format!("{url}: {e}")))?;
+        let status = resp.status().as_u16();
+        if matches!(status, 301 | 302 | 303 | 307 | 308) {
+            let loc = resp
+                .headers()
+                .get("location")
+                .and_then(|v| v.to_str().ok())
+                .ok_or_else(|| fail("a redirect without a Location".into()))?;
+            url = resolve_location(&url, loc);
+            continue;
+        }
+        if status != 200 {
+            return Err(HttpError {
+                status: Some(status),
+                message: format!("{url}: the server answered {status}"),
+            });
+        }
+        let len = resp
+            .headers()
+            .get("content-length")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse().ok());
+        let (_, body) = resp.into_parts();
+        return Ok((Box::new(body.into_reader()), len));
+    }
+    Err(fail("too many redirects".into()))
 }
 
 /// Whether a redirect from a download that began at `start` may go to `next`: to https always;
@@ -86,7 +116,7 @@ pub(crate) fn hop_allowed(start: &str, next: &str) -> bool {
     https(next) || !https(start)
 }
 
-fn resolve_location(base: &str, loc: &str) -> String {
+pub(crate) fn resolve_location(base: &str, loc: &str) -> String {
     if loc.contains("://") {
         return loc.to_string();
     }

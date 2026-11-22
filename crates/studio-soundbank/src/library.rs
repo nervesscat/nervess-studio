@@ -20,6 +20,9 @@ pub const VERSION: u32 = 1;
 struct File {
     version: u32,
     entries: Vec<Entry>,
+    /// Ids of discovered banks the user removed: a later discovery run does not bring them back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    dismissed: Vec<String>,
 }
 
 /// The library of one data dir. Cheap: it reads the file on every call, so the studio, the
@@ -27,6 +30,16 @@ struct File {
 #[derive(Debug, Clone)]
 pub struct Library {
     root: PathBuf,
+}
+
+/// What [`Library::merge_discovered`] did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Merge {
+    pub added: u32,
+    pub updated: u32,
+    pub unchanged: u32,
+    pub removed: u32,
+    pub skipped: u32,
 }
 
 /// What `add_link` asks to know about a bank on disk.
@@ -63,6 +76,10 @@ impl Library {
     /// Runs `f` on the entries holding the library's lock (across processes), and saves them
     /// when `f` succeeds.
     fn edit<T>(&self, f: impl FnOnce(&mut Vec<Entry>) -> Result<T, String>) -> Result<T, String> {
+        self.edit_file(|file| f(&mut file.entries))
+    }
+
+    fn edit_file<T>(&self, f: impl FnOnce(&mut File) -> Result<T, String>) -> Result<T, String> {
         fs::create_dir_all(&self.root).map_err(|e| format!("soundbank library: {e}"))?;
         let lock = fs::OpenOptions::new()
             .create(true)
@@ -71,12 +88,9 @@ impl Library {
             .open(self.root.join(".lock"))
             .map_err(|e| format!("soundbank library: {e}"))?;
         lock.lock().map_err(|e| format!("soundbank library: {e}"))?;
-        let mut entries = self.read();
-        let out = f(&mut entries)?;
-        let file = File {
-            version: VERSION,
-            entries,
-        };
+        let mut file = self.read_file();
+        let out = f(&mut file)?;
+        file.version = VERSION;
         let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
         let tmp = self.root.join("library.json.tmp");
         let mut t = fs::File::create(&tmp).map_err(|e| format!("soundbank library: {e}"))?;
@@ -86,17 +100,19 @@ impl Library {
         Ok(out)
     }
 
-    /// The entries of the library file (not the catalog). A damaged file reads as empty.
-    fn read(&self) -> Vec<Entry> {
+    /// The library file. A damaged file reads as empty.
+    fn read_file(&self) -> File {
         let Ok(text) = fs::read_to_string(self.file()) else {
-            return Vec::new();
+            return File::default();
         };
-        serde_json::from_str::<File>(&text)
-            .map(|f| f.entries)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|e| valid_id(&e.id))
-            .collect()
+        let mut f = serde_json::from_str::<File>(&text).unwrap_or_default();
+        f.entries.retain(|e| valid_id(&e.id));
+        f
+    }
+
+    /// The entries of the library file (not the catalog).
+    fn read(&self) -> Vec<Entry> {
+        self.read_file().entries
     }
 
     /// Entries the user has (downloaded or linked), as stored.
@@ -124,13 +140,15 @@ impl Library {
     }
 
     /// Searches [`Library::list`]: every word of `query` must appear in a bank's name, family,
-    /// licence, notes or tags; `family`, `format` and `state` narrow it.
+    /// licence, notes or tags (and the source a discovered bank came from); `family`, `format`,
+    /// `state` and `discovered` (found by the scraper or not) narrow it.
     pub fn search(
         &self,
         query: &str,
         family: Option<&str>,
         format: Option<Format>,
         state: Option<State>,
+        discovered: Option<bool>,
     ) -> Vec<View> {
         let words: Vec<String> = query
             .split_whitespace()
@@ -141,19 +159,21 @@ impl Library {
             .filter(|v| {
                 let e = &v.entry;
                 let hay = format!(
-                    "{} {} {} {} {} {}",
+                    "{} {} {} {} {} {} {}",
                     e.name,
                     e.family,
                     e.licence.id,
                     e.licence.name,
                     e.notes,
-                    e.tags.join(" ")
+                    e.tags.join(" "),
+                    e.discovery.as_ref().map_or("", |d| d.source.as_str())
                 )
                 .to_ascii_lowercase();
                 words.iter().all(|w| hay.contains(w.as_str()))
                     && family.is_none_or(|f| e.family.eq_ignore_ascii_case(f))
                     && format.is_none_or(|f| e.format == f)
                     && state.is_none_or(|s| v.state == s)
+                    && discovered.is_none_or(|d| e.discovery.is_some() == d)
             })
             .collect()
     }
@@ -305,6 +325,7 @@ impl Library {
             tags: Vec::new(),
             size_bytes: 0,
             sha256: String::new(),
+            discovery: None,
         };
         entry.size_bytes = dir_size(&path);
         // Hashing a bank is only worth it while it is quick: a big file is left unhashed (the
@@ -373,10 +394,86 @@ impl Library {
             tags: Vec::new(),
             size_bytes: 0,
             sha256: String::new(),
+            discovery: None,
         };
         // Kept in the library file as `catalog` (not on disk yet) until `download` fills it.
         self.put(entry.clone())?;
         Ok(entry)
+    }
+
+    /// Merges the banks one discovery run found at `source` into the library file, in one locked
+    /// edit. The same bank (same id) is not added twice; a candidate whose page changed is
+    /// updated (keeping when it was first found); a bank the user kept (downloaded or linked) is
+    /// left alone. A bank whose download is already in the shipped catalog or the library under
+    /// another entry, and one the user removed before, is skipped. With `prune`, candidates of
+    /// this source that were not found again are removed.
+    pub fn merge_discovered(
+        &self,
+        source: &str,
+        found: Vec<Entry>,
+        prune: bool,
+    ) -> Result<Merge, String> {
+        let catalog_urls: Vec<String> = catalog::entries()
+            .into_iter()
+            .filter_map(|e| e.source.map(|s| s.url))
+            .collect();
+        self.edit_file(|f| {
+            let mut m = Merge::default();
+            let mut kept: Vec<String> = Vec::new();
+            for mut e in found {
+                if f.dismissed.contains(&e.id) {
+                    m.skipped += 1;
+                    continue;
+                }
+                let url = e.source.as_ref().map(|s| s.url.clone());
+                let known_elsewhere = url.as_ref().is_some_and(|u| {
+                    catalog_urls.contains(u)
+                        || f.entries
+                            .iter()
+                            .any(|o| o.id != e.id && o.source.as_ref().is_some_and(|s| &s.url == u))
+                });
+                if known_elsewhere {
+                    m.skipped += 1;
+                    continue;
+                }
+                kept.push(e.id.clone());
+                match f.entries.iter_mut().find(|o| o.id == e.id) {
+                    None => {
+                        f.entries.push(e);
+                        m.added += 1;
+                    }
+                    // The user's own (downloaded, linked, added by hand): not the scraper's to change.
+                    Some(old) if old.origin != Origin::Catalog || old.discovery.is_none() => {
+                        m.unchanged += 1
+                    }
+                    Some(old) => {
+                        if let (Some(od), Some(nd)) = (&old.discovery, &mut e.discovery) {
+                            nd.found_at = od.found_at;
+                        }
+                        let mut same = old.clone();
+                        if let (Some(sd), Some(nd)) = (&mut same.discovery, &e.discovery) {
+                            sd.last_seen = nd.last_seen;
+                        }
+                        if same == e {
+                            m.unchanged += 1;
+                        } else {
+                            m.updated += 1;
+                        }
+                        *old = e;
+                    }
+                }
+            }
+            if prune {
+                let n = f.entries.len();
+                f.entries.retain(|e| {
+                    e.origin != Origin::Catalog
+                        || e.discovery.as_ref().is_none_or(|d| d.source != source)
+                        || kept.contains(&e.id)
+                });
+                m.removed = (n - f.entries.len()) as u32;
+            }
+            Ok(m)
+        })
     }
 
     /// Removes an entry. A downloaded bank's files are deleted; a linked bank's files are not
@@ -385,11 +482,15 @@ impl Library {
         if !valid_id(id) {
             return Err(format!("`{id}` is not a valid soundbank id"));
         }
-        let removed = self.edit(|es| {
-            let n = es.len();
-            let gone: Vec<Entry> = es.iter().filter(|e| e.id == id).cloned().collect();
-            es.retain(|e| e.id != id);
-            Ok((n != es.len(), gone))
+        let removed = self.edit_file(|f| {
+            let n = f.entries.len();
+            let gone: Vec<Entry> = f.entries.iter().filter(|e| e.id == id).cloned().collect();
+            f.entries.retain(|e| e.id != id);
+            // A candidate the user threw away stays away when discovery runs again.
+            if gone.iter().any(|e| e.discovery.is_some()) && !f.dismissed.iter().any(|d| d == id) {
+                f.dismissed.push(id.to_string());
+            }
+            Ok((n != f.entries.len(), gone))
         })?;
         for e in &removed.1 {
             if e.origin == Origin::Downloaded {

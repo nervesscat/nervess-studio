@@ -145,15 +145,18 @@ fn search_filters_and_the_catalog_is_listed() {
     assert!(all
         .iter()
         .all(|v| v.state == State::Available && v.downloadable));
-    let x = lib.search("xylophone", None, None, None);
+    let x = lib.search("xylophone", None, None, None, None);
     assert_eq!(x.len(), 2);
     assert_eq!(
-        lib.search("xylophone", None, Some(Format::Sf2), None).len(),
+        lib.search("xylophone", None, Some(Format::Sf2), None, None)
+            .len(),
         1
     );
-    assert_eq!(lib.search("", Some("piano"), None, None).len(), 1);
-    assert_eq!(lib.search("cc-by", None, None, None).len(), 1);
-    assert!(lib.search("", None, None, Some(State::Linked)).is_empty());
+    assert_eq!(lib.search("", Some("piano"), None, None, None).len(), 1);
+    assert_eq!(lib.search("cc-by", None, None, None, None).len(), 1);
+    assert!(lib
+        .search("", None, None, Some(State::Linked), None)
+        .is_empty());
     assert!(lib.get("freepats-kalimba-sf2").is_some());
     // A catalog id is never reused for a new bank.
     assert_eq!(

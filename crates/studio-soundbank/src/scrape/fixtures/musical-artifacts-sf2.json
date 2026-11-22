@@ -1,0 +1,86 @@
+[
+ {
+  "id": 10461,
+  "name": "MK8D Wild Woods Bass",
+  "author": "Nintendo (Instrument), SylvataDaSylveon (for sf)",
+  "file_hash": "6341c4b7fcc5b67f3e64a7da9d2e1c5ec24ef59c09a0d7df9f0e0e51c4719503",
+  "description": "The Bass from the start Track Wild Woods, (Yes it's looped)",
+  "license": "by-nc",
+  "tags": [],
+  "formats": [
+   "sf2"
+  ],
+  "url": "https://musical-artifacts.com/artifacts/10461.json",
+  "file": "https://musical-artifacts.com/artifacts/10461/MK8D_Wild_Woods_Bass.sf2",
+  "download_count": 6
+ },
+ {
+  "id": 10457,
+  "name": "Danger Hiptop SF2",
+  "author": "Roe_2012, Danger, Inc., Peter Drescher",
+  "file_hash": "eeb7bc9801bc61d4dad770e198068a15d424b9562c7f1cbfd0a8d8e89e11264f",
+  "description": "Samples were found on https://3.onj.me/phonetones/Software%20and%20Soundbanks/Soundbanks/Beatnik%20miniBAE/Samples/Dange",
+  "license": "public",
+  "tags": [
+   "danger",
+   "mobile",
+   "dangerhiptop",
+   "minibae"
+  ],
+  "formats": [
+   "sf2"
+  ],
+  "url": "https://musical-artifacts.com/artifacts/10457.json",
+  "file": "https://musical-artifacts.com/artifacts/10457/Danger_Hiptop.sf2",
+  "download_count": 54
+ },
+ {
+  "id": 10456,
+  "name": "Yamaha MX and Korg Krome Brass",
+  "author": "Yamaha, Korg, recorded by Simone Piervergili",
+  "file_hash": "ad855d274b21b9fce57a4cf7be44f5d2a9292b93dd89d037a3b756625c9b950e",
+  "description": "Recorded from YouTube channel Piano Tan Binh - Blessed Music",
+  "license": "copyright",
+  "tags": [
+   "brass",
+   "korg krome",
+   "yamaha mx"
+  ],
+  "formats": [
+   "sf2"
+  ],
+  "url": "https://musical-artifacts.com/artifacts/10456.json",
+  "file": "https://musical-artifacts.com/artifacts/10456/Brass.sf2",
+  "download_count": 64
+ },
+ {
+  "id": 10447,
+  "name": "Sonic Adventure 2 Piano",
+  "author": "Sega, SylvataDaSylveon (Sf)",
+  "file_hash": "2987c457422e7d91692db2cfa4cf48300f82e018b06fdc8e159b191987995bdc",
+  "description": "Taken from the song Reflection (the piano is looped now)",
+  "license": "gray",
+  "tags": [],
+  "formats": [
+   "sf2"
+  ],
+  "url": "https://musical-artifacts.com/artifacts/10447.json",
+  "file": "https://musical-artifacts.com/artifacts/10447/SA2_Piano.sf2",
+  "download_count": 46
+ },
+ {
+  "id": 10429,
+  "name": "Windows Screenshot Sound",
+  "author": "Windows, SylvataDaSylveon (sf)",
+  "file_hash": "0d7ac50710352d949c01ab4349add0c9d9d1dd521fc353fa7773f26ae8b93e37",
+  "description": "Why? Because I was able to screen record it,",
+  "license": "wtfpl",
+  "tags": [],
+  "formats": [
+   "sf2"
+  ],
+  "url": "https://musical-artifacts.com/artifacts/10429.json",
+  "file": "https://musical-artifacts.com/artifacts/10429/Window_s_ScreenShot_Sound.sf2",
+  "download_count": 45
+ }
+]

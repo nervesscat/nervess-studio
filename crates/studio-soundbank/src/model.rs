@@ -108,16 +108,27 @@ pub struct Licence {
     pub url: String,
 }
 
-/// Licences that allow redistributing the samples and using them in music without limits (what
-/// ticket research kept: public domain, and permissive with attribution). Anything else can be
-/// linked from the user's disk, but is never downloaded or catalogued.
+/// Licences that allow redistributing the samples and using them in music without limits
+/// (public domain, and permissive with attribution). Anything else can be linked from the user's
+/// disk, but is never downloaded or catalogued. A Creative Commons id without a version
+/// (`CC-BY`) is a source that did not say which: every version of these allows the same.
 const REDISTRIBUTABLE: &[&str] = &[
     "CC0-1.0",
+    "CC-BY",
+    "CC-BY-2.0",
+    "CC-BY-2.5",
     "CC-BY-3.0",
     "CC-BY-4.0",
+    "CC-BY-SA",
     "CC-BY-SA-3.0",
     "CC-BY-SA-4.0",
     "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Apache-2.0",
+    "ISC",
+    "Zlib",
+    "WTFPL",
     "Unlicense",
     "Public-Domain",
 ];
@@ -145,7 +156,10 @@ impl Licence {
 
     /// Whether the licence asks for a credit.
     pub fn needs_attribution(&self) -> bool {
-        !matches!(self.id.as_str(), "CC0-1.0" | "Unlicense" | "Public-Domain")
+        !matches!(
+            self.id.as_str(),
+            "CC0-1.0" | "Unlicense" | "Public-Domain" | "WTFPL"
+        )
     }
 }
 
@@ -183,6 +197,48 @@ pub struct Entry {
     /// SHA-256 of the main file once the bank is on disk (hex).
     #[serde(default)]
     pub sha256: String,
+    /// Set on a bank the scraper found: where, and how its licence was judged. Such a bank is a
+    /// candidate until someone downloads it (or links its file).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discovery: Option<Discovery>,
+}
+
+/// How the scraper judged a licence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LicenceClass {
+    /// Public domain or permissive (CC0, CC-BY, MIT-style): may be offered as a download.
+    Open,
+    /// Free to use but not to redistribute, or non-commercial, copyleft, paid: get it from the
+    /// source; the studio never downloads it.
+    Restricted,
+    /// Nothing found that says.
+    Unclear,
+}
+
+/// The page and the line a licence was judged from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Evidence {
+    pub page: String,
+    /// The text found there (empty when nothing about a licence was).
+    pub line: String,
+}
+
+/// What the scraper knows about a candidate.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Discovery {
+    /// The adapter's id (`freepats`, `musical-artifacts`, ...).
+    pub source: String,
+    /// The page that describes the bank.
+    pub page: String,
+    pub class: LicenceClass,
+    pub evidence: Evidence,
+    /// The download link the source gave, kept even when the studio will not offer it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub download_url: String,
+    /// Unix seconds: first and latest time a run saw it.
+    pub found_at: u64,
+    pub last_seen: u64,
 }
 
 /// Whether a bank can be used right now.

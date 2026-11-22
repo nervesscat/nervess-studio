@@ -10,14 +10,16 @@ pub mod catalog;
 pub mod download;
 pub mod library;
 pub mod model;
+pub mod scrape;
 pub mod status;
 
 #[cfg(test)]
 mod tests;
 
 pub use download::{Downloads, Fetch, HttpFetch, Progress};
-pub use library::{default_data_dir, Library, LinkRequest};
+pub use library::{default_data_dir, Library, LinkRequest, Merge};
 pub use model::*;
+pub use scrape::{ScrapeProgress, Scrapes, SourceReport};
 pub use status::{credits, credits_text, status, Credit, LinkState, LinkStatus};
 
 use studio_core::{Command, SoundbankLink};
@@ -78,6 +80,7 @@ pub fn entry_for_link(link: &SoundbankLink) -> Option<Entry> {
         tags: Vec::new(),
         size_bytes: link.size_bytes,
         sha256: String::new(),
+        discovery: None,
     })
 }
 

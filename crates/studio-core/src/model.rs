@@ -61,6 +61,43 @@ pub struct Project {
     /// Mixer scenes: snapshots of the console to recall.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scenes: Vec<MixerScene>,
+    /// Soundbanks of the soundbank library this project uses, by id. A device plays one through
+    /// its data (`soundbank:<id>/<file>`); the link keeps what is needed to find the bank again
+    /// (its source, hash, licence and attribution) when this machine's library lacks it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub soundbanks: Vec<SoundbankLink>,
+}
+
+/// A soundbank a project links to: see [`Project::soundbanks`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SoundbankLink {
+    /// The library entry's id.
+    pub id: String,
+    pub name: String,
+    /// `sf2`, `sfz` or `wav_folder`.
+    pub format: String,
+    /// The bank's main file (or folder) inside its library folder, `/`-separated.
+    pub file: String,
+    /// Where the bank can be fetched again; empty for a bank linked from the user's disk.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source_url: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sha256: String,
+    #[serde(default, skip_serializing_if = "no_bytes")]
+    pub size_bytes: u64,
+    /// Licence id (SPDX where there is one), name and page.
+    pub licence_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub licence_name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub licence_url: String,
+    /// The credit the licence asks for.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub attribution: String,
+}
+
+fn no_bytes(n: &u64) -> bool {
+    *n == 0
 }
 
 /// A mixer scene: every strip's settings (not its effects) at one moment, recalled in one step.
@@ -165,6 +202,7 @@ impl Default for Project {
             info: ProjectInfo::default(),
             vcas: Vec::new(),
             scenes: Vec::new(),
+            soundbanks: Vec::new(),
         }
     }
 }

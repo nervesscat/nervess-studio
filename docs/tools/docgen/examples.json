@@ -119,6 +119,11 @@
   {
     "tool": "dev_errors"
   },
+  { "tool": "search_soundbanks", "arguments": { "query": "xylophone", "format": "sfz" } },
+  { "tool": "create_track", "arguments": { "name": "Mallets", "instrument": "synth.basic" }, "shown": false },
+  { "tool": "soundbank_sources" },
+  { "tool": "soundbank_status" },
+  { "tool": "soundbank_credits" },
   {
     "tool": "dev_errors_clear"
   }

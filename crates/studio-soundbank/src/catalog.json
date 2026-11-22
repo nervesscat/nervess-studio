@@ -1,0 +1,167 @@
+[
+  {
+    "id": "freepats-xylophone-sfz",
+    "name": "Xylophone (medium mallets), SFZ",
+    "family": "Mallets",
+    "format": "sfz",
+    "file": "Xylophone-MediumMallets-SFZ+FLAC-20200706/Xylophone-MediumMallets-20200706.sfz",
+    "origin": {
+      "kind": "catalog"
+    },
+    "source": {
+      "url": "https://freepats.zenvoid.org/ChromaticPercussion/Xylophone1/Xylophone-MediumMallets-SFZ+FLAC-20200706.tar.gz",
+      "sha256": "a64f674a460cf8119c177626f41ee72f762e9314e082381601e13c2eada4acc0",
+      "size": 2450859,
+      "archive": "tar_gz"
+    },
+    "licence": {
+      "id": "CC0-1.0",
+      "name": "Creative Commons CC0 1.0 Universal",
+      "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    "attribution": "Xylophone from the FreePats project, made with samples of the Versilian Community Sample Library (Versilian Studios LLC), CC0.",
+    "homepage": "https://freepats.zenvoid.org/ChromaticPercussion/xylophone.html",
+    "notes": "Small SFZ with FLAC samples, soft and loud layers. A quick way to try the library.",
+    "tags": [
+      "xylophone",
+      "mallets",
+      "percussion",
+      "sfz",
+      "small"
+    ],
+    "size_bytes": 2450859,
+    "sha256": ""
+  },
+  {
+    "id": "freepats-xylophone-sf2",
+    "name": "Xylophone (medium mallets), SF2",
+    "family": "Mallets",
+    "format": "sf2",
+    "file": "Xylophone-MediumMallets-SF2-20200706/Xylophone-MediumMallets-20200706.sf2",
+    "origin": {
+      "kind": "catalog"
+    },
+    "source": {
+      "url": "https://freepats.zenvoid.org/ChromaticPercussion/Xylophone1/Xylophone-MediumMallets-SF2-20200706.tar.xz",
+      "sha256": "b142f2a25f0610f13d1d657c60ae3f28be58cf026d216826125c6fb9d1af631b",
+      "size": 1756892,
+      "archive": "tar_xz"
+    },
+    "licence": {
+      "id": "CC0-1.0",
+      "name": "Creative Commons CC0 1.0 Universal",
+      "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    "attribution": "Xylophone from the FreePats project, made with samples of the Versilian Community Sample Library (Versilian Studios LLC), CC0.",
+    "homepage": "https://freepats.zenvoid.org/ChromaticPercussion/xylophone.html",
+    "notes": "The same xylophone as a SoundFont.",
+    "tags": [
+      "xylophone",
+      "mallets",
+      "percussion",
+      "sf2",
+      "small"
+    ],
+    "size_bytes": 1756892,
+    "sha256": ""
+  },
+  {
+    "id": "freepats-kalimba-sf2",
+    "name": "Kalimba",
+    "family": "Mallets",
+    "format": "sf2",
+    "file": "Kalimba-SF2-20190723/Kalimba-20190723.sf2",
+    "origin": {
+      "kind": "catalog"
+    },
+    "source": {
+      "url": "https://freepats.zenvoid.org/Ethnic/Kalimba/Kalimba-SF2-20190723.tar.xz",
+      "sha256": "c391c9c9ed4e91f33843383d6ffefe785d99acfa9594d9fc1945afba4b582476",
+      "size": 3848000,
+      "archive": "tar_xz"
+    },
+    "licence": {
+      "id": "CC0-1.0",
+      "name": "Creative Commons CC0 1.0 Universal",
+      "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    "attribution": "Kalimba from the FreePats project, recorded by Xavimart, Gonzalo and Roberto, CC0.",
+    "homepage": "https://freepats.zenvoid.org/Ethnic/kalimba.html",
+    "notes": "Real kalimba recordings (Zoom H1), as a SoundFont.",
+    "tags": [
+      "kalimba",
+      "plucked",
+      "world",
+      "sf2",
+      "small"
+    ],
+    "size_bytes": 3848000,
+    "sha256": ""
+  },
+  {
+    "id": "freepats-church-organ-sf2",
+    "name": "Church organ (Aeolus)",
+    "family": "Organ",
+    "format": "sf2",
+    "file": "ChurchOrganEmulation-SF2-20190924/ChurchOrganEmulation-20190924.sf2",
+    "origin": {
+      "kind": "catalog"
+    },
+    "source": {
+      "url": "https://freepats.zenvoid.org/Organ/ChurchOrganEmulation/ChurchOrganEmulation-SF2-20190924.tar.xz",
+      "sha256": "ed7f9a144fbe943cf3bcb251055da00e5a667d4a70fa471c42f0624027083c30",
+      "size": 12895300,
+      "archive": "tar_xz"
+    },
+    "licence": {
+      "id": "CC0-1.0",
+      "name": "Creative Commons CC0 1.0 Universal",
+      "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    "attribution": "Church organ emulation from the FreePats project, recorded from the Aeolus pipe organ emulator, CC0.",
+    "homepage": "https://freepats.zenvoid.org/Organ/pipe-organ.html",
+    "notes": "Pipe organ recorded from the Aeolus emulator, as a SoundFont.",
+    "tags": [
+      "organ",
+      "pipe organ",
+      "church",
+      "sf2"
+    ],
+    "size_bytes": 12895300,
+    "sha256": ""
+  },
+  {
+    "id": "salamander-grand-piano-sfz",
+    "name": "Salamander Grand Piano V3, SFZ+FLAC",
+    "family": "Piano",
+    "format": "sfz",
+    "file": "SalamanderGrandPiano-SFZ+FLAC-V3+20200602/SalamanderGrandPiano-V3+20200602.sfz",
+    "origin": {
+      "kind": "catalog"
+    },
+    "source": {
+      "url": "https://freepats.zenvoid.org/Piano/SalamanderGrandPiano/SalamanderGrandPiano-SFZ+FLAC-V3+20200602.tar.gz",
+      "sha256": "b7760e168494cf095344e217b0af013fc449ad033abbbdf1c65211cf11dc038b",
+      "size": 741757374,
+      "archive": "tar_gz"
+    },
+    "licence": {
+      "id": "CC-BY-3.0",
+      "name": "Creative Commons Attribution 3.0",
+      "url": "https://creativecommons.org/licenses/by/3.0/"
+    },
+    "attribution": "Salamander Grand Piano V3 by Alexander Holm, licensed under CC BY 3.0 (http://creativecommons.org/licenses/by/3.0/); FLAC packaging by the FreePats project.",
+    "homepage": "https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html",
+    "notes": "Best quality: Yamaha C5, two AKG C414 in AB, 48 kHz 24-bit, 16 velocity layers, sampled in minor thirds, hammer and string-resonance releases. About 740 MB to download, 1.2 GB on disk.",
+    "tags": [
+      "piano",
+      "grand piano",
+      "salamander",
+      "sfz",
+      "velocity layers",
+      "large"
+    ],
+    "size_bytes": 741757374,
+    "sha256": ""
+  }
+]

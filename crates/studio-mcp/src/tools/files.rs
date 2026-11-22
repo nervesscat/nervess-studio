@@ -277,8 +277,10 @@ fn open_project(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let name = project.name.clone();
     let previous = load(ctx, project, Some(&path))?;
     let _ = doc::add_recent(&data_dir(ctx), &path, &name);
+    // Soundbanks the project links that this machine lacks: said at once, with how to fetch them.
+    let missing = super::soundbanks::missing(ctx);
     let p = ctx.session.project();
-    Ok(json!({
+    let mut out = json!({
         "path": path,
         "name": name,
         "tempo_bpm": p.tempo_bpm,
@@ -287,7 +289,11 @@ fn open_project(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         "clips": p.clips.len(),
         "previous_autosave": previous,
         "revision": ctx.session.revision(),
-    }))
+    });
+    if !missing.is_empty() {
+        out["missing_soundbanks"] = json!(missing);
+    }
+    Ok(out)
 }
 
 fn new_project(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {

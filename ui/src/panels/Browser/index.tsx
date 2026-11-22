@@ -5,6 +5,7 @@ import { useStudio } from "../../store";
 import { buildRows, formatLabel, parentRow, stepRow, type Row } from "./tree";
 import { Samples } from "./Samples";
 import { SampleBrowser } from "../SampleBrowser";
+import { Soundbanks } from "../Soundbanks";
 import { browserRowMenu } from "./menu";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import "./browser.css";
@@ -26,14 +27,15 @@ export function Browser() {
   const selectedTrack = useStudio((s) => s.selectedTrack);
   const selectedDevice = useStudio((s) => s.selectedDevice);
   const [query, setQuery] = useState("");
-  const [tab, setTab] = useState<"devices" | "samples">(() => {
+  const [tab, setTab] = useState<"devices" | "samples" | "soundbanks">(() => {
     try {
-      return localStorage.getItem("nervess.browserTab") === "samples" ? "samples" : "devices";
+      const t = localStorage.getItem("nervess.browserTab");
+      return t === "samples" || t === "soundbanks" ? t : "devices";
     } catch {
       return "devices";
     }
   });
-  const showTab = (t: "devices" | "samples") => {
+  const showTab = (t: "devices" | "samples" | "soundbanks") => {
     setTab(t);
     try {
       localStorage.setItem("nervess.browserTab", t);
@@ -157,8 +159,19 @@ export function Browser() {
       <button className={`br-tab${tab === "samples" ? " on" : ""}`} onClick={() => showTab("samples")} data-testid="browser-tab-samples">
         Samples
       </button>
+      <button className={`br-tab${tab === "soundbanks" ? " on" : ""}`} onClick={() => showTab("soundbanks")} data-testid="browser-tab-soundbanks">
+        Banks
+      </button>
     </div>
   );
+
+  if (tab === "soundbanks")
+    return (
+      <div className="panel br">
+        {tabs}
+        <Soundbanks />
+      </div>
+    );
 
   if (tab === "samples")
     return (

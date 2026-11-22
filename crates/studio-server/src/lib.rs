@@ -433,6 +433,9 @@ fn apply_process_settings(opts: &Options) {
     studio_host::scan::set_extra_paths(opts.plugin_paths.clone());
     transport::set_output(opts.audio_device.clone(), opts.buffer_size);
     transport::set_startup_profile(opts.profile);
+    // Projects link banks as `soundbank:<id>/<file>`; the multisampler finds them here. Both the
+    // HTTP and the stdio server need it before the first render.
+    studio_soundbank::Library::open(&opts.data).install_resolver();
 }
 
 /// A listen failure that says what to do: a taken port is usually another studio.

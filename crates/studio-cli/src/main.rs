@@ -30,6 +30,7 @@ mod recover;
 mod render;
 mod replay;
 mod run;
+mod soundbanks;
 mod stems;
 mod tags;
 mod tempo;
@@ -126,6 +127,12 @@ enum Cmd {
         discard: Option<usize>,
         #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
+    },
+    /// The soundbank library: look for free and open-source banks on public sources (candidates,
+    /// licences classified, nothing downloaded), list the library, see the sources.
+    Soundbanks {
+        #[command(subcommand)]
+        cmd: soundbanks::SoundbankCmd,
     },
     /// List the project templates `nervess new --template` starts from.
     Templates {
@@ -644,6 +651,8 @@ struct MidiArgs {
 fn main() {
     // Plugin scans run this executable again with `--scan-plugin` (from `nervess mcp`).
     studio_host::scanner::serve_scans();
+    // `soundbank:` paths in a project resolve through the studio's library (renders, replays).
+    studio_soundbank::Library::open(&studio_soundbank::default_data_dir()).install_resolver();
     let cli = Cli::parse();
     match dispatch(cli.cmd) {
         Ok(code) => std::process::exit(code),
@@ -851,6 +860,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 }
             }
         }
+        Cmd::Soundbanks { cmd } => return soundbanks::run(cmd),
         Cmd::Templates {
             genre,
             data,

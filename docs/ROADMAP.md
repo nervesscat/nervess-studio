@@ -96,6 +96,18 @@ authoritative lists of instruments, effects and agent tools.
 - [ ] LV2 plugin UIs, `state:loadDefaultState`, `log:log`
 - [ ] AU plugins
 - [ ] Plugin sidechain inputs and multi-output instruments
+- [x] Soundbank library: SF2, SFZ and WAV-folder banks with licence and attribution, linked from
+      the user's disk or downloaded on request from a vetted catalog (CC0 / CC-BY, hash-checked,
+      archives unpacked without running anything); projects link banks by id and report a missing
+      one with a way to fetch it again; MCP tools, a Soundbanks tab in the browser
+- [x] Soundbank discovery: a scraper for free and open-source soundbanks (FreePats, SFZ
+      Instruments, Musical Artifacts) that lists candidates with their licence classified and its
+      evidence, from the UI, MCP and `nervess soundbanks discover`; robots.txt, rate limit, cache
+- [ ] More discovery sources (archive.org collections, GitHub sample libraries, Pianobook)
+- [x] `Nervess Soundbank`: a CLAP and VST3 instrument over the library (bank, preset, fetch as
+      parameters)
+- [ ] Soundbank plugin editor (the bank browser inside the plugin window), MIDI mapping of the
+      pitch wheel in the VST3 build, 7z archives in downloads, streaming big SoundFonts
 
 ## Agents (MCP)
 

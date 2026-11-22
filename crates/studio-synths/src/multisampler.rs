@@ -18,6 +18,9 @@
 //! - `sf2` = the path of a SoundFont 2 file and `sf2_preset` = which preset (empty: the first;
 //!   an index, `bank:program` or a name), read by [`crate::sf2`].
 //!
+//! `sf2`, `sfz` and `folder` may also be `soundbank:<id>/<file>`, a bank of the soundbank
+//! library ([`crate::bankref`]).
+//!
 //! With no zones, the factory tone plays across the keyboard. Device params scale what every
 //! zone does: the amp envelope and filter used by zones that set none of their own, a
 //! brightness offset for every cutoff, the release-sample level, round-robin mode, tune, pitch
@@ -1258,7 +1261,8 @@ impl Instrument for Multisampler {
             if self.sf2.0.is_empty() {
                 return;
             }
-            match crate::sf2::load(Path::new(&self.sf2.0), &self.sf2.1) {
+            let path = crate::bankref::resolve(&self.sf2.0);
+            match crate::sf2::load(Path::new(&path), &self.sf2.1) {
                 Ok(l) => {
                     for (r, buf) in l.zones {
                         self.zones.push(Zone::new("sf2", r, buf));
@@ -1303,9 +1307,9 @@ impl Multisampler {
     /// Loads the zones of an `sfz` or `region.*` data entry.
     fn load_data(&mut self, key: &str, value: &str) {
         let regions = if key == "sfz" {
-            sfz::load(Path::new(value)).map(|p| p.regions)
+            sfz::load(Path::new(&crate::bankref::resolve(value))).map(|p| p.regions)
         } else if key == "folder" {
-            crate::automap::map_folder(Path::new(value))
+            crate::automap::map_folder(Path::new(&crate::bankref::resolve(value)))
         } else {
             let dir = std::env::current_dir().unwrap_or_default();
             sfz::parse_region(value, &dir).map(|r| vec![r])

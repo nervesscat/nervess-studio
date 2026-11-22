@@ -9,7 +9,7 @@ use studio_engine::analysis::rms_envelope;
 pub fn tools() -> Vec<Tool> {
     vec![Tool {
         name: "render_and_analyze",
-        description: "Render the project (or a range) offline and measure it: peak and RMS in dB, clipped samples, stereo correlation, integrated loudness (LUFS), and the RMS envelope (per 100 ms by default; `envelope` \"1s\", \"bar\" or \"none\" for less). For per-track levels and frequency balance use analyze_mix. Optionally writes a WAV and returns its path.",
+        description: "Render the project (or a range) offline and measure it: peak and RMS in dB, clipped samples, stereo correlation, integrated loudness (LUFS), and the RMS envelope (per 100 ms by default; `envelope` \"1s\", \"bar\" or \"none\" for less). For per-track levels and frequency balance use analyze_mix. Optionally writes a WAV and returns its path. When the project links soundbanks, also `soundbank_credits` (the attribution text to credit) and `missing_soundbanks` (banks this machine lacks, which render silent; see soundbank_status).",
         input_schema: || json!({
             "type": "object",
             "properties": {
@@ -87,6 +87,15 @@ fn render_and_analyze(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         let path = dir.join(format!("render-r{}.wav", ctx.session.revision()));
         studio_engine::wav::write(&path, &audio).map_err(|e| e.to_string())?;
         out["wav"] = json!(path);
+    }
+    // A bank the project uses but this machine lacks renders silent: say so. Banks in use are
+    // credited with the licence's attribution, for the release notes.
+    if !ctx.session.project().soundbanks.is_empty() {
+        let missing = super::soundbanks::missing(ctx);
+        if !missing.is_empty() {
+            out["missing_soundbanks"] = json!(missing);
+        }
+        out["soundbank_credits"] = json!(studio_soundbank::credits_text(ctx.session.project()));
     }
     let actor = ctx.actor.clone();
     ctx.session.note_event(

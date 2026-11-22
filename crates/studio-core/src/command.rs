@@ -31,6 +31,15 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tags: Option<Vec<String>>,
     },
+    /// Links a soundbank of the library to the project (replacing the link with the same id),
+    /// so the project keeps its source, hash, licence and attribution.
+    LinkSoundbank {
+        link: SoundbankLink,
+    },
+    /// Removes a soundbank link. Devices still pointing at it stay silent until re-pointed.
+    UnlinkSoundbank {
+        id: String,
+    },
     SetTempo {
         bpm: f64,
     },
@@ -834,6 +843,22 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
     let looped_before = reroutes && crate::routing::feedback(p).is_some();
     match cmd {
         SetProjectName { name } => p.name = name.clone(),
+        LinkSoundbank { link } => {
+            check_soundbank_link(link)?;
+            match p.soundbanks.iter_mut().find(|l| l.id == link.id) {
+                Some(l) => *l = link.clone(),
+                None => p.soundbanks.push(link.clone()),
+            }
+        }
+        UnlinkSoundbank { id } => {
+            let n = p.soundbanks.len();
+            p.soundbanks.retain(|l| &l.id != id);
+            if p.soundbanks.len() == n {
+                return Err(CommandError::Invalid(format!(
+                    "the project links no soundbank `{id}`"
+                )));
+            }
+        }
         SetProjectInfo {
             artist,
             genre,
@@ -3466,4 +3491,31 @@ fn validate_notes(notes: &[NoteSpec]) -> Result<(), CommandError> {
 fn file_stem(path: &str) -> String {
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
     name.rsplit_once('.').map_or(name, |(s, _)| s).to_string()
+}
+
+/// A soundbank link's text fields are short, and its ids and file stay inside the library.
+fn check_soundbank_link(l: &SoundbankLink) -> Result<(), CommandError> {
+    let bad = |what: &str| CommandError::Invalid(format!("soundbank link: {what}"));
+    let id_ok = !l.id.is_empty()
+        && l.id.len() <= 80
+        && l.id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && !l.id.starts_with('.');
+    if !id_ok {
+        return Err(bad("the id must be 1-80 letters, digits, `-`, `_` or `.`"));
+    }
+    if !matches!(l.format.as_str(), "sf2" | "sfz" | "wav_folder") {
+        return Err(bad("the format must be sf2, sfz or wav_folder"));
+    }
+    if l.file.starts_with('/') || l.file.contains('\\') || l.file.split('/').any(|c| c == "..") {
+        return Err(bad("the file must be a relative path inside the bank"));
+    }
+    if l.licence_id.trim().is_empty() {
+        return Err(bad("a licence is required"));
+    }
+    if l.name.len() > 200 || l.attribution.len() > 2000 || l.source_url.len() > 2000 {
+        return Err(bad("a text field is too long"));
+    }
+    Ok(())
 }

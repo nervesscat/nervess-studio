@@ -33,6 +33,8 @@ export interface Project {
   vcas?: Vca[];
   /** Mixer scenes to recall; absent when there are none. */
   scenes?: MixerScene[];
+  /** Soundbanks of the library this project links (`SoundbankLink`); absent when there are none. */
+  soundbanks?: SoundbankLink[];
   revision?: number;
   can_undo?: boolean;
   can_redo?: boolean;
@@ -664,7 +666,11 @@ export type AutomationCommand =
    * target's range (volumes -60..24 dB, pan -1..1, device params the lane's own value span). */
   | { type: "thin_automation"; lane: Id; from?: Beats | null; to?: Beats | null; tolerance: number }
   /** A track's mode, or the master's with `track` null or absent. */
-  | { type: "set_automation_mode"; track?: Id | null; mode: AutomationMode };
+  | { type: "set_automation_mode"; track?: Id | null; mode: AutomationMode }
+  /** Links a soundbank of the library to the project (replacing the link with the same id). */
+  | { type: "link_soundbank"; link: SoundbankLink }
+  /** Removes a soundbank link; devices still pointing at it stay silent until re-pointed. */
+  | { type: "unlink_soundbank"; id: string };
 
 /** Points every audio clip playing `from` at `to` instead (one undo step). */
 export type RelinkAudioCommand = { type: "relink_audio"; from: string; to: string };
@@ -1959,4 +1965,135 @@ export interface ProfileStatus {
   before?: PerformanceProfile;
   saved?: boolean;
   save_error?: string;
+}
+
+// Soundbank library (studio-soundbank, studio-core `SoundbankLink`, routes/soundbanks.rs).
+
+export type SoundbankFormat = "sf2" | "sfz" | "wav_folder";
+/** `available`: in the catalog, not on disk. `missing`: known, but its file is gone. */
+export type SoundbankState = "available" | "downloaded" | "linked" | "missing";
+
+/** A bank a project links to (mirrors `studio_core::SoundbankLink`). */
+export interface SoundbankLink {
+  id: string;
+  name: string;
+  format: SoundbankFormat;
+  file: string;
+  source_url?: string;
+  sha256?: string;
+  size_bytes?: number;
+  licence_id: string;
+  licence_name?: string;
+  licence_url?: string;
+  attribution?: string;
+}
+
+/** How the scraper judged a licence: `open` may be downloaded (with a direct link), `restricted` and `unclear` are links to the source. */
+export type LicenceClass = "open" | "restricted" | "unclear";
+
+/** Set on a bank the scraper found (`studio_soundbank::Discovery`). */
+export interface SoundbankDiscovery {
+  /** The source's id (`freepats`, `musical-artifacts`, `sfz-instruments`). */
+  source: string;
+  /** The page that describes the bank. */
+  page: string;
+  class: LicenceClass;
+  /** The page and the line the licence was judged from (the line is empty when nothing was found). */
+  evidence: { page: string; line: string };
+  /** The download link the source gave, even when the studio will not offer it. */
+  download_url?: string;
+  /** Unix seconds. */
+  found_at: number;
+  last_seen: number;
+}
+
+/** One bank as `list_soundbanks` answers. */
+export interface Soundbank {
+  id: string;
+  name: string;
+  family: string;
+  format: SoundbankFormat;
+  file: string;
+  state: SoundbankState;
+  /** A redistributable licence and a source: `download_soundbank` may fetch it. */
+  downloadable: boolean;
+  size_bytes: number;
+  licence: { id: string; name: string; url: string; redistributable: boolean };
+  attribution: string;
+  source_url: string | null;
+  linked_path: string | null;
+  homepage: string;
+  notes: string;
+  tags: string[];
+  /** Null for a bank that is not a scraper candidate. */
+  discovery: SoundbankDiscovery | null;
+}
+
+export interface SoundbankList {
+  count: number;
+  soundbanks: Soundbank[];
+}
+
+export type SoundbankLinkState = "ok" | "missing" | "changed";
+
+export interface SoundbankLinkStatus {
+  id: string;
+  name: string;
+  state: SoundbankLinkState;
+  /** Whether "fetch again" can work. */
+  can_fetch: boolean;
+  message: string;
+}
+
+export type SoundbankProgress =
+  | { state: "running"; stage: string; bytes: number; total: number | null }
+  | { state: "done" }
+  | { state: "failed"; error: string };
+
+/** One source's result in a discovery run (`studio_soundbank::SourceReport`). */
+export interface DiscoveryReport {
+  source: string;
+  name: string;
+  status: "ok" | "partial" | "failed";
+  pages: number;
+  from_cache: number;
+  found: number;
+  added: number;
+  updated: number;
+  unchanged: number;
+  removed: number;
+  skipped: number;
+  open: number;
+  restricted: number;
+  unclear: number;
+  downloadable: number;
+  errors: string[];
+  at: number;
+}
+
+export type DiscoveryProgress =
+  | { state: "running"; source: string; done: number; total: number }
+  | { state: "done"; reports: DiscoveryReport[] }
+  | { state: "failed"; error: string };
+
+export interface SoundbankStatus {
+  links: SoundbankLinkStatus[];
+  problems: number;
+  downloads: { id: string; progress: SoundbankProgress }[];
+  /** The latest discovery run of this session; null before the first. */
+  discovery: DiscoveryProgress | null;
+}
+
+/** A place discovery reads (`soundbank_sources`). */
+export interface DiscoverySource {
+  id: string;
+  name: string;
+  site: string;
+  about: string;
+  last_run: DiscoveryReport | null;
+}
+
+export interface SoundbankCredits {
+  credits: { id: string; name: string; licence_id: string; licence_name: string; licence_url: string; attribution: string; source_url: string; required: boolean }[];
+  text: string;
 }

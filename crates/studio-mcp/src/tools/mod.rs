@@ -80,6 +80,7 @@ pub mod sidechain;
 pub mod slicing;
 pub mod snapshots;
 pub mod song;
+pub mod soundbanks;
 pub mod stereomap;
 pub mod strip_silence;
 pub mod sysex;
@@ -138,6 +139,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(plugins::tools());
     v.extend(plugin_presets::tools());
     v.extend(plugin_hosts::tools());
+    v.extend(soundbanks::tools());
     v.extend(plugin_sandbox::tools());
     v.extend(presets::tools());
     v.extend(track_presets::tools());

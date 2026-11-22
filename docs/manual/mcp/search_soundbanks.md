@@ -4,12 +4,13 @@
 
 [MCP reference](README.md)
 
-Searches the soundbank library and catalog: every word of `query` must appear in a bank's name, family, licence, notes or tags ("piano", "cc0 mallets"); `family`, `format` and `state` narrow the result. Same fields as list_soundbanks.
+Searches the soundbank library and catalog: every word of `query` must appear in a bank's name, family, licence, notes, tags or the source a discovered bank came from ("piano", "cc0 mallets", "freepats"); `family`, `format`, `state` and `discovered` narrow the result. Same fields as list_soundbanks.
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
+| `discovered` | boolean |  | true: only candidates the scraper found; false: only the others |
 | `family` | string |  | Piano, Mallets, Organ, Strings, ... |
 | `format` | string: "sf2", "sfz", "wav_folder" |  |  |
 | `query` | string |  |  |
@@ -20,6 +21,10 @@ Searches the soundbank library and catalog: every word of `query` must appear in
 ```json
 {
   "properties": {
+    "discovered": {
+      "description": "true: only candidates the scraper found; false: only the others",
+      "type": "boolean"
+    },
     "family": {
       "description": "Piano, Mallets, Organ, Strings, ...",
       "type": "string"
@@ -74,6 +79,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   "soundbanks": [
     {
       "attribution": "Xylophone from the FreePats project, made with samples of the Versilian Community Sample Library (Versilian Studios LLC), CC0.",
+      "discovery": null,
       "downloadable": true,
       "family": "Mallets",
       "file": "Xylophone-MediumMallets-SFZ+FLAC-20200706/Xylophone-MediumMallets-20200706.sfz",

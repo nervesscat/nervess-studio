@@ -43,6 +43,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 
 ```json
 {
+  "discovery": null,
   "downloads": [],
   "links": [],
   "problems": 0,

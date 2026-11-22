@@ -289,6 +289,16 @@ impl Shared {
         self.programs().get(p).cloned().unwrap_or_default()
     }
 
+    /// The Bank value whose text starts with `text` (a bank typed by name in a host): 0 is "As
+    /// saved", so the n-th bank of the list is value n.
+    pub fn bank_value_for_text(&self, text: &str) -> Option<f64> {
+        let t = text.to_lowercase();
+        self.banks()
+            .iter()
+            .position(|b| b.label().to_lowercase().starts_with(&t))
+            .map(|i| (i + 1) as f64)
+    }
+
     /// The text a host shows for a parameter value.
     pub fn text(&self, id: u32, v: f64) -> String {
         match id {

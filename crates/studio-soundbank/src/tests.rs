@@ -686,6 +686,7 @@ fn a_server_that_never_answers_does_not_hold_a_request_for_ever() {
         &format!("http://127.0.0.1:{port}/page"),
         std::time::Duration::from_secs(30),
         std::time::Duration::from_millis(700),
+        &|_| Ok(()),
     );
     assert!(r.is_err());
     assert!(

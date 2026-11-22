@@ -328,3 +328,18 @@ fn a_bank_on_disk_stays_selectable_among_hundreds_of_discovered_candidates() {
     let out = render(&mut e, 6, &[(0, 69, true)]);
     assert!(peak(&out) > 0.0);
 }
+
+#[test]
+fn a_bank_typed_by_name_maps_back_to_the_value_that_shows_it() {
+    let d = with_bank("typed");
+    let core = Core::new(Some(&d));
+    let banks = core.shared.banks();
+    assert!(banks.len() >= 5);
+    for (i, b) in banks.iter().enumerate() {
+        let v = core.shared.bank_value_for_text(&b.label()).unwrap();
+        // Bank 0 is "As saved": the n-th bank is value n, and its text reads back as itself.
+        assert_eq!(v, (i + 1) as f64, "{}", b.label());
+        assert_eq!(core.shared.text(PARAM_BANK, v), b.label());
+    }
+    assert_eq!(core.shared.bank_value_for_text("no such bank"), None);
+}

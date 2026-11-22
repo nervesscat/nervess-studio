@@ -58,14 +58,23 @@ pub(crate) fn http_open(
     url: &str,
     body_timeout: std::time::Duration,
 ) -> Result<(Box<dyn Read + Send>, Option<u64>), HttpError> {
-    http_open_with(url, body_timeout, std::time::Duration::from_secs(60))
+    http_open_with(
+        url,
+        body_timeout,
+        std::time::Duration::from_secs(60),
+        &|_| Ok(()),
+    )
 }
 
 /// [`http_open`] with the time a server may take to answer (send its response headers).
+///
+/// `hop(next)` is asked before each redirect is followed: an `Err` stops the request there (the
+/// discovery client uses it to apply a site's robots.txt to where a redirect leads).
 pub(crate) fn http_open_with(
     url: &str,
     body_timeout: std::time::Duration,
     response_timeout: std::time::Duration,
+    hop: &dyn Fn(&str) -> Result<(), String>,
 ) -> Result<(Box<dyn Read + Send>, Option<u64>), HttpError> {
     let fail = |message: String| HttpError {
         status: None,
@@ -85,9 +94,9 @@ pub(crate) fn http_open_with(
         .into();
     let start = url.to_string();
     let mut url = start.clone();
-    for hop in 0..=REDIRECTS {
+    for n in 0..=REDIRECTS {
         check_url(&url).map_err(fail)?;
-        if hop > 0 && !hop_allowed(&start, &url) {
+        if n > 0 && !hop_allowed(&start, &url) {
             return Err(fail(format!("`{url}`: a redirect may only lead to https")));
         }
         let resp = agent
@@ -102,6 +111,7 @@ pub(crate) fn http_open_with(
                 .and_then(|v| v.to_str().ok())
                 .ok_or_else(|| fail("a redirect without a Location".into()))?;
             url = resolve_location(&url, loc);
+            hop(&url).map_err(fail)?;
             continue;
         }
         if status != 200 {

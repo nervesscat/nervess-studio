@@ -112,7 +112,7 @@ per-bank step above. Run it from the Soundbanks tab (**Find free banks**), the M
   keyword-based with no field for "a soundbank", GitHub's terms and rate limits ask for tokens.
 - **Behaviour** (`scrape/client.rs`): the generic client name `nervess-studio-soundbanks`; each
   host's robots.txt is read first (a missing one allows, an unreadable one forbids; the group for
-  this client, else `*`; longest rule wins) and obeyed; at least 2 s between requests to one host,
+  this client, else `*`; longest rule wins) and obeyed; a redirect is held to the same rules: it is followed only within the site and to a path its robots.txt allows; at least 2 s between requests to one host,
   or its `Crawl-delay` when longer (up to 30 s; Musical Artifacts asks for 5); pages are capped at
   4 MiB, https only, public addresses only, redirects only to https; pages are cached in
   `<data>/soundbanks/cache/` for a day (`force` / the CLI's `--force`: an hour), so a second run

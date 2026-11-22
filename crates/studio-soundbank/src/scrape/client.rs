@@ -7,7 +7,7 @@
 //! on disk so a second run within the cache's lifetime does not touch the site at all.
 
 use super::robots::Robots;
-use crate::download::{check_url, http_open, HttpError, USER_AGENT};
+use crate::download::{check_url, http_open_with, HttpError, USER_AGENT};
 use crate::library::hex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -36,15 +36,27 @@ pub trait Pages: Send + Sync {
 
 /// One raw HTTP GET (the part tests replace).
 pub trait RawGet: Send + Sync {
-    fn get(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>, HttpError>;
+    /// `hop(next)` is asked before a redirect is followed; an `Err` stops the request there.
+    fn get(
+        &self,
+        url: &str,
+        max_bytes: usize,
+        hop: &dyn Fn(&str) -> Result<(), String>,
+    ) -> Result<Vec<u8>, HttpError>;
 }
 
 /// https, through the studio's download client (same URL checks, redirects only to https).
 pub struct HttpGet;
 
 impl RawGet for HttpGet {
-    fn get(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>, HttpError> {
-        let (mut body, declared) = http_open(url, Duration::from_secs(30))?;
+    fn get(
+        &self,
+        url: &str,
+        max_bytes: usize,
+        hop: &dyn Fn(&str) -> Result<(), String>,
+    ) -> Result<Vec<u8>, HttpError> {
+        let (mut body, declared) =
+            http_open_with(url, Duration::from_secs(30), Duration::from_secs(60), hop)?;
         let err = |m: String| HttpError {
             status: None,
             message: m,
@@ -160,7 +172,12 @@ impl Polite {
     }
 
     /// Waits as long as the site's pace asks, then makes one request.
-    fn request(&self, host: &str, url: &str) -> Result<Vec<u8>, HttpError> {
+    fn request(
+        &self,
+        host: &str,
+        url: &str,
+        hop: &dyn Fn(&str) -> Result<(), String>,
+    ) -> Result<Vec<u8>, HttpError> {
         let wait = {
             let hosts = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
             hosts.get(host).and_then(|h| {
@@ -173,7 +190,7 @@ impl Polite {
         if let Some(w) = wait.filter(|w| !w.is_zero()) {
             std::thread::sleep(w);
         }
-        let out = self.raw.get(url, self.opts.max_bytes);
+        let out = self.raw.get(url, self.opts.max_bytes, hop);
         *self.network.lock().unwrap_or_else(|e| e.into_inner()) += 1;
         self.hosts
             .lock()
@@ -201,7 +218,13 @@ impl Polite {
         let url = format!("{scheme}://{host}/robots.txt");
         let robots = match self.read_cache(&url) {
             Some(text) => Robots::parse(&text, USER_AGENT),
-            None => match self.request(host, &url) {
+            None => match self.request(host, &url, &|next| {
+                // robots.txt itself may move within the site, not to another one.
+                match split_url(next) {
+                    (_, h, _) if h == host => Ok(()),
+                    (_, h, _) => Err(format!("robots.txt redirects to {h}: not followed")),
+                }
+            }) {
                 Ok(bytes) => {
                     let text = String::from_utf8_lossy(&bytes).into_owned();
                     self.write_cache(&url, &text);
@@ -231,29 +254,33 @@ impl Polite {
 impl Pages for Polite {
     fn get(&self, url: &str) -> Result<Page, String> {
         check_url(url)?;
-        let (scheme, rest) = url.split_once("://").ok_or("not a URL")?;
-        let host = rest
-            .split(['/', '?', '#'])
-            .next()
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        let path = &rest[rest.find(['/', '?']).unwrap_or(rest.len())..];
-        let path = path.split('#').next().unwrap_or("");
-        let path = if path.starts_with('/') {
-            path.to_string()
-        } else {
-            format!("/{path}")
-        };
+        let (scheme, host, path) = split_url(url);
         if let Some(body) = self.read_cache(url) {
             return Ok(Page { body, cached: true });
         }
-        let robots = self.robots(scheme, &host);
+        let robots = self.robots(&scheme, &host);
         if !robots.allowed(&path) {
             return Err(format!(
                 "{host}'s robots.txt does not allow fetching {path} (or could not be read): skipped"
             ));
         }
-        let bytes = self.request(&host, url).map_err(|e| e.message)?;
+        // Where a redirect leads is a page of a site too: the same host, and a path its
+        // robots.txt allows (another host's rules were never read, so it is not followed).
+        let hop = |next: &str| {
+            let (_, h, p) = split_url(next);
+            if h != host {
+                Err(format!(
+                    "{url} redirects to {h}, another site whose robots.txt was not read: not followed"
+                ))
+            } else if !robots.allowed(&p) {
+                Err(format!(
+                    "{host}'s robots.txt does not allow {p}, where {url} redirects: skipped"
+                ))
+            } else {
+                Ok(())
+            }
+        };
+        let bytes = self.request(&host, url, &hop).map_err(|e| e.message)?;
         let body = String::from_utf8_lossy(&bytes).into_owned();
         self.write_cache(url, &body);
         Ok(Page {
@@ -261,6 +288,25 @@ impl Pages for Polite {
             cached: false,
         })
     }
+}
+
+/// `(scheme, host, path with query)` of an http(s) URL: the host lower-case, the path starting
+/// with `/`, no fragment.
+fn split_url(url: &str) -> (String, String, String) {
+    let (scheme, rest) = url.split_once("://").unwrap_or(("https", url));
+    let host = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let path = &rest[rest.find(['/', '?']).unwrap_or(rest.len())..];
+    let path = path.split('#').next().unwrap_or("");
+    let path = if path.starts_with('/') {
+        path.to_string()
+    } else {
+        format!("/{path}")
+    };
+    (scheme.to_ascii_lowercase(), host, path)
 }
 
 pub fn now_secs() -> u64 {
@@ -295,8 +341,23 @@ mod tests {
     }
 
     impl RawGet for Fake {
-        fn get(&self, url: &str, _max: usize) -> Result<Vec<u8>, HttpError> {
+        fn get(
+            &self,
+            url: &str,
+            _max: usize,
+            hop: &dyn Fn(&str) -> Result<(), String>,
+        ) -> Result<Vec<u8>, HttpError> {
             self.hits.fetch_add(1, Ordering::SeqCst);
+            // A page that "redirects": the fake asks the client's hop check like the real one.
+            if let Some(Ok(b)) = self.pages.get(url) {
+                if let Some(next) = b.strip_prefix("REDIRECT ") {
+                    hop(next).map_err(|m| HttpError {
+                        status: None,
+                        message: m,
+                    })?;
+                    return self.get(next, _max, hop);
+                }
+            }
             self.stamps
                 .lock()
                 .unwrap()
@@ -418,6 +479,51 @@ mod tests {
             fake.clone(),
         );
         assert!(!expired.get("https://c.example/p").unwrap().cached);
+    }
+
+    #[test]
+    fn a_redirect_is_held_to_the_robots_rules_and_stays_on_the_site() {
+        let fake = Fake::new(&[
+            (
+                "https://a.example/robots.txt",
+                Ok("User-agent: *\nDisallow: /private\n"),
+            ),
+            (
+                "https://a.example/ok",
+                Ok("REDIRECT https://a.example/fine"),
+            ),
+            ("https://a.example/fine", Ok("fine")),
+            (
+                "https://a.example/moved",
+                Ok("REDIRECT https://a.example/private/x"),
+            ),
+            ("https://a.example/private/x", Ok("secret")),
+            (
+                "https://a.example/away",
+                Ok("REDIRECT https://b.example/page"),
+            ),
+            ("https://b.example/page", Ok("other site")),
+        ]);
+        let p = Polite::with(dir("redirect"), quick(), fake.clone());
+        assert_eq!(p.get("https://a.example/ok").unwrap().body, "fine");
+        let e = p.get("https://a.example/moved").unwrap_err();
+        assert!(e.contains("robots.txt does not allow /private/x"), "{e}");
+        let e = p.get("https://a.example/away").unwrap_err();
+        assert!(e.contains("b.example") && e.contains("not followed"), "{e}");
+        // Neither forbidden target was fetched.
+        let urls: Vec<_> = fake
+            .stamps
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|s| s.0.clone())
+            .collect();
+        assert!(
+            !urls
+                .iter()
+                .any(|u| u.contains("private/x") || u.contains("b.example/page")),
+            "{urls:?}"
+        );
     }
 
     #[test]

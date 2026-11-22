@@ -87,8 +87,29 @@ fn lic(id: &str, name: &str, url: &str) -> Licence {
 
 /// The class and licence a single line states, if it states one.
 pub fn scan(line: &str) -> Option<(LicenceClass, Licence)> {
-    let l = line.to_ascii_lowercase();
-    let tokens: Vec<&str> = l
+    // Typographic dashes are hyphens; a version stuck to its letters (`nc4.0`) is its own word.
+    let l: String = line
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| match c {
+            '\u{2010}'..='\u{2015}' | '\u{2212}' => '-',
+            c => c,
+        })
+        .collect();
+    let mut spaced = String::with_capacity(l.len() + 8);
+    let mut prev: Option<char> = None;
+    for c in l.chars() {
+        if prev.is_some_and(|p| {
+            p.is_ascii_alphabetic() != c.is_ascii_alphabetic()
+                && p.is_ascii_alphanumeric()
+                && c.is_ascii_alphanumeric()
+        }) {
+            spaced.push(' ');
+        }
+        spaced.push(c);
+        prev = Some(c);
+    }
+    let tokens: Vec<&str> = spaced
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|t| !t.is_empty())
         .collect();
@@ -107,6 +128,11 @@ pub fn scan(line: &str) -> Option<(LicenceClass, Licence)> {
         "cc-nc",
         "not for commercial",
         "no commercial",
+        "not licensed for commercial",
+        "commercial use is prohibited",
+        "commercial use is not",
+        "commercial use requires",
+        "commercial use only with",
         "not be used commercially",
         "personal use only",
         "non-profit use only",
@@ -140,18 +166,35 @@ pub fn scan(line: &str) -> Option<(LicenceClass, Licence)> {
             lic("CC-BY-ND", "Creative Commons, no derivatives", &page_url),
         ));
     }
-    if any(&[
-        "no redistribution",
-        "not redistribute",
-        "not be redistributed",
-        "no-redistribution",
-        "redistribution is not",
-        "redistribution is prohibited",
-        "all rights reserved",
-        "not for redistribution",
-        "may not be shared",
-        "do not share",
-    ]) {
+    let says_no_redistribution = l.contains("redistribut")
+        && any(&[
+            "prohibit",
+            "forbidden",
+            "not permitted",
+            "not allowed",
+            "not granted",
+        ]);
+    if says_no_redistribution
+        || any(&[
+            "no redistribution",
+            "not redistribute",
+            "not be redistributed",
+            "no-redistribution",
+            "redistribution is not",
+            "redistribution is prohibited",
+            "all rights reserved",
+            "not for redistribution",
+            "may not be shared",
+            "do not share",
+            "do not redistribute",
+            "don't redistribute",
+            "not redistributable",
+            "not be sold",
+            "not for resale",
+            "not for sale",
+            "no resale",
+        ])
+    {
         return Some((
             LicenceClass::Restricted,
             lic("all-rights-reserved", "Redistribution not allowed", ""),
@@ -378,6 +421,31 @@ mod tests {
         assert_eq!(one("CC 0").1, "CC0-1.0");
         assert_eq!(one("CC BY NC SA 4.0").0, LicenceClass::Restricted);
         assert_eq!(one("CC BY ND").0, LicenceClass::Restricted);
+    }
+
+    #[test]
+    fn spellings_with_the_version_stuck_on_and_plain_english_restrictions() {
+        assert_eq!(one("CC BY NC4.0").0, LicenceClass::Restricted);
+        assert_eq!(one("CC BY NC4.0").1, "CC-BY-NC-4.0");
+        assert_eq!(one("CC BY SA4.0").1, "CC-BY-SA-4.0");
+        assert_eq!(one("CC BY4.0").1, "CC-BY-4.0");
+        assert_eq!(one("CC0").1, "CC0-1.0");
+        assert_eq!(
+            one("Non\u{2011}commercial projects only").0,
+            LicenceClass::Restricted
+        );
+        for text in [
+            "Published under CC-BY 4.0. Commercial use is prohibited.",
+            "Redistribution of these files is prohibited.",
+            "Please don't redistribute this bank.",
+            "These samples are not redistributable.",
+            "Not licensed for commercial use.",
+            "Commercial use requires written permission.",
+            "This bank may not be sold or redistributed.",
+            "Not for resale.",
+        ] {
+            assert_eq!(one(text).0, LicenceClass::Restricted, "{text}");
+        }
     }
 
     #[test]

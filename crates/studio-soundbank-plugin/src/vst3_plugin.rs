@@ -470,13 +470,7 @@ impl IEditControllerTrait for Soundbank {
         let text = wstring(string);
         let plain = if id == PARAM_BANK {
             // A bank by (the start of) its name.
-            let t = text.to_lowercase();
-            self.core
-                .shared
-                .banks()
-                .iter()
-                .position(|b| b.label().to_lowercase().starts_with(&t))
-                .map(|i| i as f64)
+            self.core.shared.bank_value_for_text(&text)
         } else {
             text.trim()
                 .split(' ')

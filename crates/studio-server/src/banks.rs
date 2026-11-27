@@ -5,6 +5,7 @@
 //! into `<data>/soundbanks/bundled`.
 
 use crate::Options;
+#[cfg(feature = "embed-banks")]
 use std::path::{Path, PathBuf};
 
 /// Tells the soundbank library where the bundled sets are. Called with the other process-wide

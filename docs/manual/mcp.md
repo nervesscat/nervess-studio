@@ -40,6 +40,11 @@ restarts, whatever port the app took. A studio started with `--token` needs the 
 the relay (`--token`, `--token-file` or `NERVESS_STUDIO_TOKEN`). `--project`, the audio flags and
 the like do not apply to a relay: the running studio's project is the one used.
 
+Start order: one studio holds a data dir at a time. A `nervess-studio --stdio` that starts while
+no studio is running becomes that studio, and the desktop app cannot start on the same data dir
+until it ends (the app says which process is in the way). So open the app first, or register the
+HTTP address, which has no start order: the client simply connects when the app is up.
+
 To have a `nervess-studio` binary on your `PATH` for stdio:
 
 ```sh

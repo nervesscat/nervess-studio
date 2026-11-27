@@ -99,7 +99,22 @@ async fn relay(target: &mut Target, session: &mut Session, msg: &Value) -> Optio
                 }
                 return reply_of(&resp, id);
             }
-            Err(e) => format!("cannot reach the studio at {}: {e}", target.url),
+            // The call went out and the answer did not come back: the studio may have applied
+            // it. Sending it again could edit twice, so say so and let the client decide.
+            Err(Failure { sent: true, error }) if method == "tools/call" => {
+                return id.map(|id| {
+                    error_reply(
+                        id,
+                        format!(
+                            "the studio closed the connection during the call ({error}); it may \
+                             or may not have been applied: look at the project before repeating it"
+                        ),
+                    )
+                });
+            }
+            Err(Failure { error, .. }) => {
+                format!("cannot reach the studio at {}: {error}", target.url)
+            }
         };
         if tokio::time::Instant::now() >= deadline {
             return id.map(|id| error(id, -32000, last));
@@ -110,6 +125,10 @@ async fn relay(target: &mut Target, session: &mut Session, msg: &Value) -> Optio
             tracing::debug!("bridge: {e}");
         }
     }
+}
+
+fn error_reply(id: Value, message: String) -> Value {
+    error(id, -32000, message)
 }
 
 /// Finds the studio again through its lock file and starts a session with it, replaying the
@@ -138,7 +157,7 @@ async fn find_again(
     }
     let resp = post(target, None, &init)
         .await
-        .map_err(|e| format!("cannot reach the studio at {}: {e}", target.url))?;
+        .map_err(|f| format!("cannot reach the studio at {}: {}", target.url, f.error))?;
     if resp.status >= 300 {
         return Err(format!(
             "the studio refused to initialize ({})",
@@ -149,7 +168,7 @@ async fn find_again(
     let up = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
     post(target, session.id.as_deref(), &up)
         .await
-        .map_err(|e| format!("cannot reach the studio at {}: {e}", target.url))?;
+        .map_err(|f| format!("cannot reach the studio at {}: {}", target.url, f.error))?;
     Ok(())
 }
 
@@ -198,7 +217,8 @@ struct Response {
 
 /// POSTs one JSON-RPC message to `<url>/mcp`. The studio is on this machine and speaks plain
 /// HTTP/1.1 with a body of known length, so this is all the client it takes.
-async fn post(target: &Target, session: Option<&str>, msg: &Value) -> io::Result<Response> {
+async fn post(target: &Target, session: Option<&str>, msg: &Value) -> Result<Response, Failure> {
+    let unsent = |error| Failure { sent: false, error };
     let addr = target
         .url
         .strip_prefix("http://")
@@ -206,7 +226,9 @@ async fn post(target: &Target, session: Option<&str>, msg: &Value) -> io::Result
         .trim_end_matches('/');
     let mut stream = tokio::time::timeout(CONNECT, TcpStream::connect(dial(addr)))
         .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "connect timed out"))??;
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "connect timed out"))
+        .and_then(|r| r)
+        .map_err(unsent)?;
     let body = msg.to_string();
     let mut head = format!(
         "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n\
@@ -221,9 +243,17 @@ async fn post(target: &Target, session: Option<&str>, msg: &Value) -> io::Result
         head += &format!("Authorization: Bearer {t}\r\n");
     }
     head += "\r\n";
-    stream.write_all(head.as_bytes()).await?;
-    stream.write_all(body.as_bytes()).await?;
-    read_response(&mut stream).await
+    stream.write_all(head.as_bytes()).await.map_err(unsent)?;
+    stream.write_all(body.as_bytes()).await.map_err(unsent)?;
+    read_response(&mut stream)
+        .await
+        .map_err(|error| Failure { sent: true, error })
+}
+
+/// Why a POST failed, and whether the studio had the whole request by then.
+struct Failure {
+    sent: bool,
+    error: io::Error,
 }
 
 /// Where to connect for the address in the lock file: a studio listening on every interface
@@ -458,6 +488,43 @@ mod tests {
         w.shutdown().await.unwrap();
         task.await.unwrap().unwrap();
         running.shutdown().await.unwrap();
+    }
+
+    /// A studio that takes a call and drops the connection without answering, then answers
+    /// whatever comes next: the call must not be sent twice.
+    #[tokio::test]
+    async fn a_call_the_studio_may_have_applied_is_not_sent_again() {
+        let o = opts("dropped");
+        std::fs::create_dir_all(&o.data).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let _lock = datalock::DataLock::acquire(&o.data, &format!("on {url}")).unwrap();
+        let seen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((mut c, _)) = listener.accept().await {
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut buf = vec![0u8; 4096];
+                let _ = c.read(&mut buf).await;
+                // Closed without a reply.
+            }
+        });
+        let (task, mut w, mut r) = bridged(&o.data, None).await;
+        let reply = ask(&mut w, &mut r, tempo(90.0)).await;
+        assert!(
+            reply["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("may or may not"),
+            "{reply}"
+        );
+        assert_eq!(
+            seen.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "sent once"
+        );
+        w.shutdown().await.unwrap();
+        task.await.unwrap().unwrap();
     }
 
     #[test]

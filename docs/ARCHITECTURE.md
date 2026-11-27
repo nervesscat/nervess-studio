@@ -81,7 +81,9 @@
 - Studio: `cargo run -p studio-server` (port 7340, data in `~/.local/share/nervess-studio`).
 - UI: `cd ui && pnpm dev` (proxies `/api`, `/ws`, `/mcp` to the studio).
 - MCP for an agent: HTTP at `http://127.0.0.1:7340/mcp`, or stdio:
-  `nervess-studio --stdio` (or `nervess mcp`).
+  `nervess-studio --stdio` (or `nervess mcp`): with a studio already running in the data dir
+  (found through the locked `studio.lock`), it relays to it instead of starting another.
+  The desktop app takes port 7340 when free, else a free one.
 - Without the studio: `nervess render song.nervess`, `nervess call song.nervess <tool> '<args>'`
   and the other `nervess` commands work on project files directly.
 - Desktop app (`src-tauri/`, not in the root workspace): a Tauri window that runs the studio

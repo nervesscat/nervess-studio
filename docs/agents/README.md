@@ -43,7 +43,7 @@ notifications). `GET /mcp` is not supported (no server-sent stream). The reply t
 carries an `mcp-session-id` header: send it back on every later request, so the action log
 records your edits under the name you gave in `clientInfo.name` (without it you are logged as
 `mcp`). A session id the studio does not know (one kept from before it restarted) gets
-`404 Not Found`: initialize again. The port is `--port` (default 7340); the server listens on 127.0.0.1 only.
+`404 Not Found`: initialize again. The port is `--port` (default 7340, which the desktop app also takes when it is free); the server listens on 127.0.0.1 only. A running studio's real address is in `studio.lock` in its data dir (`pid <n> on http://127.0.0.1:<port>`, valid while the file is locked).
 
 For Claude Code there is a ready plugin in [`agent/claude/`](../../agent/claude/) (an `.mcp.json` and a
 skill that teaches the workflow, with `/compose`, `/mix-review`, `/remix`, `/sound` and `/inbox`):
@@ -58,10 +58,11 @@ A typical client entry (the exact shape depends on your MCP client):
 ```
 
 **stdio**: `nervess-studio --stdio` reads one JSON-RPC message per line on stdin and writes one
-reply per line on stdout, until stdin closes. Note that this runs *instead of* the HTTP server:
-it opens its own session (an empty project, or `--project <file>`) that the UI does not see. Use
-it for headless work; to work alongside a human in the UI, use HTTP. Pass the same `--data <dir>`
-as the human's studio if you want to read their action log and taste.
+reply per line on stdout, until stdin closes. When a studio is already running in the data dir
+(the desktop app, or `nervess-studio`), it relays to that studio's `/mcp` (found through
+`studio.lock`, and found again if the studio restarts), so you edit the project the human has
+open. Otherwise it runs *instead of* the HTTP server: its own session (an empty project, or
+`--project <file>`) that no UI sees, for headless work.
 
 ### In Claude Code and Claude Desktop
 

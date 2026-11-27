@@ -10,18 +10,35 @@ agent should work is in the [agent guide](../agents/README.md).
 | Transport | Address | Use it when |
 | --- | --- | --- |
 | HTTP | `http://127.0.0.1:7340/mcp` | The studio is running and you want to work alongside the agent in the UI. **Recommended.** |
-| stdio | `nervess-studio --stdio` | The client starts its own studio process, with no UI. |
+| stdio | `nervess-studio --stdio` | The client starts the command: a studio of its own with no UI, or a relay to the one that is running. |
 
 **HTTP** shares the running studio: the agent edits the project you have open, and you see
 every change live. It is MCP over streamable HTTP with plain JSON replies: `POST /mcp` (GET is
 not supported); the `initialize` reply carries an `mcp-session-id` header that later requests
 send back. The studio listens on 127.0.0.1 only.
 
-**stdio** starts a separate studio in that process: one JSON-RPC message per line on
-stdin/stdout, until stdin closes. It opens the data dir (`--data`) and the project given with
-`--project` (else an empty one), and writes to the same action log, but it does not serve the
-UI, is not the project a running studio has open, and does not autosave. Nothing it does is
-saved to a project file unless you load the result yourself, so prefer HTTP for real work.
+**The address is fixed.** Both the desktop app and the `nervess-studio` server listen on port
+7340 by default, so one registration keeps working across restarts. The desktop app takes 7340
+when it is free and a free port when it is not (for example while a headless `nervess-studio`
+runs with another `--data` dir); `--port <n>` (or `port = <n>` in the config file) pins it
+elsewhere, and then a taken port is an error rather than a move. `--port 0` picks any free one.
+Where the studio really is, is always in the data dir's **`studio.lock`**: while a studio runs
+it holds that file locked and writes `pid <n> on http://127.0.0.1:<port>` into it (a stale file
+from a crash is not believed: only a held lock counts). A client or script that wants the
+address reads it from there (default `~/.local/share/nervess-studio/studio.lock`).
+
+**stdio** is one JSON-RPC message per line on stdin/stdout, until stdin closes. With **no studio
+running** in the data dir it starts one in that process: it opens the data dir (`--data`) and the
+project given with `--project` (else an empty one), and writes to the same action log, but it
+does not serve the UI and does not autosave. Nothing it does is saved to a project file unless
+you load the result yourself. With a **studio running** in that data dir (the desktop app, or
+`nervess-studio`), `nervess-studio --stdio` does not start a second one: it relays to the
+running studio's `/mcp` (the address in `studio.lock`), so the agent edits the project open in
+the app. If the studio restarts, the relay finds it again at its new address and starts a new
+MCP session on it, so a client registered as `nervess-studio --stdio` keeps working across app
+restarts, whatever port the app took. A studio started with `--token` needs the same token for
+the relay (`--token`, `--token-file` or `NERVESS_STUDIO_TOKEN`). `--project`, the audio flags and
+the like do not apply to a relay: the running studio's project is the one used.
 
 To have a `nervess-studio` binary on your `PATH` for stdio:
 
@@ -50,7 +67,8 @@ or in a project's `.mcp.json`:
 }
 ```
 
-stdio instead (the client starts the studio):
+stdio instead (the client starts `nervess-studio --stdio`: a relay to the running studio or the
+desktop app, else a studio of its own):
 
 ```json
 {
@@ -79,8 +97,8 @@ Claude Desktop starts local servers over stdio, configured in `claude_desktop_co
 }
 ```
 
-`--project` is optional. Remember the stdio caveats above: this studio is separate from one you
-run with the UI.
+`--project` is optional, and used only when no studio is running: with the desktop app open,
+this command relays to it (see above).
 
 ## Other clients
 

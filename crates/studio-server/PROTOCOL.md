@@ -1,7 +1,9 @@
 # The studio protocol
 
 What the UI (`ui/src/api/client.ts`) and other clients talk to. One process serves it all on
-`127.0.0.1` (port 7340 by default, or any free port with `--port 0`):
+`127.0.0.1` (port 7340 by default, or any free port with `--port 0`; the desktop app takes 7340
+when it is free, else a free port, and `--port <n>` pins it). While it runs, `studio.lock` in
+the data dir is locked and holds `pid <n> on http://<addr>`, which is how a client finds it:
 
 - the HTTP API under `/api`, JSON in and out;
 - live updates on the WebSocket `/ws`;
@@ -158,7 +160,9 @@ Relative paths resolve inside `<data>/projects`; absolute paths are used as give
 it back on later requests so the action log names the agent (its `clientInfo.name`).
 Notifications answer 202. `tools/list` lists the tools; `tools/call` answers
 `{content: [{type: "text", text}], structuredContent}`, with `isError: true` for a failed call.
-The same tools run over stdin/stdout with `nervess-studio --stdio`.
+The same tools run over stdin/stdout with `nervess-studio --stdio`; when a studio already holds
+the data dir's `studio.lock` with an HTTP address, that command relays each line to its `/mcp`
+instead (initialize, and again after a restart, then the call).
 Inside the studio (HTTP and stdio) the transport tools (`play`, `stop`, `seek`,
 `transport_status`) and the live tools drive the running engine: `get_meters` reads the
 meters (peak and RMS in dBFS per track and master, and whether the master clipped since the

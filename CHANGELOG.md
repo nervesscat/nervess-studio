@@ -6,6 +6,13 @@ full list is `git log --oneline`. Add a line under **Unreleased** in the PR that
 
 ## Unreleased (0.1.0)
 
+### MCP
+- The desktop app listens on port 7340 when it is free (a free port otherwise), or on `--port` /
+  the config file's `port`, so an MCP client registered once at `http://127.0.0.1:7340/mcp`
+  survives app restarts. `nervess-studio --stdio` relays to the studio running in its data dir
+  (found through `studio.lock`, also after a restart) instead of refusing to start; `studio.lock`
+  is documented as the way to find a running studio.
+
 ### Project model and commands
 - Every edit is a `studio_core::Command` run through `Session::execute`, with undo/redo and an
   action log of who did what (skeleton).

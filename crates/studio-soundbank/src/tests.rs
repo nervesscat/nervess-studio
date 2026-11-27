@@ -1193,3 +1193,28 @@ fn bundled_sets_play_with_no_network() {
         assert!(peak > 0.01, "{id} is silent");
     }
 }
+
+#[test]
+fn a_subset_run_into_a_full_folder_keeps_every_sets_credit() {
+    let out = tmp("bundle-subset").join("soundbanks");
+    let archive = ukulele_zip();
+    let uke = starter_fixture(&archive);
+    // Another set already in the folder from an earlier run (its marker is what lists it).
+    let mut harp = bundle::starter_entries()
+        .into_iter()
+        .find(|e| e.id == "freepats-concert-harp-sfz")
+        .unwrap();
+    let harp_zip = zip_of(&[
+        ("h/h.sfz", b"<region> sample=a.wav key=60".to_vec()),
+        ("h/a.wav", vec![0; 64]),
+    ]);
+    let src = harp.source.as_mut().unwrap();
+    src.sha256 = sha(&harp_zip);
+    src.archive = Archive::Zip;
+    harp.file = String::new();
+    bundle::build(&[harp.clone()], &out, &serves(harp_zip), NO_PROGRESS).unwrap();
+    // Now only the ukulele is asked for, into the same folder.
+    bundle::build(&[uke.clone()], &out, &serves(archive), NO_PROGRESS).unwrap();
+    let all = std::fs::read_to_string(out.join(bundle::ATTRIBUTIONS)).unwrap();
+    assert!(all.contains(&uke.name) && all.contains(&harp.name), "{all}");
+}

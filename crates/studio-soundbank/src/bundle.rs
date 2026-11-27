@@ -282,8 +282,16 @@ pub fn notice(e: &Entry) -> String {
     s
 }
 
-/// `ATTRIBUTIONS.txt`: the credit of every set of `entries` that is in `out`.
+/// `ATTRIBUTIONS.txt`: the credit of every set that is in `out`: those of `entries` (this run),
+/// then any other catalog set an earlier run left there (a subset run into a folder that
+/// already holds a full bundle must not drop the others' credits: they still ship).
 fn write_attributions(out: &Path, entries: &[Entry]) -> Result<(), String> {
+    let mut entries = entries.to_vec();
+    for e in crate::catalog::entries() {
+        if !entries.iter().any(|x| x.id == e.id) {
+            entries.push(e);
+        }
+    }
     let mut text = String::from(
         "Sample sets that ship with nervess studio\n\
          ==========================================\n\n\
@@ -291,7 +299,7 @@ fn write_attributions(out: &Path, entries: &[Entry]) -> Result<(), String> {
          app and used in music without limits. Credit where the licence asks for it.\n\n",
     );
     let mut n = 0;
-    for e in entries {
+    for e in &entries {
         if entry_in(out, e).is_some() {
             n += 1;
             text += &notice(e);

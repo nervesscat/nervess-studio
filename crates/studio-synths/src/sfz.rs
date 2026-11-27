@@ -431,9 +431,15 @@ fn build_region<'a>(
 ) -> Option<Region> {
     let mut default_path = PathBuf::new();
     let mut key_offset = 0i32;
+    // Where each controller starts (`set_ccN`, else 0) and the range a region wants it in.
+    let mut cc_start = [0i32; 128];
+    let (mut cc_lo, mut cc_hi) = ([0i32; 128], [127i32; 128]);
     for (k, v) in control {
         match k.as_str() {
             "default_path" => default_path = PathBuf::from(v.replace('\\', "/")),
+            k if cc_number(k, "set_cc").is_some() => {
+                cc_start[cc_number(k, "set_cc").unwrap()] = v.parse::<i32>().unwrap_or(0);
+            }
             "note_offset" => key_offset += v.parse::<i32>().unwrap_or(0),
             "octave_offset" => key_offset += 12 * v.parse::<i32>().unwrap_or(0),
             _ => {}
@@ -442,7 +448,8 @@ fn build_region<'a>(
     let mut r = Region::default();
     let (mut transpose, mut tune_cents) = (0.0f32, 0.0f32);
     let f = |v: &str| v.parse::<f32>().ok();
-    for (k, v) in ops {
+    let ops = with_cc_modulation(ops, &cc_start);
+    for (k, v) in ops.iter().map(|(k, v)| (k, v)) {
         let key = |v: &str| parse_key(v, key_offset);
         let pct = |v: &str| f(v).map(|x| x.clamp(0.0, 100.0));
         match k.as_str() {
@@ -529,10 +536,22 @@ fn build_region<'a>(
             "fillfo_depth" => r.fillfo.1 = f(v).unwrap_or(0.0).clamp(-1200.0, 1200.0),
             "pitchlfo_freq" => r.pitchlfo.0 = f(v).unwrap_or(0.0).clamp(0.0, 20.0),
             "pitchlfo_depth" => r.pitchlfo.1 = f(v).unwrap_or(0.0).clamp(-1200.0, 1200.0),
+            // A region that wants a controller in a range (`locc107=16`, `hicc107=31`): the
+            // sampler plays the controllers' start values, so a region outside them is never
+            // heard (unison layers, pedal-down noises, ...) and is left out.
+            k if cc_number(k, "locc").is_some() => {
+                cc_lo[cc_number(k, "locc").unwrap()] = v.parse().unwrap_or(0);
+            }
+            k if cc_number(k, "hicc").is_some() => {
+                cc_hi[cc_number(k, "hicc").unwrap()] = v.parse().unwrap_or(127);
+            }
             other => note_unsupported(unsupported, other),
         }
     }
     if r.sample.is_empty() {
+        return None;
+    }
+    if (0..128).any(|n| cc_start[n] < cc_lo[n] || cc_start[n] > cc_hi[n]) {
         return None;
     }
     r.tune = transpose + tune_cents / 100.0;
@@ -545,6 +564,56 @@ fn build_region<'a>(
     r.seq_position = r.seq_position.min(r.seq_length);
     r.sample = resolve_sample(&r.sample, &default_path, dir);
     Some(r)
+}
+
+/// The opcodes with each `<opcode>_onccN=amount` folded in at controller N's start value:
+/// `ampeg_sustain_oncc103=100` with `set_cc103=127` is a sustain of 100 %. The sampler does not
+/// follow controllers while playing, but a bank made for a player that does (a bowed string
+/// whose envelope hangs on the mod wheel and a few knobs) needs this to sound at all.
+fn with_cc_modulation<'a>(
+    ops: impl Iterator<Item = &'a (String, String)>,
+    cc_start: &[i32; 128],
+) -> Vec<(String, String)> {
+    let ops: Vec<(String, String)> = ops.cloned().collect();
+    let mut extra = Vec::new();
+    for (k, v) in &ops {
+        let Some((base, n)) = k.rsplit_once("_oncc") else {
+            continue;
+        };
+        let Some(start) = n
+            .parse::<usize>()
+            .ok()
+            .filter(|n| *n < 128)
+            .map(|n| cc_start[n])
+        else {
+            continue;
+        };
+        let Ok(amount) = v.parse::<f32>() else {
+            continue;
+        };
+        if start == 0 {
+            continue;
+        }
+        let current = ops
+            .iter()
+            .rev()
+            .find(|(b, _)| b == base)
+            .and_then(|(_, b)| b.parse::<f32>().ok())
+            .unwrap_or(if base == "ampeg_sustain" { 100.0 } else { 0.0 });
+        extra.push((
+            base.to_string(),
+            (current + amount * start as f32 / 127.0).to_string(),
+        ));
+    }
+    let mut ops = ops;
+    ops.extend(extra);
+    ops
+}
+
+/// The controller number in an opcode like `locc107` (`prefix` + digits), if it is one.
+fn cc_number(opcode: &str, prefix: &str) -> Option<usize> {
+    let n: usize = opcode.strip_prefix(prefix)?.parse().ok()?;
+    (n < 128).then_some(n)
 }
 
 fn resolve_sample(s: &str, default_path: &Path, dir: &Path) -> String {
@@ -579,6 +648,52 @@ mod tests {
 
     fn p(text: &str) -> Parsed {
         parse(text, Path::new("/lib"))
+    }
+
+    #[test]
+    fn regions_wanting_a_controller_outside_its_start_value_are_left_out() {
+        // Controller 107 starts at 0 (nothing said): the one-voice group is heard, the
+        // eight-voice one (locc107=16) is not; `set_cc` moves the start, a region's own range
+        // overrides its group's, and `xfin_locc` is not a condition.
+        let text = |set: &str| {
+            format!(
+                r"<control> {set}
+                <group> hicc107=15
+                <region> sample=one.wav key=60
+                <group> locc107=16 hicc107=31
+                <region> sample=eight.wav key=60
+                <region> sample=widened.wav key=61 locc107=0 hicc107=127
+                <group> xfin_locc1=0 xfin_hicc1=10
+                <region> sample=fade.wav key=62"
+            )
+        };
+        let names = |t: &str| -> Vec<String> {
+            p(t).regions
+                .iter()
+                .map(|r| r.sample.rsplit('/').next().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(names(&text("")), ["one.wav", "widened.wav", "fade.wav"]);
+        assert_eq!(
+            names(&text("set_cc107=20")),
+            ["eight.wav", "widened.wav", "fade.wav"]
+        );
+    }
+
+    #[test]
+    fn controller_modulation_is_folded_in_at_the_start_value() {
+        let r = &p(r"<control> set_cc103=127 set_cc10=64
+            <global> ampeg_sustain=0 ampeg_attack=0.001 pan=-100
+              ampeg_sustain_oncc103=100 ampeg_attack_oncc100=0.3 pan_oncc10=200
+            <region> sample=a.wav key=60")
+        .regions[0];
+        assert_eq!(r.ampeg[4], Some(100.0), "sustain follows its controller");
+        assert_eq!(
+            r.ampeg[1],
+            Some(0.001),
+            "a controller still at 0 changes nothing"
+        );
+        assert!(r.pan.abs() < 1.0, "pan {}", r.pan);
     }
 
     #[test]

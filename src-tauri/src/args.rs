@@ -15,6 +15,9 @@ Usage: nervess-studio-desktop [project.nervess | --new] [file.mid | file.wav]...
   --new             start a new project (in the running window: it asks about unsaved changes)
   --no-audio        play on a silent clock instead of the audio device
   --data <dir>      keep the action log, autosaves, projects and samples in <dir>
+  --port <n>        serve the studio (and MCP, at /mcp) on this port; 0 picks a free one.
+                    Default: 7340 when it is free, else a free port (see the lock file in
+                    the data folder, studio.lock, for where it is)
   -h, --help        this help
   -V, --version     the version
 
@@ -50,6 +53,18 @@ pub fn data_dir(args: &[String], cwd: &Path) -> Option<PathBuf> {
     } else {
         cwd.join(dir)
     })
+}
+
+/// `--port <n>`: the port the studio listens on. `Ok(None)` without the flag; a flag without a
+/// number is an error to show, not to ignore.
+pub fn port(args: &[String]) -> Result<Option<u16>, String> {
+    let Some(i) = args.iter().position(|a| a == "--port") else {
+        return Ok(None);
+    };
+    let v = args.get(i + 1).map(String::as_str).unwrap_or("");
+    v.parse()
+        .map(Some)
+        .map_err(|_| format!("--port needs a port number (0-65535), not {v:?}"))
 }
 
 static DATA: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
@@ -92,10 +107,10 @@ pub fn project_arg(args: impl IntoIterator<Item = String>, cwd: &Path) -> Option
 
 fn paths(args: impl IntoIterator<Item = String>, cwd: &Path) -> impl Iterator<Item = PathBuf> {
     let cwd = cwd.to_path_buf();
-    let mut after_data = false;
+    let mut after_value = false;
     args.into_iter()
-        // `--data <dir>`'s value is not a file to open.
-        .filter(move |a| !std::mem::replace(&mut after_data, a == "--data"))
+        // `--data <dir>`'s and `--port <n>`'s values are not files to open.
+        .filter(move |a| !std::mem::replace(&mut after_value, a == "--data" || a == "--port"))
         .filter(|a| !a.is_empty() && !a.starts_with('-'))
         .map(move |a| {
             let url = a
@@ -164,6 +179,18 @@ mod tests {
             Some(PathBuf::from("/home/me/song.nervess"))
         );
         assert_eq!(data_dir(&args(&["--data"]), cwd), None);
+    }
+
+    #[test]
+    fn port_flag() {
+        assert_eq!(port(&args(&["song.nervess"])), Ok(None));
+        assert_eq!(port(&args(&["--port", "7400"])), Ok(Some(7400)));
+        assert_eq!(port(&args(&["--port", "0"])), Ok(Some(0)));
+        assert!(port(&args(&["--port"])).is_err());
+        assert!(port(&args(&["--port", "http"])).is_err());
+        assert!(port(&args(&["--port", "70000"])).is_err());
+        // The number is not the project.
+        assert_eq!(project_arg(args(&["--port", "7400"]), Path::new("/")), None);
     }
 
     #[cfg(unix)]

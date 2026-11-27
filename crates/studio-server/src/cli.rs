@@ -23,7 +23,8 @@ OPTIONS:
     --data <dir>             Where the action log, autosaves, samples and bounces live
     --project <file>         Open this project
     --ui <dir>               Serve the built UI from this folder
-    --stdio                  Serve MCP on stdin/stdout instead of HTTP
+    --stdio                  Serve MCP on stdin/stdout instead of HTTP; when a studio runs in
+                             the data dir (the desktop app), relay to it instead
     --no-audio               Play on a silent clock (NERVESS_STUDIO_NO_AUDIO=1)
     --audio-host <name>      Audio API: alsa or jack (PipeWire's JACK); default: alsa
     --audio-device <name>    Output device by name (default: the system's)

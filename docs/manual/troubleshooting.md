@@ -324,6 +324,10 @@ keyboard (A W S E D F T G Y H U J K O L P ;, Z/X octave, C/V velocity), with or 
 
 ### Something else
 
+- **The desktop app is not on port 7340:** something else (another studio with a different
+  `--data` dir, say) had it, so the app took a free port. `studio.lock` in the data folder says
+  which; `nervess-studio --stdio` finds it from there. Free 7340 and restart, or pin a port with
+  `--port <n>`.
 - **`port 7340 on 127.0.0.1 is in use`** when starting: another studio is already running (open
   it at that address), or pick another port with `--port <n>` (`--port 0` picks any free one).
 - **The UI says `Offline: reconnecting…`:** the studio process is not running or is on another

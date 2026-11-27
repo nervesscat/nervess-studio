@@ -450,9 +450,11 @@ fn agents_dialog(app: &AppHandle) {
     app.dialog()
         .message(format!(
             "While nervess studio is open, agents can compose, edit and mix this project over MCP \
-             (streamable HTTP):\n\n    {url}/mcp\n\nThe port is chosen when the app starts. For a \
-             fixed endpoint, run the studio server instead (`nervess-studio`, port 7340), or MCP \
-             over stdio: `nervess-studio --stdio`."
+             (streamable HTTP):\n\n    {url}/mcp\n\nThe app takes port 7340 when it is free, \
+             so this address stays the same between runs (--port <n> or `port` in the config file \
+             choose another). If 7340 is taken it uses a free port, and `studio.lock` in the data \
+             folder says which. `nervess-studio --stdio` finds the running app through that file \
+             and relays to it."
         ))
         .title("Connect an agent")
         .show(|_| {});

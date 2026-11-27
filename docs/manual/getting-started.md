@@ -179,7 +179,8 @@ Every step is in the [Action log](action-log.md), and **Ctrl+Z** undoes it one s
 
 ## Connect Claude Code (MCP)
 
-With the studio running, register it once:
+With the studio or the desktop app running, register it once (both take port 7340 when it is
+free, so the address survives restarts):
 
 ```sh
 claude mcp add --transport http nervess-studio http://127.0.0.1:7340/mcp

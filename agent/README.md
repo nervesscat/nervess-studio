@@ -16,8 +16,10 @@ With `nervess-studio` on your `PATH` (from a checkout: `cargo install --path cra
 claude --plugin-dir agent/claude
 ```
 
-The stdio session is private to the agent. To edit the project open in the studio's UI, start
-the studio (`nervess-studio`, port 7340) and point Claude Code at its HTTP endpoint instead:
+Without a studio running, the stdio session is private to the agent. With the desktop app (or
+`nervess-studio`) running in the same data dir, `nervess-studio --stdio` relays to it, so the
+agent edits the project open in the UI. Or point Claude Code at the HTTP endpoint, which both
+take on port 7340 when it is free:
 
 ```sh
 claude mcp add --transport http nervess-studio http://127.0.0.1:7340/mcp

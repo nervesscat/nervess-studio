@@ -153,7 +153,7 @@ fn freepats_banks_come_with_licence_evidence_and_direct_links() {
 }
 
 #[test]
-fn freepats_banks_in_formats_the_studio_cannot_unpack_are_links_only() {
+fn freepats_7z_banks_are_offered_as_downloads() {
     let a = adapter("freepats");
     let url = format!("{FP}/Piano/acoustic-grand-piano.html");
     let (_, es) = entries(
@@ -165,17 +165,13 @@ fn freepats_banks_in_formats_the_studio_cannot_unpack_are_links_only() {
         &es,
         "Upright Piano KW (Best quality. Stereo. 2 velocity layers), SF2",
     );
-    // Open, but a .7z: the studio does not unpack it, so no download is offered.
+    // Open and a .7z, which the studio unpacks: the download is offered.
     assert_eq!(class(upright), LicenceClass::Open);
-    assert!(upright.source.is_none());
-    assert!(upright
-        .discovery
-        .as_ref()
-        .unwrap()
-        .download_url
-        .ends_with(".7z"));
+    let src = upright.source.as_ref().expect("a source");
+    assert!(src.url.ends_with(".7z"));
+    assert_eq!(src.archive, Archive::SevenZ);
     let v = Library::open(&tmp("7z")).view(upright.clone());
-    assert!(!v.downloadable);
+    assert!(v.downloadable);
     // One page, several banks: each with its own heading.
     assert!(es.iter().any(|e| e.name.starts_with("Upright Piano KW")));
 }

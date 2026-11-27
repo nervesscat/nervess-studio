@@ -42,6 +42,7 @@ pub enum Archive {
     Tar,
     TarGz,
     TarXz,
+    SevenZ,
 }
 
 impl Archive {
@@ -58,6 +59,8 @@ impl Archive {
             Archive::TarGz
         } else if n.ends_with(".tar.xz") || n.ends_with(".txz") {
             Archive::TarXz
+        } else if n.ends_with(".7z") {
+            Archive::SevenZ
         } else if n.ends_with(".tar") {
             Archive::Tar
         } else if n.ends_with(".sf2") || n.ends_with(".sfz") {

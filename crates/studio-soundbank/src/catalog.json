@@ -163,5 +163,406 @@
     ],
     "size_bytes": 741757374,
     "sha256": ""
+  },
+  {
+    "id": "freepats-upright-piano-kw-sfz",
+    "name": "Upright piano (Kawai), SFZ",
+    "family": "Piano",
+    "format": "sfz",
+    "file": "UprightPianoKW-SFZ+FLAC-20220221/UprightPianoKW-20220221.sfz",
+    "origin": {
+      "kind": "catalog"
+    },
+    "source": {
+      "url": "https://freepats.zenvoid.org/Piano/UprightPianoKW/UprightPianoKW-SFZ+FLAC-20220221.7z",
+      "sha256": "3a66da3b25a2fd9499d90bcf09f1aee4431825796e249361b48af59b1201e703",
+      "size": 33294287,
+      "archive": "seven_z"
+    },
+    "licence": {
+      "id": "CC0-1.0",
+      "name": "Creative Commons CC0 1.0 Universal",
+      "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    "attribution": "Upright Piano KW from the FreePats project, recorded by Gonzalo and Roberto from a Kawai upright piano (Zoom H1), CC0.",
+    "homepage": "https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html",
+    "notes": "Real Kawai upright in a living room, stereo, 2 velocity layers, FLAC, loops in the bass notes. A warm, intimate piano; 34 MB on disk.",
+    "tags": [
+      "piano",
+      "upright piano",
+      "kawai",
+      "sfz",
+      "velocity layers",
+      "small"
+    ],
+    "size_bytes": 33294287,
+    "sha256": ""
+  },
+  {
+    "id": "freepats-upright-piano-kw-small-sfz",
+    "name": "Upright piano (Kawai), small, SFZ",
+    "family": "Piano",
+    "format": "sfz",
+    "file": "UprightPianoKW-small-SFZ+FLAC-20190703/UprightPianoKW-small-20190703.sfz",
+    "origin": {
+      "kind": "catalog"
+    },
+    "source": {
+      "url": "https://freepats.zenvoid.org/Piano/UprightPianoKW/UprightPianoKW-small-SFZ+FLAC-20190703.7z",
+      "sha256": "e346ef198fcda0694fc66ddb80c2db2a1c700e96e3a1801930e3cebfed37047f",
+      "size": 3092715,
+      "archive": "seven_z"
+    },
+    "licence": {
+      "id": "CC0-1.0",
+      "name": "Creative Commons CC0 1.0 Universal",
+      "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    "attribution": "Upright Piano KW from the FreePats project, recorded by Gonzalo and Roberto from a Kawai upright piano (Zoom H1), CC0.",
+    "homepage": "https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html",
+    "notes": "The same upright with fewer samples: 3 MB, the smallest real piano here. Good for bundling.",
+    "tags": [
+      "piano",
+      "upright piano",
+      "kawai",
+      "sfz",
+      "small"
+    ],
+    "size_bytes": 3092715,
+    "sha256": ""
+  },
+  {
+    "id": "freepats-concert-harp-sfz",
+    "name": "Concert harp, SFZ",
+    "family": "Strings",
+    "format": "sfz",
+    "file": "ConcertHarp-SFZ+FLAC-20200702/ConcertHarp-20200702.sfz",
+    "origin": {
+      "kind": "catalog"
+    },
+    "source": {
+      "url": "https://freepats.zenvoid.org/OrchestralStrings/ConcertHarp/ConcertHarp-SFZ+FLAC-20200702.tar.gz",
+      "sha256": "7d3a77e4e9501d733a032cb7d93bc7567f47e4078325328efe7b45fb03ac48ad",
+      "size": 5039283,
+      "archive": "tar_gz"
+    },
+    "licence": {
+      "id": "CC0-1.0",
+      "name": "Creative Commons CC0 1.0 Universal",
+      "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    "attribution": "Concert harp from the FreePats project, made with samples of the Versilian Community Sample Library (Versilian Studios LLC, performer K. Smith), CC0.",
+    "homepage": "https://freepats.zenvoid.org/OrchestralStrings/harp.html",
+    "notes": "Concert harp, 2 velocity layers, FLAC, small room, close and spaced mics. 5 MB.",
+    "tags": [
+      "harp",
+      "plucked",
+      "orchestral",
+      "sfz",
+      "velocity layers",
+      "small"
+    ],
+    "size_bytes": 5039283,
+    "sha256": ""
+  },
+  {
+    "id": "dsmolken-double-bass-sfz",
+    "name": "Double bass (Rubner 1958), arco",
+    "family": "Strings",
+    "format": "sfz",
+    "file": "dsmolken_double_bass/d_smolken_rubner_bass_arco.sfz",
+    "origin": {
+      "kind": "catalog"
+    },
+    "source": {
+      "url": "https://github.com/sfzinstruments/dsmolken.double-bass/releases/download/v1.001/DSmolken.double_bass.v1.001.zip",
+      "sha256": "380986bb52ee6b6469d28e9089792a3ed37cbd163fe5a19160bf4f98785e7ccb",
+      "size": 265232156,
+      "archive": "zip"
+    },
+    "licence": {
+      "id": "CC0-1.0",
+      "name": "Creative Commons CC0 1.0 Universal",
+      "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    "attribution": "Double bass (1958 Otto Rubner) played and mapped by D. Smolken, Karoryfer Samples, CC0.",
+    "homepage": "https://github.com/sfzinstruments/dsmolken.double-bass",
+    "notes": "Arco and pizzicato double bass with noises; this program is the arco, the folder has pizzicato and a key-switched one. 265 MB download.",
+    "tags": [
+      "double bass",
+      "bowed",
+      "strings",
+      "sfz",
+      "large"
+    ],
+    "size_bytes": 265232156,
+    "sha256": ""
+  },
+  {
+    "id": "freepats-clarinet-sfz",
+    "name": "Clarinet, SFZ",
+    "family": "Winds",
+    "format": "sfz",
+    "file": "Clarinet-SFZ-20190818/Clarinet-20190818.sfz",
+    "origin": {
+      "kind": "catalog"
+    },
+    "source": {
+      "url": "https://freepats.zenvoid.org/Reed/Clarinet1/Clarinet-SFZ-20190818.tar.xz",
+      "sha256": "481fd688f003fc4930e49123199fd88e7430376cb80f3ecfa685d7f610d20a98",
+      "size": 6963336,
+      "archive": "tar_xz"
+    },
+    "licence": {
+      "id": "CC0-1.0",
+      "name": "Creative Commons CC0 1.0 Universal",
+      "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    "attribution": "Clarinet from the FreePats project, samples by Tyler Dence (recording) and Kaili Dence (performer), CC0.",
+    "homepage": "https://freepats.zenvoid.org/Reed/clarinet.html",
+    "notes": "Real clarinet, WAV, a single dynamic. 7 MB.",
+    "tags": [
+      "clarinet",
+      "reed",
+      "woodwind",
+      "sfz",
+      "small"
+    ],
+    "size_bytes": 6963336,
+    "sha256": ""
+  },
+  {
+    "id": "freepats-tenor-sax-small-sfz",
+    "name": "Tenor saxophone (small), SFZ",
+    "family": "Winds",
+    "format": "sfz",
+    "file": "TenorSaxophone-small-SFZ+FLAC-20200717/TenorSaxophone-small-20200717.sfz",
+    "origin": {
+      "kind": "catalog"
+    },
+    "source": {
+      "url": "https://freepats.zenvoid.org/Reed/TenorSaxophone/TenorSaxophone-small-SFZ+FLAC-20200717.tar.gz",
+      "sha256": "a94847ba5bafdc0b922bfd54cef0b475a8023cd5d111f91f984a18b03fead04a",
+      "size": 4901341,
+      "archive": "tar_gz"
+    },
+    "licence": {
+      "id": "CC0-1.0",
+      "name": "Creative Commons CC0 1.0 Universal",
+      "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    "attribution": "Tenor saxophone from the FreePats project, made with samples of the Versilian Community Sample Library (Versilian Studios LLC), CC0.",
+    "homepage": "https://freepats.zenvoid.org/Reed/saxophone.html",
+    "notes": "Tenor sax with infinite sustain loops, FLAC, small version. 5 MB.",
+    "tags": [
+      "saxophone",
+      "reed",
+      "woodwind",
+      "sfz",
+      "loops",
+      "small"
+    ],
+    "size_bytes": 4901341,
+    "sha256": ""
+  },
+  {
+    "id": "karoryfer-war-tuba-sfz",
+    "name": "Tuba (Karoryfer War Tuba), solo",
+    "family": "Brass",
+    "format": "sfz",
+    "file": "War_tuba/Programs/2-solo-poly.sfz",
+    "origin": {
+      "kind": "catalog"
+    },
+    "source": {
+      "url": "https://github.com/sfzinstruments/karoryfer.war-tuba/releases/download/v1.002/Karoryfer_War_Tuba_v1002.zip",
+      "sha256": "4f0b065c18b89111df4281df34c5120cd2d5b9a0c6b316835ec08d7891fd88d9",
+      "size": 109135588,
+      "archive": "zip"
+    },
+    "licence": {
+      "id": "CC0-1.0",
+      "name": "Creative Commons CC0 1.0 Universal",
+      "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    "attribution": "War Tuba by Karoryfer Lecolds, tuba played by Jakub Lewicki, recorded and mapped by Drogomir Smolken, CC0.",
+    "homepage": "https://github.com/sfzinstruments/karoryfer.war-tuba",
+    "notes": "Real tuba with staccatissimo, staccato and sustain keyswitches; this program is the polyphonic solo. 109 MB download.",
+    "tags": [
+      "tuba",
+      "brass",
+      "sfz",
+      "keyswitches",
+      "large"
+    ],
+    "size_bytes": 109135588,
+    "sha256": ""
+  },
+  {
+    "id": "freepats-spanish-guitar-sfz",
+    "name": "Nylon-string guitar (Spanish classical), SFZ",
+    "family": "Guitar",
+    "format": "sfz",
+    "file": "SpanishClassicalGuitar-SFZ+FLAC-20190618/SpanishClassicalGuitar-20190618.sfz",
+    "origin": {
+      "kind": "catalog"
+    },
+    "source": {
+      "url": "https://freepats.zenvoid.org/Guitar/SpanishClassicalGuitar/SpanishClassicalGuitar-SFZ+FLAC-20190618.7z",
+      "sha256": "903916921a21662d2237ade7f0e98e55de93cb7b86da219e4e10f4ad385b8f5e",
+      "size": 4713892,
+      "archive": "seven_z"
+    },
+    "licence": {
+      "id": "CC0-1.0",
+      "name": "Creative Commons CC0 1.0 Universal",
+      "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    "attribution": "Spanish classical guitar from the FreePats project, recorded and processed by Roberto, CC0.",
+    "homepage": "https://freepats.zenvoid.org/Guitar/acoustic-guitar.html",
+    "notes": "Nylon-string classical guitar, FLAC, noisy room cleaned with filters. 5 MB.",
+    "tags": [
+      "guitar",
+      "nylon",
+      "plucked",
+      "sfz",
+      "small"
+    ],
+    "size_bytes": 4713892,
+    "sha256": ""
+  },
+  {
+    "id": "freepats-ukulele-sfz",
+    "name": "Ukulele (tenor), SFZ",
+    "family": "Guitar",
+    "format": "sfz",
+    "file": "Ukulele SFZ+FLAC-20260811/Ukulele 20260811.sfz",
+    "origin": {
+      "kind": "catalog"
+    },
+    "source": {
+      "url": "https://github.com/freepats/ukulele1/releases/download/2026-08-11/Ukulele-SFZ+FLAC-20260811.7z",
+      "sha256": "d71b66382687175dca8aad53cad3290f6b418d48b6a2c0722af58b372f054bf4",
+      "size": 2402413,
+      "archive": "seven_z"
+    },
+    "licence": {
+      "id": "CC0-1.0",
+      "name": "Creative Commons CC0 1.0 Universal",
+      "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    "attribution": "Ukulele from the FreePats project, recorded by Mateusz Dąbrowski (Flight Fireball tenor ukulele), CC0.",
+    "homepage": "https://freepats.zenvoid.org/GuitarFamily/ukulele.html",
+    "notes": "Tenor ukulele sampled C4 to C6, with a body tap and a chuck on B2 and C3. 2.4 MB.",
+    "tags": [
+      "ukulele",
+      "plucked",
+      "sfz",
+      "small"
+    ],
+    "size_bytes": 2402413,
+    "sha256": ""
+  },
+  {
+    "id": "freepats-tubular-bells-sfz",
+    "name": "Tubular bells, SFZ",
+    "family": "Mallets",
+    "format": "sfz",
+    "file": "TubularBells SFZ+FLAC-20241130/TubularBells 20241130.sfz",
+    "origin": {
+      "kind": "catalog"
+    },
+    "source": {
+      "url": "https://github.com/freepats/tubular-bells1/releases/download/2024-11-30/TubularBells-SFZ+FLAC-20241130.7z",
+      "sha256": "222d0cd92320525d4e3baafccfb37aa194ff71d8501b7fb878d6910abb8a25ec",
+      "size": 14042014,
+      "archive": "seven_z"
+    },
+    "licence": {
+      "id": "CC0-1.0",
+      "name": "Creative Commons CC0 1.0 Universal",
+      "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    "attribution": "Tubular bells from the FreePats project, made with samples of the Versilian Community Sample Library (Versilian Studios LLC), CC0.",
+    "homepage": "https://freepats.zenvoid.org/ChromaticPercussion/tubular-bells.html",
+    "notes": "Real tubular bells, randomised layers, FLAC. 14 MB.",
+    "tags": [
+      "tubular bells",
+      "bells",
+      "mallets",
+      "sfz",
+      "small"
+    ],
+    "size_bytes": 14042014,
+    "sha256": ""
+  },
+  {
+    "id": "freepats-timpani-sfz",
+    "name": "Timpani, SFZ",
+    "family": "Drums",
+    "format": "sfz",
+    "file": "Timpani SFZ+FLAC-20240810/Timpani 20240809.sfz",
+    "origin": {
+      "kind": "catalog"
+    },
+    "source": {
+      "url": "https://github.com/freepats/timpani/releases/download/2024-08-10/Timpani-SFZ+FLAC-20240810.7z",
+      "sha256": "c883b0db915232b4815418e9c6b18c5b4ed73f9f7d84de3ec25785f18b8dab85",
+      "size": 9373264,
+      "archive": "seven_z"
+    },
+    "licence": {
+      "id": "CC0-1.0",
+      "name": "Creative Commons CC0 1.0 Universal",
+      "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    "attribution": "Timpani from the FreePats project, made with samples of the Versilian Community Sample Library (Versilian Studios LLC), CC0.",
+    "homepage": "https://freepats.zenvoid.org/Percussion/orchestral-percussion.html",
+    "notes": "Orchestral timpani, round-robin layers, FLAC. 9 MB.",
+    "tags": [
+      "timpani",
+      "orchestral",
+      "drums",
+      "sfz",
+      "round robin",
+      "small"
+    ],
+    "size_bytes": 9373264,
+    "sha256": ""
+  },
+  {
+    "id": "freepats-muldjordkit-sfz",
+    "name": "Acoustic drum kit (MuldjordKit), SFZ",
+    "family": "Drums",
+    "format": "sfz",
+    "file": "MuldjordKit SFZ+FLAC-20201018/MuldjordKit 20201018.sfz",
+    "origin": {
+      "kind": "catalog"
+    },
+    "source": {
+      "url": "https://github.com/freepats/muldjordkit/releases/download/2020-10-18/MuldjordKit-SFZ+FLAC-20201018.7z",
+      "sha256": "89261006296a9a4d93dfda2c1c5a3925215e24329f408c2c8bc1bcf6ea123c8f",
+      "size": 165026479,
+      "archive": "seven_z"
+    },
+    "licence": {
+      "id": "CC-BY-4.0",
+      "name": "Creative Commons Attribution 4.0 International",
+      "url": "https://creativecommons.org/licenses/by/4.0/"
+    },
+    "attribution": "MuldjordKit by Lars Muldjord (DrumGizmo), stereo SFZ assembled by the FreePats project, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).",
+    "homepage": "https://freepats.zenvoid.org/Percussion/acoustic-drum-kit.html",
+    "notes": "Real acoustic kit, stereo FLAC, velocity layers and randomised hits. Keys are not General MIDI: kicks C3-C#3 (48-49), snares 50-51, hi-hat closed/open 52-53, rides 54-57, crashes 58-59, china 60, toms 61-64. 165 MB download, 168 MB on disk. (The SoundFont packaging is 219 MB and needs about 5 GB of memory to load: not offered.)",
+    "tags": [
+      "drums",
+      "drum kit",
+      "acoustic",
+      "sfz",
+      "velocity layers",
+      "round robin",
+      "large"
+    ],
+    "size_bytes": 165026479,
+    "sha256": ""
   }
 ]

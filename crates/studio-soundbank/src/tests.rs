@@ -152,8 +152,10 @@ fn search_filters_and_the_catalog_is_listed() {
             .len(),
         1
     );
-    assert_eq!(lib.search("", Some("piano"), None, None, None).len(), 1);
-    assert_eq!(lib.search("cc-by", None, None, None, None).len(), 1);
+    // Three pianos: the Salamander and the two Kawai uprights.
+    assert_eq!(lib.search("", Some("piano"), None, None, None).len(), 3);
+    // The CC-BY ones: the Salamander and the MuldjordKit.
+    assert_eq!(lib.search("cc-by", None, None, None, None).len(), 2);
     assert!(lib
         .search("", None, None, Some(State::Linked), None)
         .is_empty());
@@ -694,4 +696,275 @@ fn a_server_that_never_answers_does_not_hold_a_request_for_ever() {
         "{:?}",
         t.elapsed()
     );
+}
+
+/// Serves downloads from a folder of already fetched archives (by file name) and falls back to
+/// the network, so a proof run does not fetch hundreds of megabytes twice.
+struct LocalFirst(std::path::PathBuf);
+
+impl Fetch for LocalFirst {
+    fn open(&self, url: &str) -> Result<(Box<dyn std::io::Read + Send>, Option<u64>), String> {
+        let name = url.rsplit('/').next().unwrap_or("");
+        let f = self.0.join(name);
+        match std::fs::File::open(&f) {
+            Ok(file) => {
+                let len = file.metadata().ok().map(|m| m.len());
+                Ok((Box::new(file), len))
+            }
+            Err(_) => HttpFetch.open(url),
+        }
+    }
+}
+
+/// The fundamental of `x` near `hint` Hz by autocorrelation, searched from a fifth of the hint
+/// to three times it so a bank mapped an octave off is seen as such.
+fn fundamental(x: &[f32], sr: f32, hint: f32) -> Option<f32> {
+    let lo = (sr / (hint * 3.0)) as usize;
+    let hi = (sr / (hint / 2.0)) as usize;
+    let n = x.len().checked_sub(hi + 1)?;
+    let energy: f32 = x[..n].iter().map(|v| v * v).sum();
+    if energy < 1e-9 {
+        return None;
+    }
+    let ac = |lag: usize| -> f32 { (0..n).map(|i| x[i] * x[i + lag]).sum::<f32>() / energy };
+    let scores: Vec<f32> = (lo..=hi).map(ac).collect();
+    let best = scores.iter().cloned().fold(f32::MIN, f32::max);
+    // The shortest lag that is nearly as good as the best: not a sub-harmonic.
+    let k = scores.iter().position(|&v| v >= best * 0.9)?;
+    // Parabolic refinement.
+    let (a, b, c) = (
+        scores.get(k.wrapping_sub(1)).copied().unwrap_or(scores[k]),
+        scores[k],
+        scores.get(k + 1).copied().unwrap_or(scores[k]),
+    );
+    let d = a - 2.0 * b + c;
+    let off = if d.abs() > 1e-9 {
+        0.5 * (a - c) / d
+    } else {
+        0.0
+    };
+    Some(sr / ((lo + k) as f32 + off))
+}
+
+fn write_wav(path: &std::path::Path, l: &[f32], r: &[f32], sr: u32) {
+    let mut b = Vec::new();
+    let data = (l.len() * 4) as u32;
+    b.extend(b"RIFF");
+    b.extend((36 + data).to_le_bytes());
+    b.extend(b"WAVEfmt ");
+    b.extend(16u32.to_le_bytes());
+    b.extend(1u16.to_le_bytes());
+    b.extend(2u16.to_le_bytes());
+    b.extend(sr.to_le_bytes());
+    b.extend((sr * 4).to_le_bytes());
+    b.extend(4u16.to_le_bytes());
+    b.extend(16u16.to_le_bytes());
+    b.extend(b"data");
+    b.extend(data.to_le_bytes());
+    for (a, c) in l.iter().zip(r) {
+        for v in [a, c] {
+            b.extend(((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
+        }
+    }
+    std::fs::write(path, b).unwrap();
+}
+
+/// What the proof measures on a phrase's notes.
+#[derive(Clone, Copy, PartialEq)]
+enum Pitch {
+    /// Nothing (drums, bells: no single pitch).
+    None,
+    /// The note's own pitch.
+    Exact,
+    /// The pitch class: the set sounds in more than one octave (an organ's ranks) or by design
+    /// an octave above the key (a xylophone).
+    AnyOctave,
+}
+
+/// What a family's proof plays: the notes of a short phrase and what to measure on them.
+const PHRASE: &[(&str, &[u8], Pitch)] = &[
+    (
+        "freepats-upright-piano-kw-sfz",
+        &[60, 64, 67, 72],
+        Pitch::Exact,
+    ),
+    (
+        "freepats-upright-piano-kw-small-sfz",
+        &[60, 64, 67, 72],
+        Pitch::Exact,
+    ),
+    ("freepats-concert-harp-sfz", &[60, 64, 67, 72], Pitch::Exact),
+    ("dsmolken-double-bass-sfz", &[36, 40, 43, 48], Pitch::Exact),
+    ("freepats-clarinet-sfz", &[62, 65, 69, 72], Pitch::Exact),
+    (
+        "freepats-tenor-sax-small-sfz",
+        &[55, 59, 62, 67],
+        Pitch::Exact,
+    ),
+    ("karoryfer-war-tuba-sfz", &[36, 40, 43, 48], Pitch::Exact),
+    (
+        "freepats-spanish-guitar-sfz",
+        &[55, 59, 62, 67],
+        Pitch::Exact,
+    ),
+    ("freepats-ukulele-sfz", &[67, 71, 74, 79], Pitch::Exact),
+    (
+        "freepats-xylophone-sfz",
+        &[72, 76, 79, 84],
+        Pitch::AnyOctave,
+    ),
+    ("freepats-kalimba-sf2", &[67, 71, 74, 79], Pitch::Exact),
+    (
+        "freepats-church-organ-sf2",
+        &[48, 52, 55, 60],
+        Pitch::AnyOctave,
+    ),
+    ("freepats-tubular-bells-sfz", &[60, 64, 67, 72], Pitch::None),
+    ("freepats-timpani-sfz", &[45, 48, 52, 45], Pitch::None),
+    // The kit's own keys: kick, snare, closed hat, snare.
+    ("freepats-muldjordkit-sfz", &[48, 50, 52, 50], Pitch::None),
+];
+
+#[test]
+fn every_catalog_set_has_a_phrase_to_prove_it_but_the_huge_one() {
+    for e in crate::catalog::entries() {
+        let has = PHRASE.iter().any(|(id, _, _)| *id == e.id);
+        // The xylophone SoundFont is the same set as its SFZ.
+        let skipped = ["salamander-grand-piano-sfz", "freepats-xylophone-sf2"];
+        assert!(
+            has || skipped.contains(&e.id.as_str()),
+            "{} has no phrase",
+            e.id
+        );
+    }
+    for (id, _, _) in PHRASE {
+        assert!(
+            crate::catalog::entries().iter().any(|e| e.id == *id),
+            "{id} is not in the catalog"
+        );
+    }
+}
+
+/// Proves a set loads and plays in the multisampler: downloads it (from `SB_LOCAL` when the
+/// archive is there), plays a four-note phrase offline and prints peak, rms, clipped samples and
+/// the measured pitch of each note. `SB_REAL=id1,id2` picks the sets (default: every one in
+/// the table), `SB_WAV_DIR` keeps the renders:
+/// `cargo test -p studio-soundbank -- --ignored --nocapture real_sets_play_a_phrase`.
+#[test]
+#[ignore]
+fn real_sets_play_a_phrase() {
+    const SR: f32 = 48_000.0;
+    let want = std::env::var("SB_REAL").ok();
+    let local = std::env::var("SB_LOCAL").unwrap_or_default();
+    let wavs = std::env::var("SB_WAV_DIR")
+        .ok()
+        .map(std::path::PathBuf::from);
+    let d = tmp("phrase");
+    let lib = Library::open(&d);
+    lib.install_resolver();
+    let mut bad = Vec::new();
+    for (id, notes, pitch) in PHRASE {
+        if want
+            .as_deref()
+            .is_some_and(|w| !w.split(',').any(|x| x == *id))
+        {
+            continue;
+        }
+        let t = std::time::Instant::now();
+        let e = download(&lib, id, &LocalFirst(local.clone().into()), &|_, _, _| {})
+            .unwrap_or_else(|e| panic!("{id}: {e}"));
+        let fetched = t.elapsed();
+        let mut ms = studio_synths::multisampler::Multisampler::new(SR);
+        // Everything in memory: a streamed sample is read by a background thread that an offline
+        // render outruns, so its renders differ from run to run.
+        ms.set_data("stream_over", "off");
+        let t = std::time::Instant::now();
+        ms.set_data(e.format.data_key(), &format!("soundbank:{id}/{}", e.file));
+        let loaded = t.elapsed();
+        let (mut l, mut r): (Vec<f32>, Vec<f32>) = (Vec::new(), Vec::new());
+        let note_len = (SR * 1.0) as usize;
+        let mut windows = Vec::new();
+        for n in notes.iter() {
+            ms.note_on(*n, 0.8);
+            let (mut bl, mut br) = (vec![0.0f32; note_len], vec![0.0f32; note_len]);
+            for (cl, cr) in bl.chunks_mut(512).zip(br.chunks_mut(512)) {
+                ms.render(cl, cr);
+            }
+            windows.push(l.len());
+            l.extend(&bl);
+            r.extend(&br);
+            ms.note_off(*n);
+        }
+        let peak = l.iter().chain(&r).fold(0.0f32, |m, x| m.max(x.abs()));
+        let rms = (l.iter().chain(&r).map(|x| x * x).sum::<f32>() / (2 * l.len()) as f32).sqrt();
+        let clipped = l.iter().chain(&r).filter(|x| x.abs() >= 0.999).count();
+        let db = |v: f32| 20.0 * v.max(1e-9).log10();
+        let mut pitches = Vec::new();
+        for (n, w) in notes.iter().zip(&windows) {
+            let hz = 440.0 * 2f32.powf((*n as f32 - 69.0) / 12.0);
+            // 0.15 s to 0.55 s into the note, mono.
+            let a = w + (SR * 0.15) as usize;
+            let seg: Vec<f32> = (a..a + (SR * 0.4) as usize)
+                .map(|i| 0.5 * (l[i] + r[i]))
+                .collect();
+            let got = if *pitch != Pitch::None {
+                fundamental(&seg, SR, hz)
+            } else {
+                None
+            };
+            pitches.push(match got {
+                Some(g) => {
+                    let c = 1200.0 * (g / hz).log2();
+                    // The pitch class: the nearest octave of the measured one.
+                    let c = if *pitch == Pitch::AnyOctave {
+                        c - 1200.0 * (c / 1200.0).round()
+                    } else {
+                        c
+                    };
+                    (g, c)
+                }
+                None => (0.0, f32::NAN),
+            });
+        }
+        let cents: Vec<String> = pitches
+            .iter()
+            .zip(notes.iter())
+            .map(|((g, c), n)| {
+                if c.is_nan() {
+                    format!("{n}:-")
+                } else {
+                    format!("{n}:{g:.1}Hz({c:+.0}c)")
+                }
+            })
+            .collect();
+        eprintln!(
+            "PROOF {id}: {} MB on disk, {} zones ({} streamed), fetch+unpack {fetched:.1?}, load {loaded:.1?}, peak {:.1} dBFS, rms {:.1} dBFS, clipped {clipped}, pitch {}",
+            e.size_bytes / 1_000_000,
+            ms.zone_count(),
+            ms.streamed_zones(),
+            db(peak),
+            db(rms),
+            cents.join(" ")
+        );
+        if let Some(dir) = &wavs {
+            std::fs::create_dir_all(dir).unwrap();
+            write_wav(&dir.join(format!("{id}.wav")), &l, &r, SR as u32);
+        }
+        if peak < 0.01 {
+            bad.push(format!("{id} is silent"));
+        }
+        if clipped > 0 {
+            bad.push(format!("{id} clips ({clipped})"));
+        }
+        if *pitch != Pitch::None {
+            // A pitch within 80 cents (real instruments are not in tune, and the detector reads a few
+            // cents off), or the note is not where it says: a wrong mapping is 100 or more.
+            for ((_, c), n) in pitches.iter().zip(notes.iter()) {
+                if !(c.abs() <= 80.0) {
+                    bad.push(format!("{id}: note {n} measured {c:+.0} cents"));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
 }

@@ -20,11 +20,12 @@ design of the soundbank **library** (`studio-soundbank`), how projects **link** 
   no sample data in git). Catalog entries show in the library as *available* until downloaded,
   when they become `downloaded` entries of `library.json`. The catalog only lists sets whose
   licence was read at its source page (and in the bank's own readme) and allows redistribution:
-  today FreePats' xylophone (SFZ and SF2), kalimba and church organ (CC0) and the Salamander
-  Grand Piano V3 SFZ+FLAC (CC-BY 3.0). Each entry pins the download's SHA-256 and size.
+  today 17 entries (16 sets) across piano, strings, winds, brass, guitar, drums, mallets and organ
+  (CC0, plus CC-BY for Salamander and MuldjordKit), listed with their sources, sizes, what was
+  rejected and why in [sample-sources.md](sample-sources.md). Each entry pins the download's SHA-256 and size.
   Rejected on purpose: GeneralUser GS (its licence says it cannot vouch for the origin of every
-  sample), and the Salamander SoundFont (the multisampler decodes a whole SoundFont into memory:
-  5 GB for this one; the SFZ streams).
+  sample), and SoundFonts over about 150 MB (the multisampler decodes a whole SoundFont into
+  memory: 5 GB for the Salamander one, which is offered as SFZ, and for the MuldjordKit one).
 - **Licences travel with the bank.** Every entry has a licence and attribution text. A licence is
   *redistributable* only if its id is on a short allow-list (CC0-1.0, CC-BY-3.0/4.0, CC-BY-SA,
   MIT, public domain). An entry whose licence is not redistributable can be *linked* from disk but
@@ -92,7 +93,7 @@ object follows the `vst3` crate's `gain` example (MIT / Apache-2.0).
   (`studio_soundbank::default_data_dir`). Set the variable when the studio runs with `--data`.
 - **Not in the first version:** an editor window (hosts show the parameters; the studio's
   Soundbanks tab is the browser), the pitch wheel and mod wheel in the VST3 build (CLAP takes
-  MIDI), 7z archives.
+  MIDI).
 
 ## Discovery (the scraper)
 
@@ -148,7 +149,10 @@ per-bank step above. Run it from the Soundbanks tab (**Find free banks**), the M
 
 SF2 (presets by index, `bank:program` or name), SFZ (regions, velocity layers, round robins,
 loops, as the multisampler reads them) and WAV/FLAC folders (auto-mapped). Archives: zip, tar,
-tar.gz, tar.xz. 7z archives are not unpacked (the catalog uses the other packagings).
+tar.gz, tar.xz, 7z (LZMA, LZMA2, Deflate and BZip2 members; the same safety rules as the rest).
+SFZ regions that want a controller in a range (`locc` / `hicc`) are left out unless the
+controller's start value (`set_ccN`, else 0) is inside it, and `<opcode>_onccN` is folded into the
+opcode at that start value.
 
 ## Tests
 

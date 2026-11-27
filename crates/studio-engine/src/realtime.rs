@@ -18,7 +18,10 @@ use crate::meters::Meters;
 use crate::renderer::{tempo_span, Garbage, LiveSound, Prepared, Renderer, Syncer, BLOCK};
 use serde::Serialize;
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{
+    AtomicBool, AtomicU32, AtomicU64,
+    Ordering::{Acquire, Relaxed, Release},
+};
 use std::sync::Arc;
 use std::time::Instant;
 use studio_core::{Beats, Id, Project};
@@ -170,7 +173,7 @@ impl Monitor {
     /// How many times the transport stopped by itself at the end of the song (see
     /// [`Controller::set_run_past_end`]): a change means a playing transport is no longer.
     pub fn song_ends(&self) -> u64 {
-        self.0.song_ends.load(Relaxed)
+        self.0.song_ends.load(Acquire)
     }
 
     pub fn meters(&self) -> &Meters {
@@ -616,6 +619,7 @@ impl Processor {
         let frames = out.len() / channels;
         let sr = self.renderer.sample_rate() as f64;
         let mut done = 0;
+        let mut song_ended = false;
         while done < frames {
             let (mut n, bpf) = tempo_span(
                 self.renderer.project(),
@@ -674,7 +678,7 @@ impl Processor {
                         self.position = end;
                         self.playing = false;
                         self.renderer.release_notes();
-                        self.shared.song_ends.fetch_add(1, Relaxed);
+                        song_ended = true;
                     }
                 }
             } else {
@@ -789,6 +793,11 @@ impl Processor {
             .store(u32::try_from(frames).unwrap_or(u32::MAX), Relaxed);
         let latency = self.renderer.output_latency().min(u32::MAX as usize) as u32;
         self.shared.latency.store(latency, Relaxed);
+        // Last, after the position and the playing flag it announces: a reader that sees the new
+        // count (Acquire) also sees the stopped transport at the bar line.
+        if song_ended {
+            self.shared.song_ends.fetch_add(1, Release);
+        }
     }
 
     fn receive(&mut self) {
@@ -1091,6 +1100,34 @@ mod tests {
         // there, and what rang was released).
         pump(&mut p, 0.2);
         assert_eq!(c.transport().position_beats, 8.0);
+    }
+
+    #[test]
+    fn the_end_is_announced_with_the_stopped_transport_at_the_bar_line() {
+        let s = two_bar_song();
+        let monitor_and_ctl = {
+            let (mut c, p) = channel(48_000.0);
+            c.set_project(s.project());
+            c.seek(7.9);
+            c.play();
+            (c, p)
+        };
+        let (c, mut p) = monitor_and_ctl;
+        let monitor = c.monitor();
+        // A watcher reads the transport the moment the end is announced, while the callback
+        // that made it may still be running (big callbacks make the window wide).
+        let watcher = std::thread::spawn(move || {
+            while monitor.song_ends() == 0 {
+                std::hint::spin_loop();
+            }
+            monitor.transport()
+        });
+        let mut buf = vec![0f32; 2 * 20_000];
+        for _ in 0..4 {
+            p.process(&mut buf, 2);
+        }
+        let t = watcher.join().unwrap();
+        assert!(!t.playing && t.position_beats == 8.0, "{t:?}");
     }
 
     #[test]

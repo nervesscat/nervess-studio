@@ -51,6 +51,8 @@ pub fn play(project: &Project, base_dir: Option<&Path>, range: &Range) -> Result
     engine.set_sample_dir(base_dir.map(Path::to_path_buf));
     engine.set_project(&p);
     engine.seek(range.from);
+    // The loop below ends playback at `end` (the tail after the last bar, or `--to`).
+    engine.set_run_past_end(true);
     engine.play();
     let monitor = engine.monitor();
     let started = Instant::now();

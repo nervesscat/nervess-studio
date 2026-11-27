@@ -366,10 +366,9 @@ pub async fn run(st: AppState) {
             moved = false;
         }
         // A take may outlast the last clip: the transport does not stop at the song's end then.
-        st.audio
-            .lock()
-            .unwrap()
-            .set_run_past_end(st.io.live.is_recording());
+        // Asked before the audio lock is taken: nothing calls into `Live` while holding it.
+        let take_running = st.io.live.is_recording();
+        st.audio.lock().unwrap().set_run_past_end(take_running);
         if land_if_stopped(&st, &mut seen_playing) {
             st.broadcast(&st.io.status_msg());
         }

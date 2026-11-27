@@ -24,7 +24,7 @@ Sizes: the download, then on disk. "SR/bit" is what the sample files are, where 
 | Strings | Double bass (Rubner 1958, D. Smolken, Karoryfer) | CC0 | SFZ (zip) | 265 MB / 288 MB | Arco, with noises; 24-bit. Quiet (peak about -30 dBFS): turn it up. |
 | Winds | Clarinet (FreePats) | CC0 | SFZ+WAV (tar.xz) | 7.0 MB / 7.4 MB | One dynamic. |
 | Winds | Tenor saxophone, small (VCSL, FreePats packaging) | CC0 | SFZ+FLAC (tar.gz) | 4.9 MB / 5.0 MB | Infinite sustain loops. |
-| Brass | Tuba (Karoryfer War Tuba, solo poly) | CC0 | SFZ (zip) | 109 MB / 140 MB | Real tuba, staccato / sustain keyswitches. Loud (peak about -8 dBFS). |
+| Brass | Tuba (Karoryfer War Tuba, solo poly) | CC0 | SFZ (zip) | 109 MB / 140 MB | Real tuba, polyphonic solo program, plays its default (staccato) articulation: the sampler does not follow the keyswitches. |
 | Guitar | Nylon-string classical guitar (FreePats) | CC0 | SFZ+FLAC (7z) | 4.7 MB / 5.3 MB | Noisy room cleaned with filters. |
 | Guitar | Ukulele (tenor, FreePats) | CC0 | SFZ+FLAC (7z) | 2.4 MB / 2.5 MB | C4 to C6, plus a body tap and a chuck on B2 / C3. |
 | Drums | MuldjordKit acoustic kit | CC-BY 4.0 | SFZ+FLAC (7z) | 165 MB / 168 MB | Kicks, snares, hats, rides, crashes, toms; velocity layers and random hits. Keys 48-66, not General MIDI. Loads in about 35 s and about 1.6 GB of memory. |
@@ -104,9 +104,10 @@ the last run are in the pull request.
   checked before decoding and the decoder's memory is capped).
 - **SFZ controller start values.** Banks made for a hardware-style player (the Karoryfer ones) hang
   their layout on controllers: `locc107` / `hicc107` choose one-, four- or eight-voice maps and
-  `ampeg_sustain_oncc103` sets the envelope. The loader now reads `set_ccN` from `<control>` (else 0),
-  leaves out regions whose `locc` / `hicc` range excludes that value, and folds `<opcode>_onccN`
-  into the opcode at that value. Without this the tuba and cello stacked every map at once or
+  `ampeg_sustain_oncc103` sets the envelope, and `sw_last` picks an articulation. The loader now reads
+  `set_ccN` from `<control>` (else 0), leaves out regions whose `locc` / `hicc` range excludes that
+  value, folds `<opcode>_onccN` into the opcode at that value (several controllers on one opcode add
+  up), and keeps a `sw_last` region only when it is the bank's `sw_default` (no default: all kept). Without this the tuba and cello stacked every map at once or
   decayed to nothing after the attack.
 - **Memory.** SFZ+FLAC and WAV banks are decoded when loaded; the big ones cost real memory
   (the drum kit about 1.6 GB, 35 s). On the 4-core laptop prefer the small variants, and offer

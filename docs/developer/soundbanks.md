@@ -152,7 +152,8 @@ loops, as the multisampler reads them) and WAV/FLAC folders (auto-mapped). Archi
 tar.gz, tar.xz, 7z (LZMA, LZMA2, Deflate and BZip2 members; the same safety rules as the rest).
 SFZ regions that want a controller in a range (`locc` / `hicc`) are left out unless the
 controller's start value (`set_ccN`, else 0) is inside it, and `<opcode>_onccN` is folded into the
-opcode at that start value.
+opcode at that start value (several controllers on one opcode add up); a `sw_last` region is kept
+only when it is the bank's `sw_default`.
 
 ## Tests
 

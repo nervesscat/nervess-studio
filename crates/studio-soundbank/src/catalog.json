@@ -387,7 +387,7 @@
     },
     "attribution": "War Tuba by Karoryfer Lecolds, tuba played by Jakub Lewicki, recorded and mapped by Drogomir Smolken, CC0.",
     "homepage": "https://github.com/sfzinstruments/karoryfer.war-tuba",
-    "notes": "Real tuba, polyphonic solo program. It plays the default articulation (staccato); the sampler does not follow the library's keyswitches (keys 24-26). 109 MB download, 140 MB on disk.",
+    "notes": "Real tuba, polyphonic solo program. It plays the default articulation (staccato); the sampler does not follow the library's keyswitches (keys 24-26) or its amplitude controls, so both microphone layers sound, and keys 63-64 play the breath and effect samples. 109 MB download, 140 MB on disk.",
     "tags": [
       "tuba",
       "brass",

@@ -24,7 +24,7 @@ Sizes: the download, then on disk. "SR/bit" is what the sample files are, where 
 | Strings | Double bass (Rubner 1958, D. Smolken, Karoryfer) | CC0 | SFZ (zip) | 265 MB / 288 MB | Arco, with noises; 24-bit. Quiet (peak about -30 dBFS): turn it up. |
 | Winds | Clarinet (FreePats) | CC0 | SFZ+WAV (tar.xz) | 7.0 MB / 7.4 MB | One dynamic. |
 | Winds | Tenor saxophone, small (VCSL, FreePats packaging) | CC0 | SFZ+FLAC (tar.gz) | 4.9 MB / 5.0 MB | Infinite sustain loops. |
-| Brass | Tuba (Karoryfer War Tuba, solo poly) | CC0 | SFZ (zip) | 109 MB / 140 MB | Real tuba, polyphonic solo program, plays its default (staccato) articulation: the sampler does not follow the keyswitches. |
+| Brass | Tuba (Karoryfer War Tuba, solo poly) | CC0 | SFZ (zip) | 109 MB / 140 MB | Real tuba, polyphonic solo program, plays its default (staccato) articulation: the sampler does not follow the keyswitches or the amplitude controls, so both mic layers sound. |
 | Guitar | Nylon-string classical guitar (FreePats) | CC0 | SFZ+FLAC (7z) | 4.7 MB / 5.3 MB | Noisy room cleaned with filters. |
 | Guitar | Ukulele (tenor, FreePats) | CC0 | SFZ+FLAC (7z) | 2.4 MB / 2.5 MB | C4 to C6, plus a body tap and a chuck on B2 / C3. |
 | Drums | MuldjordKit acoustic kit | CC-BY 4.0 | SFZ+FLAC (7z) | 165 MB / 168 MB | Kicks, snares, hats, rides, crashes, toms; velocity layers and random hits. Keys 48-66, not General MIDI. Loads in about 35 s and about 1.6 GB of memory. |
@@ -51,8 +51,8 @@ non-commercial use").
 (from `SB_LOCAL`, a folder of archives, if it has the file), verifies its pinned hash, unpacks it,
 loads it into the multisampler, renders a four-note phrase offline at 48 kHz and prints peak, rms,
 clipped samples and the pitch it measured on each note. It fails on silence, clipping, or a pitch
-more than 80 cents from the played key (a wrong mapping is 100 or more; the detector itself reads
-a few cents off). Drums and bells have no single pitch and are only checked for sound. Results of
+more than 50 cents from the played key (a mapping a semitone off is 100; the detector is within a
+few cents, and the worst of these sets, a tuba, is 34 off). Drums and bells have no single pitch and are only checked for sound. Results of
 the last run are in the pull request.
 
 ## Chosen but not in the catalog

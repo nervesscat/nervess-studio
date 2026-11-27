@@ -729,8 +729,10 @@ fn fundamental(x: &[f32], sr: f32, hint: f32) -> Option<f32> {
     let ac = |lag: usize| -> f32 { (0..n).map(|i| x[i] * x[i + lag]).sum::<f32>() / energy };
     let scores: Vec<f32> = (lo..=hi).map(ac).collect();
     let best = scores.iter().cloned().fold(f32::MIN, f32::max);
-    // The shortest lag that is nearly as good as the best: not a sub-harmonic.
-    let k = scores.iter().position(|&v| v >= best * 0.9)?;
+    // The first peak (a local maximum) that is nearly as good as the best: not a sub-harmonic.
+    let k = (1..scores.len().saturating_sub(1)).find(|&i| {
+        scores[i] >= best * 0.9 && scores[i] >= scores[i - 1] && scores[i] >= scores[i + 1]
+    })?;
     // Parabolic refinement.
     let (a, b, c) = (
         scores.get(k.wrapping_sub(1)).copied().unwrap_or(scores[k]),
@@ -957,10 +959,10 @@ fn real_sets_play_a_phrase() {
             bad.push(format!("{id} clips ({clipped})"));
         }
         if *pitch != Pitch::None {
-            // A pitch within 80 cents (real instruments are not in tune, and the detector reads a few
-            // cents off), or the note is not where it says: a wrong mapping is 100 or more.
+            // A pitch within 50 cents (the detector is within a few cents; real instruments are
+            // not quite in tune: the worst of the sets here is 34), or the note is not where it says: a mapping a semitone off is 100.
             for ((_, c), n) in pitches.iter().zip(notes.iter()) {
-                if !(c.abs() <= 80.0) {
+                if !(c.abs() <= 50.0) {
                     bad.push(format!("{id}: note {n} measured {c:+.0} cents"));
                 }
             }

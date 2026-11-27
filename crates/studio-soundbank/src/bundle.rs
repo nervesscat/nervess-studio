@@ -3,7 +3,7 @@
 //! No sample data is in git. A release or package build runs the `bundle-banks` tool
 //! ([`build`]), which fetches each starter set from the catalog's pinned URL with the library's
 //! own checked download (https rules, size cap, SHA-256, safe unpacking) into a folder
-//! `<out>/<id>/`, next to a `NOTICE.txt` with the licence and credit and a `.bundled` marker.
+//! `<out>/<id>/`, next to a `NOTICE.txt` with the licence and credit and a `bundled.json` marker.
 //! The folder then goes into the app's resources (a Tauri resource, or embedded in the single
 //! binary and unpacked on first start) and [`Library`] lists every set found in it as installed
 //! ([`Origin::Bundled`]): read in place, no network.
@@ -32,7 +32,7 @@ pub const STARTER_IDS: &[&str] = &[
 ];
 
 /// The file in a set's folder that says it was fetched and checked.
-pub const MARKER: &str = ".bundled";
+pub const MARKER: &str = "bundled.json";
 /// The licence and credit of a set, in the set's folder.
 pub const NOTICE: &str = "NOTICE.txt";
 /// Every bundled set's credit, in one file at the root of the bundle.
@@ -70,7 +70,7 @@ pub fn dir() -> Option<PathBuf> {
         .clone()
 }
 
-/// What a set's `.bundled` marker records.
+/// What a set's `bundled.json` marker records.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Marker {
     pub id: String,

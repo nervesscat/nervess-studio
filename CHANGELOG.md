@@ -231,6 +231,17 @@ full list is `git log --oneline`. Add a line under **Unreleased** in the PR that
   without duplicates on re-runs and are never downloaded unless asked (open ones with a direct
   link only). From the Soundbanks tab (**Find free banks**, **Found**), the MCP tools
   `discover_soundbanks` and `soundbank_sources`, and `nervess soundbanks discover|sources|list`.
+- Acoustic sample sets: 12 more catalog entries (upright piano, concert harp, double bass,
+  clarinet, tenor sax, tuba, nylon guitar, ukulele, MuldjordKit drums, tubular bells, timpani; CC0
+  or CC-BY, pinned hashes), 7z archives in the library, and the SFZ controller start values
+  (`locc`/`hicc`, `_oncc`, `sw_default`); the sources and what was rejected are in
+  `docs/developer/sample-sources.md`.
+- Starter sample sets ship with the app (about 30 MB: upright piano, harp, clarinet, tenor sax,
+  nylon guitar, ukulele, xylophone): `bundle-banks` fetches them at release/package build from
+  their pinned URLs and checks their SHA-256 (a mismatch fails the build; offline it warns and the
+  sets stay downloads). The desktop bundles, the Arch package and the single binary
+  (`embed-banks`) carry them; the library lists them as installed and the sampler loads them
+  with no network.
 - `Nervess Soundbank` (`studio-soundbank-plugin`): a CLAP and VST3 instrument that browses the
   library, downloads a bank when asked and plays it (presets, velocity layers, round robins,
   loops).

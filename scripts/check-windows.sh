@@ -33,15 +33,16 @@ cargo clippy --workspace --all-targets --target "$TARGET" -- "${LINTS[@]}"
 # (`asio` needs Steinberg's SDK, so it is not built here.)
 features=hardware
 [ -d ui/dist ] && features+=,embed-ui   # embed-ui compiles ui/dist in
+[ -d build/soundbanks ] && features+=,embed-banks   # embed-banks compiles the bundled sample sets in
 say "server with $features: clippy for $TARGET"
 cargo clippy -p studio-server --all-targets --features "$features" --target "$TARGET" -- "${LINTS[@]}"
 
 if [ "${WINDOWS_SHELL:-1}" != 0 ]; then
-  if [ -d ui/dist ]; then
+  if [ -d ui/dist ] && [ -d build/soundbanks ]; then
     say "desktop shell: clippy for $TARGET"
     (cd src-tauri && cargo clippy --all-targets --target "$TARGET" -- "${LINTS[@]}")
   else
-    echo "skipping the desktop shell: it bundles ui/dist, so run 'make ui-build' first" >&2
+    echo "skipping the desktop shell: it bundles ui/dist and build/soundbanks, so run 'make ui-build bundle-banks' first" >&2
   fi
 fi
 

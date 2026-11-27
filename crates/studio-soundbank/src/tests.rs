@@ -1153,3 +1153,43 @@ fn a_damaged_or_foreign_marker_does_not_make_a_set_installed() {
     .unwrap();
     assert_eq!(lib.get(&e.id).unwrap().origin, Origin::Catalog);
 }
+
+/// The bundled sets as an installed app has them: listed as installed, loaded and played with no
+/// download. Needs `build/soundbanks` (`make bundle-banks`); run it with the network off to
+/// prove it: `unshare -rn cargo test -p studio-soundbank -- --ignored --nocapture bundled_sets`.
+#[test]
+#[ignore]
+fn bundled_sets_play_with_no_network() {
+    const SR: f32 = 48_000.0;
+    let bundle = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/soundbanks");
+    let t = std::time::Instant::now();
+    let lib = Library::open(&tmp("bundled-play")).with_bundled(&bundle);
+    let views = lib.list();
+    println!(
+        "first start: listing {} banks took {:?}",
+        views.len(),
+        t.elapsed()
+    );
+    lib.install_resolver();
+    for id in bundle::STARTER_IDS {
+        let v = views.iter().find(|v| v.entry.id == *id).unwrap();
+        assert_eq!(v.entry.origin, Origin::Bundled, "{id}");
+        assert_eq!(v.state, State::Downloaded, "{id}");
+        let (_, notes, _) = PHRASE.iter().find(|(p, _, _)| p == id).unwrap();
+        let t = std::time::Instant::now();
+        let mut ms = studio_synths::multisampler::Multisampler::new(SR);
+        ms.set_data("sfz", &format!("soundbank:{id}/{}", v.entry.file));
+        let loaded = t.elapsed();
+        let mut peak = 0.0f32;
+        for n in notes.iter() {
+            ms.note_on(*n, 0.8);
+            let (mut l, mut r) = (vec![0.0f32; 24_000], vec![0.0f32; 24_000]);
+            for (cl, cr) in l.chunks_mut(512).zip(r.chunks_mut(512)) {
+                ms.render(cl, cr);
+            }
+            peak = l.iter().chain(&r).fold(peak, |p, s| p.max(s.abs()));
+        }
+        println!("{id}: loaded in {loaded:?}, peak {peak:.3}");
+        assert!(peak > 0.01, "{id} is silent");
+    }
+}

@@ -26,6 +26,18 @@ design of the soundbank **library** (`studio-soundbank`), how projects **link** 
   Rejected on purpose: GeneralUser GS (its licence says it cannot vouch for the origin of every
   sample), and SoundFonts over about 150 MB (the multisampler decodes a whole SoundFont into
   memory: 5 GB for the Salamander one, which is offered as SFZ, and for the MuldjordKit one).
+- **Bundled sets.** Seven small catalog sets (about 30 MB: `bundle::STARTER_IDS`) ship inside the
+  app. A release or package build runs `bundle-banks`, which fetches them with the same checked
+  download (pinned URL, SHA-256, size cap, safe unpacking) into `build/soundbanks/<id>/`, with a
+  `NOTICE.txt` (licence, credit, source) and a `bundled.json` marker per set and one
+  `ATTRIBUTIONS.txt`; the sets' own licence files stay in their folders. A hash mismatch fails the
+  build; offline, the tool warns and the build ships without them. The folder is a Tauri
+  resource (`soundbanks/`) of the desktop bundles and the Arch package, is found next to the
+  executable or in `../lib/nervess-studio/soundbanks` by the headless server, and is embedded
+  in the single binary (`embed-banks`, unpacked once into `<data>/soundbanks/bundled`).
+  `Library` lists a set found there as `Origin::Bundled` (state `downloaded`, `bundled: true` in
+  the tools' JSON): resolved in place with no network, never stored in `library.json`, not
+  removable or downloadable again; a copy the user downloaded themselves takes precedence.
 - **Licences travel with the bank.** Every entry has a licence and attribution text. A licence is
   *redistributable* only if its id is on a short allow-list (CC0-1.0, CC-BY-3.0/4.0, CC-BY-SA,
   MIT, public domain). An entry whose licence is not redistributable can be *linked* from disk but

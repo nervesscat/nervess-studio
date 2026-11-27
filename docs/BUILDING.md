@@ -121,10 +121,12 @@ lives in `~/.local/share/nervess-studio` on Linux (`$XDG_DATA_HOME` if set) and
 
 ## The desktop app
 
-Build the UI first: the bundles ship `ui/dist` as a resource.
+Build the UI and fetch the starter sample sets first: the bundles ship `ui/dist` and
+`build/soundbanks` as resources (`make bundle-banks` does the second).
 
 ```sh
 cd ui && pnpm install && pnpm build && cd ..
+make bundle-banks                   # about 30 MB from pinned URLs, SHA-256 checked, into build/soundbanks
 cd src-tauri
 cargo run                           # a debug window, using the checkout's ui/dist
 cargo tauri build                   # release bundles for this platform
@@ -137,6 +139,16 @@ Bundles land in `src-tauri/target/release/bundle/`:
   (`sudo apt install ./…deb`; it installs `nervess-studio-desktop`, a desktop entry and the
   `application/x-nervess-project` MIME type for `*.nervess`, from `src-tauri/linux/`).
 - Windows: `msi/nervess-studio_<v>_x64_en-US.msi` and `nsis/nervess-studio_<v>_x64-setup.exe`.
+
+`bundle-banks` (`cargo run --release -p studio-soundbank --bin bundle-banks -- --out
+build/soundbanks`) fetches the seven starter sets of `studio_soundbank::bundle::STARTER_IDS`
+(upright piano, harp, clarinet, tenor sax, nylon guitar, ukulele, xylophone) from the catalog's
+pinned URLs. A download that does not match its SHA-256 fails the build and nothing of it is
+kept. Without a network it still makes the folder (with an `ATTRIBUTIONS.txt` saying so), warns
+which sets are missing and exits 0: the app then lists them as downloads in the Banks tab.
+`--require` (what CI uses) fails instead. The folder is git-ignored; no sample data is in git.
+The single binary carries it with `--features embed-ui,embed-banks` (`make single-binary`) and
+unpacks it once into `<data>/soundbanks/bundled`.
 
 To check a bundle comes up without a display, `scripts/smoke-desktop.sh <the .AppImage>` (or
 `/usr/bin/nervess-studio-desktop` after installing the `.deb`) starts it under `xvfb-run`,

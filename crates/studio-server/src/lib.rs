@@ -7,6 +7,7 @@
 //! and message is listed in `PROTOCOL.md` next to this crate.
 
 pub mod autosave;
+pub mod banks;
 pub mod bridge;
 pub mod cli;
 pub mod config;
@@ -119,6 +120,10 @@ pub struct Options {
     pub log_keep_days: usize,
     /// The config file [`Options::load`] read, when there was one.
     pub config_file: Option<PathBuf>,
+    /// The folder of sample sets that ship with the app (the desktop shell's resources); the
+    /// library lists them as installed. `None`: [`banks`] looks next to the executable, then in
+    /// what the binary carries (`embed-banks`).
+    pub banks: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -152,6 +157,7 @@ impl Default for Options {
             log_dir: None,
             log_keep_days: logging::KEEP_FILES,
             config_file: None,
+            banks: None,
         }
     }
 }
@@ -490,6 +496,7 @@ fn apply_process_settings(opts: &Options) {
     transport::set_startup_profile(opts.profile);
     // Projects link banks as `soundbank:<id>/<file>`; the multisampler finds them here. Both the
     // HTTP and the stdio server need it before the first render.
+    banks::install(opts);
     studio_soundbank::Library::open(&opts.data).install_resolver();
 }
 

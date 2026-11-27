@@ -153,6 +153,7 @@ fn view_json(v: &View) -> Value {
                      "redistributable": e.licence.redistributable() },
         "attribution": e.attribution,
         "source_url": e.source.as_ref().map(|s| s.url.clone()),
+        "bundled": e.origin == studio_soundbank::Origin::Bundled,
         "linked_path": match &e.origin { studio_soundbank::Origin::Linked { path } => Some(path.clone()), _ => None },
         "homepage": e.homepage,
         "notes": e.notes,

@@ -242,6 +242,13 @@ pub struct Audio {
     monitor: Monitor,
     /// What was last asked for; the engine catches up within a block.
     playing: bool,
+    /// How many stops at the end of the song the engine had made when this last looked (see
+    /// [`Audio::take_song_end`]).
+    song_ends_seen: u64,
+    /// The engine stopped itself at the end of the song and the ticker has not announced it.
+    song_end_pending: bool,
+    /// Whether the engine was last told to run past the end of the song (during a recording).
+    run_past_end: bool,
     /// A seek the engine has not shown yet: its target, and when it was asked for. Shown until
     /// the engine reaches it, has played past it, or [`SEEK_SHOWN`] has passed.
     seek: Option<(Beats, Instant)>,
@@ -371,11 +378,15 @@ impl Audio {
     }
 
     fn with(out: Output, monitor: Monitor, info: AudioInfo) -> Self {
+        let song_ends_seen = monitor.song_ends();
         Self {
             out,
             info,
             monitor,
             playing: false,
+            song_ends_seen,
+            song_end_pending: false,
+            run_past_end: false,
             seek: None,
             mode: AudioMode::Auto,
             moved: (0.0, Instant::now()),
@@ -391,10 +402,13 @@ impl Audio {
     pub fn reopen(&mut self, mode: Option<AudioMode>, project: &Project) {
         let mode = mode.unwrap_or(self.mode);
         let was = self.status();
+        // A stop at the song's end the ticker has not announced yet is still owed to the UI.
+        let song_end_pending = self.song_end_pending;
         let sample_dir = self.sample_dir.take();
         // Let go of the device before asking for it again.
         *self = Self::silent("reopening".into());
         *self = Self::open(mode);
+        self.song_end_pending = song_end_pending;
         self.set_sample_dir(sample_dir);
         self.set_project(project);
         self.seek(was.position_beats);
@@ -463,11 +477,40 @@ impl Audio {
     }
 
     pub fn is_playing(&self) -> bool {
-        self.playing
+        self.playing && self.monitor.song_ends() == self.song_ends_seen
+    }
+
+    /// Takes in a stop the engine made by itself at the end of the song: what was last asked
+    /// for is then "stopped" (the playhead stays at the end).
+    fn sync_song_end(&mut self) {
+        let ends = self.monitor.song_ends();
+        if ends != self.song_ends_seen {
+            self.song_ends_seen = ends;
+            self.song_end_pending = true;
+            self.playing = false;
+            self.count_from = None;
+        }
+    }
+
+    /// Whether the engine stopped itself at the end of the song since this last returned
+    /// true: the ticker then pushes the stopped transport to the sockets once.
+    pub fn take_song_end(&mut self) -> bool {
+        self.sync_song_end();
+        std::mem::take(&mut self.song_end_pending)
+    }
+
+    /// Lets the transport run past the end of the song (while recording) or stop there (see
+    /// [`Controller::set_run_past_end`]).
+    pub fn set_run_past_end(&mut self, run: bool) {
+        if self.run_past_end != run {
+            self.run_past_end = run;
+            self.ctl().set_run_past_end(run);
+        }
     }
 
     /// Where the transport is, counting what was just asked for and not yet rendered.
     pub fn status(&mut self) -> TransportStatus {
+        self.sync_song_end();
         let engine = self.monitor.transport();
         if engine.playing || !self.playing {
             self.count_from = None;
@@ -501,6 +544,7 @@ impl Audio {
     }
 
     pub fn play(&mut self) -> TransportStatus {
+        self.sync_song_end();
         if !self.playing {
             self.playing = true;
             self.ctl().play();
@@ -512,6 +556,7 @@ impl Audio {
     /// Plays after `beats` of count-in: the transport runs from `beats` before the current
     /// position (the metronome clicks) and the status says `counting_in` until it gets there.
     pub fn play_after(&mut self, beats: Beats) -> TransportStatus {
+        self.sync_song_end();
         if self.playing || !(beats.is_finite() && beats > 0.0) {
             return self.play();
         }
@@ -532,6 +577,7 @@ impl Audio {
     }
 
     pub fn stop(&mut self) -> TransportStatus {
+        self.sync_song_end();
         if self.playing {
             self.playing = false;
             self.ctl().stop();
@@ -540,6 +586,7 @@ impl Audio {
     }
 
     pub fn toggle(&mut self) -> TransportStatus {
+        self.sync_song_end();
         if self.playing {
             self.stop()
         } else {
@@ -808,6 +855,8 @@ pub async fn run(st: AppState) {
                 let (status, why) = {
                     let mut a = st.audio.lock().unwrap();
                     a.poll();
+                    // The engine stopped at the end of the song: say so once.
+                    let ended = a.take_song_end();
                     let playing = a.is_playing();
                     let stalled = playing && a.stalled();
                     let why = reconnect.check(
@@ -816,7 +865,7 @@ pub async fn run(st: AppState) {
                         stalled,
                         a.waiting_for_device(),
                     );
-                    (playing.then(|| a.status()), why)
+                    ((playing || ended).then(|| a.status()), why)
                 };
                 if let Some(s) = status {
                     st.broadcast(&transport_msg(s));
@@ -994,6 +1043,69 @@ mod tests {
         let a = Audio::open(AudioMode::Silent);
         assert!(!a.waiting_for_device());
         assert!(!a.device_lost());
+    }
+
+    /// A project that ends at beat 4 (one bar), fast so the tests do not wait.
+    fn one_bar_fast() -> Project {
+        let mut p = Project {
+            tempo_bpm: 960.0,
+            ..Project::default()
+        };
+        p.clips.push(studio_core::Clip {
+            id: 1,
+            track: 1,
+            name: String::new(),
+            start: 0.0,
+            length: 4.0,
+            content: studio_core::ClipContent::Midi { notes: Vec::new() },
+            takes: Vec::new(),
+            active_take: None,
+            link: None,
+            controllers: Vec::new(),
+            envelopes: Vec::new(),
+        });
+        p
+    }
+
+    #[test]
+    fn the_silent_clock_stops_at_the_end_of_the_song_and_says_so_once() {
+        let mut a = Audio::open(AudioMode::Silent);
+        a.set_project(&one_bar_fast());
+        assert!(a.play().playing);
+        // 16 beats a second: the bar is over in a quarter of a second.
+        assert!(wait_until(|| !a.is_playing()), "{:?}", a.status());
+        assert!(a.take_song_end());
+        assert!(!a.take_song_end(), "announced once");
+        let s = a.status();
+        assert!(!s.playing && s.position_beats == 4.0, "{s:?}");
+        // Play toggles on again (from the end it runs on) and off.
+        assert!(a.toggle().playing);
+        assert!(!a.toggle().playing);
+    }
+
+    #[test]
+    fn a_reopen_keeps_an_unannounced_stop_at_the_end_of_the_song() {
+        let mut a = Audio::open(AudioMode::Silent);
+        let p = one_bar_fast();
+        a.set_project(&p);
+        a.play();
+        // Wait on the engine's own count, so nothing here takes the stop in first.
+        let m = a.monitor();
+        assert!(wait_until(|| m.song_ends() == 1));
+        a.reopen(Some(AudioMode::Silent), &p);
+        assert!(!a.status().playing);
+        assert!(a.take_song_end(), "the UI still has to be told");
+        assert!(!a.take_song_end());
+    }
+
+    #[test]
+    fn the_silent_clock_runs_past_the_end_while_recording() {
+        let mut a = Audio::open(AudioMode::Silent);
+        a.set_project(&one_bar_fast());
+        a.set_run_past_end(true);
+        a.play();
+        assert!(wait_until(|| a.status().position_beats > 6.0));
+        assert!(a.is_playing() && !a.take_song_end());
     }
 
     #[test]

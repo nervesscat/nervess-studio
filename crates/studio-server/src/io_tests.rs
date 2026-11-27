@@ -386,6 +386,40 @@ fn an_edit_while_the_input_loop_polls_does_not_deadlock() {
     poller.join().unwrap();
 }
 
+/// The input loop itself (`io::run`) asks `Live` about a take and tells the audio side to run
+/// past the song's end: it must not hold the audio lock while it asks, or a status poll (which
+/// holds the live-input lock and reads the clock) and the loop wait on each other for good.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_input_loop_and_a_status_poll_do_not_deadlock() {
+    let (_app, state, _midi, _mic, _dir) = studio_with_ports("loop-poll");
+    let runner = tokio::spawn(crate::io::run(state.clone()));
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let pollers: Vec<_> = (0..2)
+        .map(|_| {
+            let (state, done_tx) = (state.clone(), done_tx.clone());
+            std::thread::spawn(move || {
+                for _ in 0..20_000 {
+                    let _ = state.io.live.status();
+                }
+                let _ = done_tx.send(());
+            })
+        })
+        .collect();
+    let finished = (0..2).all(|_| {
+        done_rx
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .is_ok()
+    });
+    runner.abort();
+    assert!(
+        finished,
+        "the studio deadlocked: the input loop and a status poll waited on each other"
+    );
+    for p in pollers {
+        p.join().unwrap();
+    }
+}
+
 #[tokio::test]
 async fn io_capture_turns_notes_played_while_stopped_into_a_clip() {
     let (app, _st, _midi, _mic, dir) = studio_with_ports("io-capture");

@@ -275,6 +275,26 @@ impl Project {
             .fold(0.0, f64::max)
     }
 
+    /// Where the song ends: the end of the last clip rounded up to the end of its bar, through
+    /// the meter changes. 0 for an empty arrangement. Does not allocate (the audio thread asks).
+    pub fn song_end_beats(&self) -> Beats {
+        let end = self.length_beats();
+        if !(end > 0.0) {
+            return 0.0;
+        }
+        let mut runs = self.meter_runs().peekable();
+        while let Some((at, len)) = runs.next() {
+            let next = runs.peek().map(|&(next, _)| next);
+            if next.is_some_and(|next| end >= next) {
+                continue;
+            }
+            let bars = ((end - at) / len - 1e-9).ceil().max(0.0);
+            // A meter change inside the last bar starts a new bar where it is.
+            return next.map_or(at + bars * len, |next| (at + bars * len).min(next));
+        }
+        end
+    }
+
     pub fn marker(&self, id: Id) -> Option<&Marker> {
         self.markers.iter().find(|m| m.id == id)
     }

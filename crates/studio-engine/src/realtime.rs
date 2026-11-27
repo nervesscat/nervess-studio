@@ -65,6 +65,11 @@ struct Shared {
     spectrum_wanted: AtomicBool,
     playing: AtomicBool,
     counting_in: AtomicBool,
+    /// Whether the transport runs on past the end of the song instead of stopping there (set
+    /// while a take is being recorded, which may outlast the last clip).
+    run_past_end: AtomicBool,
+    /// How many times the transport stopped by itself at the end of the song.
+    song_ends: AtomicU64,
     position: AtomicU64,
     cpu_load: AtomicU32,
     /// How far what is heard trails the transport (delay compensation), in frames.
@@ -160,6 +165,12 @@ impl Monitor {
             xruns: self.0.xruns.load(Relaxed),
             latency_frames: self.0.latency.load(Relaxed),
         }
+    }
+
+    /// How many times the transport stopped by itself at the end of the song (see
+    /// [`Controller::set_run_past_end`]): a change means a playing transport is no longer.
+    pub fn song_ends(&self) -> u64 {
+        self.0.song_ends.load(Relaxed)
     }
 
     pub fn meters(&self) -> &Meters {
@@ -304,6 +315,8 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         spectrum_wanted: AtomicBool::new(false),
         playing: AtomicBool::new(false),
         counting_in: AtomicBool::new(false),
+        run_past_end: AtomicBool::new(false),
+        song_ends: AtomicU64::new(0),
         position: AtomicU64::new(0f64.to_bits()),
         cpu_load: AtomicU32::new(0),
         latency: AtomicU32::new(0),
@@ -429,6 +442,15 @@ impl Controller {
     /// playing: the usual stop of a DAW's transport. Stopped already, it just moves back there.
     pub fn stop_and_return(&mut self) {
         self.send(Msg::StopAndReturn);
+    }
+
+    /// Whether the transport runs on past the end of the song. By default it does not: with no
+    /// loop region playing, it stops by itself at the end of the last bar that holds a clip
+    /// ([`studio_core::Project::song_end_beats`]), the playhead staying there and effect tails
+    /// ringing out as after [`Controller::stop`]. Set it while recording, since a take may
+    /// outlast the last clip. Playback that starts at or past the end runs on either way.
+    pub fn set_run_past_end(&self, run: bool) {
+        self.shared.run_past_end.store(run, Relaxed);
     }
 
     /// Moves the transport (cancelling a count-in). Where it moves to is also where
@@ -611,6 +633,18 @@ impl Processor {
                 let to_end = ((end - self.position) / bpf).ceil().max(1.0) as usize;
                 n = n.min(to_end);
             }
+            // With no loop to wrap, a transport that started inside the song stops at its end.
+            let song_end = (self.playing
+                && !counting_in
+                && lp.is_none()
+                && !self.shared.run_past_end.load(Relaxed))
+            .then(|| self.renderer.project().song_end_beats())
+            .filter(|end| self.position < *end - 1e-9);
+            if let Some(end) = song_end {
+                let to_end = ((end - self.position) / bpf).ceil().max(1.0) as usize;
+                n = n.min(to_end);
+            }
+            let block_playing = self.playing;
             if counting_in {
                 // End the count-in on a block boundary so the project starts exactly on time.
                 let to_start = (self.pre_roll / bpf).ceil().max(1.0) as usize;
@@ -635,6 +669,14 @@ impl Processor {
                         self.renderer.release_notes();
                     }
                 }
+                if let Some(end) = song_end {
+                    if self.position >= end - 1e-9 {
+                        self.position = end;
+                        self.playing = false;
+                        self.renderer.release_notes();
+                        self.shared.song_ends.fetch_add(1, Relaxed);
+                    }
+                }
             } else {
                 self.renderer.render_idle(l, r);
             }
@@ -647,7 +689,7 @@ impl Processor {
                 let info = BlockInfo {
                     sample_rate: sr as f32,
                     frames: n,
-                    playing: self.playing,
+                    playing: block_playing,
                     counting_in,
                     position_beats: block_start,
                     beats_per_frame: bpf,
@@ -987,6 +1029,147 @@ mod tests {
         c.seek(0.5);
         pump(&mut p, 0.05);
         assert!(c.transport().position_beats < 0.6);
+    }
+
+    /// The test project (a clip over beats 0..4) with a second clip ending at beat 6: the song
+    /// ends at the end of bar 2, beat 8.
+    fn two_bar_song() -> Session {
+        let (mut s, t) = project();
+        run(
+            &mut s,
+            Command::AddMidiClip {
+                track: t,
+                start: 4.0,
+                length: 2.0,
+                name: None,
+            },
+        );
+        s
+    }
+
+    #[test]
+    fn playback_stops_at_the_end_of_the_last_bar() {
+        let s = two_bar_song();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.play();
+        // 120 bpm: beat 8 is at 4 s. Three seconds in, still playing.
+        pump(&mut p, 3.0);
+        assert!(c.transport().playing);
+        assert_eq!(c.monitor().song_ends(), 0);
+        // Five seconds in: stopped at the bar line, and it stays there.
+        pump(&mut p, 2.0);
+        let t = c.transport();
+        assert!(!t.playing && t.position_beats == 8.0, "{t:?}");
+        assert_eq!(c.monitor().song_ends(), 1);
+        pump(&mut p, 1.0);
+        let t = c.transport();
+        assert!(!t.playing && t.position_beats == 8.0, "{t:?}");
+        assert_eq!(c.monitor().song_ends(), 1, "stopped once");
+        // Playing again from the end does not stop at once: it runs on.
+        c.play();
+        pump(&mut p, 0.5);
+        let t = c.transport();
+        assert!(t.playing && t.position_beats > 8.5, "{t:?}");
+        assert_eq!(c.monitor().song_ends(), 1);
+    }
+
+    #[test]
+    fn the_stop_is_exact_whatever_the_callback_size() {
+        let s = two_bar_song();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.seek(7.99);
+        c.play();
+        let mut buf = vec![0f32; 2 * 333];
+        for _ in 0..10 {
+            p.process(&mut buf, 2);
+        }
+        let t = c.transport();
+        assert!(!t.playing && t.position_beats == 8.0, "{t:?}");
+        // Nothing sounds past the end: the last callbacks are silent (the clip held no notes
+        // there, and what rang was released).
+        pump(&mut p, 0.2);
+        assert_eq!(c.transport().position_beats, 8.0);
+    }
+
+    #[test]
+    fn a_loop_region_keeps_looping_instead_of_stopping() {
+        let mut s = two_bar_song();
+        run(
+            &mut s,
+            Command::SetLoopRegion {
+                region: Some((4.0, 8.0)),
+            },
+        );
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.seek(4.0);
+        c.play();
+        // Ten seconds is five bars at 120 bpm: three trips round a two-bar... a one-bar loop.
+        pump(&mut p, 10.0);
+        let t = c.transport();
+        assert!(
+            t.playing && t.position_beats >= 4.0 && t.position_beats < 8.0,
+            "{t:?}"
+        );
+        assert_eq!(c.monitor().song_ends(), 0);
+    }
+
+    #[test]
+    fn a_recording_runs_on_past_the_end() {
+        let s = two_bar_song();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.set_run_past_end(true);
+        c.play();
+        pump(&mut p, 5.0);
+        let t = c.transport();
+        assert!(t.playing && t.position_beats > 9.5, "{t:?}");
+        assert_eq!(c.monitor().song_ends(), 0);
+        // The take over, the default is back: the next play from inside the song stops at its end.
+        c.stop();
+        c.set_run_past_end(false);
+        c.seek(6.0);
+        c.play();
+        pump(&mut p, 2.0);
+        assert!(!c.transport().playing);
+        assert_eq!(c.monitor().song_ends(), 1);
+    }
+
+    #[test]
+    fn an_empty_project_or_a_start_past_the_end_plays_on() {
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(&Project::default());
+        c.play();
+        pump(&mut p, 1.0);
+        assert!(c.transport().playing, "nothing to end");
+        c.stop();
+        let s = two_bar_song();
+        c.set_project(s.project());
+        c.seek(12.0);
+        c.play();
+        pump(&mut p, 1.0);
+        let t = c.transport();
+        assert!(t.playing && t.position_beats > 13.5, "{t:?}");
+        assert_eq!(c.monitor().song_ends(), 0);
+    }
+
+    #[test]
+    fn a_count_in_before_the_song_does_not_end_it() {
+        let s = two_bar_song();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.seek(6.0);
+        c.play_after(4.0);
+        pump(&mut p, 1.0);
+        assert!(c.transport().counting_in);
+        pump(&mut p, 2.0);
+        // Counted in (2 s), then 1 s of playing: beat 8 not yet reached.
+        let t = c.transport();
+        assert!(t.playing && !t.counting_in, "{t:?}");
+        pump(&mut p, 1.5);
+        assert!(!c.transport().playing);
     }
 
     #[test]

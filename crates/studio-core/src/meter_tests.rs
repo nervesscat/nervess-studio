@@ -97,3 +97,41 @@ fn time_edits_move_the_meter_changes() {
     assert_eq!(p.meter_at(10.0), (3, 4));
     assert_eq!(p.meter_at(16.0), (6, 8));
 }
+
+#[test]
+fn the_song_ends_at_the_end_of_the_bar_that_holds_the_last_clip() {
+    let mut p = Project::default();
+    assert_eq!(p.song_end_beats(), 0.0, "an empty arrangement has no end");
+    let clip = |end: f64| Clip {
+        id: 1,
+        track: 1,
+        name: String::new(),
+        start: 0.0,
+        length: end,
+        content: ClipContent::Midi { notes: Vec::new() },
+        takes: Vec::new(),
+        active_take: None,
+        link: None,
+        controllers: Vec::new(),
+        envelopes: Vec::new(),
+    };
+    p.clips = vec![clip(4.0)];
+    assert_eq!(
+        p.song_end_beats(),
+        4.0,
+        "a clip ending on a bar line ends there"
+    );
+    p.clips = vec![clip(4.5)];
+    assert_eq!(p.song_end_beats(), 8.0);
+    // Through meter changes: 4/4, then 7/8 (3.5 beats a bar) from beat 8.
+    apply(&mut p, &meter(8.0, 7, 8)).unwrap();
+    p.clips = vec![clip(9.0)];
+    assert_eq!(p.song_end_beats(), 11.5);
+    p.clips = vec![clip(11.5)];
+    assert_eq!(p.song_end_beats(), 11.5);
+    // A change inside the last bar cuts it short.
+    let mut q = Project::default();
+    apply(&mut q, &meter(6.0, 3, 4)).unwrap();
+    q.clips = vec![clip(5.0)];
+    assert_eq!(q.song_end_beats(), 6.0);
+}

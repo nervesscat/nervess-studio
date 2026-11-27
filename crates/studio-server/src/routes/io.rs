@@ -271,6 +271,7 @@ async fn record(State(st): State<AppState>) -> Response {
     };
     let t = {
         let mut a = st.audio.lock().unwrap();
+        a.set_run_past_end(true);
         if start.was_playing {
             a.status()
         } else if let Some(from) = start.play_from {

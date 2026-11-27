@@ -7,6 +7,7 @@
 //! and message is listed in `PROTOCOL.md` next to this crate.
 
 pub mod autosave;
+pub mod bridge;
 pub mod cli;
 pub mod config;
 pub mod console_events;
@@ -41,10 +42,46 @@ use studio_log::ActionLog;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
+/// The port an agent registers: the server's default, and the desktop app's when it is free.
+pub const DEFAULT_PORT: u16 = 7340;
+
+/// The desktop app's port and whether it may move: `--port` (`flag`), else the config file's
+/// `port`, else [`DEFAULT_PORT`]. A port that was asked for is the address the user registered
+/// somewhere, so a taken one is an error naming it; the default one is taken when it is free
+/// and a free one is used when it is not (the lock file says which).
+pub fn desktop_port(flag: Option<u16>, config: Option<u16>) -> (u16, bool) {
+    match flag.or(config) {
+        Some(port) => (port, false),
+        None => (DEFAULT_PORT, true),
+    }
+}
+
+/// Listens on `opts.port`, or on a free port when it is taken and `opts.port_fallback` says so.
+async fn listen(opts: &Options) -> anyhow::Result<tokio::net::TcpListener> {
+    let at = |port| SocketAddr::new(opts.bind, port);
+    match tokio::net::TcpListener::bind(at(opts.port)).await {
+        Err(e) if opts.port_fallback && e.kind() == std::io::ErrorKind::AddrInUse => {
+            tracing::warn!(
+                "{} is in use: listening on a free port instead",
+                at(opts.port)
+            );
+            let l = tokio::net::TcpListener::bind(at(0))
+                .await
+                .map_err(|e| bind_error(at(0), e))?;
+            Ok(l)
+        }
+        l => l.map_err(|e| bind_error(at(opts.port), e)),
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Options {
-    /// 0 picks a free port (the desktop shell does).
+    /// 0 picks a free port.
     pub port: u16,
+    /// When `port` is taken, listen on a free port instead of failing (the desktop app's own
+    /// choice of port, see [`desktop_port`]). Where it ended up is [`Running::addr`] and the
+    /// data dir's lock file.
+    pub port_fallback: bool,
     pub data: PathBuf,
     pub project: Option<PathBuf>,
     pub ui: Option<PathBuf>,
@@ -87,7 +124,8 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
-            port: 7340,
+            port: DEFAULT_PORT,
+            port_fallback: false,
             data: default_data_dir(),
             project: None,
             ui: None,
@@ -416,6 +454,23 @@ pub async fn run_stdio_until(
     opts: &Options,
     shutdown: impl std::future::Future<Output = ()>,
 ) -> anyhow::Result<()> {
+    // Beside a running studio (the desktop app, or the server), serve its project instead of
+    // starting a second studio that cannot share the data dir.
+    if let Some(url) = datalock::holder(&opts.data).and_then(|h| h.url) {
+        eprintln!("nervess-studio: bridging MCP on stdio to the studio at {url}");
+        let target = bridge::Target {
+            data: opts.data.clone(),
+            url,
+            token: opts.auth_token.clone(),
+        };
+        return bridge::serve_until(
+            target,
+            tokio::io::BufReader::new(tokio::io::stdin()),
+            tokio::io::stdout(),
+            shutdown,
+        )
+        .await;
+    }
     let _lock = datalock::DataLock::acquire(&opts.data, "MCP over stdio")?;
     apply_process_settings(opts);
     stdio::run_until(open_studio(opts)?, shutdown).await
@@ -508,9 +563,7 @@ impl Running {
 pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     security::check_bind(opts.bind, opts.auth_token.as_deref())?;
     // The port first: a studio that cannot serve should not log a session or open the device.
-    let listener = tokio::net::TcpListener::bind(SocketAddr::new(opts.bind, opts.port))
-        .await
-        .map_err(|e| bind_error(SocketAddr::new(opts.bind, opts.port), e))?;
+    let listener = listen(opts).await?;
     apply_process_settings(opts);
     let lock =
         datalock::DataLock::acquire(&opts.data, &format!("on http://{}", listener.local_addr()?))?;
@@ -945,5 +998,68 @@ mod lib_tests {
         let bad = config::Config::parse("[log]\nlevel = \"loud\"").unwrap();
         let notes = reload_config(&running, &bad);
         assert!(notes.iter().any(|n| n.contains("log.level")), "{notes:?}");
+    }
+
+    fn silent(name: &str, port: u16) -> Options {
+        let data = std::env::temp_dir().join(format!("studio-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        Options {
+            port,
+            data,
+            audio: transport::AudioMode::Silent,
+            ..Default::default()
+        }
+    }
+
+    /// A port nothing listens on right now (never the default one: tests do not bind that).
+    fn free_port() -> u16 {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    }
+
+    #[test]
+    fn the_desktop_port_is_fixed_unless_it_is_left_to_chance() {
+        assert_eq!(desktop_port(None, None), (7340, true));
+        assert_eq!(desktop_port(Some(7400), None), (7400, false));
+        assert_eq!(desktop_port(None, Some(7401)), (7401, false));
+        assert_eq!(
+            desktop_port(Some(7400), Some(7401)),
+            (7400, false),
+            "flag wins"
+        );
+        assert_eq!(desktop_port(Some(0), None), (0, false));
+    }
+
+    #[tokio::test]
+    async fn a_free_port_is_taken_as_asked() {
+        let port = free_port();
+        let opts = Options {
+            port_fallback: true,
+            ..silent("port-free", port)
+        };
+        let running = start(&opts).await.unwrap();
+        assert_eq!(running.addr.port(), port);
+        let lock = std::fs::read_to_string(opts.data.join(datalock::FILE)).unwrap();
+        assert!(lock.contains(&format!("http://127.0.0.1:{port}")), "{lock}");
+        running.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_taken_port_falls_back_only_when_allowed() {
+        let squatter = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = squatter.local_addr().unwrap().port();
+        let strict = silent("port-strict", port);
+        let e = start(&strict).await.err().expect("refused").to_string();
+        assert!(e.contains(&port.to_string()) && e.contains("in use"), "{e}");
+        let opts = Options {
+            port_fallback: true,
+            ..strict
+        };
+        let running = start(&opts).await.unwrap();
+        assert_ne!(running.addr.port(), port);
+        // Where it went is where the lock file says to look.
+        let h = datalock::holder(&opts.data).expect("held");
+        assert_eq!(h.url, Some(running.url()));
+        running.shutdown().await.unwrap();
     }
 }

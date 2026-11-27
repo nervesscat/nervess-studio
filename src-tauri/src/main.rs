@@ -1,7 +1,10 @@
 //! The nervess studio desktop app: a Tauri window around the studio server, which runs
-//! in-process ([`studio_server::start`]) on a free port on 127.0.0.1. The window loads the UI
-//! from that server, so the UI talks to `/api` and `/ws` exactly as it does in a browser, and
-//! agents reach MCP at `<url>/mcp` while the app is open.
+//! in-process ([`studio_server::start`]) on 127.0.0.1: on port 7340 when that is free (so an
+//! agent can register `http://127.0.0.1:7340/mcp` once), else on a free port, or on the port
+//! `--port` / the config file's `port` ask for. The window loads the UI from that server, so the
+//! UI talks to `/api` and `/ws` exactly as it does in a browser, and agents reach MCP at
+//! `<url>/mcp` while the app is open; `nervess-studio --stdio` bridges to it through the data
+//! dir's `studio.lock`.
 //!
 //! The shell adds what a browser tab cannot: native menus ([`menu`]), file dialogs, one
 //! instance per user (opening a project from the file manager goes to the running window), and
@@ -161,7 +164,7 @@ async fn boot(app: AppHandle, project: Option<PathBuf>) {
     inhibit::start(&app);
 }
 
-/// Starts the studio in-process on a free port. A project that fails to open is reported and
+/// Starts the studio in-process, on the port [`studio_server::desktop_port`] chooses. A project that fails to open is reported and
 /// the studio starts with an empty one instead.
 async fn start_server(app: &AppHandle, project: Option<PathBuf>) -> anyhow::Result<Shell> {
     let ui = app
@@ -170,8 +173,20 @@ async fn start_server(app: &AppHandle, project: Option<PathBuf>) -> anyhow::Resu
         .ok()
         .map(|d| d.join("ui"))
         .filter(|d| d.join("index.html").is_file());
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let flag = args::port(&args).map_err(anyhow::Error::msg)?;
+    // A broken config file is the server's to complain about; the app starts without its port.
+    let configured = studio_server::config::Config::load(
+        &studio_server::config::default_config_path(),
+        false,
+    )
+    .map_err(|e| eprintln!("config: {e:#}"))
+    .ok()
+    .and_then(|c| c.port);
+    let (port, port_fallback) = studio_server::desktop_port(flag, configured);
     let mut opts = Options {
-        port: 0,
+        port,
+        port_fallback,
         ui,
         project,
         data: args::data(),

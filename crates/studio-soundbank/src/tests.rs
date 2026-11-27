@@ -970,3 +970,186 @@ fn real_sets_play_a_phrase() {
     }
     assert!(bad.is_empty(), "{bad:#?}");
 }
+
+// ---- the sets that ship with the app ----
+
+/// Fails like a build machine with no network.
+struct Offline;
+
+impl Fetch for Offline {
+    fn open(&self, _url: &str) -> Result<(Box<dyn Read + Send>, Option<u64>), String> {
+        Err("could not resolve host".into())
+    }
+}
+
+const NO_PROGRESS: &dyn Fn(&str, u64, Option<u64>, &str) = &|_, _, _, _| {};
+
+/// A starter set's catalog entry, pointed at a small local archive (so the fixture's hash is
+/// the pin) instead of the real download.
+fn starter_fixture(archive: &[u8]) -> Entry {
+    let mut e = bundle::starter_entries()
+        .into_iter()
+        .find(|e| e.id == "freepats-ukulele-sfz")
+        .unwrap();
+    let src = e.source.as_mut().unwrap();
+    src.sha256 = sha(archive);
+    src.size = archive.len() as u64;
+    src.archive = Archive::Zip;
+    e.file = String::new();
+    e
+}
+
+fn ukulele_zip() -> Vec<u8> {
+    zip_of(&[
+        ("uke/uke.sfz", b"<region> sample=a.wav key=60".to_vec()),
+        ("uke/a.wav", vec![0; 64]),
+        ("uke/LICENSE.txt", b"CC0".to_vec()),
+    ])
+}
+
+fn serves(body: Vec<u8>) -> Fake {
+    Fake {
+        declared: Some(body.len() as u64),
+        body,
+    }
+}
+
+#[test]
+fn the_starter_sets_are_catalog_sets_that_may_be_redistributed() {
+    let all = catalog::entries();
+    let mut total = 0;
+    for id in bundle::STARTER_IDS {
+        let e = all.iter().find(|e| e.id == *id).expect(id);
+        assert!(e.licence.redistributable(), "{id}");
+        assert_eq!(e.format, Format::Sfz, "{id}");
+        total += e.source.as_ref().unwrap().size;
+    }
+    assert_eq!(bundle::starter_entries().len(), bundle::STARTER_IDS.len());
+    // About 30 MB: the starter set is what the installer carries.
+    assert!(total < 40 << 20, "{total} bytes");
+}
+
+#[test]
+fn the_bundling_step_fetches_checks_and_leaves_a_notice() {
+    let out = tmp("bundle-ok").join("soundbanks");
+    let archive = ukulele_zip();
+    let e = starter_fixture(&archive);
+    let report = bundle::build(&[e.clone()], &out, &serves(archive), NO_PROGRESS).unwrap();
+    assert!(matches!(report.sets[0].1, bundle::Outcome::Fetched { .. }));
+    assert_eq!(report.bundled(), 1);
+    assert!(report.mismatches().is_empty() && report.unavailable().is_empty());
+    let dir = out.join(&e.id);
+    assert!(dir.join("uke/uke.sfz").is_file());
+    assert!(!out.join(".work").exists(), "no scratch is left behind");
+    let notice = std::fs::read_to_string(dir.join(bundle::NOTICE)).unwrap();
+    assert!(notice.contains(&e.licence.url) && notice.contains(&e.attribution));
+    let all = std::fs::read_to_string(out.join(bundle::ATTRIBUTIONS)).unwrap();
+    assert!(
+        all.contains(&e.name) && all.contains(&e.attribution),
+        "{all}"
+    );
+
+    // A second run keeps what is there (same pin) and fetches nothing.
+    let again = bundle::build(&[e], &out, &Offline, NO_PROGRESS).unwrap();
+    assert_eq!(again.sets[0].1, bundle::Outcome::Kept);
+}
+
+#[test]
+fn the_bundling_step_discards_a_download_that_does_not_match_its_pin() {
+    let out = tmp("bundle-bad").join("soundbanks");
+    let archive = ukulele_zip();
+    let e = starter_fixture(&archive);
+    // The server now serves something else than what the catalog pinned.
+    let tampered = zip_of(&[("uke/uke.sfz", b"<region> sample=evil.wav".to_vec())]);
+    let report = bundle::build(&[e.clone()], &out, &serves(tampered), NO_PROGRESS).unwrap();
+    assert_eq!(report.mismatches(), [e.id.as_str()]);
+    assert_eq!(report.bundled(), 0);
+    assert!(!out.join(&e.id).exists(), "nothing of it is kept");
+    let all = std::fs::read_to_string(out.join(bundle::ATTRIBUTIONS)).unwrap();
+    assert!(all.contains("No sample sets are bundled"), "{all}");
+}
+
+#[test]
+fn the_bundling_step_without_a_network_still_makes_a_usable_folder() {
+    let out = tmp("bundle-offline").join("soundbanks");
+    let e = starter_fixture(&ukulele_zip());
+    let report = bundle::build(&[e.clone()], &out, &Offline, NO_PROGRESS).unwrap();
+    assert_eq!(report.unavailable(), [e.id.as_str()]);
+    assert!(report.mismatches().is_empty());
+    assert!(out.is_dir() && out.join(bundle::ATTRIBUTIONS).is_file());
+    assert!(!out.join(&e.id).exists());
+    // The library then lists the set as a download, not as installed.
+    let lib = Library::open(&tmp("bundle-offline-data")).with_bundled(&out);
+    let v = lib.list().into_iter().find(|v| v.entry.id == e.id).unwrap();
+    assert_eq!(v.state, State::Available);
+    assert!(v.downloadable);
+}
+
+#[test]
+fn a_bundled_set_is_listed_as_installed_and_loads_without_a_network() {
+    let out = tmp("bundle-lib").join("soundbanks");
+    let archive = ukulele_zip();
+    let e = starter_fixture(&archive);
+    bundle::build(&[e.clone()], &out, &serves(archive), NO_PROGRESS).unwrap();
+
+    // The shipped catalog entry of that id, with the bundle next to the app.
+    let lib = Library::open(&tmp("bundle-lib-data")).with_bundled(&out);
+    let v = lib.list().into_iter().find(|v| v.entry.id == e.id).unwrap();
+    assert_eq!(v.state, State::Downloaded);
+    assert_eq!(v.entry.origin, Origin::Bundled);
+    assert_eq!(v.entry.file, "uke/uke.sfz");
+    assert!(!v.downloadable, "there is nothing left to download");
+    let main = lib.path_of(&e.id, "").expect("resolves with no network");
+    assert_eq!(main, out.join(&e.id).join("uke/uke.sfz"));
+    assert_eq!(
+        lib.path_of(&e.id, "uke/a.wav").unwrap(),
+        out.join(&e.id).join("uke/a.wav")
+    );
+    assert!(lib.path_of(&e.id, "../escape").is_none());
+    // The library file is untouched: bundled sets are not stored there.
+    assert!(lib.entries().is_empty());
+
+    // It is not removed or fetched again; the other sets are still just available.
+    assert!(lib
+        .remove(&e.id)
+        .unwrap_err()
+        .contains("ships with the app"));
+    assert!(check(&lib, &e.id)
+        .unwrap_err()
+        .contains("already installed"));
+    let others: Vec<_> = lib
+        .list()
+        .into_iter()
+        .filter(|v| v.entry.id != e.id)
+        .collect();
+    assert!(others.iter().all(|v| v.state == State::Available));
+
+    // Without the bundle the same set is only available.
+    let bare = Library::open(&tmp("bundle-lib-bare")).with_bundled(&tmp("bundle-lib-none"));
+    assert_eq!(bare.get(&e.id).unwrap().origin, Origin::Catalog);
+
+    // A copy the user downloaded themselves wins over the bundled one.
+    let mut mine = e.clone();
+    mine.origin = Origin::Downloaded;
+    lib.put(mine).unwrap();
+    assert_eq!(lib.get(&e.id).unwrap().origin, Origin::Downloaded);
+}
+
+#[test]
+fn a_damaged_or_foreign_marker_does_not_make_a_set_installed() {
+    let out = tmp("bundle-marker").join("soundbanks");
+    let archive = ukulele_zip();
+    let e = starter_fixture(&archive);
+    bundle::build(&[e.clone()], &out, &serves(archive), NO_PROGRESS).unwrap();
+    let lib = Library::open(&tmp("bundle-marker-data")).with_bundled(&out);
+    assert_eq!(lib.get(&e.id).unwrap().origin, Origin::Bundled);
+    let marker = out.join(&e.id).join(bundle::MARKER);
+    std::fs::write(&marker, "not json").unwrap();
+    assert_eq!(lib.get(&e.id).unwrap().origin, Origin::Catalog);
+    std::fs::write(
+        &marker,
+        r#"{"id":"someone-else","file":"uke/uke.sfz","archive_sha256":"","sha256":"","size_bytes":1}"#,
+    )
+    .unwrap();
+    assert_eq!(lib.get(&e.id).unwrap().origin, Origin::Catalog);
+}

@@ -6,6 +6,7 @@
 //! (and so the soundbank plugin) read `soundbank:<id>/<file>` paths through it.
 
 pub mod archive;
+pub mod bundle;
 pub mod catalog;
 pub mod download;
 pub mod library;

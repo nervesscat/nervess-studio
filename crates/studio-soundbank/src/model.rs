@@ -81,6 +81,9 @@ pub enum Origin {
     Downloaded,
     /// A bank the user keeps elsewhere on disk.
     Linked { path: String },
+    /// A starter set that ships inside the app (`crate::bundle`): read in place, never
+    /// stored in the library file, and neither removed nor downloaded again.
+    Bundled,
 }
 
 /// Where a bank can be downloaded from.

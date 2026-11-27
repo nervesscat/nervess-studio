@@ -21,3 +21,7 @@ sevenz-rust2 = { version = "0.27", default-features = false, features = ["deflat
 [dev-dependencies]
 sevenz-rust2 = { version = "0.27", default-features = false, features = ["compress"] }
 studio-device.workspace = true
+
+[[bin]]
+name = "bundle-banks"
+path = "src/bin/bundle-banks.rs"

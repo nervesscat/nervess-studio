@@ -91,7 +91,9 @@ full list is `git log --oneline`. Add a line under **Unreleased** in the PR that
   share of the block deadline, measured in the renderer and streamed with the meters.
 - The transport stops by itself at the end of the last bar that holds a clip when no loop
   region is playing (`Project::song_end_beats`); the playhead stays there and effect tails ring
-  out as after Stop. A recording, a start at or past the end and an empty project run on.
+  out as after Stop. A recording, a start at or past the end and an empty project run on, and
+  so does a transport the song's end was edited behind (until Stop, or until the end is ahead
+  again). `nervess play` keeps its own range and tail.
 
 ### Instruments
 - `synth.basic` (reference subtractive), `synth.poly` (Juno-style, BBD chorus, OTA filter) [#13],

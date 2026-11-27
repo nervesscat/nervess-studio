@@ -402,10 +402,13 @@ impl Audio {
     pub fn reopen(&mut self, mode: Option<AudioMode>, project: &Project) {
         let mode = mode.unwrap_or(self.mode);
         let was = self.status();
+        // A stop at the song's end the ticker has not announced yet is still owed to the UI.
+        let song_end_pending = self.song_end_pending;
         let sample_dir = self.sample_dir.take();
         // Let go of the device before asking for it again.
         *self = Self::silent("reopening".into());
         *self = Self::open(mode);
+        self.song_end_pending = song_end_pending;
         self.set_sample_dir(sample_dir);
         self.set_project(project);
         self.seek(was.position_beats);
@@ -1078,6 +1081,21 @@ mod tests {
         // Play toggles on again (from the end it runs on) and off.
         assert!(a.toggle().playing);
         assert!(!a.toggle().playing);
+    }
+
+    #[test]
+    fn a_reopen_keeps_an_unannounced_stop_at_the_end_of_the_song() {
+        let mut a = Audio::open(AudioMode::Silent);
+        let p = one_bar_fast();
+        a.set_project(&p);
+        a.play();
+        // Wait on the engine's own count, so nothing here takes the stop in first.
+        let m = a.monitor();
+        assert!(wait_until(|| m.song_ends() == 1));
+        a.reopen(Some(AudioMode::Silent), &p);
+        assert!(!a.status().playing);
+        assert!(a.take_song_end(), "the UI still has to be told");
+        assert!(!a.take_song_end());
     }
 
     #[test]

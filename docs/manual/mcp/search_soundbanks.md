@@ -79,6 +79,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   "soundbanks": [
     {
       "attribution": "Xylophone from the FreePats project, made with samples of the Versilian Community Sample Library (Versilian Studios LLC), CC0.",
+      "bundled": false,
       "discovery": null,
       "downloadable": true,
       "family": "Mallets",

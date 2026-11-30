@@ -3,7 +3,7 @@
 
 TAURI ?= npx --yes @tauri-apps/cli@2
 
-.PHONY: help dev server ui ui-deps ui-build check check-windows test soak fmt desktop desktop-check bundle bundle-linux single-binary clean
+.PHONY: help dev server ui ui-deps ui-build check check-windows test soak fmt desktop desktop-check bundle bundle-linux single-binary bundle-banks clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -52,26 +52,33 @@ soak: ## Realtime engine soak, then the server under concurrent clients (SOAK_SE
 	SOAK_SECONDS=$(SOAK_SECONDS) cargo test -p studio-bench --test soak -- --nocapture
 	SERVER_STRESS_SECONDS=$(SERVER_STRESS_SECONDS) cargo test -p studio-e2e --test server_stress -- --nocapture
 
-desktop: ui-build ## Run the desktop app (debug build)
+# The starter sample sets (about 30 MB) fetched from their pinned URLs and hash-checked into
+# build/soundbanks, which the bundles carry. Offline it still makes the folder and says what is
+# missing (the app then lists those sets as downloads); `REQUIRE=--require` fails instead.
+REQUIRE ?=
+bundle-banks: ## Fetch the starter sample sets into build/soundbanks (REQUIRE=--require: fail offline)
+	cargo run --release -p studio-soundbank --bin bundle-banks -- --out build/soundbanks $(REQUIRE)
+
+desktop: ui-build bundle-banks ## Run the desktop app (debug build)
 	cd src-tauri && cargo run
 
 # Needs xvfb, dbus, xdotool, playerctl and curl; the Wayland run also weston (skipped without).
 # DESKTOP_BIN is where cargo puts the debug build (set it if CARGO_TARGET_DIR is elsewhere).
 DESKTOP_BIN ?= src-tauri/target/debug/nervess-studio-desktop
-desktop-check: ui-build ## Build the desktop app and run its headless checks (X11, Wayland HiDPI, desktop integration)
+desktop-check: ui-build bundle-banks ## Build the desktop app and run its headless checks (X11, Wayland HiDPI, desktop integration)
 	cd src-tauri && cargo build
 	scripts/smoke-desktop.sh $(DESKTOP_BIN)
 	if command -v weston >/dev/null; then scripts/smoke-wayland.sh $(DESKTOP_BIN) 2; else echo "weston not installed: no Wayland run"; fi
 	scripts/check-desktop-linux.sh $(DESKTOP_BIN)
 
-bundle: ui-build ## Desktop bundles for this platform (src-tauri/target/release/bundle)
+bundle: ui-build bundle-banks ## Desktop bundles for this platform (src-tauri/target/release/bundle)
 	cd src-tauri && $(TAURI) build
 
-bundle-linux: ui-build ## AppImage and .deb only
+bundle-linux: ui-build bundle-banks ## AppImage and .deb only
 	cd src-tauri && $(TAURI) build --bundles appimage,deb
 
-single-binary: ui-build ## Release server binary with the UI inside (target/release/nervess-studio)
-	cargo build --release -p studio-server --features embed-ui
+single-binary: ui-build bundle-banks ## Release server binary with the UI and the starter sample sets inside (target/release/nervess-studio)
+	cargo build --release -p studio-server --features embed-ui,embed-banks
 
 clean: ## Remove build outputs
 	cargo clean

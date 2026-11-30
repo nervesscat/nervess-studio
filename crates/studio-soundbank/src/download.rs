@@ -21,6 +21,16 @@ use std::net::IpAddr;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
+/// How the error of a download whose SHA-256 is not the pinned one starts (see
+/// [`is_hash_mismatch`]).
+const HASH_MISMATCH: &str = "the download's SHA-256 is";
+
+/// Whether `err`, from [`download`], is a hash mismatch (as opposed to a network or archive
+/// failure): a build that bundles sets fails on this one and only warns on the others.
+pub fn is_hash_mismatch(err: &str) -> bool {
+    err.starts_with(HASH_MISMATCH)
+}
+
 /// The most a download may be when the source does not say how big it is.
 pub const MAX_DOWNLOAD: u64 = 2 << 30;
 const REDIRECTS: usize = 5;
@@ -350,6 +360,12 @@ pub fn check(lib: &Library, id: &str) -> Result<Entry, String> {
 
 /// The rules of [`check`] for an entry that is not in the library (yet).
 pub fn check_entry(entry: &Entry) -> Result<(), String> {
+    if entry.origin == Origin::Bundled {
+        return Err(format!(
+            "`{}` is already installed with the app",
+            entry.name
+        ));
+    }
     let src = entry
         .source
         .as_ref()
@@ -389,7 +405,7 @@ pub fn download(
         let sha = fetch_to(fetch, &src, &part, progress)?;
         if !src.sha256.is_empty() && !src.sha256.eq_ignore_ascii_case(&sha) {
             return Err(format!(
-                "the download's SHA-256 is {sha}, not the {} the catalog expects: discarded",
+                "{HASH_MISMATCH} {sha}, not the {} the catalog expects: discarded",
                 src.sha256
             ));
         }

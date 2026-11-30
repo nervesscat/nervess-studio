@@ -431,9 +431,17 @@ fn build_region<'a>(
 ) -> Option<Region> {
     let mut default_path = PathBuf::new();
     let mut key_offset = 0i32;
+    // Where each controller starts (`set_ccN`, else 0) and the range a region wants it in.
+    let mut cc_start = [0i32; 128];
+    let (mut cc_lo, mut cc_hi) = ([0i32; 128], [127i32; 128]);
+    // A keyswitched region plays only while its keyswitch is the one `sw_default` names.
+    let (mut sw_last, mut sw_default) = (None::<u8>, None::<u8>);
     for (k, v) in control {
         match k.as_str() {
             "default_path" => default_path = PathBuf::from(v.replace('\\', "/")),
+            k if cc_number(k, "set_cc").is_some() => {
+                cc_start[cc_number(k, "set_cc").unwrap()] = v.parse::<i32>().unwrap_or(0);
+            }
             "note_offset" => key_offset += v.parse::<i32>().unwrap_or(0),
             "octave_offset" => key_offset += 12 * v.parse::<i32>().unwrap_or(0),
             _ => {}
@@ -442,7 +450,8 @@ fn build_region<'a>(
     let mut r = Region::default();
     let (mut transpose, mut tune_cents) = (0.0f32, 0.0f32);
     let f = |v: &str| v.parse::<f32>().ok();
-    for (k, v) in ops {
+    let ops = with_cc_modulation(ops, &cc_start);
+    for (k, v) in ops.iter().map(|(k, v)| (k, v)) {
         let key = |v: &str| parse_key(v, key_offset);
         let pct = |v: &str| f(v).map(|x| x.clamp(0.0, 100.0));
         match k.as_str() {
@@ -529,11 +538,34 @@ fn build_region<'a>(
             "fillfo_depth" => r.fillfo.1 = f(v).unwrap_or(0.0).clamp(-1200.0, 1200.0),
             "pitchlfo_freq" => r.pitchlfo.0 = f(v).unwrap_or(0.0).clamp(0.0, 20.0),
             "pitchlfo_depth" => r.pitchlfo.1 = f(v).unwrap_or(0.0).clamp(-1200.0, 1200.0),
+            // A region that wants a controller in a range (`locc107=16`, `hicc107=31`): the
+            // sampler plays the controllers' start values, so a region outside them is never
+            // heard (unison layers, pedal-down noises, ...) and is left out.
+            "sw_last" => sw_last = key(v),
+            "sw_default" => sw_default = key(v),
+            // The keyswitch range only says where the switches are.
+            "sw_lokey" | "sw_hikey" => {}
+            k if cc_number(k, "locc").is_some() => {
+                cc_lo[cc_number(k, "locc").unwrap()] = v.parse().unwrap_or(0);
+            }
+            k if cc_number(k, "hicc").is_some() => {
+                cc_hi[cc_number(k, "hicc").unwrap()] = v.parse().unwrap_or(127);
+            }
             other => note_unsupported(unsupported, other),
         }
     }
     if r.sample.is_empty() {
         return None;
+    }
+    if (0..128).any(|n| cc_start[n] < cc_lo[n] || cc_start[n] > cc_hi[n]) {
+        return None;
+    }
+    // The sampler has no keyswitch state: the default articulation is the one that plays (a
+    // bank that names no default keeps all of its keyswitched regions, as before).
+    if let (Some(last), Some(def)) = (sw_last, sw_default) {
+        if last != def {
+            return None;
+        }
     }
     r.tune = transpose + tune_cents / 100.0;
     if r.lokey > r.hikey {
@@ -545,6 +577,64 @@ fn build_region<'a>(
     r.seq_position = r.seq_position.min(r.seq_length);
     r.sample = resolve_sample(&r.sample, &default_path, dir);
     Some(r)
+}
+
+/// The opcodes with each `<opcode>_onccN=amount` folded in at controller N's start value:
+/// `ampeg_sustain_oncc103=100` with `set_cc103=127` is a sustain of 100 %. The sampler does not
+/// follow controllers while playing, but a bank made for a player that does (a bowed string
+/// whose envelope hangs on the mod wheel and a few knobs) needs this to sound at all.
+fn with_cc_modulation<'a>(
+    ops: impl Iterator<Item = &'a (String, String)>,
+    cc_start: &[i32; 128],
+) -> Vec<(String, String)> {
+    let ops: Vec<(String, String)> = ops.cloned().collect();
+    // Each `<opcode>_onccN` once (the later one wins, as a region's overrides its group's), then
+    // every controller that moves an opcode adds to it.
+    let mut mods: Vec<(&str, usize, f32)> = Vec::new();
+    for (k, v) in &ops {
+        let Some((base, n)) = k.rsplit_once("_oncc") else {
+            continue;
+        };
+        let (Some(n), Ok(amount)) = (
+            n.parse::<usize>().ok().filter(|n| *n < 128),
+            v.parse::<f32>(),
+        ) else {
+            continue;
+        };
+        match mods.iter_mut().find(|m| m.0 == base && m.1 == n) {
+            Some(m) => m.2 = amount,
+            None => mods.push((base, n, amount)),
+        }
+    }
+    let mut extra: Vec<(String, f32)> = Vec::new();
+    for (base, n, amount) in mods {
+        if cc_start[n] == 0 {
+            continue;
+        }
+        let delta = amount * cc_start[n] as f32 / 127.0;
+        match extra.iter_mut().find(|e| e.0 == base) {
+            Some(e) => e.1 += delta,
+            None => {
+                let current = ops
+                    .iter()
+                    .rev()
+                    .find(|(b, _)| b == base)
+                    .and_then(|(_, b)| b.parse::<f32>().ok())
+                    .unwrap_or(if base == "ampeg_sustain" { 100.0 } else { 0.0 });
+                extra.push((base.to_string(), current + delta));
+            }
+        }
+    }
+    let extra: Vec<(String, String)> = extra.into_iter().map(|(b, v)| (b, v.to_string())).collect();
+    let mut ops = ops;
+    ops.extend(extra);
+    ops
+}
+
+/// The controller number in an opcode like `locc107` (`prefix` + digits), if it is one.
+fn cc_number(opcode: &str, prefix: &str) -> Option<usize> {
+    let n: usize = opcode.strip_prefix(prefix)?.parse().ok()?;
+    (n < 128).then_some(n)
 }
 
 fn resolve_sample(s: &str, default_path: &Path, dir: &Path) -> String {
@@ -579,6 +669,92 @@ mod tests {
 
     fn p(text: &str) -> Parsed {
         parse(text, Path::new("/lib"))
+    }
+
+    #[test]
+    fn regions_wanting_a_controller_outside_its_start_value_are_left_out() {
+        // Controller 107 starts at 0 (nothing said): the one-voice group is heard, the
+        // eight-voice one (locc107=16) is not; `set_cc` moves the start, a region's own range
+        // overrides its group's, and `xfin_locc` is not a condition.
+        let text = |set: &str| {
+            format!(
+                r"<control> {set}
+                <group> hicc107=15
+                <region> sample=one.wav key=60
+                <group> locc107=16 hicc107=31
+                <region> sample=eight.wav key=60
+                <region> sample=widened.wav key=61 locc107=0 hicc107=127
+                <group> xfin_locc1=0 xfin_hicc1=10
+                <region> sample=fade.wav key=62"
+            )
+        };
+        let names = |t: &str| -> Vec<String> {
+            p(t).regions
+                .iter()
+                .map(|r| r.sample.rsplit('/').next().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(names(&text("")), ["one.wav", "widened.wav", "fade.wav"]);
+        assert_eq!(
+            names(&text("set_cc107=20")),
+            ["eight.wav", "widened.wav", "fade.wav"]
+        );
+    }
+
+    #[test]
+    fn controllers_on_one_opcode_add_up_and_a_keyswitch_default_picks_the_articulation() {
+        let r = &p(r"<control> set_cc1=127 set_cc2=127
+            <region> sample=a.wav key=60 tune_oncc1=100 tune_oncc2=100")
+        .regions[0];
+        assert!(
+            (r.tune - 2.0).abs() < 1e-4,
+            "both controllers add: {}",
+            r.tune
+        );
+        // A group's modulation is replaced by the region's own for the same controller.
+        let r = &p(r"<control> set_cc1=127
+            <group> tune_oncc1=1200
+            <region> sample=a.wav key=60 tune_oncc1=100")
+        .regions[0];
+        assert!((r.tune - 1.0).abs() < 1e-4, "{}", r.tune);
+
+        // Staccato (25) is the default keyswitch: only its regions play; no default, all play.
+        let names = |t: &str| -> Vec<String> {
+            p(t).regions
+                .iter()
+                .map(|r| r.sample.rsplit('/').next().unwrap().to_string())
+                .collect()
+        };
+        let bank = |sw: &str| {
+            format!(
+                r"<global> {sw} sw_lokey=24 sw_hikey=26
+                <group> sw_last=24 <region> sample=ss.wav key=36
+                <group> sw_last=25 <region> sample=s.wav key=36
+                <group> sw_last=26 <region> sample=sus.wav key=36
+                <group> <region> sample=plain.wav key=40"
+            )
+        };
+        assert_eq!(names(&bank("sw_default=25")), ["s.wav", "plain.wav"]);
+        assert_eq!(
+            names(&bank("")),
+            ["ss.wav", "s.wav", "sus.wav", "plain.wav"]
+        );
+    }
+
+    #[test]
+    fn controller_modulation_is_folded_in_at_the_start_value() {
+        let r = &p(r"<control> set_cc103=127 set_cc10=64
+            <global> ampeg_sustain=0 ampeg_attack=0.001 pan=-100
+              ampeg_sustain_oncc103=100 ampeg_attack_oncc100=0.3 pan_oncc10=200
+            <region> sample=a.wav key=60")
+        .regions[0];
+        assert_eq!(r.ampeg[4], Some(100.0), "sustain follows its controller");
+        assert_eq!(
+            r.ampeg[1],
+            Some(0.001),
+            "a controller still at 0 changes nothing"
+        );
+        assert!(r.pan.abs() < 1.0, "pan {}", r.pan);
     }
 
     #[test]

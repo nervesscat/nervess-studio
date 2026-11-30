@@ -169,7 +169,7 @@ export function Soundbanks() {
               Get
             </button>
           ) : (
-            <span className={`sbk-state ${b.state}`}>{STATE_LABEL[b.state]}</span>
+            <span className={`sbk-state ${b.state}`}>{b.bundled ? "With the app" : STATE_LABEL[b.state]}</span>
           )}
         </span>
       </div>
@@ -359,7 +359,7 @@ export function Soundbanks() {
             >
               Use on {canUse ? track?.name : "track"}
             </button>
-            {(current.state !== "available" || isFound(current)) && (
+            {(current.state !== "available" || isFound(current)) && !current.bundled && (
               <button
                 title={
                   isFound(current)

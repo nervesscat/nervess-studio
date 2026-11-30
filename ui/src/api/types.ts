@@ -2022,6 +2022,8 @@ export interface Soundbank {
   attribution: string;
   source_url: string | null;
   linked_path: string | null;
+  /** Ships with the app: always on disk, cannot be removed. */
+  bundled?: boolean;
   homepage: string;
   notes: string;
   tags: string[];

@@ -43,5 +43,11 @@ mod tests {
             assert!(s.size > 0, "{}", e.id);
             assert_ne!(s.archive, Archive::None, "{}", e.id);
         }
+        // The first families the studio wants real recordings for.
+        for family in [
+            "Piano", "Strings", "Winds", "Brass", "Guitar", "Drums", "Mallets",
+        ] {
+            assert!(es.iter().any(|e| e.family == family), "no {family}");
+        }
     }
 }

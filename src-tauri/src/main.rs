@@ -184,10 +184,18 @@ async fn start_server(app: &AppHandle, project: Option<PathBuf>) -> anyhow::Resu
     .ok()
     .and_then(|c| c.port);
     let (port, port_fallback) = studio_server::desktop_port(flag, configured);
+    // The starter sample sets ship in the resources; the library lists them as installed.
+    let banks = app
+        .path()
+        .resource_dir()
+        .ok()
+        .map(|d| d.join("soundbanks"))
+        .filter(|d| d.is_dir());
     let mut opts = Options {
         port,
         port_fallback,
         ui,
+        banks,
         project,
         data: args::data(),
         ..Options::default()

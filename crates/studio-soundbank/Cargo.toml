@@ -15,7 +15,13 @@ ureq = "3"
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
 xz2 = "0.1"
-zip = { version = "9", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate", "bzip2"] }
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["deflate", "bzip2"] }
 
 [dev-dependencies]
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["compress"] }
 studio-device.workspace = true
+
+[[bin]]
+name = "bundle-banks"
+path = "src/bin/bundle-banks.rs"

@@ -144,6 +144,7 @@ pub fn extract(archive: &Path, kind: Archive, dest: &Path) -> Result<Stats, Stri
     match kind {
         Archive::None => return Err("not an archive".into()),
         Archive::Zip => extract_zip(archive, dest, &mut stats)?,
+        Archive::SevenZ => extract_7z(archive, dest, &mut stats)?,
         Archive::Tar => extract_tar(
             Limited::new(File::open(archive).map_err(|e| e.to_string())?),
             dest,
@@ -188,6 +189,61 @@ fn extract_zip(archive: &Path, dest: &Path, stats: &mut Stats) -> Result<(), Str
         write_member(dest, &name, &mut f, stats, is_dir)?;
     }
     Ok(())
+}
+
+/// What a 7z decoder may allocate for its dictionary and headers, in KiB (a header can ask for
+/// gigabytes).
+const SEVENZ_MEMORY_KIB: usize = 256 << 10;
+
+fn extract_7z(archive: &Path, dest: &Path, stats: &mut Stats) -> Result<(), String> {
+    let file = File::open(archive).map_err(|e| e.to_string())?;
+    let mut ar = sevenz_rust2::ArchiveReader::new_with_memory_limit(
+        file,
+        sevenz_rust2::Password::empty(),
+        SEVENZ_MEMORY_KIB,
+    )
+    .map_err(|e| format!("7z: {e}"))?;
+    // The headers state every member's size: refuse a bomb before decoding any of it (the
+    // decoder stops at the stated sizes, solid blocks included).
+    let files = &ar.archive().files;
+    if files.len() > MAX_MEMBERS * 2 {
+        return Err("too many members in the archive".into());
+    }
+    let declared: u64 = files.iter().fold(0u64, |a, f| a.saturating_add(f.size()));
+    if declared > MAX_UNPACKED {
+        return Err("the archive unpacks to more than allowed".into());
+    }
+    ar.for_each_entries(|e, r| {
+        let name = e.name().to_string();
+        if e.is_anti_item() {
+            return Err(sevenz_rust2::Error::Other(
+                format!("`{name}` is an anti-item").into(),
+            ));
+        }
+        // Windows reparse points (0x400) and unix modes (high half, flagged by 0x8000): only
+        // plain files and folders.
+        let attr = e.windows_attributes();
+        let unix_kind = if attr & 0x8000 != 0 {
+            (attr >> 16) & 0o170000
+        } else {
+            0
+        };
+        if attr & 0x400 != 0 || !matches!(unix_kind, 0 | 0o100000 | 0o040000) {
+            return Err(sevenz_rust2::Error::Other(
+                format!("`{name}` is not a plain file").into(),
+            ));
+        }
+        let res = if e.is_directory() {
+            write_member(dest, &name, &mut io::empty(), stats, true)
+        } else if e.has_stream() {
+            write_member(dest, &name, r, stats, false)
+        } else {
+            write_member(dest, &name, &mut io::empty(), stats, false)
+        };
+        res.map(|_| true)
+            .map_err(|m| sevenz_rust2::Error::Other(m.into()))
+    })
+    .map_err(|e| format!("7z: {e}"))
 }
 
 fn extract_tar<R: Read>(r: R, dest: &Path, stats: &mut Stats) -> Result<(), String> {
@@ -282,6 +338,64 @@ mod tests {
             assert!(r.is_err(), "{bad} was accepted");
             assert!(!d.join("evil.sf2").exists());
         }
+    }
+
+    fn sevenz_with(path: &Path, files: &[(&str, &[u8], u32)]) {
+        let mut w = sevenz_rust2::ArchiveWriter::create(path).unwrap();
+        for (n, d, attr) in files {
+            let mut e = sevenz_rust2::ArchiveEntry::new_file(n);
+            if *attr != 0 {
+                e.has_windows_attributes = true;
+                e.windows_attributes = *attr;
+            }
+            w.push_archive_entry(e, Some(*d)).unwrap();
+        }
+        w.finish().unwrap();
+    }
+
+    #[test]
+    fn sevenz_unpacks_inert_members_and_skips_the_rest() {
+        let d = tmp("7z");
+        let a = d.join("a.7z");
+        sevenz_with(
+            &a,
+            &[
+                ("bank/x.sfz", b"<region>", 0),
+                ("bank/s/a.flac", b"fLaC", 0),
+                ("bank/LICENSE", b"CC0", 0),
+                ("bank/run.sh", b"rm -rf /", 0),
+            ],
+        );
+        let st = extract(&a, Archive::SevenZ, &d.join("out")).unwrap();
+        assert_eq!((st.files, st.skipped), (3, 1));
+        assert_eq!(fs::read(d.join("out/bank/s/a.flac")).unwrap(), b"fLaC");
+        assert!(!d.join("out/bank/run.sh").exists());
+        assert_eq!(Archive::from_name("a/B.7Z?x=1"), Some(Archive::SevenZ));
+    }
+
+    #[test]
+    fn sevenz_refuses_escapes_links_and_garbage() {
+        let d = tmp("7z-bad");
+        for (i, (name, attr)) in [
+            ("../evil.sf2", 0u32),
+            ("/abs/evil.sf2", 0),
+            ("a\\..\\evil.sf2", 0),
+            // A unix symlink (mode 0o120777 in the high half, flagged 0x8000), a reparse point.
+            ("x/link.sf2", (0o120777 << 16) | 0x8000),
+            ("x/rp.sf2", 0x400),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let a = d.join(format!("e{i}.7z"));
+            sevenz_with(&a, &[(name, b"x", attr)]);
+            let out = d.join(format!("out{i}"));
+            assert!(extract(&a, Archive::SevenZ, &out).is_err(), "{name}");
+            assert!(!d.join("evil.sf2").exists());
+        }
+        let junk = d.join("junk.7z");
+        fs::write(&junk, b"not a 7z at all").unwrap();
+        assert!(extract(&junk, Archive::SevenZ, &d.join("o")).is_err());
     }
 
     fn tar_bytes(entries: &[(&str, tar::EntryType, &[u8], Option<&str>)]) -> Vec<u8> {

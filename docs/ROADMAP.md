@@ -107,7 +107,7 @@ authoritative lists of instruments, effects and agent tools.
 - [x] `Nervess Soundbank`: a CLAP and VST3 instrument over the library (bank, preset, fetch as
       parameters)
 - [ ] Soundbank plugin editor (the bank browser inside the plugin window), MIDI mapping of the
-      pitch wheel in the VST3 build, 7z archives in downloads, streaming big SoundFonts
+      pitch wheel in the VST3 build, streaming big SoundFonts, SF3 (Ogg) SoundFonts
 
 ## Agents (MCP)
 

@@ -37,7 +37,8 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../ui/dist/": "ui/"
+      "../ui/dist/": "ui/",
+      "../build/soundbanks/": "soundbanks/"
     },
     "fileAssociations": [
       {

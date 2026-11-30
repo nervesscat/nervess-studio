@@ -1,5 +1,6 @@
 //! The library file and the operations on it.
 
+use crate::bundle;
 use crate::catalog;
 use crate::model::*;
 use serde::{Deserialize, Serialize};
@@ -30,6 +31,8 @@ struct File {
 #[derive(Debug, Clone)]
 pub struct Library {
     root: PathBuf,
+    /// Where the app's bundled sets are, when not the process-wide [`bundle::dir`].
+    bundled: Option<PathBuf>,
 }
 
 /// What [`Library::merge_discovered`] did.
@@ -57,7 +60,26 @@ impl Library {
     pub fn open(data_dir: &Path) -> Library {
         Library {
             root: data_dir.join("soundbanks"),
+            bundled: None,
         }
+    }
+
+    /// The same library with the app's bundled sets read from `dir` (the default is
+    /// [`bundle::dir`]).
+    pub fn with_bundled(mut self, dir: &Path) -> Library {
+        self.bundled = Some(dir.to_path_buf());
+        self
+    }
+
+    fn bundled_root(&self) -> Option<PathBuf> {
+        self.bundled.clone().or_else(bundle::dir)
+    }
+
+    /// The bundled set `id`, when this app ships it and its folder is there.
+    fn bundled_entry(&self, id: &str) -> Option<Entry> {
+        let root = self.bundled_root()?;
+        let cat = catalog::entries().into_iter().find(|e| e.id == id)?;
+        bundle::entry_in(&root, &cat)
     }
 
     pub fn root(&self) -> &Path {
@@ -120,19 +142,26 @@ impl Library {
         self.read()
     }
 
-    /// One entry of the library file, or of the catalog when the library has none by that id.
+    /// One entry of the library file, else the bundled set, else the catalog's, by id.
     pub fn get(&self, id: &str) -> Option<Entry> {
         self.read()
             .into_iter()
             .find(|e| e.id == id)
+            .or_else(|| self.bundled_entry(id))
             .or_else(|| catalog::entries().into_iter().find(|e| e.id == id))
     }
 
-    /// Every bank the user could use: the library's, then the catalog's that are not in it.
+    /// Every bank the user could use: the library's, then the catalog's that are not in it (a
+    /// set the app ships shows as installed).
     pub fn list(&self) -> Vec<View> {
         let mut out: Vec<View> = self.read().into_iter().map(|e| self.view(e)).collect();
+        let root = self.bundled_root();
         for e in catalog::entries() {
             if !out.iter().any(|v| v.entry.id == e.id) {
+                let e = root
+                    .as_deref()
+                    .and_then(|r| bundle::entry_in(r, &e))
+                    .unwrap_or(e);
                 out.push(self.view(e));
             }
         }
@@ -182,7 +211,7 @@ impl Library {
     pub fn view(&self, entry: Entry) -> View {
         let state = match &entry.origin {
             Origin::Catalog => State::Available,
-            Origin::Downloaded | Origin::Linked { .. } => {
+            Origin::Downloaded | Origin::Bundled | Origin::Linked { .. } => {
                 if self.main_path(&entry).is_some_and(|p| p.exists()) {
                     if matches!(entry.origin, Origin::Linked { .. }) {
                         State::Linked
@@ -194,7 +223,8 @@ impl Library {
                 }
             }
         };
-        let downloadable = entry.licence.redistributable()
+        let downloadable = entry.origin != Origin::Bundled
+            && entry.licence.redistributable()
             && entry.source.as_ref().is_some_and(|s| !s.url.is_empty());
         View {
             entry,
@@ -208,6 +238,7 @@ impl Library {
         match &entry.origin {
             Origin::Catalog => None,
             Origin::Downloaded => Some(self.banks_dir().join(&entry.id)),
+            Origin::Bundled => Some(self.bundled_root()?.join(&entry.id)),
             Origin::Linked { path } => {
                 let p = PathBuf::from(path);
                 if entry.format == Format::WavFolder || p.is_dir() {
@@ -238,7 +269,11 @@ impl Library {
     /// A file of a bank (`rel` empty: its main file), if the bank is here. `rel` stays inside
     /// the bank's folder. This is what `soundbank:<id>/<rel>` resolves to.
     pub fn path_of(&self, id: &str, rel: &str) -> Option<PathBuf> {
-        let entry = self.read().into_iter().find(|e| e.id == id)?;
+        let entry = self
+            .read()
+            .into_iter()
+            .find(|e| e.id == id)
+            .or_else(|| self.bundled_entry(id))?;
         let p = if rel.is_empty() {
             self.main_path(&entry)?
         } else {
@@ -499,6 +534,9 @@ impl Library {
             if e.origin == Origin::Downloaded {
                 let _ = fs::remove_dir_all(self.banks_dir().join(&e.id));
             }
+        }
+        if !removed.0 && self.bundled_entry(id).is_some() {
+            return Err(format!("`{id}` ships with the app and cannot be removed"));
         }
         Ok(removed.0)
     }

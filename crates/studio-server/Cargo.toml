@@ -50,6 +50,10 @@ asio = ["audio", "studio-engine/asio"]
 # Carry the built UI (ui/dist, so `pnpm build` first) inside the binary: one file that serves
 # the whole studio. A UI found on disk (--ui, NERVESS_UI_DIR, ui/dist) still wins.
 embed-ui = ["dep:include_dir"]
+# Carry the starter sample sets (build/soundbanks, made by `bundle-banks`) inside the binary; they
+# are unpacked once into the data dir and listed as installed. Pairs with `embed-ui` for the
+# release binary.
+embed-banks = ["dep:include_dir"]
 # Real MIDI and audio inputs (midir, cpal; needs ALSA headers on Linux).
 hardware = ["studio-io/hardware"]
 

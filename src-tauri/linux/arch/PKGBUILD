@@ -6,7 +6,7 @@
 #
 # It builds the desktop app's .deb with the Tauri CLI and unpacks it, so the Arch package
 # installs exactly what the Debian one does (binary, UI, desktop entry, MIME type for
-# *.nervess, icons, AppStream metadata), plus `nervess-studio`, the studio without a window
+# *.nervess, icons, AppStream metadata, the starter sample sets), plus `nervess-studio`, the studio without a window
 # (a server for agents: `nervess-studio --stdio` speaks MCP).
 
 pkgname=nervess-studio-git
@@ -74,6 +74,10 @@ build() {
     echo "==> Building for x86-64-v3 (this CPU has AVX2, FMA and BMI2)"
   fi
   (cd ui && pnpm build)
+  # The starter sample sets (about 30 MB) from their pinned URLs, hash-checked; the .deb carries
+  # them as a resource. Offline this warns and the package ships without them (the app then
+  # lists them as downloads); a hash mismatch stops the build.
+  cargo run --release --locked -p studio-soundbank --bin bundle-banks -- --out build/soundbanks
   # The desktop app, as a .deb (no AppImage: it would download linuxdeploy).
   (cd src-tauri && CARGO_TARGET_DIR=target cargo tauri build --bundles deb --ci)
   # The server with the UI built in.

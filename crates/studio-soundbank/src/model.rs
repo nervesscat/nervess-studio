@@ -42,6 +42,7 @@ pub enum Archive {
     Tar,
     TarGz,
     TarXz,
+    SevenZ,
 }
 
 impl Archive {
@@ -58,6 +59,8 @@ impl Archive {
             Archive::TarGz
         } else if n.ends_with(".tar.xz") || n.ends_with(".txz") {
             Archive::TarXz
+        } else if n.ends_with(".7z") {
+            Archive::SevenZ
         } else if n.ends_with(".tar") {
             Archive::Tar
         } else if n.ends_with(".sf2") || n.ends_with(".sfz") {
@@ -78,6 +81,9 @@ pub enum Origin {
     Downloaded,
     /// A bank the user keeps elsewhere on disk.
     Linked { path: String },
+    /// A starter set that ships inside the app (`crate::bundle`): read in place, never
+    /// stored in the library file, and neither removed nor downloaded again.
+    Bundled,
 }
 
 /// Where a bank can be downloaded from.

@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-Adds a soundbank to the library, by `path` (an .sf2, an .sfz or a folder on this machine: linked in place, nothing is copied) or by `url` (an https link to an .sf2, .sfz, .zip, .tar, .tar.gz or .tar.xz: nothing is downloaded until download_soundbank). Give the licence (`licence_id` such as CC0-1.0 or CC-BY-4.0, with `attribution` text where it asks for a credit): a bank with an unknown or non-redistributable licence can be linked from disk but is never downloaded. For a `url`, `name` and `format` (sf2, sfz or wav_folder) are required, and `file` names the bank's main file inside the archive when there are several.
+Adds a soundbank to the library, by `path` (an .sf2, an .sfz or a folder on this machine: linked in place, nothing is copied) or by `url` (an https link to an .sf2, .sfz, .zip, .tar, .tar.gz, .tar.xz or .7z: nothing is downloaded until download_soundbank). Give the licence (`licence_id` such as CC0-1.0 or CC-BY-4.0, with `attribution` text where it asks for a credit): a bank with an unknown or non-redistributable licence can be linked from disk but is never downloaded. For a `url`, `name` and `format` (sf2, sfz or wav_folder) are required, and `file` names the bank's main file inside the archive when there are several.
 
 ## Arguments
 

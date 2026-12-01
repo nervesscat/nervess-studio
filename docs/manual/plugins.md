@@ -99,7 +99,7 @@ host's own list:
 - **Bank** picks the soundbank by its place in the list the plugin shows: `1` is the first bank,
   `2` the next, and so on; `0` keeps the bank saved with the project. The list is in id order,
   except that when the library lists more than 128 banks, the banks on this machine come first in
-  it, so `1` is then the first of those. A new instance has no saved bank, so it plays the first
+  it, so `1` is then the first of those. The list holds 128 banks at most. A new instance has no saved bank, so it plays the first
   bank on this machine (the first in the list that is on disk) until you choose another. Banks
   that are not on disk say so in their name.
 - **Program** picks a preset of a SoundFont (`0` keeps the saved one).

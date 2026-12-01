@@ -7,6 +7,12 @@
 # /usr/lib/vst3 and /usr/lib/clap (see src-tauri/tauri.conf.json and linux/arch/PKGBUILD).
 # Linux only for now; elsewhere it does nothing and says so.
 set -euo pipefail
+# Usage: scripts/bundle-plugin.sh [output folder]   (the default is build/plugins)
+case "${1:-}" in
+  -h|--help) echo "usage: scripts/bundle-plugin.sh [output folder]" >&2; exit 0 ;;
+  -*) echo "usage: scripts/bundle-plugin.sh [output folder]" >&2; exit 2 ;;
+esac
+[[ $# -le 1 ]] || { echo "usage: scripts/bundle-plugin.sh [output folder]" >&2; exit 2; }
 # A folder given by the caller is relative to the caller's folder: resolve it before the cd below.
 if [[ -n "${1:-}" ]]; then out="$(realpath -m -- "$1")"; else out=build/plugins; fi
 cd "$(dirname "$0")/.."

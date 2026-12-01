@@ -7,8 +7,9 @@
 # /usr/lib/vst3 and /usr/lib/clap (see src-tauri/tauri.conf.json and linux/arch/PKGBUILD).
 # Linux only for now; elsewhere it does nothing and says so.
 set -euo pipefail
+# A folder given by the caller is relative to the caller's folder: resolve it before the cd below.
+if [[ -n "${1:-}" ]]; then out="$(realpath -m -- "$1")"; else out=build/plugins; fi
 cd "$(dirname "$0")/.."
-out="${1:-build/plugins}"
 
 if [[ "$(uname -s)" != Linux ]]; then
   echo "plugin: Nervess Soundbank is packaged on Linux only for now; skipped" >&2

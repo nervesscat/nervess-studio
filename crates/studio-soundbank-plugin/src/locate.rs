@@ -34,9 +34,13 @@ pub fn bundled_dir() -> Option<PathBuf> {
 }
 
 /// The file itself, not a link to it: a host may load the plugin through a symlink (say one in
-/// `~/.clap`), and the folders above the link are then not the package's. A path that cannot be
-/// resolved is kept as it is.
+/// `~/.clap`), and the folders above the link are then not the package's. A relative name is kept
+/// as it is (resolving it would start the walk in the current folder, which `bundled_dir_for`
+/// refuses), and so is a path that cannot be resolved.
 fn real_path(module: PathBuf) -> PathBuf {
+    if !module.is_absolute() {
+        return module;
+    }
     std::fs::canonicalize(&module).unwrap_or(module)
 }
 
@@ -113,10 +117,18 @@ mod tests {
         assert_eq!(bundled_dir_for(&d.join("a/b/c/Plugin.clap")), None);
     }
 
+    #[test]
+    fn a_relative_name_is_not_resolved_against_the_current_folder() {
+        let rel = Path::new("lib/clap/Nervess Soundbank.clap");
+        assert_eq!(real_path(rel.to_path_buf()), rel);
+        assert_eq!(bundled_dir_for(&real_path(rel.to_path_buf())), None);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_plugin_loaded_through_a_link_finds_the_sets_of_the_real_file() {
-        let usr = tree("link");
+        // The temp folder may itself be a link (macOS): compare with the real path.
+        let usr = std::fs::canonicalize(tree("link")).unwrap();
         let real = usr.join("lib/clap/Nervess Soundbank.clap");
         std::fs::create_dir_all(real.parent().unwrap()).unwrap();
         std::fs::write(&real, b"").unwrap();

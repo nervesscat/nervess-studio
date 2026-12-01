@@ -58,6 +58,7 @@ fn real_path(module: PathBuf) -> PathBuf {
 /// The file this code was loaded from, as the dynamic loader names it.
 #[cfg(unix)]
 fn module_path() -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
     // SAFETY: `dladdr` reads a static address of this library and fills a `Dl_info` we own; the
     // name it returns lives as long as the library is loaded, and is copied out at once.
     unsafe {
@@ -67,7 +68,8 @@ fn module_path() -> Option<PathBuf> {
             return None;
         }
         let name = std::ffi::CStr::from_ptr(info.dli_fname);
-        Some(PathBuf::from(name.to_string_lossy().into_owned()))
+        // The bytes as the loader has them: a folder name need not be UTF-8.
+        Some(PathBuf::from(std::ffi::OsStr::from_bytes(name.to_bytes())))
     }
 }
 

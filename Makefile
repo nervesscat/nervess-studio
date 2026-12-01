@@ -3,7 +3,7 @@
 
 TAURI ?= npx --yes @tauri-apps/cli@2
 
-.PHONY: help dev server ui ui-deps ui-build check check-windows test soak fmt desktop desktop-check bundle bundle-linux single-binary bundle-banks clean
+.PHONY: help dev server ui ui-deps ui-build check check-windows test soak fmt desktop desktop-check bundle bundle-linux single-binary bundle-banks plugin clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -59,6 +59,19 @@ REQUIRE ?=
 bundle-banks: ## Fetch the starter sample sets into build/soundbanks (REQUIRE=--require: fail offline)
 	cargo run --release -p studio-soundbank --bin bundle-banks -- --out build/soundbanks $(REQUIRE)
 
+# Nervess Soundbank, the instrument plugin (CLAP and VST3), built in release into build/plugins
+# for the packages to install (Linux for now; see scripts/bundle-plugin.sh).
+plugin: ## Nervess Soundbank as CLAP and VST3 in build/plugins (release)
+	scripts/bundle-plugin.sh
+
+# The .deb carries the plugin; Windows and macOS bundles do not (and a Windows make may not run
+# the script), so only the Linux bundle targets wait for it.
+ifeq ($(OS),Windows_NT)
+PLUGIN_DEP :=
+else
+PLUGIN_DEP := plugin
+endif
+
 desktop: ui-build bundle-banks ## Run the desktop app (debug build)
 	cd src-tauri && cargo run
 
@@ -71,10 +84,10 @@ desktop-check: ui-build bundle-banks ## Build the desktop app and run its headle
 	if command -v weston >/dev/null; then scripts/smoke-wayland.sh $(DESKTOP_BIN) 2; else echo "weston not installed: no Wayland run"; fi
 	scripts/check-desktop-linux.sh $(DESKTOP_BIN)
 
-bundle: ui-build bundle-banks ## Desktop bundles for this platform (src-tauri/target/release/bundle)
+bundle: ui-build bundle-banks $(PLUGIN_DEP) ## Desktop bundles for this platform (src-tauri/target/release/bundle)
 	cd src-tauri && $(TAURI) build
 
-bundle-linux: ui-build bundle-banks ## AppImage and .deb only
+bundle-linux: ui-build bundle-banks plugin ## AppImage and .deb only (the .deb carries the plugin)
 	cd src-tauri && $(TAURI) build --bundles appimage,deb
 
 single-binary: ui-build bundle-banks ## Release server binary with the UI and the starter sample sets inside (target/release/nervess-studio)

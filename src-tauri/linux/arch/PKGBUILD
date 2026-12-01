@@ -6,7 +6,8 @@
 #
 # It builds the desktop app's .deb with the Tauri CLI and unpacks it, so the Arch package
 # installs exactly what the Debian one does (binary, UI, desktop entry, MIME type for
-# *.nervess, icons, AppStream metadata, the starter sample sets), plus `nervess-studio`, the studio without a window
+# *.nervess, icons, AppStream metadata, the starter sample sets, Nervess Soundbank as
+# /usr/lib/vst3 and /usr/lib/clap), plus `nervess-studio`, the studio without a window
 # (a server for agents: `nervess-studio --stdio` speaks MCP).
 
 pkgname=nervess-studio-git
@@ -20,7 +21,8 @@ license=('LicenseRef-UNLICENSED')
 # gst-plugins-good for autoaudiosink and the FLAC decoder; without it the page aborts on the
 # first preview.
 depends=('webkit2gtk-4.1' 'gtk3' 'alsa-lib' 'gst-plugins-good' 'hicolor-icon-theme' 'gcc-libs' 'glibc')
-makedepends=('git' 'cargo' 'cargo-tauri' 'nodejs' 'pnpm' 'librsvg' 'pkgconf')
+# JACK's pkg-config file (jack.pc, from pipewire-jack or jack2) for the JACK audio backend.
+makedepends=('git' 'cargo' 'cargo-tauri' 'nodejs' 'pnpm' 'librsvg' 'pkgconf' 'jack')
 optdepends=('pipewire-alsa: play through PipeWire'
             'playerctl: media keys on Hyprland and Sway (bind XF86AudioPlay to playerctl play-pause)')
 provides=('nervess-studio')
@@ -78,6 +80,8 @@ build() {
   # them as a resource. Offline this warns and the package ships without them (the app then
   # lists them as downloads); a hash mismatch stops the build.
   cargo run --release --locked -p studio-soundbank --bin bundle-banks -- --out build/soundbanks
+  # Nervess Soundbank (CLAP and VST3) into build/plugins: the .deb installs it into /usr/lib.
+  scripts/bundle-plugin.sh
   # The desktop app, as a .deb (no AppImage: it would download linuxdeploy).
   (cd src-tauri && CARGO_TARGET_DIR=target cargo tauri build --bundles deb --ci)
   # The server with the UI built in.
@@ -87,6 +91,8 @@ build() {
 check() {
   cd nervess-studio
   "src-tauri/target/release/nervess-studio-desktop" --version
+  test -f "build/plugins/Nervess Soundbank.clap"
+  ls build/plugins/"Nervess Soundbank.vst3"/Contents/*/"Nervess Soundbank.so" >/dev/null
   "target/release/nervess-studio" --help >/dev/null
 }
 

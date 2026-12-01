@@ -17,6 +17,7 @@ studio-synths.workspace = true
 studio-soundbank.workspace = true
 serde_json.workspace = true
 clap-sys = "0.5"
+libc = "0.2"
 vst3 = "0.3"
 rtrb = "0.4.1"
 

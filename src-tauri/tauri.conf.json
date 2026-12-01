@@ -82,6 +82,8 @@
         ],
         "desktopTemplate": "linux/nervess-studio.desktop",
         "files": {
+          "/usr/lib/vst3/Nervess Soundbank.vst3": "../build/plugins/Nervess Soundbank.vst3",
+          "/usr/lib/clap/Nervess Soundbank.clap": "../build/plugins/Nervess Soundbank.clap",
           "/usr/share/mime/packages/nervess-studio.xml": "linux/nervess-studio-mime.xml",
           "/usr/share/metainfo/com.nervesscat.nervess-studio.metainfo.xml": "linux/com.nervesscat.nervess-studio.metainfo.xml",
           "/usr/share/icons/hicolor/scalable/apps/nervess-studio-desktop.svg": "icons/icon.svg"

@@ -346,7 +346,12 @@ impl Core {
         let dir = data_dir
             .map(|d| d.to_path_buf())
             .unwrap_or_else(default_data_dir);
-        let lib = Library::open(&dir);
+        // The starter sets next to the plugin file, when it is installed with them; else the
+        // library's own rule (the studio's executable, `NERVESS_SOUNDBANKS_DIR`).
+        let mut lib = Library::open(&dir);
+        if let Some(bundled) = crate::locate::bundled_dir() {
+            lib = lib.with_bundled(&bundled);
+        }
         let values = specs()
             .iter()
             .map(|s| AtomicU64::new(s.default.to_bits()))

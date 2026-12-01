@@ -25,7 +25,18 @@ pub fn bundled_dir_for(module: &Path) -> Option<PathBuf> {
         .skip(1)
         .take(LEVELS)
         .map(|a| a.join("nervess-studio").join("soundbanks"))
-        .find(|d| d.is_dir())
+        .find(|d| holds_a_set(d))
+}
+
+/// A folder of starter sets: one that has a set in it (a folder with the set's `bundled.json`
+/// marker). A package built without its sets still has the folder, with only the attributions;
+/// that one is not the sets' folder, so the studio's own rule (the variable, the folder beside the
+/// executable) still applies to it.
+fn holds_a_set(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|rd| {
+        rd.flatten()
+            .any(|e| e.path().join(studio_soundbank::bundle::MARKER).is_file())
+    })
 }
 
 /// The starter sets' folder for the plugin that is running (the file this code is in).
@@ -70,11 +81,18 @@ fn module_path() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
 
+    /// The tests that change the current folder run one at a time.
+    static CWD: Mutex<()> = Mutex::new(());
+
+    /// A tree with `usr/lib/nervess-studio/soundbanks` holding one starter set (its marker).
     fn tree(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("sb-locate-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(d.join("usr/lib/nervess-studio/soundbanks")).unwrap();
+        let set = d.join("usr/lib/nervess-studio/soundbanks/freepats-test-sfz");
+        std::fs::create_dir_all(&set).unwrap();
+        std::fs::write(set.join(studio_soundbank::bundle::MARKER), b"{}").unwrap();
         d.join("usr")
     }
 
@@ -100,28 +118,45 @@ mod tests {
     }
 
     #[test]
-    fn a_relative_module_path_finds_nothing_even_with_sets_in_the_current_folder() {
-        let usr = tree("relative");
-        let cwd_sets = usr.join("lib/nervess-studio/soundbanks");
-        assert!(cwd_sets.is_dir());
-        assert_eq!(bundled_dir_for(Path::new("Nervess Soundbank.clap")), None);
-        assert_eq!(
-            bundled_dir_for(Path::new("lib/clap/Nervess Soundbank.clap")),
-            None
-        );
+    fn a_folder_with_only_the_attributions_is_not_the_sets_folder() {
+        let usr = tree("attributions");
+        let attributions = usr.join("lib/nervess-studio/soundbanks");
+        std::fs::remove_dir_all(attributions.join("freepats-test-sfz")).unwrap();
+        std::fs::write(attributions.join("ATTRIBUTIONS.txt"), b"credits").unwrap();
+        let module = usr.join("lib/clap/Nervess Soundbank.clap");
+        assert_eq!(bundled_dir_for(&module), None);
     }
 
     #[test]
-    fn no_sets_nearby_means_none() {
-        let d = std::env::temp_dir().join(format!("sb-locate-none-{}", std::process::id()));
-        assert_eq!(bundled_dir_for(&d.join("a/b/c/Plugin.clap")), None);
+    fn a_relative_module_path_finds_nothing_even_with_sets_in_the_current_folder() {
+        let _lock = CWD.lock().unwrap_or_else(|e| e.into_inner());
+        let usr = tree("relative");
+        let before = std::env::current_dir().unwrap();
+        // The current folder holds `nervess-studio/soundbanks`, with a set, and the plugin file.
+        std::env::set_current_dir(&usr.join("lib")).unwrap();
+        let found = (
+            bundled_dir_for(Path::new("Nervess Soundbank.clap")),
+            bundled_dir_for(Path::new("clap/Nervess Soundbank.clap")),
+        );
+        std::env::set_current_dir(before).unwrap();
+        assert_eq!(found, (None, None));
     }
 
     #[test]
     fn a_relative_name_is_not_resolved_against_the_current_folder() {
+        let _lock = CWD.lock().unwrap_or_else(|e| e.into_inner());
+        let usr = tree("relname");
+        let file = usr.join("lib/clap/Nervess Soundbank.clap");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, b"").unwrap();
         let rel = Path::new("lib/clap/Nervess Soundbank.clap");
-        assert_eq!(real_path(rel.to_path_buf()), rel);
-        assert_eq!(bundled_dir_for(&real_path(rel.to_path_buf())), None);
+        let before = std::env::current_dir().unwrap();
+        std::env::set_current_dir(&usr).unwrap();
+        let kept = real_path(rel.to_path_buf());
+        let found = bundled_dir_for(&real_path(rel.to_path_buf()));
+        std::env::set_current_dir(before).unwrap();
+        assert_eq!(kept, rel);
+        assert_eq!(found, None);
     }
 
     #[cfg(unix)]
@@ -142,5 +177,11 @@ mod tests {
             bundled_dir_for(&real_path(link)),
             Some(usr.join("lib/nervess-studio/soundbanks"))
         );
+    }
+
+    #[test]
+    fn no_sets_nearby_means_none() {
+        let d = std::env::temp_dir().join(format!("sb-locate-none-{}", std::process::id()));
+        assert_eq!(bundled_dir_for(&d.join("a/b/c/Plugin.clap")), None);
     }
 }

@@ -122,11 +122,13 @@ lives in `~/.local/share/nervess-studio` on Linux (`$XDG_DATA_HOME` if set) and
 ## The desktop app
 
 Build the UI and fetch the starter sample sets first: the bundles ship `ui/dist` and
-`build/soundbanks` as resources (`make bundle-banks` does the second).
+`build/soundbanks` as resources (`make bundle-banks` does the second). On Linux, also build the
+plugin with `make plugin`: the `.deb` maps `build/plugins` into `/usr/lib`, so the bundle needs it.
 
 ```sh
 cd ui && pnpm install && pnpm build && cd ..
 make bundle-banks                   # about 30 MB from pinned URLs, SHA-256 checked, into build/soundbanks
+make plugin                         # Linux: Nervess Soundbank (CLAP and VST3) into build/plugins
 cd src-tauri
 cargo run                           # a debug window, using the checkout's ui/dist
 cargo tauri build                   # release bundles for this platform

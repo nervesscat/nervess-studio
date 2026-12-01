@@ -72,3 +72,44 @@ a missing instrument is silent. The studio reports the load failure once on its 
 Install the plugin and restart (or rescan), and it sounds again with its state. Run
 `nervess doctor` to see what the install sees, and the
 [MCP reference](mcp/README.md) for the plugin tools.
+
+## Nervess Soundbank in another DAW
+
+The studio ships an instrument plugin, **Nervess Soundbank**, in CLAP and VST3. It plays the
+soundbank library in any host that loads CLAP or VST3 instruments (Reaper, Bitwig, Ardour and
+the rest): pick a bank, play it, record it. It is the same multisampler the studio uses, so SF2,
+SFZ and WAV-folder banks sound as they do in the studio. Design: [soundbanks](../developer/soundbanks.md).
+
+**Installing.** The `.deb` and the Arch package install it to the standard folders:
+
+| File | Path |
+| --- | --- |
+| CLAP | `/usr/lib/clap/Nervess Soundbank.clap` |
+| VST3 | `/usr/lib/vst3/Nervess Soundbank.vst3/` (the bundle, with `Contents/<arch>/Nervess Soundbank.so`) |
+
+Rescan plugins in the host afterwards. The **AppImage** cannot install system-wide, so it does
+not carry the plugin: install the `.deb` or the Arch package, or build it from a checkout with
+`make plugin`, which leaves `build/plugins/Nervess Soundbank.clap` and
+`build/plugins/Nervess Soundbank.vst3` to copy into `~/.clap` and `~/.vst3`. Windows and macOS
+installers do not include the plugin yet.
+
+**Using it.** Add *Nervess Soundbank* as an instrument on a track. Its parameters, in the
+host's own list:
+
+- **Bank** picks the soundbank. `1` is the first bank of the library in id order, `2` the next,
+  and so on; `0` keeps the bank saved with the project (a new instance has none, so it is silent
+  until you choose one). Banks that are not on disk say so in their name.
+- **Program** picks a preset of a SoundFont (`0` keeps the saved one).
+- **Fetch** downloads the selected bank when it is not on disk, from its source and within its
+  licence (the same rule as the studio's **Get**). It needs a network connection.
+- The rest are the multisampler's own knobs (gain, envelope, filter, ...), as the studio shows them.
+
+The starter sets the studio ships are always there: the plugin finds them next to its own file
+(`/usr/lib/nervess-studio/soundbanks` for the packages). The rest of the library is read from
+the studio's data folder, `~/.local/share/nervess-studio` on Linux (`~/Library/Application
+Support/nervess-studio` on macOS, `%APPDATA%\nervess-studio` on Windows). To use another folder,
+set `NERVESS_DATA_DIR` in the environment of the host, for example when the studio runs with
+`--data`.
+
+**Not in this version:** the plugin has no editor window (the host's generic parameter view is
+the interface), and the VST3 build takes no pitch or mod wheel (CLAP takes MIDI).

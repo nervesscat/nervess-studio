@@ -110,9 +110,11 @@ host's own list:
 The starter sets the studio ships come with the package: the plugin finds them next to its own
 file (`/usr/lib/nervess-studio/soundbanks` for the `.deb` and the Arch package). A copy of the
 plugin moved out of those folders (a `make plugin` build copied into `~/.clap`, say) finds none
-of them from its own location; point
-`NERVESS_SOUNDBANKS_DIR` at a folder that holds them (`build/soundbanks` after `make bundle-banks`)
-to use them. The rest of the library is read from the studio's data folder:
+of them from its own location; point `NERVESS_SOUNDBANKS_DIR` at the full path of a folder that
+holds them (`build/soundbanks` after `make bundle-banks`) to use them. A package installed under a
+folder whose path is not UTF-8 is not used for its sets either, because the sampler reads sample
+paths as text: Fetch downloads a set, or point `NERVESS_SOUNDBANKS_DIR` at a folder with a text
+path. The rest of the library is read from the studio's data folder:
 `$XDG_DATA_HOME/nervess-studio` when `XDG_DATA_HOME` is set, else `~/.local/share/nervess-studio`
 on Linux (`~/Library/Application Support/nervess-studio` on macOS, `%APPDATA%\nervess-studio` on
 Windows). To use another folder, set `NERVESS_DATA_DIR` in the environment of the host, for example

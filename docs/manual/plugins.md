@@ -89,18 +89,19 @@ SFZ and WAV-folder banks sound as they do in the studio. Design: [soundbanks](..
 
 Rescan plugins in the host afterwards. The **AppImage** cannot install system-wide, so it does
 not carry the plugin: install the `.deb` or the Arch package, or build it from a checkout with
-`make plugin`, which leaves `build/plugins/Nervess Soundbank.clap` and
+`make plugin` (on Linux), which leaves `build/plugins/Nervess Soundbank.clap` and
 `build/plugins/Nervess Soundbank.vst3` to copy into `~/.clap` and `~/.vst3`. Windows and macOS
 installers do not include the plugin yet.
 
 **Using it.** Add *Nervess Soundbank* as an instrument on a track. Its parameters, in the
 host's own list:
 
-- **Bank** picks the soundbank. `1` is the first bank of the library in id order, `2` the next,
-  and so on; `0` keeps the bank saved with the project. A new instance has no saved bank, so it
-  plays the first bank on this machine (the first in id order that is on disk) until you choose
-  another. When the library lists more than 128 banks, the banks on this machine come first in the
-  list. Banks that are not on disk say so in their name.
+- **Bank** picks the soundbank by its place in the list the plugin shows: `1` is the first bank,
+  `2` the next, and so on; `0` keeps the bank saved with the project. The list is in id order,
+  except that when the library lists more than 128 banks, the banks on this machine come first in
+  it, so `1` is then the first of those. A new instance has no saved bank, so it plays the first
+  bank on this machine (the first in the list that is on disk) until you choose another. Banks
+  that are not on disk say so in their name.
 - **Program** picks a preset of a SoundFont (`0` keeps the saved one).
 - **Fetch** downloads the selected bank when it is not on disk, from its source and within its
   licence (the same rule as the studio's **Get**). It needs a network connection.
@@ -108,7 +109,8 @@ host's own list:
 
 The starter sets the studio ships come with the package: the plugin finds them next to its own
 file (`/usr/lib/nervess-studio/soundbanks` for the `.deb` and the Arch package). A copy of the
-plugin made by `make plugin` and moved elsewhere finds none of them; point
+plugin moved out of those folders (a `make plugin` build copied into `~/.clap`, say) finds none
+of them from its own location; point
 `NERVESS_SOUNDBANKS_DIR` at a folder that holds them (`build/soundbanks` after `make bundle-banks`)
 to use them. The rest of the library is read from the studio's data folder:
 `$XDG_DATA_HOME/nervess-studio` when `XDG_DATA_HOME` is set, else `~/.local/share/nervess-studio`

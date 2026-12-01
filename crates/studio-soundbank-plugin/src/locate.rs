@@ -30,7 +30,14 @@ pub fn bundled_dir_for(module: &Path) -> Option<PathBuf> {
 
 /// The starter sets' folder for the plugin that is running (the file this code is in).
 pub fn bundled_dir() -> Option<PathBuf> {
-    bundled_dir_for(&module_path()?)
+    bundled_dir_for(&real_path(module_path()?))
+}
+
+/// The file itself, not a link to it: a host may load the plugin through a symlink (say one in
+/// `~/.clap`), and the folders above the link are then not the package's. A path that cannot be
+/// resolved is kept as it is.
+fn real_path(module: PathBuf) -> PathBuf {
+    std::fs::canonicalize(&module).unwrap_or(module)
 }
 
 /// The file this code was loaded from, as the dynamic loader names it.
@@ -104,5 +111,24 @@ mod tests {
     fn no_sets_nearby_means_none() {
         let d = std::env::temp_dir().join(format!("sb-locate-none-{}", std::process::id()));
         assert_eq!(bundled_dir_for(&d.join("a/b/c/Plugin.clap")), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_plugin_loaded_through_a_link_finds_the_sets_of_the_real_file() {
+        let usr = tree("link");
+        let real = usr.join("lib/clap/Nervess Soundbank.clap");
+        std::fs::create_dir_all(real.parent().unwrap()).unwrap();
+        std::fs::write(&real, b"").unwrap();
+        let home = usr.join("home/.clap");
+        std::fs::create_dir_all(&home).unwrap();
+        let link = home.join("Nervess Soundbank.clap");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(bundled_dir_for(&link), None);
+        assert_eq!(
+            bundled_dir_for(&real_path(link)),
+            Some(usr.join("lib/nervess-studio/soundbanks"))
+        );
     }
 }

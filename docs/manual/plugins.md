@@ -111,11 +111,11 @@ host's own list:
 
 The starter sets the studio ships come with the package. The plugin looks for them in
 `nervess-studio/soundbanks` up to five folders above its own file, so the installed plugin finds
-them at `/usr/lib/nervess-studio/soundbanks`, and so does a copy kept under `/usr/lib` (for example
-`/usr/lib/x86_64-linux-gnu/clap`). A copy elsewhere, such as a `make plugin` build copied into
-`~/.clap`, finds none of them from its own location (a host installed beside the package's folders
-still finds them, through the studio's own rule). Point `NERVESS_SOUNDBANKS_DIR` at the full path of
-a folder that holds them (`build/soundbanks` after `make bundle-banks`) to use them. A package installed under a
+them at `/usr/lib/nervess-studio/soundbanks`. A copy outside `/usr/lib`, such as a `make plugin`
+build copied into `~/.clap`, finds none of them from its own location (a host installed beside
+the package's folders still finds them, through the studio's own rule). Point
+`NERVESS_SOUNDBANKS_DIR` at the full path of a folder that holds them (`build/soundbanks` after
+`make bundle-banks`) to use them. A package installed under a
 folder whose path is not UTF-8 is not used for its sets either, because the sampler reads sample
 paths as text: Fetch downloads a set, or point `NERVESS_SOUNDBANKS_DIR` at a folder with a text
 path. The rest of the library is read from the studio's data folder:

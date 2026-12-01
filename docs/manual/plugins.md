@@ -91,7 +91,8 @@ Rescan plugins in the host afterwards. The **AppImage** cannot install system-wi
 not carry the plugin: install the `.deb` or the Arch package, or build it from a checkout with
 `make plugin` (on Linux), which leaves `build/plugins/Nervess Soundbank.clap` and
 `build/plugins/Nervess Soundbank.vst3` to copy into `~/.clap` and `~/.vst3`. Windows and macOS
-installers do not include the plugin yet.
+installers do not include the plugin yet: Tauri's Windows bundles have no file-install map for
+`Common Files\VST3` and `Common Files\CLAP` yet, so that is a follow-up.
 
 **Using it.** Add *Nervess Soundbank* as an instrument on a track. Its parameters, in the
 host's own list:

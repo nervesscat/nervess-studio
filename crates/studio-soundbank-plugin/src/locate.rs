@@ -41,7 +41,14 @@ fn holds_a_set(dir: &Path) -> bool {
 
 /// The starter sets' folder for the plugin that is running (the file this code is in).
 pub fn bundled_dir() -> Option<PathBuf> {
-    bundled_dir_for(&real_path(module_path()?))
+    bundled_dir_for(&real_path(module_path()?)).and_then(as_text)
+}
+
+/// The sampler reads sample paths as text, so a folder whose path is not UTF-8 cannot hold sets
+/// the plugin can play. It is not used: the library's own rule (the sets variable, the folder
+/// beside the executable) applies, which the user can point at a folder with a text name.
+fn as_text(dir: PathBuf) -> Option<PathBuf> {
+    dir.to_str().is_some().then_some(dir)
 }
 
 /// The file itself, not a link to it: a host may load the plugin through a symlink (say one in
@@ -178,6 +185,20 @@ mod tests {
         assert_eq!(
             bundled_dir_for(&real_path(link)),
             Some(usr.join("lib/nervess-studio/soundbanks"))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_whose_path_is_not_text_is_not_used() {
+        use std::os::unix::ffi::OsStringExt;
+        let raw = PathBuf::from(std::ffi::OsString::from_vec(
+            b"/opt/\xff/nervess-studio/soundbanks".to_vec(),
+        ));
+        assert_eq!(as_text(raw), None);
+        assert_eq!(
+            as_text(PathBuf::from("/usr/lib/nervess-studio/soundbanks")),
+            Some(PathBuf::from("/usr/lib/nervess-studio/soundbanks"))
         );
     }
 

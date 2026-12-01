@@ -670,12 +670,18 @@ fn load(sh: &Shared) {
     }
     // The file itself, not a `soundbank:` path: this instance reads its own library, whatever
     // other instances or tools in the process have installed as the resolver.
-    let Some(path) = sh
-        .lib
-        .path_of(&entry.id, "")
-        .map(|p| p.to_string_lossy().into_owned())
-    else {
+    let Some(path) = sh.lib.path_of(&entry.id, "") else {
         set_status(sh, format!("{} is not on disk", entry.name));
+        send(sh, Msg::Clear);
+        return;
+    };
+    // The sampler reads sample paths as text: a path that is not UTF-8 is an error shown here,
+    // not a lossy name the sampler then fails to open (which would play its factory tone).
+    let Ok(path) = path.into_os_string().into_string() else {
+        set_status(
+            sh,
+            format!("{} cannot be read: its path is not text", entry.name),
+        );
         send(sh, Msg::Clear);
         return;
     };

@@ -13,14 +13,13 @@ case "${1:-}" in
   -*) echo "usage: scripts/bundle-plugin.sh [output folder]" >&2; exit 2 ;;
 esac
 [[ $# -le 1 ]] || { echo "usage: scripts/bundle-plugin.sh [output folder]" >&2; exit 2; }
-# A folder given by the caller is relative to the caller's folder: resolve it before the cd below.
-if [[ -n "${1:-}" ]]; then out="$(realpath -m -- "$1")"; else out=build/plugins; fi
-cd "$(dirname "$0")/.."
-
 if [[ "$(uname -s)" != Linux ]]; then
   echo "plugin: Nervess Soundbank is packaged on Linux only for now; skipped" >&2
   exit 0
 fi
+# A folder given by the caller is relative to the caller's folder: resolve it before the cd below.
+if [[ -n "${1:-}" ]]; then out="$(realpath -m -- "$1")"; else out=build/plugins; fi
+cd "$(dirname "$0")/.."
 case "$(uname -m)" in
   x86_64) arch=x86_64-linux ;;
   aarch64) arch=aarch64-linux ;;

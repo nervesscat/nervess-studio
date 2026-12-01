@@ -91,6 +91,9 @@ fn play_set(d: &PluginDesc, mut make: impl FnMut() -> Box<dyn Instrument>, bank:
 #[ignore = "needs a package extracted with dpkg-deb -x: NERVESS_INSTALLED_ROOT=<its root>"]
 fn the_installed_plugin_plays_a_starter_set_as_clap_and_as_vst3() {
     let _s = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    // The sets must come from the installed folder the plugin finds from its own file: an
+    // environment override of the library's fallback would hide a regression in that lookup.
+    std::env::remove_var("NERVESS_SOUNDBANKS_DIR");
     let root = PathBuf::from(
         std::env::var_os("NERVESS_INSTALLED_ROOT")
             .expect("NERVESS_INSTALLED_ROOT: the root of the extracted package"),

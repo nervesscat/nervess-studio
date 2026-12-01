@@ -15,6 +15,11 @@ const LEVELS: usize = 5;
 
 /// The starter sets' folder for a plugin file at `module`, when one is there.
 pub fn bundled_dir_for(module: &Path) -> Option<PathBuf> {
+    // A relative name would make the walk end at the current folder: the sets there are not the
+    // plugin's. A host loads plugins by their full path.
+    if !module.is_absolute() {
+        return None;
+    }
     module
         .ancestors()
         .skip(1)
@@ -80,6 +85,18 @@ mod tests {
         assert_eq!(
             bundled_dir_for(&module),
             Some(usr.join("lib/nervess-studio/soundbanks"))
+        );
+    }
+
+    #[test]
+    fn a_relative_module_path_finds_nothing_even_with_sets_in_the_current_folder() {
+        let usr = tree("relative");
+        let cwd_sets = usr.join("lib/nervess-studio/soundbanks");
+        assert!(cwd_sets.is_dir());
+        assert_eq!(bundled_dir_for(Path::new("Nervess Soundbank.clap")), None);
+        assert_eq!(
+            bundled_dir_for(Path::new("lib/clap/Nervess Soundbank.clap")),
+            None
         );
     }
 

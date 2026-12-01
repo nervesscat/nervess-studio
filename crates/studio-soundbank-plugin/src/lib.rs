@@ -8,6 +8,7 @@
 
 mod clap_plugin;
 pub mod core;
+pub mod locate;
 mod vst3_plugin;
 
 pub use clap_plugin::*;

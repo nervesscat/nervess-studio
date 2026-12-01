@@ -2946,6 +2946,7 @@ name = "studio-soundbank-plugin"
 version = "0.1.0"
 dependencies = [
  "clap-sys",
+ "libc",
  "rtrb",
  "serde_json",
  "studio-core",

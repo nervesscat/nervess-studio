@@ -91,15 +91,16 @@ Rescan plugins in the host afterwards. The **AppImage** cannot install system-wi
 not carry the plugin: install the `.deb` or the Arch package, or build it from a checkout with
 `make plugin` (on Linux), which leaves `build/plugins/Nervess Soundbank.clap` and
 `build/plugins/Nervess Soundbank.vst3` to copy into `~/.clap` and `~/.vst3`. Windows and macOS
-installers do not include the plugin yet: Tauri's Windows bundles have no file-install map for
-`Common Files\VST3` and `Common Files\CLAP` yet, so that is a follow-up.
+installers do not include the plugin yet. It is packaged on Linux only for now (the script
+skips macOS), and Tauri's Windows bundles have no file-install map for `Common Files\VST3` and
+`Common Files\CLAP` yet, so Windows is a follow-up.
 
 **Using it.** Add *Nervess Soundbank* as an instrument on a track. Its parameters, in the
 host's own list:
 
 - **Bank** picks the soundbank by its place in the list the plugin shows: `1` is the first bank,
   `2` the next, and so on; `0` ("As saved") keeps the bank that is selected, which is the one the project saved until you choose another. The list is in id order,
-  except that when the library lists more than 128 banks, the banks on this machine come first in
+  except that when the list has more than 128 banks, the banks on this machine come first in
   it, so `1` is then the first of those. The list holds 128 banks at most. A new instance has no saved bank, so it plays the first
   bank on this machine (the first in the list that is on disk) until you choose another. Banks
   that are not on disk say so in their name.
@@ -111,7 +112,8 @@ host's own list:
 The starter sets the studio ships come with the package: the plugin finds them next to its own
 file (`/usr/lib/nervess-studio/soundbanks` for the `.deb` and the Arch package). A copy of the
 plugin moved out of those folders (a `make plugin` build copied into `~/.clap`, say) finds none
-of them from its own location; point `NERVESS_SOUNDBANKS_DIR` at the full path of a folder that
+of them from its own location (a host installed beside the package's folders still
+finds them, through the studio's own rule); point `NERVESS_SOUNDBANKS_DIR` at the full path of a folder that
 holds them (`build/soundbanks` after `make bundle-banks`) to use them. A package installed under a
 folder whose path is not UTF-8 is not used for its sets either, because the sampler reads sample
 paths as text: Fetch downloads a set, or point `NERVESS_SOUNDBANKS_DIR` at a folder with a text

@@ -97,19 +97,24 @@ installers do not include the plugin yet.
 host's own list:
 
 - **Bank** picks the soundbank. `1` is the first bank of the library in id order, `2` the next,
-  and so on; `0` keeps the bank saved with the project (a new instance has none, so it is silent
-  until you choose one). Banks that are not on disk say so in their name.
+  and so on; `0` keeps the bank saved with the project. A new instance has no saved bank, so it
+  plays the first bank on this machine (the first in id order that is on disk) until you choose
+  another. When the library lists more than 128 banks, the banks on this machine come first in the
+  list. Banks that are not on disk say so in their name.
 - **Program** picks a preset of a SoundFont (`0` keeps the saved one).
 - **Fetch** downloads the selected bank when it is not on disk, from its source and within its
   licence (the same rule as the studio's **Get**). It needs a network connection.
 - The rest are the multisampler's own knobs (gain, envelope, filter, ...), as the studio shows them.
 
-The starter sets the studio ships are always there: the plugin finds them next to its own file
-(`/usr/lib/nervess-studio/soundbanks` for the packages). The rest of the library is read from
-the studio's data folder, `~/.local/share/nervess-studio` on Linux (`~/Library/Application
-Support/nervess-studio` on macOS, `%APPDATA%\nervess-studio` on Windows). To use another folder,
-set `NERVESS_DATA_DIR` in the environment of the host, for example when the studio runs with
-`--data`.
+The starter sets the studio ships come with the package: the plugin finds them next to its own
+file (`/usr/lib/nervess-studio/soundbanks` for the `.deb` and the Arch package). A copy of the
+plugin made by `make plugin` and moved elsewhere finds none of them; point
+`NERVESS_SOUNDBANKS_DIR` at a folder that holds them (`build/soundbanks` after `make bundle-banks`)
+to use them. The rest of the library is read from the studio's data folder:
+`$XDG_DATA_HOME/nervess-studio` when `XDG_DATA_HOME` is set, else `~/.local/share/nervess-studio`
+on Linux (`~/Library/Application Support/nervess-studio` on macOS, `%APPDATA%\nervess-studio` on
+Windows). To use another folder, set `NERVESS_DATA_DIR` in the environment of the host, for example
+when the studio runs with `--data`.
 
 **Not in this version:** the plugin has no editor window (the host's generic parameter view is
 the interface), and the VST3 build takes no pitch or mod wheel (CLAP takes MIDI).

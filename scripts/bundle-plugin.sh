@@ -26,7 +26,8 @@ target="$(cargo metadata --no-deps --format-version 1 | sed -n 's/.*"target_dire
 lib="$target/release/libnervess_soundbank.so"
 [[ -f "$lib" ]] || { echo "plugin: $lib was not built" >&2; exit 1; }
 
-rm -rf "$out"
+# Only the two entries this script writes are replaced: a folder given by hand may hold other files.
+rm -rf "$out/Nervess Soundbank.vst3" "$out/Nervess Soundbank.clap"
 mkdir -p "$out/Nervess Soundbank.vst3/Contents/$arch"
 cp "$lib" "$out/Nervess Soundbank.vst3/Contents/$arch/Nervess Soundbank.so"
 cp "$lib" "$out/Nervess Soundbank.clap"

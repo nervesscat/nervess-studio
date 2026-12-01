@@ -64,6 +64,14 @@ bundle-banks: ## Fetch the starter sample sets into build/soundbanks (REQUIRE=--
 plugin: ## Nervess Soundbank as CLAP and VST3 in build/plugins (release)
 	scripts/bundle-plugin.sh
 
+# The .deb carries the plugin; Windows and macOS bundles do not (and a Windows make may not run
+# the script), so only the Linux bundle targets wait for it.
+ifeq ($(OS),Windows_NT)
+PLUGIN_DEP :=
+else
+PLUGIN_DEP := plugin
+endif
+
 desktop: ui-build bundle-banks ## Run the desktop app (debug build)
 	cd src-tauri && cargo run
 
@@ -76,7 +84,7 @@ desktop-check: ui-build bundle-banks ## Build the desktop app and run its headle
 	if command -v weston >/dev/null; then scripts/smoke-wayland.sh $(DESKTOP_BIN) 2; else echo "weston not installed: no Wayland run"; fi
 	scripts/check-desktop-linux.sh $(DESKTOP_BIN)
 
-bundle: ui-build bundle-banks plugin ## Desktop bundles for this platform (src-tauri/target/release/bundle)
+bundle: ui-build bundle-banks $(PLUGIN_DEP) ## Desktop bundles for this platform (src-tauri/target/release/bundle)
 	cd src-tauri && $(TAURI) build
 
 bundle-linux: ui-build bundle-banks plugin ## AppImage and .deb only (the .deb carries the plugin)

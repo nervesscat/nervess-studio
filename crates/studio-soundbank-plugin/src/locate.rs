@@ -28,15 +28,15 @@ pub fn bundled_dir_for(module: &Path) -> Option<PathBuf> {
         .find(|d| holds_a_set(d))
 }
 
-/// A folder of starter sets: one that has a set in it (a folder with the set's `bundled.json`
-/// marker). A package built without its sets still has the folder, with only the attributions;
-/// that one is not the sets' folder, so the studio's own rule (the variable, the folder beside the
-/// executable) still applies to it.
+/// A folder of starter sets: one that holds a set the library would list (a catalog set whose
+/// folder has a marker the library reads, and its main file: `bundle::entry_in`). A package built
+/// without its sets still has the folder, with only the attributions, and a set with a damaged
+/// marker is not there either: such a folder is not the sets' folder, so the studio's own rule (the
+/// variable, the folder beside the executable) still applies to it.
 fn holds_a_set(dir: &Path) -> bool {
-    std::fs::read_dir(dir).is_ok_and(|rd| {
-        rd.flatten()
-            .any(|e| e.path().join(studio_soundbank::bundle::MARKER).is_file())
-    })
+    studio_soundbank::catalog::entries()
+        .iter()
+        .any(|e| studio_soundbank::bundle::entry_in(dir, e).is_some())
 }
 
 /// The starter sets' folder for the plugin that is running (the file this code is in).
@@ -95,13 +95,17 @@ mod tests {
     /// The tests that change the current folder run one at a time.
     static CWD: Mutex<()> = Mutex::new(());
 
+    /// A catalog set the test trees hold, and its marker (its main file is the set's folder).
+    const SET: &str = "freepats-upright-piano-kw-small-sfz";
+    const MARKER_JSON: &str = r#"{"id":"freepats-upright-piano-kw-small-sfz","file":"","archive_sha256":"","sha256":"","size_bytes":0}"#;
+
     /// A tree with `usr/lib/nervess-studio/soundbanks` holding one starter set (its marker).
     fn tree(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("sb-locate-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        let set = d.join("usr/lib/nervess-studio/soundbanks/freepats-test-sfz");
+        let set = d.join("usr/lib/nervess-studio/soundbanks").join(SET);
         std::fs::create_dir_all(&set).unwrap();
-        std::fs::write(set.join(studio_soundbank::bundle::MARKER), b"{}").unwrap();
+        std::fs::write(set.join(studio_soundbank::bundle::MARKER), MARKER_JSON).unwrap();
         d.join("usr")
     }
 
@@ -130,7 +134,7 @@ mod tests {
     fn a_folder_with_only_the_attributions_is_not_the_sets_folder() {
         let usr = tree("attributions");
         let attributions = usr.join("lib/nervess-studio/soundbanks");
-        std::fs::remove_dir_all(attributions.join("freepats-test-sfz")).unwrap();
+        std::fs::remove_dir_all(attributions.join(SET)).unwrap();
         std::fs::write(attributions.join("ATTRIBUTIONS.txt"), b"credits").unwrap();
         let module = usr.join("lib/clap/Nervess Soundbank.clap");
         assert_eq!(bundled_dir_for(&module), None);

@@ -437,6 +437,8 @@ function UnknownParams({ device }: { device: Device }) {
 function DataFields({ device }: { device: Device }) {
   const run = useStudio((s) => s.run);
   const entries = Object.entries(device.data ?? {});
+  // A SoundFont with no stored preset still shows its dropdown: the first preset is the default.
+  if (device.kind === "synth.multisampler" && device.data?.sf2 && !("sf2_preset" in (device.data ?? {}))) entries.push(["sf2_preset", ""]);
   if (!entries.length) return null;
   return (
     <div className="rack-group">

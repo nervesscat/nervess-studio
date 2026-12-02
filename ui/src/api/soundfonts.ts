@@ -24,6 +24,8 @@ export interface LibraryLoad {
   zones: number;
   /** "new" when the file was linked now, "existing" when it was linked already, null on a link error. */
   linked: "new" | "existing" | null;
+  /** An .sfz's samples that are not on disk (they play silence); empty for a complete library. */
+  missing_samples?: string[];
   soundbank?: { id: string };
   /** Why the file could not be linked; the library is loaded all the same. */
   link_error?: string;
@@ -42,11 +44,23 @@ export const soundfontsApi = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ device, path }),
     }).then((r) => json<LibraryLoad>(r)),
-  /** A dropped desktop file: the studio stores it, then loads it like `load`. */
-  loadFile: (device: number, file: File) =>
-    fetch(`/api/soundfonts/library?device=${device}&name=${encodeURIComponent(file.name)}`, {
-      method: "POST",
-      headers: { "content-type": "application/octet-stream" },
-      body: file,
-    }).then((r) => json<LibraryLoad>(r)),
+  /**
+   * Dropped desktop files: each is stored in one folder for the drop (so an .sfz finds the WAVs
+   * beside it), then the `library` file among them is loaded like `load`.
+   */
+  loadFiles: async (device: number, library: File, files: File[]): Promise<LibraryLoad> => {
+    // The folder is named by the library file's content: the same file always lands on the same path.
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await library.arrayBuffer()));
+    const set = `drop-${[...digest.slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+    let path = "";
+    for (const f of files) {
+      const stored = await fetch(`/api/soundfonts/upload?set=${set}&name=${encodeURIComponent(f.name)}`, {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body: f,
+      }).then((r) => json<{ path: string }>(r));
+      if (f === library) path = stored.path;
+    }
+    return soundfontsApi.load(device, path);
+  },
 };

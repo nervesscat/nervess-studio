@@ -63,9 +63,12 @@ function ZoneMap({ device, info, value, set, usual, format }: FaceProps & { form
   /** A SoundFont or SFZ dropped on the face becomes the library: one undo step, linked in the soundbank library. */
   const loadLibrary = (lib: LibraryDrop) => {
     const name = libraryName(lib);
-    const load = lib.kind === "file" ? soundfontsApi.loadFile(device.id, lib.file) : soundfontsApi.load(device.id, lib.path);
+    const load = lib.kind === "file" ? soundfontsApi.loadFiles(device.id, lib.file, lib.files) : soundfontsApi.load(device.id, lib.path);
     load.then(
-      (r) => r.link_error && setError(`${name} is loaded, but not linked in the soundbank library: ${r.link_error}`),
+      (r) => {
+        if (r.missing_samples?.length) setError(`${name}: ${r.missing_samples.length} sample(s) not found, they play silence: ${r.missing_samples.slice(0, 5).join(", ")}`);
+        if (r.link_error) setError(`${name} is loaded, but not linked in the soundbank library: ${r.link_error}`);
+      },
       (e: unknown) => setError(`${name}: ${e instanceof Error ? e.message : String(e)}`),
     );
   };

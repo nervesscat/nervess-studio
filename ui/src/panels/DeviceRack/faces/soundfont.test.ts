@@ -22,9 +22,16 @@ describe("library drops on a multisampler face", () => {
   it("takes a desktop SoundFont file as the library, and ignores WAVs", () => {
     const sf2 = new File([new Uint8Array([1, 2, 3])], "SMSF_V3.sf2");
     const found = libraryDrop(drop({ files: [sf2] }));
-    expect(found).toEqual({ kind: "file", file: sf2 });
+    expect(found).toEqual({ kind: "file", file: sf2, files: [sf2] });
     expect(libraryName(found!)).toBe("SMSF_V3.sf2");
     expect(libraryDrop(drop({ files: [new File([], "kick.wav")] }))).toBeNull();
+  });
+
+  it("carries every file of a multi-file drop, so an .sfz comes with its WAVs", () => {
+    const sfz = new File(["<region> sample=kick.wav"], "kit.sfz");
+    const wav = new File([new Uint8Array([0])], "kick.wav");
+    const found = libraryDrop(drop({ files: [wav, sfz] }));
+    expect(found).toEqual({ kind: "file", file: sfz, files: [wav, sfz] });
   });
 
   it("takes a path dropped as text (a file manager's uri list, or plain text)", () => {

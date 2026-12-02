@@ -12,8 +12,11 @@ export function libraryKind(name: string): LibraryKind | null {
   return m ? (m[1].toLowerCase() as LibraryKind) : null;
 }
 
-/** A library file in a drop: a desktop file (the bytes), or a path given as text. */
-export type LibraryDrop = { kind: "file"; file: File } | { kind: "path"; path: string };
+/**
+ * A library file in a drop: a desktop file (its bytes, with every other file of the drop: an .sfz
+ * comes with the WAVs it names), or a path given as text.
+ */
+export type LibraryDrop = { kind: "file"; file: File; files: File[] } | { kind: "path"; path: string };
 
 /**
  * The library file a drop carries, or null when it carries none (a WAV, a sample from the
@@ -22,7 +25,7 @@ export type LibraryDrop = { kind: "file"; file: File } | { kind: "path"; path: s
 export function libraryDrop(dt: DataTransfer): LibraryDrop | null {
   if (readSamplePayload(dt)) return null;
   const file = [...dt.files].find((f) => libraryKind(f.name));
-  if (file) return { kind: "file", file };
+  if (file) return { kind: "file", file, files: [...dt.files] };
   if (dt.files.length) return null;
   const path = pathsFromText(dt.getData("text/uri-list") || dt.getData("text/plain")).find((p) => libraryKind(p));
   return path ? { kind: "path", path } : null;

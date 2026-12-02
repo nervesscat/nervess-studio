@@ -296,18 +296,19 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
 }
 
 /// Picks a preset by `selector`: empty → the first; a number → that index; `bank:program`;
-/// or a name (case-insensitive).
-fn pick(presets: &[(PresetInfo, usize)], selector: &str) -> Result<usize, String> {
-    let n = presets.len() - 1;
+/// or a name (case-insensitive). `presets` is the real preset list (see [`presets`]); the
+/// index returned is into it.
+pub fn select(presets: &[PresetInfo], selector: &str) -> Result<usize, String> {
+    let n = presets.len();
     let sel = selector.trim();
     if sel.is_empty() {
         return Ok(0);
     }
     if let Some((b, p)) = sel.split_once(':') {
         if let (Ok(b), Ok(p)) = (b.trim().parse::<u16>(), p.trim().parse::<u16>()) {
-            return presets[..n]
+            return presets
                 .iter()
-                .position(|(i, _)| i.bank == b && i.program == p)
+                .position(|i| i.bank == b && i.program == p)
                 .ok_or_else(|| format!("no preset {b}:{p}"));
         }
     }
@@ -318,13 +319,13 @@ fn pick(presets: &[(PresetInfo, usize)], selector: &str) -> Result<usize, String
             Err(format!("preset {i} of {n}"))
         };
     }
-    presets[..n]
+    presets
         .iter()
-        .position(|(i, _)| i.name.eq_ignore_ascii_case(sel))
+        .position(|i| i.name.eq_ignore_ascii_case(sel))
         .ok_or_else(|| format!("no preset named {sel:?}"))
 }
 
-/// Loads one preset (see [`pick`] for `selector`) as zones.
+/// Loads one preset (see [`select`] for `selector`) as zones.
 pub fn load(path: &Path, selector: &str) -> Result<Loaded, String> {
     let bytes = read(path)?;
     let lists = lists(&bytes)?;
@@ -351,7 +352,11 @@ pub fn load(path: &Path, selector: &str) -> Result<Loaded, String> {
         }
     };
 
-    let pi = pick(&pdta.presets, selector)?;
+    let real: Vec<PresetInfo> = pdta.presets[..pdta.presets.len() - 1]
+        .iter()
+        .map(|(i, _)| i.clone())
+        .collect();
+    let pi = select(&real, selector)?;
     let (info, first) = pdta.presets[pi].clone();
     let next = pdta.presets[pi + 1].1;
     let mut cache: Vec<Option<Arc<SampleBuf>>> = vec![None; pdta.shdr.len()];
@@ -667,6 +672,32 @@ pub(crate) mod tests {
         assert_eq!((b.group, b.off_by), (1_002, Some(1_002)));
         assert!(Arc::ptr_eq(buf, buf_b), "the sample is decoded once");
         std::fs::remove_file(p).ok();
+    }
+
+    #[test]
+    fn select_follows_the_selector_rules() {
+        let list = vec![
+            PresetInfo {
+                name: "Piano".into(),
+                bank: 0,
+                program: 0,
+            },
+            PresetInfo {
+                name: "Strings".into(),
+                bank: 0,
+                program: 48,
+            },
+        ];
+        assert_eq!(select(&list, ""), Ok(0));
+        assert_eq!(select(&list, " 1 "), Ok(1));
+        assert_eq!(select(&list, "0:48"), Ok(1));
+        assert_eq!(select(&list, "STRINGS"), Ok(1));
+        assert_eq!(select(&list, "2"), Err("preset 2 of 2".into()));
+        assert_eq!(select(&list, "1:1"), Err("no preset 1:1".into()));
+        assert_eq!(
+            select(&list, "nope"),
+            Err("no preset named \"nope\"".into())
+        );
     }
 
     #[test]

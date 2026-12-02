@@ -33,6 +33,7 @@ pub mod recovery;
 pub mod samples;
 pub mod semantic;
 pub mod soundbanks;
+pub mod soundfonts;
 pub mod start;
 pub mod status;
 pub mod taste;
@@ -86,6 +87,7 @@ pub fn app(state: AppState) -> Router {
         .merge(taste_corrections::router())
         .merge(semantic::router())
         .merge(soundbanks::router())
+        .merge(soundfonts::router())
         .merge(status::router())
         .merge(inbox::router())
         .merge(plugins::router())

@@ -5,6 +5,7 @@ import { useStudio } from "../../../store";
 import { groupParams } from "../helpers";
 import { isBlackKey, pitchName } from "../../PianoRoll/geometry";
 import { isSourceDrag, readDrop, resolveDrop } from "./drop";
+import { libraryDrop } from "./soundfont";
 import { baseName } from "./pads";
 import type { FaceProps } from "./types";
 import { dropZoneCommands, editOpcodeCommand, editZoneCommand, opcode, parseOpcodes, zoneFormat, zonesOf, type Zone, type ZoneFormat } from "./zones";
@@ -104,7 +105,8 @@ function ZoneMap({ device, info, value, set, usual, format }: FaceProps & { form
           onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(null)}
           onDrop={(e) => {
             setOver(null);
-            if (!isSourceDrag(e.dataTransfer)) return;
+            // A SoundFont or SFZ is the device's library: the card takes it.
+            if (!isSourceDrag(e.dataTransfer) || libraryDrop(e.dataTransfer)) return;
             e.preventDefault();
             const key = keyAt(e);
             const split = e.altKey;

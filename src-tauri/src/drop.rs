@@ -131,6 +131,14 @@ fn dropped(app: &AppHandle, paths: Vec<PathBuf>, x: f64, y: f64) {
     if sorted.files.is_empty() {
         return;
     }
+    // A SoundFont or SFZ is linked where it is, so the page gets its path, not a copy.
+    if sorted.files.iter().any(|p| is_library(p)) {
+        let uris: Vec<String> = sorted.files.iter().map(|p| file_uri(p)).collect();
+        if let Some(w) = app.get_webview_window(MAIN) {
+            let _ = w.eval(dispatch_paths_js(x, y, &uris.join("\r\n")));
+        }
+        return;
+    }
     let app = app.clone();
     // Reading and encoding happen off the main thread; each eval is queued to the page.
     tauri::async_runtime::spawn_blocking(move || {
@@ -177,6 +185,46 @@ fn name_of(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "file".into())
+}
+
+/// A SoundFont or SFZ library file (by extension, any case).
+fn is_library(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("sf2") || e.eq_ignore_ascii_case("sfz"))
+}
+
+/// A `file://` URI for a path: every byte but unreserved ASCII and `/` is percent-encoded.
+fn file_uri(path: &Path) -> String {
+    let mut out = String::from("file://");
+    for b in path.to_string_lossy().bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'/') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// Drops a `text/uri-list` (paths, no files) on the element at (x, y), as a browser does for a
+/// drag from the file manager that carries paths.
+fn dispatch_paths_js(x: f64, y: f64, uri_list: &str) -> String {
+    let list = serde_json::to_string(uri_list).unwrap_or_default();
+    let x = serde_json::to_string(&x).unwrap_or_default();
+    let y = serde_json::to_string(&y).unwrap_or_default();
+    format!(
+        r#"(() => {{
+  const dt = new DataTransfer();
+  dt.setData("text/uri-list", {list});
+  const x = {x}, y = {y};
+  const el = document.elementFromPoint(x, y) || document.body;
+  const init = {{ bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, dataTransfer: dt }};
+  el.dispatchEvent(new DragEvent("dragenter", init));
+  el.dispatchEvent(new DragEvent("dragover", init));
+  el.dispatchEvent(new DragEvent("drop", init));
+}})();"#
+    )
 }
 
 /// Builds the `File`s and drops them on the element at (x, y), as the browser would.
@@ -230,6 +278,30 @@ mod tests {
     fn the_drop_lands_where_the_pointer_is() {
         let js = dispatch_js(120.5, 300.0);
         assert!(js.contains("const x = 120.5, y = 300"));
+        assert!(js.contains(r#"new DragEvent("drop", init)"#));
+    }
+
+    #[test]
+    fn file_uri_encodes_spaces_and_keeps_the_path() {
+        assert_eq!(
+            file_uri(Path::new("/home/me/My Banks/Test Piano.sf2")),
+            "file:///home/me/My%20Banks/Test%20Piano.sf2"
+        );
+    }
+
+    #[test]
+    fn library_files_are_recognised_in_any_case() {
+        assert!(is_library(Path::new("/a/SMSF_V3.SF2")));
+        assert!(is_library(Path::new("/a/piano.sfz")));
+        assert!(!is_library(Path::new("/a/kick.wav")));
+        assert!(!is_library(Path::new("/a/sf2")));
+    }
+
+    #[test]
+    fn a_path_drop_carries_a_uri_list_and_no_files() {
+        let js = dispatch_paths_js(10.0, 20.0, "file:///a/b.sf2\r\nfile:///a/c.sfz");
+        assert!(js.contains("text/uri-list"));
+        assert!(!js.contains("new File"));
         assert!(js.contains(r#"new DragEvent("drop", init)"#));
     }
 }

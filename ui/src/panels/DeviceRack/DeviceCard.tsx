@@ -8,6 +8,8 @@ import { useStudio } from "../../store";
 import { AutoParam } from "./AutoParam";
 import { DeviceViewStrip } from "../../devices";
 import { DeviceFace, faceFor } from "./faces";
+import { isSourceDrag } from "./faces/drop";
+import { libraryDrop, loadLibraryDrop } from "./faces/soundfont";
 import { useUsual } from "./usual";
 import { MacroStrip } from "./MacroStrip";
 import { MidiOutPort } from "./MidiOutPort";
@@ -67,6 +69,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
   const devices = useStudio((s) => s.devices);
+  const setError = useStudio((s) => s.setError);
   const [folded, setFolded] = useState(false);
   const [filter, setFilter] = useState("");
   const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(() => new Set());
@@ -112,6 +115,11 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
       className={`rack-card${selected ? " is-selected" : ""}${device.bypass ? " is-bypassed" : ""}${dropSide ? ` drop-${dropSide}` : ""}`}
       onPointerDown={() => !selected && select({ selectedDevice: device.id })}
       onDragOver={(e) => {
+        // A multisampler takes a SoundFont or SFZ anywhere on its card.
+        if (device.kind === "synth.multisampler") {
+          if (isSourceDrag(e.dataTransfer)) e.preventDefault();
+          return;
+        }
         if (!isEffect || !e.dataTransfer.types.includes(DRAG_TYPE)) return;
         e.preventDefault();
         const r = e.currentTarget.getBoundingClientRect();
@@ -119,6 +127,13 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
       }}
       onDragLeave={() => setDropSide(null)}
       onDrop={(e) => {
+        if (device.kind === "synth.multisampler") {
+          const lib = isSourceDrag(e.dataTransfer) ? libraryDrop(e.dataTransfer) : null;
+          if (!lib) return;
+          e.preventDefault();
+          loadLibraryDrop(device.id, lib, setError);
+          return;
+        }
         const dragged = Number(e.dataTransfer.getData(DRAG_TYPE));
         const side = dropSide;
         setDropSide(null);

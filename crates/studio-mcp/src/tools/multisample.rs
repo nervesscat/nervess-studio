@@ -522,4 +522,43 @@ mod tests {
             .unwrap_err()
             .contains(".sfz or .sf2"));
     }
+
+    #[test]
+    fn a_library_loads_plays_and_undoes_as_one_step() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Lib", "instrument": "synth.multisampler", "notes": "C4 E4 G4" }),
+        );
+        let dir = s.data_dir.join("libs");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("synth.sfz"),
+            "<region> sample=*sine lokey=0 hikey=127\n",
+        )
+        .unwrap();
+        s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": "libs/synth.sfz" }),
+        );
+        std::fs::write(
+            dir.join("font.sf2"),
+            studio_synths::sf2::tests_support::tiny_sf2(),
+        )
+        .unwrap();
+        s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": "libs/font.sf2" }),
+        );
+        let d = data(&s);
+        assert!(
+            d["sf2"].ends_with("font.sf2") && !d.contains_key("sfz"),
+            "{d:?}"
+        );
+        let r = s.ok("render_track", json!({ "track": "Lib", "seconds": 1.0 }));
+        assert_eq!(r["silent"], false, "{r}");
+        s.ok("undo", json!({}));
+        assert!(data(&s)["sfz"].ends_with("synth.sfz"));
+        assert!(!data(&s).contains_key("sf2"));
+    }
 }

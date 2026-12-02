@@ -561,4 +561,46 @@ mod tests {
         assert!(data(&s)["sfz"].ends_with("synth.sfz"));
         assert!(!data(&s).contains_key("sf2"));
     }
+
+    #[test]
+    fn an_sfz_with_its_wav_beside_it_plays() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Lib", "instrument": "synth.multisampler", "notes": "C4 E4 G4" }),
+        );
+        let dir = s.data_dir.join("drop");
+        std::fs::create_dir_all(&dir).unwrap();
+        let rate = 48_000u32;
+        let n = rate / 5;
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + n * 2).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16u32.to_le_bytes());
+        wav.extend(1u16.to_le_bytes());
+        wav.extend(1u16.to_le_bytes());
+        wav.extend(rate.to_le_bytes());
+        wav.extend((rate * 2).to_le_bytes());
+        wav.extend(2u16.to_le_bytes());
+        wav.extend(16u16.to_le_bytes());
+        wav.extend(b"data");
+        wav.extend((n * 2).to_le_bytes());
+        for i in 0..n {
+            let x = (i as f32 * 0.05).sin() * 0.5;
+            wav.extend(((x * 32767.0) as i16).to_le_bytes());
+        }
+        std::fs::write(dir.join("kick.wav"), wav).unwrap();
+        std::fs::write(
+            dir.join("kit.sfz"),
+            "<region> sample=kick.wav lokey=0 hikey=127 pitch_keycenter=60\n",
+        )
+        .unwrap();
+        let v = s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": "drop/kit.sfz" }),
+        );
+        assert_eq!(v["missing_samples"], json!([]), "{v}");
+        let r = s.ok("render_track", json!({ "track": "Lib", "seconds": 1.0 }));
+        assert_eq!(r["silent"], false, "{r}");
+    }
 }

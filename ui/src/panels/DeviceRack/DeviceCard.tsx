@@ -13,6 +13,7 @@ import { MacroStrip } from "./MacroStrip";
 import { MidiOutPort } from "./MidiOutPort";
 import { setAb, useAb } from "./abStore";
 import { SidechainPicker } from "./SidechainPicker";
+import { Sf2PresetField } from "./Sf2PresetField";
 import { PluginCrashStrip, PluginSandboxSwitch } from "./PluginCrash";
 import { Vst3PresetPicker } from "./Vst3Presets";
 import { abCopyAToB, abSwitch, defaultsOf, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
@@ -440,21 +441,28 @@ function DataFields({ device }: { device: Device }) {
   return (
     <div className="rack-group">
       <div className="rack-group-name">Data</div>
-      {entries.map(([key, value]) => (
-        <label key={key} className="rack-data-row" title={value}>
-          <span>{key}</span>
+      {entries.map(([key, value]) => {
+        const text = (error?: string) => (
           <input
             className="rack-data"
             defaultValue={value}
             key={value}
+            title={error}
             onKeyDown={(e) => {
               e.stopPropagation();
               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
             }}
             onBlur={(e) => e.target.value !== value && void run({ type: "set_device_data", device: device.id, key, value: e.target.value })}
           />
-        </label>
-      ))}
+        );
+        const presetDropdown = device.kind === "synth.multisampler" && key === "sf2_preset" && !!device.data.sf2;
+        return (
+          <label key={key} className="rack-data-row" title={value}>
+            <span>{key}</span>
+            {presetDropdown ? <Sf2PresetField device={device} value={value} fallback={text} /> : text()}
+          </label>
+        );
+      })}
     </div>
   );
 }

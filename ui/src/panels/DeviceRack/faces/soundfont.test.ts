@@ -27,6 +27,13 @@ describe("library drops on a multisampler face", () => {
     expect(libraryDrop(drop({ files: [new File([], "kick.wav")] }))).toBeNull();
   });
 
+  it("reads a library dragged from the file manager as a uri list, decoded to its path", () => {
+    expect(libraryDrop(drop({ uri: "file:///home/me/My%20Banks/Test%20Piano.sf2" }))).toEqual({
+      kind: "path",
+      path: "/home/me/My Banks/Test Piano.sf2",
+    });
+  });
+
   it("carries every file of a multi-file drop, so an .sfz comes with its WAVs", () => {
     const sfz = new File(["<region> sample=kick.wav"], "kit.sfz");
     const wav = new File([new Uint8Array([0])], "kick.wav");

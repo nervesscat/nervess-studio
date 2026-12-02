@@ -1,12 +1,11 @@
 import { useMemo, useState } from "react";
 import type { Id, ParamInfo } from "../../../api/types";
 import { NumberDrag, ParamControl, Select } from "../../../components";
-import { soundfontsApi } from "../../../api/soundfonts";
 import { useStudio } from "../../../store";
 import { groupParams } from "../helpers";
 import { isBlackKey, pitchName } from "../../PianoRoll/geometry";
 import { isSourceDrag, readDrop, resolveDrop } from "./drop";
-import { libraryDrop, libraryName, type LibraryDrop } from "./soundfont";
+import { libraryDrop } from "./soundfont";
 import { baseName } from "./pads";
 import type { FaceProps } from "./types";
 import { dropZoneCommands, editOpcodeCommand, editZoneCommand, opcode, parseOpcodes, zoneFormat, zonesOf, type Zone, type ZoneFormat } from "./zones";
@@ -60,19 +59,6 @@ function ZoneMap({ device, info, value, set, usual, format }: FaceProps & { form
     return Math.max(0, Math.min(127, Math.floor(((e.clientX - r.left) / r.width) * 128)));
   };
 
-  /** A SoundFont or SFZ dropped on the face becomes the library: one undo step, linked in the soundbank library. */
-  const loadLibrary = (lib: LibraryDrop) => {
-    const name = libraryName(lib);
-    const load = lib.kind === "file" ? soundfontsApi.loadFiles(device.id, lib.file, lib.files) : soundfontsApi.load(device.id, lib.path);
-    load.then(
-      (r) => {
-        if (r.missing_samples?.length) setError(`${name}: ${r.missing_samples.length} sample(s) not found, they play silence: ${r.missing_samples.slice(0, 5).join(", ")}`);
-        if (r.link_error) setError(`${name} is loaded, but not linked in the soundbank library: ${r.link_error}`);
-      },
-      (e: unknown) => setError(`${name}: ${e instanceof Error ? e.message : String(e)}`),
-    );
-  };
-
   const edit = (z: Zone, patch: Partial<Zone>) => void run(editZoneCommand(device.id, format, data[z.key] ?? "", { ...z, ...patch }));
   const editOp = (z: Zone, set: Record<string, string | undefined>) => void run(editOpcodeCommand(device.id, z.key, data[z.key] ?? "", set));
 
@@ -95,17 +81,7 @@ function ZoneMap({ device, info, value, set, usual, format }: FaceProps & { form
   };
 
   return (
-    <div
-      className="fx-face fx-zones-face"
-      onDragOver={(e) => isSourceDrag(e.dataTransfer) && e.preventDefault()}
-      onDrop={(e) => {
-        // The map takes samples on keys; a SoundFont or SFZ goes to the whole face.
-        const lib = isSourceDrag(e.dataTransfer) ? libraryDrop(e.dataTransfer) : null;
-        if (!lib) return;
-        e.preventDefault();
-        loadLibrary(lib);
-      }}
-    >
+    <div className="fx-face fx-zones-face">
       <div className="fx-zones-main">
         <div className="fx-zones-bar">
           <span className="fx-zones-count">{`${zones.length} ${zones.length === 1 ? "zone" : "zones"}`}</span>
@@ -129,6 +105,7 @@ function ZoneMap({ device, info, value, set, usual, format }: FaceProps & { form
           onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(null)}
           onDrop={(e) => {
             setOver(null);
+            // A SoundFont or SFZ is the device's library: the card takes it.
             if (!isSourceDrag(e.dataTransfer) || libraryDrop(e.dataTransfer)) return;
             e.preventDefault();
             const key = keyAt(e);

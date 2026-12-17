@@ -294,10 +294,12 @@ Change one thing, render, measure, keep or revert. Each tool call is one undo st
 { "name": "undo", "arguments": {} }
 ```
 
-returns `{"undone": true}` and takes back your last call (the whole `write_chords`, the whole
-`mix`). `redo` brings it back. The history is shared with the human, so `undo` takes back the
-last change *anyone* made: if the human may have edited since your last call, check
-`read_actions` (`{"limit": 5}`) first, or fix forward with another edit instead.
+returns `{"undone": true}` and takes back your own last call (the whole `write_chords`, the whole
+`mix`). `redo` brings it back. `undo` takes back your own newest step: if the human or another
+agent edited since your last call, it is refused with the step's label and who made it. Pass
+`force: true` only when you mean to take back theirs; `undo_history` lists the steps and who made
+each. If the human may have edited, check `read_actions` (`{"limit": 5}`) first, or fix forward
+with another edit instead.
 
 When the human tells you what they think ("the lead is too bright", "love that bass"), record it
 in their words so later sessions know:

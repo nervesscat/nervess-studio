@@ -8,7 +8,9 @@ default. They read only; `log_feedback` is the one that writes, and only an even
 Tools: `read_actions` (`crates/studio-mcp/src/tools/log.rs`) and `query_actions`,
 `list_sessions`, `taste_profile`, `taste_for_device`, `recent_feedback`, `log_feedback`
 (`crates/studio-mcp/src/tools/taste.rs`), built on `studio-log` (`query.rs`, `replay.rs`,
-`taste.rs`, `taste_md.rs`).
+`taste.rs`, `taste_md.rs`). The list tools answer objects with a named array: `read_actions` and
+`query_actions` answer `{"actions": [...]}`, `list_sessions` answers `{"sessions": [...]}` and
+`recent_feedback` answers `{"feedback": [...]}`.
 
 ## What gets logged
 
@@ -96,7 +98,7 @@ they settle (`params.<id>.settled.recent`), in particular the ones they tweak mo
 { "name": "recent_feedback", "arguments": { "agent": "my-agent", "include_kept": true } }
 ```
 
-Newest first, two kinds of items:
+Answers `{"feedback": [...]}`, newest first, with two kinds of items:
 
 - `{"type": "said", "seq", "at_ms", "by", "text", "about", "sentiment"}`: what the human said,
   as logged with `log_feedback`;
@@ -143,8 +145,8 @@ the human's opinions, not yours. Returns `{"logged": {...}}`.
 { "name": "query_actions", "arguments": { "actor_kind": "human", "event_whats": ["preset_load", "audition"] } }
 ```
 
-Entries of the whole log (rotated files included), oldest first, newest `limit` kept (default
-200). Filters (all optional, combined with AND): `actor_kind` (`human`/`agent`), `actor_name`,
+Answers `{"actions": [...]}`: entries of the whole log (rotated files included), oldest first,
+newest `limit` kept (default 200). Filters (all optional, combined with AND): `actor_kind` (`human`/`agent`), `actor_name`,
 `source` (`ui`, `mcp`, `api`, `script`), `actions` (`command`, `rejected`, `undo`, `redo`,
 `event`), `command_types` (serde tags such as `set_param`, `add_effect`, `set_notes`),
 `event_whats`, `since_ms` / `until_ms` (inclusive Unix ms), `device` (an id, a kind such as
@@ -157,8 +159,8 @@ Entries of the whole log (rotated files included), oldest first, newest `limit` 
 { "name": "list_sessions", "arguments": { "limit": 5 } }
 ```
 
-The log split wherever nothing happened for `gap_minutes` (default 30), newest `limit` (default
-20). Each session: `index`, `start_seq` / `end_seq`, `start_ms` / `end_ms`, `entries`,
+Answers `{"sessions": [...]}`: the log split wherever nothing happened for `gap_minutes` (default
+30), newest `limit` (default 20). Each session: `index`, `start_seq` / `end_seq`, `start_ms` / `end_ms`, `entries`,
 `by_actor` (`human`, `agent` counts), `by_action`, the `agents` that acted and the `projects`
 touched. To read one, pass its `start_ms` and `end_ms` to `query_actions` as `since_ms` and
 `until_ms`.
@@ -169,8 +171,8 @@ touched. To read one, pass its `start_ms` and `end_ms` to `query_actions` as `si
 { "name": "read_actions", "arguments": { "limit": 30, "actor": "human" } }
 ```
 
-The last `limit` entries (default 100) of the live log file, newest last, optionally only the
-`human`'s or `agent`s'. Quick for "what just happened" (has the human edited since my last
+Answers `{"actions": [...]}`: the last `limit` entries (default 100) of the live log file, newest
+last, optionally only the `human`'s or `agent`s'. Quick for "what just happened" (has the human edited since my last
 call?); for anything older use `query_actions`, which also reads the rotated files.
 
 ## Using taste well

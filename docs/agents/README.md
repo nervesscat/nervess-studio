@@ -171,20 +171,25 @@ Prompts (`prompts/get`): `make_a_track` (genre, mood, key, bars, tempo), `mix_ch
 | Taste and the log | `read_actions`, `query_actions`, `list_sessions`, `taste_profile`, `taste_for_device`, `recent_feedback`, `log_feedback`, `logging`, `forget_actions`, `replay_log`, `suggest_from_taste` |
 | Inbox | `inbox`, `inbox_done` |
 
+List tools answer objects with a named list: `list_devices` → `{"devices": [...]}`,
+`list_adjectives` → `{"adjectives": [...]}`, `inbox` → `{"requests": [...]}`.
+
 There is no dedicated tempo tool: set the tempo with
 `execute {"commands": [{"type": "set_tempo", "bpm": 92}]}`. The same goes for the time signature,
 the loop region and markers (`set_time_signature`, `set_loop_region`, `add_marker`...), which
 the `execute` description lists with their fields.
 
-`undo` and `redo` act on the session's single history, the human's edits included: `undo` takes
-back the last change *whoever* made it. Check `read_actions` (or the `revision` your last edit
-returned) before undoing if the human may have edited since.
+`undo` and `redo` act on the session's single history. An MCP `undo`/`redo` takes the newest
+step only when it is the caller's: the human's or another agent's newest step is refused with the
+step's label and who made it, unless `force: true` is passed (`undo_history` shows who made each
+step). The human's Ctrl+Z in the UI still takes back the newest step, whoever made it.
 
 ## The agent inbox
 
 The human can post requests to agents from the UI's *Agent inbox* panel ("make the bass darker",
-"add a breakdown at bar 33"), optionally about one track. `inbox` lists the open ones
-(`include_handled` for the rest); do what one asks, then `inbox_done {id, reply}` with a short
+"add a breakdown at bar 33"), optionally about one track. `inbox` answers
+`{"requests": [...]}` with the open ones (`include_handled` for the rest); do what one asks,
+then `inbox_done {id, reply}` with a short
 reply, which the UI shows next to the request. Requests and replies are taste events in the
 action log (`agent_request`, `agent_request_handled`), so the inbox survives restarts; while logging is paused
 nothing can be posted or marked handled.

@@ -36,14 +36,7 @@ export function chainOf(project: Project, track: Id | null): Chain | null {
   };
 }
 
-/** The track holding `device` (`null` = master), or `undefined` when no chain has it. */
-export function ownerOf(project: Project, device: Id): Id | null | undefined {
-  if (project.master.effects.some((d) => d.id === device)) return null;
-  for (const t of project.tracks) {
-    if (t.instrument?.id === device || t.bus.effects.some((d) => d.id === device)) return t.id;
-  }
-  return undefined;
-}
+export { ownerOf } from "../../lib/selection";
 
 export interface ParamGroup {
   name: string;

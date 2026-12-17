@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DeviceInfo, Id } from "../../api/types";
 import { DevicePicker, noteEvent, Toggle } from "../../components";
 import { useShortcuts } from "../../shortcuts";
@@ -7,7 +7,8 @@ import { useAutomationWrite } from "../../automation/live";
 import { useStudio } from "../../store";
 import { ChainMacros } from "./ChainMacros";
 import { DeviceCard } from "./DeviceCard";
-import { chainOf, ownerOf } from "./helpers";
+import { followDevice } from "../../lib/selection";
+import { chainOf } from "./helpers";
 import { bypassCommand, moveCommand, neighbour, presetStep, selectedIn } from "./keys";
 import "./rack.css";
 import { Connecting, EmptyState } from "../../components/EmptyState";
@@ -22,15 +23,15 @@ export function DeviceRack() {
   const run = useStudio((s) => s.run);
   const [master, setMaster] = useState(false);
 
-  // A device selected elsewhere (the mixer's inserts) brings its chain into the rack.
+  // A device selected elsewhere (the mixer's inserts) brings its chain into the rack, once:
+  // a later project update must not pull the rack back to the track the device came from.
+  const followed = useRef<Id | null>(null);
   useEffect(() => {
-    if (!project || selectedDevice === null) return;
-    const owner = ownerOf(project, selectedDevice);
-    if (owner === null) setMaster(true);
-    else if (owner !== undefined) {
-      setMaster(false);
-      if (owner !== useStudio.getState().selectedTrack) select({ selectedTrack: owner });
-    }
+    if (!project) return;
+    const next = followDevice(project, selectedDevice, useStudio.getState().selectedTrack, followed.current);
+    followed.current = next.followed;
+    if (next.master !== undefined) setMaster(next.master);
+    if (next.track !== undefined) select({ selectedTrack: next.track });
   }, [project, selectedDevice, select]);
   // Picking a track elsewhere (playlist, mixer) leaves the master view.
   useEffect(() => {

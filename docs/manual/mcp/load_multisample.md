@@ -4,14 +4,14 @@
 
 [MCP reference](README.md)
 
-Load a sampled-instrument library into a synth.multisampler: an .sfz file (its regions become zones; sample paths resolve against its folder), a folder of WAVs auto-mapped by file name (note like C4, velocity layer pp..ff or v1.., round robin rr1.., `rel` release samples) or a SoundFont .sf2 (one preset: `preset` = index, "bank:program" or name; default the first). Checked by parsing it first; replaces the previously loaded library (inline zones from set_zone stay). One undoable step; returns the zone count, key range and (for SFZ) the opcodes it ignored.
+Load a sampled-instrument library into a synth.multisampler: an .sfz file (its regions become zones; sample paths resolve against its folder), a folder of WAVs auto-mapped by file name (note like C4, velocity layer pp..ff or v1.., round robin rr1.., `rel` release samples) or a SoundFont .sf2 (one preset: `preset` = index, "bank:program" or name; default the first). A SoundFont from outside the library is copied into the soundbank library once per content (never moved), its presets become synth.multisampler user presets named `<Bank> – <Preset>`, and the device points at the library copy (`soundbank:<id>/<file>`) so it keeps playing if the original is deleted; a `soundbank:` path or a file already in the library loads without another copy. Checked by parsing it first; replaces the previously loaded library (inline zones from set_zone stay). One undoable step; returns the zone count, key range and (for SFZ) the opcodes it ignored.
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `device` | integer or string | yes | Device id, or a track name for its instrument |
-| `path` | string | yes | .sfz or .sf2 path or a folder of WAVs (absolute, or relative to the data directory); "" unloads |
+| `path` | string | yes | .sfz or .sf2 path (absolute, relative to the data directory, or ~/...), a folder of WAVs, a soundbank:<id>[/<file>] reference, or "" to unload |
 | `preset` | integer or string |  | SoundFont preset: index, "bank:program" or name |
 
 <details><summary>Input schema</summary>
@@ -27,7 +27,7 @@ Load a sampled-instrument library into a synth.multisampler: an .sfz file (its r
       ]
     },
     "path": {
-      "description": ".sfz or .sf2 path or a folder of WAVs (absolute, or relative to the data directory); \"\" unloads",
+      "description": ".sfz or .sf2 path (absolute, relative to the data directory, or ~/...), a folder of WAVs, a soundbank:<id>[/<file>] reference, or \"\" to unload",
       "type": "string"
     },
     "preset": {

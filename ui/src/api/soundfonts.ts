@@ -20,13 +20,19 @@ export interface SoundfontPresets {
 export interface LibraryLoad {
   device: number;
   format: "sf2" | "sfz" | "folder";
+  /** The device's library value: for an SF2, its `soundbank:<id>/<file>` library copy. */
   path: string;
   zones: number;
-  /** "new" when the file was linked now, "existing" when it was linked already, null on a link error. */
+  /** "new" when the file was copied/linked now, "existing" when it was already there, null on a link error. */
   linked: "new" | "existing" | null;
+  /** The library entry of an SF2 (its presets were registered as Multisampler presets). */
+  soundbank?: { id: string; name?: string; file?: string };
+  /** True when an SF2's content was already in the library (no second copy, no second entry). */
+  reused?: boolean;
+  /** How many Multisampler presets this import added. */
+  presets_added?: number;
   /** An .sfz's samples that are not on disk (they play silence); empty for a complete library. */
   missing_samples?: string[];
-  soundbank?: { id: string };
   /** Why the file could not be linked; the library is loaded all the same. */
   link_error?: string;
 }
@@ -37,7 +43,7 @@ export const soundfontsApi = {
     fetch(`/api/soundfonts/presets?path=${encodeURIComponent(path)}&preset=${encodeURIComponent(preset)}`).then((r) =>
       json<SoundfontPresets>(r),
     ),
-  /** Loads a `.sf2` or `.sfz` file on the studio's disk as the multisampler's library, and links it in the soundbank library. */
+  /** Loads a `.sf2` or `.sfz` file on the studio's disk as the multisampler's library; an SF2 is copied into the soundbank library (its presets become Multisampler presets), an SFZ is linked where it stays. */
   load: (device: number, path: string) =>
     fetch("/api/soundfonts/library", {
       method: "POST",

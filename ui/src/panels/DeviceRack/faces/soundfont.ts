@@ -36,17 +36,19 @@ export function libraryDrop(dt: DataTransfer): LibraryDrop | null {
 export const libraryName = (lib: LibraryDrop): string => (lib.kind === "file" ? lib.file.name : (lib.path.split(/[\\/]/).pop() ?? lib.path));
 
 /**
- * Loads a library drop as the device's library (one undo step, linked in the soundbank library).
- * A problem goes to `onError`: missing samples, a link that failed, or a file that did not parse.
+ * Loads a library drop as the device's library (one undo step; an SF2 is copied into the soundbank
+ * library and its presets registered). A problem goes to `onError`: missing samples, a link that
+ * failed, or a file that did not parse.
  */
 export function loadLibraryDrop(device: number, lib: LibraryDrop, onError: (msg: string) => void): void {
   const name = libraryName(lib);
+  const fail = (msg: string) => onError(msg.startsWith(`${name}:`) ? msg : `${name}: ${msg}`);
   const load = lib.kind === "file" ? soundfontsApi.loadFiles(device, lib.file, lib.files) : soundfontsApi.load(device, lib.path);
   load.then(
     (r) => {
-      if (r.missing_samples?.length) onError(`${name}: ${r.missing_samples.length} sample(s) not found, they play silence: ${r.missing_samples.slice(0, 5).join(", ")}`);
+      if (r.missing_samples?.length) fail(`${r.missing_samples.length} sample(s) not found, they play silence: ${r.missing_samples.slice(0, 5).join(", ")}`);
       if (r.link_error) onError(`${name} is loaded, but not linked in the soundbank library: ${r.link_error}`);
     },
-    (e: unknown) => onError(`${name}: ${e instanceof Error ? e.message : String(e)}`),
+    (e: unknown) => fail(e instanceof Error ? e.message : String(e)),
   );
 }

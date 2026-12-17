@@ -550,6 +550,100 @@ pub mod tests_support {
         v
     }
 
+    /// A SoundFont with several presets for tests: `Piano` (bank 0 program 0),
+    /// `Ocarina` (0:1, an octave up), `Flute` (0:2, 12 dB down) and `Piano` (1:0, 6 dB down),
+    /// all on one looped sine sample. The duplicate `Piano` names and the different tuning and
+    /// attenuation give tests distinguishable presets with distinct sounds.
+    pub fn multi_preset_sf2() -> Vec<u8> {
+        let mut smpl = Vec::new();
+        for i in 0..1000 + 46 {
+            let x = if i < 1000 {
+                (i as f32 / 1000.0 * 10.0 * std::f32::consts::TAU).sin()
+            } else {
+                0.0
+            };
+            smpl.extend_from_slice(&((x * 16_000.0) as i16).to_le_bytes());
+        }
+        // (name, bank, program, coarse tune, attenuation centibels)
+        let presets = [
+            ("Piano", 0u16, 0u16, 0i16, 0i16),
+            ("Ocarina", 0, 1, 12, 0),
+            ("Flute", 0, 2, 0, 120),
+            ("Piano", 1, 0, 0, 60),
+        ];
+        let mut phdr = Vec::new();
+        let mut pbag = Vec::new();
+        let mut pgen = Vec::new();
+        for (preset_name, bank, program, tune, att) in presets {
+            let bag = (pgen.len() / 4) as u16;
+            phdr.extend(name(preset_name));
+            phdr.extend_from_slice(&program.to_le_bytes());
+            phdr.extend_from_slice(&bank.to_le_bytes());
+            phdr.extend_from_slice(&bag.to_le_bytes());
+            phdr.extend_from_slice(&[0; 12]);
+            pbag.extend_from_slice(&bag.to_le_bytes());
+            pbag.extend_from_slice(&[0, 0]);
+            pgen.extend(gen(g::INSTRUMENT, 0));
+            if tune != 0 {
+                pgen.extend(gen(g::COARSE_TUNE, tune));
+            }
+            if att != 0 {
+                pgen.extend(gen(g::ATTENUATION, att));
+            }
+        }
+        let terminal_bag = (pgen.len() / 4) as u16;
+        pbag.extend_from_slice(&terminal_bag.to_le_bytes());
+        pbag.extend_from_slice(&[0, 0]);
+        pgen.extend(gen(0, 0));
+        let mut eop = name("EOP");
+        eop.extend_from_slice(&0u16.to_le_bytes());
+        eop.extend_from_slice(&0u16.to_le_bytes());
+        eop.extend_from_slice(&terminal_bag.to_le_bytes());
+        eop.extend_from_slice(&[0; 12]);
+        phdr.extend(eop);
+
+        let mut inst = name("Inst");
+        inst.extend_from_slice(&0u16.to_le_bytes());
+        inst.extend(name("EOI"));
+        inst.extend_from_slice(&1u16.to_le_bytes());
+        // One instrument with one zone: looped, all keys, sample 0.
+        let ibag = [0u16, 0, 3, 0]
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect::<Vec<_>>();
+        let mut igen = gen(g::SAMPLE_MODES, 1);
+        igen.extend(range(g::KEY_RANGE, 0, 127));
+        igen.extend(gen(g::SAMPLE_ID, 0));
+        igen.extend(gen(0, 0));
+        let mut shdr = name("sine");
+        for v in [0u32, 1000, 100, 900, 44_100] {
+            shdr.extend_from_slice(&v.to_le_bytes());
+        }
+        shdr.extend_from_slice(&[69, 0]);
+        shdr.extend_from_slice(&0u16.to_le_bytes());
+        shdr.extend_from_slice(&1u16.to_le_bytes());
+        shdr.extend(name("EOS"));
+        shdr.extend_from_slice(&[0; 26]);
+        let mut body = b"sfbk".to_vec();
+        body.extend(list(b"INFO", &[chunk(b"ifil", &[2, 0, 1, 0])]));
+        body.extend(list(b"sdta", &[chunk(b"smpl", &smpl)]));
+        body.extend(list(
+            b"pdta",
+            &[
+                chunk(b"phdr", &phdr),
+                chunk(b"pbag", &pbag),
+                chunk(b"pmod", &[0; 10]),
+                chunk(b"pgen", &pgen),
+                chunk(b"inst", &inst),
+                chunk(b"ibag", &ibag),
+                chunk(b"imod", &[0; 10]),
+                chunk(b"igen", &igen),
+                chunk(b"shdr", &shdr),
+            ],
+        ));
+        chunk(b"RIFF", &body)
+    }
+
     /// A SoundFont with one 1000-frame sine sample at 44.1 kHz (root 69, looped 100..900) and
     /// one preset ("Test", bank 0 program 5) of one instrument with two zones: keys 0..63 and
     /// 64..127 (the upper one an octave up, 6 dB down, exclusive class 2).

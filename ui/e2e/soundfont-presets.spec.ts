@@ -1,0 +1,293 @@
+// SoundFont presets: dropping an SF2 on a Multisampler copies it into the studio's library,
+// registers its presets automatically, keeps playing after the original is deleted, and lets a
+// new project pick one from the Presets panel in one undo step (Ctrl+Z restores the device).
+
+import { expect, shot, test } from "./fixtures";
+import type { APIRequestContext } from "@playwright/test";
+import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// A tiny SoundFont with four presets (one repeated name, two audibly different sounds).
+function multiPresetSf2(): Buffer {
+  const chunk = (id: string, body: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.write(id, 0, "ascii");
+    head.writeUInt32LE(body.length, 4);
+    return Buffer.concat([head, body, body.length % 2 ? Buffer.from([0]) : Buffer.alloc(0)]);
+  };
+  const list = (id: string, parts: Buffer[]) => chunk("LIST", Buffer.concat([Buffer.from(id, "ascii"), ...parts]));
+  const name = (s: string) => {
+    const b = Buffer.alloc(20);
+    b.write(s.slice(0, 20), 0, "ascii");
+    return b;
+  };
+  const gen = (op: number, amount: number) => {
+    const b = Buffer.alloc(4);
+    b.writeUInt16LE(op, 0);
+    b.writeInt16LE(amount, 2);
+    return b;
+  };
+  const range = (op: number, lo: number, hi: number) => {
+    const b = Buffer.alloc(4);
+    b.writeUInt16LE(op, 0);
+    b.writeUInt8(lo, 2);
+    b.writeUInt8(hi, 3);
+    return b;
+  };
+  const u16 = (v: number) => {
+    const b = Buffer.alloc(2);
+    b.writeUInt16LE(v, 0);
+    return b;
+  };
+  const u32 = (v: number) => {
+    const b = Buffer.alloc(4);
+    b.writeUInt32LE(v, 0);
+    return b;
+  };
+
+  const frames = 1000;
+  const smpl = Buffer.alloc((frames + 46) * 2);
+  for (let i = 0; i < frames + 46; i++) {
+    const x = i < frames ? Math.sin((i / frames) * 10 * Math.PI * 2) : 0;
+    smpl.writeInt16LE(Math.trunc(x * 16_000), i * 2);
+  }
+
+  // (name, bank, program, coarse tune, attenuation centibels)
+  const presets: [string, number, number, number, number][] = [
+    ["Piano", 0, 0, 0, 0],
+    ["Ocarina", 0, 1, 12, 0],
+    ["Flute", 0, 2, 0, 120],
+    ["Piano", 1, 0, 0, 60],
+  ];
+  const phdr: Buffer[] = [];
+  const pbag: Buffer[] = [];
+  const pgen: Buffer[] = [];
+  let gens = 0;
+  for (const [preset, bank, program, tune, att] of presets) {
+    const bag = gens;
+    phdr.push(name(preset), u16(program), u16(bank), u16(bag), Buffer.alloc(12));
+    pbag.push(u16(bag), Buffer.alloc(2));
+    pgen.push(gen(41, 0)); // INSTRUMENT 0
+    gens += 1;
+    if (tune) {
+      pgen.push(gen(51, tune)); // COARSE_TUNE
+      gens += 1;
+    }
+    if (att) {
+      pgen.push(gen(48, att)); // ATTENUATION
+      gens += 1;
+    }
+  }
+  pbag.push(u16(gens), Buffer.alloc(2));
+  pgen.push(gen(0, 0));
+  phdr.push(name("EOP"), u16(0), u16(0), u16(gens), Buffer.alloc(12));
+
+  const inst = Buffer.concat([name("Inst"), u16(0), name("EOI"), u16(1)]);
+  const ibag = Buffer.concat([u16(0), Buffer.alloc(2), u16(3), Buffer.alloc(2)]);
+  const igen = Buffer.concat([gen(54, 1), range(43, 0, 127), gen(53, 0), gen(0, 0)]);
+  const shdr = Buffer.concat([
+    name("sine"), u32(0), u32(frames), u32(100), u32(900), u32(44_100), Buffer.from([69, 0]), u16(0), u16(1),
+    name("EOS"), Buffer.alloc(26),
+  ]);
+  const body = Buffer.concat([
+    Buffer.from("sfbk", "ascii"),
+    list("INFO", [chunk("ifil", Buffer.from([2, 0, 1, 0]))]),
+    list("sdta", [chunk("smpl", smpl)]),
+    list("pdta", [
+      chunk("phdr", Buffer.concat(phdr)),
+      chunk("pbag", Buffer.concat(pbag)),
+      chunk("pmod", Buffer.alloc(10)),
+      chunk("pgen", Buffer.concat(pgen)),
+      chunk("inst", inst),
+      chunk("ibag", ibag),
+      chunk("imod", Buffer.alloc(10)),
+      chunk("igen", igen),
+      chunk("shdr", shdr),
+    ]),
+  ]);
+  return chunk("RIFF", body);
+}
+
+interface TrackInfo {
+  id: number;
+  instrument?: { id: number; data: Record<string, string> };
+}
+
+async function makeMultisamplerTrack(request: APIRequestContext, name: string): Promise<number> {
+  const add = await request.post("/api/commands", {
+    data: { commands: [{ type: "add_track", name, kind: "instrument", color: null, index: null }] },
+  });
+  expect(add.ok()).toBe(true);
+  const track = (await add.json()).outcomes[0].created[0] as number;
+  const set = await request.post("/api/commands", {
+    data: {
+      commands: [
+        { type: "set_instrument", track, kind: "synth.multisampler", name: null },
+        { type: "add_midi_clip", track, start: 0, length: 4, name: "Notes" },
+      ],
+    },
+  });
+  expect(set.ok()).toBe(true);
+  const project = await (await request.get("/api/project")).json();
+  const clip = project.clips[project.clips.length - 1].id as number;
+  const notes = [60, 64, 67].map((pitch, i) => ({ pitch, start: i, length: 1, velocity: 0.8 }));
+  const addNotes = await request.post("/api/commands", { data: { commands: [{ type: "add_notes", clip, notes }] } });
+  expect(addNotes.ok()).toBe(true);
+  return track;
+}
+
+async function projectTrack(request: APIRequestContext, track: number): Promise<TrackInfo | undefined> {
+  const project = await (await request.get("/api/project")).json();
+  return (project.tracks as TrackInfo[]).find((t) => t.id === track);
+}
+
+test("SoundFont presets: copy on drop, play after deletion, list and apply in a new project, undo", async ({ studio: page, request }, testInfo) => {
+  test.setTimeout(90_000);
+  const track = await makeMultisamplerTrack(request, "Lib");
+
+  // The SoundFont lives outside the studio's data dir, in a throwaway folder.
+  const tempDir = mkdtempSync(join(tmpdir(), "nervess-sf2-e2e-"));
+  const original = join(tempDir, "Pokemon_DPP.sf2");
+  const bytes = multiPresetSf2();
+  writeFileSync(original, bytes);
+
+  // Drop the file's path on the Multisampler's card in the Device rack.
+  const header = page.locator(`[data-testid="track-header"][data-track-id="${track}"]`);
+  await expect(header).toBeVisible();
+  await header.click({ position: { x: 30, y: 10 } });
+  await page.getByRole("tab", { name: /Device rack/ }).click();
+  const card = page.locator(".rack-card").first();
+  await expect(card).toBeVisible();
+  const dt = await page.evaluateHandle((path) => {
+    const transfer = new DataTransfer();
+    transfer.setData("text/plain", path);
+    return transfer;
+  }, original);
+  await card.dispatchEvent("drop", { dataTransfer: dt });
+
+  // The device points at the library copy, not the original or a staging path.
+  const reference = "soundbank:pokemon-dpp/Pokemon_DPP.sf2";
+  await expect
+    .poll(async () => (await projectTrack(request, track))?.instrument?.data.sf2, { timeout: 8_000 })
+    .toBe(reference);
+  const device = (await projectTrack(request, track))!.instrument!;
+  expect(device.data.sf2.startsWith("soundbank:")).toBe(true);
+
+  // The imported presets are registered as user presets for the Multisampler.
+  await expect
+    .poll(async () => {
+      const presets = (await (await request.get("/api/presets?kind=synth.multisampler")).json()).presets as { name: string }[];
+      return presets.map((p) => p.name);
+    })
+    .toEqual(
+      expect.arrayContaining([
+        "Pokemon DPP – Ocarina",
+        "Pokemon DPP – Flute",
+        "Pokemon DPP – Piano (0:0)",
+        "Pokemon DPP – Piano (1:0)",
+      ]),
+    );
+
+  // The library holds the copy under the data dir; deleting the original changes nothing.
+  const browse = await (await request.get("/api/files/browse")).json();
+  const dataDir = (browse.places as { name: string; path: string }[])
+    .find((p) => p.name === "Projects")!
+    .path.replace(/\/projects\/?$/, "");
+  const copy = join(dataDir, "soundbanks", "banks", "pokemon-dpp", "Pokemon_DPP.sf2");
+  expect(existsSync(copy)).toBe(true);
+  expect(readFileSync(copy).equals(bytes)).toBe(true);
+  unlinkSync(original);
+  rmSync(tempDir, { recursive: true, force: true });
+  expect((await projectTrack(request, track))!.instrument!.data.sf2).toBe(reference);
+
+  // The project still renders sound without the original.
+  const analysis = await (await request.post("/api/render", { data: { from_beats: 0, seconds: 2 } })).json();
+  expect(analysis.peak_db).toBeGreaterThan(-100);
+  expect(analysis.rms_db).toBeGreaterThan(-100);
+
+  // A new project sees the presets and applies one in a single undoable step.
+  expect((await request.post("/api/files/new", { data: {} })).ok()).toBe(true);
+  const fresh = await makeMultisamplerTrack(request, "Fresco");
+  await expect(page.locator(`[data-testid="track-header"][data-track-id="${fresh}"]`)).toBeVisible();
+  await page.locator(`[data-testid="track-header"][data-track-id="${fresh}"]`).click({ position: { x: 30, y: 10 } });
+  await page.getByRole("tab", { name: /Presets/ }).click();
+  const list = page.getByRole("listbox", { name: "Devices" });
+  await expect(list).toBeVisible();
+
+  const search = page.getByRole("searchbox", { name: "Search presets" });
+  await search.fill("Ocarina");
+  const row = list.locator(".ps-row", { hasText: "Pokemon DPP – Ocarina" });
+  await expect(row).toBeVisible();
+  await expect(row.locator(".ps-device")).toHaveText("Multisampler");
+  await expect(row.locator(".ps-badge")).toHaveText("user");
+  // The device filter narrows to the Multisampler presets and Esc clears the search.
+  await search.press("Escape");
+  await expect(search).toHaveValue("");
+  await page.locator('.ps-bar select[aria-label="Device"]').selectOption("synth.multisampler");
+  await search.fill("Ocarina");
+  await expect(row).toBeVisible();
+  await expect(page.locator(".ps-bar .ps-count")).toHaveText("1");
+
+  // A refused apply shows the error and leaves the device as it was.
+  await row.click();
+  await page.route(
+    "**/api/presets/apply",
+    (route) =>
+      route.fulfill({
+        status: 422,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "preset cannot load: its SoundFont copy is gone" }),
+      }),
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "SoundFont copy is gone" })).toBeVisible();
+  expect((await projectTrack(request, fresh))?.instrument?.data.sf2 ?? "").toBe("");
+
+  // Apply for real with the keyboard: select the row, focus Apply, press Enter.
+  await row.click();
+  await page.getByRole("button", { name: "Apply" }).focus();
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(async () => (await projectTrack(request, fresh))?.instrument?.data.sf2, { timeout: 5_000 })
+    .toBe(reference);
+  const loaded = (await projectTrack(request, fresh))!.instrument!;
+  expect(loaded.data.sf2_preset).toBe("0:1");
+  const withBank = await (await request.get("/api/project")).json();
+  expect(withBank.soundbanks.map((b: { id: string }) => b.id)).toContain("pokemon-dpp");
+
+  // One Ctrl+Z restores the device and the project's links.
+  await page.keyboard.press("Control+z");
+  await expect
+    .poll(async () => {
+      const p = await (await request.get("/api/project")).json();
+      const d = (p.tracks as TrackInfo[]).find((t) => t.id === fresh)?.instrument?.data ?? {};
+      const banks = Array.isArray(p.soundbanks) ? (p.soundbanks as unknown[]).length : 0;
+      return { sf2: d.sf2 ?? "", banks };
+    })
+    .toEqual({ sf2: "", banks: 0 });
+
+  // Layout holds at phone width in both themes (long imported names stay inside the row).
+  await page.setViewportSize({ width: 390, height: 844 });
+  await search.fill("Ocarina");
+  await expect(row).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  await shot(page, testInfo, "presets-390-dark");
+
+  await page.locator(".panel.pl").focus();
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("Theme: Daylight");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe("daylight");
+  await expect(row).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  await shot(page, testInfo, "presets-390-light");
+  await page.locator(".panel.pl").focus();
+  await page.keyboard.press("Control+Alt+T");
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme ?? "graphite")).toBe("graphite");
+  await page.setViewportSize({ width: 1600, height: 1000 });
+
+  // Clean up the imported bank so other tests sharing the data dir start clean.
+  await request.post("/api/soundbanks/remove_soundbank", { data: { id: "pokemon-dpp" } });
+});

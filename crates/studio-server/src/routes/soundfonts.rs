@@ -2,17 +2,21 @@
 //!
 //! - `GET /api/soundfonts/presets?path=<sf2 value>&preset=<sf2_preset value>` →
 //!   `{presets: [{index, name, bank, program}], selected}`. `path` is the multisampler's `sf2`
-//!   data (a plain path or `soundbank:<id>/<file>`); `selected` is the index the loader would
-//!   pick for `preset` (0 for an empty `preset`), or null when it names no preset in the file.
+//!   data (a plain path or `soundbank:<id>/<file>`, resolved through the library); `selected` is
+//!   the index the loader would pick for `preset` (0 for an empty `preset`), or null when it
+//!   names no preset in the file.
 //!
 //! - `POST /api/soundfonts/upload?set=&name=` (the file's bytes) stores a dropped file in
 //!   `<data>/imports/<set>/<name>` → `{path}`. A drop of several files (an `.sfz` and the WAVs it
 //!   names) uses one `set` for all of them, so the library's relative sample paths still resolve.
 //! - `POST /api/soundfonts/library` JSON `{device, path, preset?}` loads a library file as the
 //!   multisampler's library, as the `load_multisample` tool does (one undo step, replacing the
-//!   previous library), and links the file in the soundbank library in place. The reply is the
-//!   tool's reply plus `linked` (`"new"`, `"existing"`, or null), `soundbank`, or `link_error`
-//!   (the load still stands). A file that does not parse is a 422 and the library is unchanged.
+//!   previous library). An `.sf2` is copied into the soundbank library (once per content) and
+//!   its presets become synth.multisampler user presets; the reply adds `linked` (`"new"` when
+//!   it was copied now, `"existing"` when the same content was already there, or null for an
+//!   `.sfz` that could not be linked) and `soundbank` (`{id}`). An `.sfz` keeps the upload's
+//!   staging folder and is linked there in place. A file that does not parse is a 422 and the
+//!   library is unchanged.
 //!
 //! The file is read on a blocking thread and the preset lists are kept in a small cache keyed by
 //! the resolved path and its modification time, so re-selecting presets does not re-parse a
@@ -64,11 +68,12 @@ struct Params {
     preset: String,
 }
 
-async fn presets(Query(q): Query<Params>) -> Response {
+async fn presets(State(st): State<AppState>, Query(q): Query<Params>) -> Response {
     if q.path.trim().is_empty() {
         return error(StatusCode::UNPROCESSABLE_ENTITY, "no soundfont path");
     }
-    let out = tokio::task::spawn_blocking(move || listing(&q.path, &q.preset)).await;
+    let data_dir = st.studio.lock().unwrap().data_dir.clone();
+    let out = tokio::task::spawn_blocking(move || listing(&data_dir, &q.path, &q.preset)).await;
     match out {
         Ok(Ok(v)) => Json(v).into_response(),
         Ok(Err(e)) => error(StatusCode::UNPROCESSABLE_ENTITY, e),
@@ -77,8 +82,8 @@ async fn presets(Query(q): Query<Params>) -> Response {
 }
 
 /// The answer for one `sf2` value and `sf2_preset` value (see the module docs).
-pub fn listing(path: &str, preset: &str) -> Result<Value, String> {
-    let resolved = PathBuf::from(studio_synths::bankref::resolve(path));
+pub fn listing(data_dir: &Path, path: &str, preset: &str) -> Result<Value, String> {
+    let resolved = PathBuf::from(resolve_data(data_dir, path));
     let list = cached(&resolved)?;
     let selected = if preset.trim().is_empty() {
         (!list.is_empty()).then_some(0)
@@ -93,6 +98,15 @@ pub fn listing(path: &str, preset: &str) -> Result<Value, String> {
         })
         .collect();
     Ok(json!({ "presets": presets, "selected": selected }))
+}
+
+/// A data value as the file to read: a `soundbank:` path through this data dir's library, then
+/// the process resolver, else the value itself.
+fn resolve_data(data_dir: &Path, value: &str) -> String {
+    if let Some(p) = Library::open(data_dir).data_path(value) {
+        return p.to_string_lossy().into_owned();
+    }
+    studio_synths::bankref::resolve(value)
 }
 
 /// The parsed preset list of `path`, from the cache when the file has not changed since.
@@ -188,8 +202,9 @@ fn store_upload(data_dir: &Path, set: &str, name: &str, bytes: &[u8]) -> Result<
     Ok(path)
 }
 
-/// Loads the library under the studio lock, then links the file. Returns the reply and whether
-/// the project changed (the caller broadcasts that).
+/// Loads the library under the studio lock, then links the file when it is not a SoundFont
+/// (an `.sfz` or sample folder, linked in place where the upload stored it). Returns the reply
+/// and whether the project changed (the caller broadcasts that).
 fn load_library(st: &AppState, data_dir: &Path, args: Value) -> (Result<Value, String>, bool) {
     let mut s = st.studio.lock().unwrap();
     let before = s.session.revision();
@@ -197,11 +212,24 @@ fn load_library(st: &AppState, data_dir: &Path, args: Value) -> (Result<Value, S
         let mut ctx = Ctx::new(&mut s.session, Actor::human(), data_dir.to_path_buf());
         ctx.source = Source::Ui;
         run_tool(&mut ctx, "load_multisample", &args).map(|mut v| {
-            let shown = v["path"].as_str().unwrap_or_default().to_string();
-            let link = link_in_place(&mut ctx, data_dir, &shown);
-            v.as_object_mut()
-                .into_iter()
-                .for_each(|o| o.extend(link.as_object().cloned().unwrap_or_default()));
+            let is_sf2 = v["format"].as_str() == Some("sf2");
+            if is_sf2 {
+                // The SoundFont was copied into the library and its presets registered by the
+                // tool; "linked" now says whether the copy is new or was already there.
+                let reused = v["reused"].as_bool().unwrap_or(false);
+                if let Some(o) = v.as_object_mut() {
+                    o.insert(
+                        "linked".into(),
+                        json!(if reused { "existing" } else { "new" }),
+                    );
+                }
+            } else {
+                let shown = v["path"].as_str().unwrap_or_default().to_string();
+                let link = link_in_place(&mut ctx, data_dir, &shown);
+                v.as_object_mut()
+                    .into_iter()
+                    .for_each(|o| o.extend(link.as_object().cloned().unwrap_or_default()));
+            }
             v
         })
     };
@@ -211,7 +239,7 @@ fn load_library(st: &AppState, data_dir: &Path, args: Value) -> (Result<Value, S
 
 /// Links a SoundFont file in place in the soundbank library, unless it is linked already.
 fn link_in_place(ctx: &mut Ctx, data_dir: &Path, shown: &str) -> Value {
-    let lib = Library::home().unwrap_or_else(|| Library::open(data_dir));
+    let lib = Library::open(data_dir);
     let existing = lib
         .entries()
         .into_iter()
@@ -242,9 +270,10 @@ mod tests {
     fn lists_presets_and_the_selected_one() {
         let p = std::env::temp_dir().join(format!("soundfonts-route-{}.sf2", std::process::id()));
         std::fs::write(&p, sf2::tests_support::tiny_sf2()).unwrap();
+        let dir = std::env::temp_dir();
         let path = p.to_str().unwrap();
-        let sel = |preset: &str| listing(path, preset).unwrap()["selected"].clone();
-        let v = listing(path, "").unwrap();
+        let sel = |preset: &str| listing(&dir, path, preset).unwrap()["selected"].clone();
+        let v = listing(&dir, path, "").unwrap();
         assert_eq!(
             v["presets"],
             json!([{"index": 0, "name": "Test", "bank": 0, "program": 5}])
@@ -255,7 +284,7 @@ mod tests {
         assert_eq!(sel("test"), json!(0));
         assert_eq!(sel("nope"), Value::Null);
         assert_eq!(sel("3:4"), Value::Null);
-        assert!(listing(&p.with_extension("missing").to_string_lossy(), "").is_err());
+        assert!(listing(&dir, &p.with_extension("missing").to_string_lossy(), "").is_err());
         std::fs::remove_file(p).ok();
     }
 
@@ -321,84 +350,217 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_dropped_soundfont_becomes_the_library_linked_once_and_undoes() {
+    async fn a_dropped_soundfont_is_copied_into_the_library_once_and_undoes() {
         use crate::tests::{call, studio};
         let (app, dir) = studio("soundfont-library");
         let device = multisampler(&app).await;
-        let bytes = sf2::tests_support::tiny_sf2();
+        let bytes = sf2::tests_support::multi_preset_sf2();
 
-        // The dropped file: stored in its drop's folder, loaded, linked in place.
+        // The dropped file is stored in its drop's folder, then copied into the library.
         let (s, up) = upload(
             &app,
-            "/api/soundfonts/upload?set=drop-1&name=SMSF_V3.sf2",
+            "/api/soundfonts/upload?set=drop-1&name=Pokemon_DPP.sf2",
             bytes.clone(),
         )
         .await;
         assert_eq!(s, StatusCode::OK, "{up}");
+        let dropped = up["path"].as_str().unwrap().to_string();
         let (s, v) = call(
             &app,
             "POST",
             "/api/soundfonts/library",
-            Some(json!({ "device": device, "path": up["path"] })),
+            Some(json!({ "device": device, "path": dropped })),
         )
         .await;
         assert_eq!(s, StatusCode::OK, "{v}");
         assert_eq!(v["format"], "sf2");
-        assert_eq!(v["zones"], 2);
+        assert_eq!(v["zones"], 1);
+        assert_eq!(v["keys"], json!([0, 127]));
         assert_eq!(v["linked"], "new", "{v}");
-        assert!(v["soundbank"]["id"].is_string(), "{v}");
-        let path = v["path"].as_str().unwrap().to_string();
-        assert!(
-            path.starts_with(
-                &dir.join("imports")
-                    .join("drop-1")
-                    .to_string_lossy()
-                    .into_owned()
-            ),
-            "{path}"
-        );
-        let (_, p) = call(&app, "GET", "/api/project", None).await;
-        assert_eq!(data_of(&p)["sf2"], path.as_str());
+        assert_eq!(v["soundbank"]["id"], "pokemon-dpp", "{v}");
+        let reference = "soundbank:pokemon-dpp/Pokemon_DPP.sf2";
+        assert_eq!(v["path"], reference);
 
-        // The preset dropdown lists the new file's presets (the path it uses).
+        // The device points at the library copy; the original drop stays where it was.
+        let copy = dir
+            .join("soundbanks")
+            .join("banks")
+            .join("pokemon-dpp")
+            .join("Pokemon_DPP.sf2");
+        assert_eq!(std::fs::read(&copy).unwrap(), bytes);
+        assert!(
+            !reference.contains("imports"),
+            "the device never uses the staging path"
+        );
+        assert!(std::path::Path::new(&dropped).exists());
+        let (_, p) = call(&app, "GET", "/api/project", None).await;
+        assert_eq!(data_of(&p)["sf2"], reference);
+
+        // The library registers it once, with the content's hash and no linked path.
+        let (_, sb) = call(&app, "GET", "/api/soundbanks", None).await;
+        let entry = sb["soundbanks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b["id"] == "pokemon-dpp")
+            .unwrap();
+        assert_eq!(entry["name"], "Pokemon DPP");
+        assert_eq!(entry["format"], "sf2");
+        assert_eq!(entry["file"], "Pokemon_DPP.sf2");
+        assert_eq!(entry["state"], "downloaded");
+        assert_eq!(entry["downloadable"], false);
+        assert_eq!(entry["linked_path"], Value::Null);
+        assert_eq!(
+            entry["sha256"],
+            studio_soundbank::library::sha256_file(
+                &dir.join("imports").join("drop-1").join("Pokemon_DPP.sf2")
+            )
+            .unwrap()
+        );
+        assert_eq!(entry["size_bytes"], bytes.len() as u64);
+
+        // Its presets became synth.multisampler user presets, named `<Bank> – <Preset>`.
+        let (_, presets) = call(&app, "GET", "/api/presets?kind=synth.multisampler", None).await;
+        let names: Vec<&str> = presets["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p["name"].as_str())
+            .collect();
+        assert!(names.contains(&"Pokemon DPP – Ocarina"), "{names:?}");
+        assert!(names.contains(&"Pokemon DPP – Piano (0:0)"), "{names:?}");
+        assert!(names.contains(&"Pokemon DPP – Piano (1:0)"), "{names:?}");
+        assert!(names.contains(&"Pokemon DPP – Flute"), "{names:?}");
+        let imported = presets["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == "Pokemon DPP – Ocarina")
+            .unwrap();
+        assert_eq!(imported["kind"], "synth.multisampler");
+        assert_eq!(imported["category"], "Pokemon DPP");
+        assert_eq!(imported["data"]["sf2"], reference);
+        assert_eq!(imported["data"]["sf2_preset"], "0:1");
+
+        // The device rack's dropdown resolves the library reference.
         let (s, list) = call(
             &app,
             "GET",
-            &format!("/api/soundfonts/presets?path={}&preset=", urlencode(&path)),
+            &format!(
+                "/api/soundfonts/presets?path={}&preset=",
+                urlencode(reference)
+            ),
             None,
         )
         .await;
-        assert_eq!(s, StatusCode::OK);
-        assert_eq!(list["presets"][0]["name"], "Test", "{list}");
+        assert_eq!(s, StatusCode::OK, "{list}");
+        assert_eq!(list["presets"].as_array().unwrap().len(), 4, "{list}");
+        assert_eq!(list["presets"][1]["name"], "Ocarina");
+        assert_eq!(list["selected"], 0, "{list}");
 
-        // The same file dropped again (the UI names its drop folder by the file's content): one link.
+        // Applying an imported preset is one undo step that picks its own bank:program.
+        let before = p["revision"].as_u64().unwrap();
+        let (s, v) = call(
+            &app,
+            "POST",
+            "/api/presets/apply",
+            Some(json!({ "device": device, "kind": "synth.multisampler", "name": "Pokemon DPP – Ocarina" })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        let (_, p) = call(&app, "GET", "/api/project", None).await;
+        assert_eq!(p["revision"].as_u64(), Some(before + 1));
+        assert_eq!(data_of(&p)["sf2"], reference);
+        assert_eq!(data_of(&p)["sf2_preset"], "0:1");
+        assert_eq!(p["soundbanks"][0]["id"], "pokemon-dpp");
+        let (s, _) = call(&app, "POST", "/api/undo", None).await;
+        assert_eq!(s, StatusCode::OK);
+        let (_, p) = call(&app, "GET", "/api/project", None).await;
+        assert_eq!(data_of(&p)["sf2"], reference);
+        assert_eq!(data_of(&p)["sf2_preset"], Value::Null);
+        let (s, _) = call(&app, "POST", "/api/redo", None).await;
+        assert_eq!(s, StatusCode::OK);
+        let (_, p) = call(&app, "GET", "/api/project", None).await;
+        assert_eq!(data_of(&p)["sf2_preset"], "0:1");
+
+        // The same content dropped again, under another name and path: the same entry and file.
         let (_, up2) = upload(
             &app,
-            "/api/soundfonts/upload?set=drop-1&name=SMSF_V3.sf2",
+            "/api/soundfonts/upload?set=drop-2&name=Pokemon_DPP_again.sf2",
             bytes.clone(),
         )
         .await;
-        let (_, v) = call(
+        let (s, v) = call(
             &app,
             "POST",
             "/api/soundfonts/library",
             Some(json!({ "device": device, "path": up2["path"] })),
         )
         .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
         assert_eq!(v["linked"], "existing", "{v}");
+        assert_eq!(v["soundbank"]["id"], "pokemon-dpp", "{v}");
+        assert_eq!(v["path"], reference);
         let (_, sb) = call(&app, "GET", "/api/soundbanks", None).await;
-        let linked = sb["soundbanks"]
+        let copies = sb["soundbanks"]
             .as_array()
             .unwrap()
             .iter()
-            .filter(|b| b["linked_path"] == up2["path"])
+            .filter(|b| b["format"] == "sf2" && b["state"] != "available")
             .count();
-        assert_eq!(linked, 1, "{sb}");
+        assert_eq!(copies, 1, "{sb}");
 
-        // A file that is not a SoundFont: an error, and the library stays.
+        // A different file with the same name gets its own entry and distinguishable names.
+        let (_, other) = upload(
+            &app,
+            "/api/soundfonts/upload?set=drop-3&name=Pokemon_DPP.sf2",
+            sf2::tests_support::tiny_sf2(),
+        )
+        .await;
+        let (s, v) = call(
+            &app,
+            "POST",
+            "/api/soundfonts/library",
+            Some(json!({ "device": device, "path": other["path"] })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(v["linked"], "new", "{v}");
+        assert_eq!(v["soundbank"]["id"], "pokemon-dpp-2", "{v}");
+        let second = "soundbank:pokemon-dpp-2/Pokemon_DPP.sf2";
+        assert_eq!(v["path"], second);
+        let (_, presets) = call(&app, "GET", "/api/presets?kind=synth.multisampler", None).await;
+        let names: Vec<&str> = presets["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p["name"].as_str())
+            .collect();
+        assert!(names.contains(&"Pokemon DPP 2 – Test"), "{names:?}");
+        assert!(names.contains(&"Pokemon DPP – Ocarina"), "{names:?}");
+
+        // Deleting the originals (drop staging included) keeps the presets and playback paths.
+        std::fs::remove_file(&dropped).ok();
+        std::fs::remove_dir_all(dir.join("imports").join("drop-1")).ok();
+        let (s, list) = call(
+            &app,
+            "GET",
+            &format!(
+                "/api/soundfonts/presets?path={}&preset=",
+                urlencode(reference)
+            ),
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{list}");
+        assert_eq!(list["presets"].as_array().unwrap().len(), 4);
+
+        // A file that is not a SoundFont: an error, and nothing is added to the library.
+        let (_, before_sb) = call(&app, "GET", "/api/soundbanks", None).await;
+        let before = before_sb["count"].as_u64();
         let (_, bad) = upload(
             &app,
-            "/api/soundfonts/upload?set=drop-3&name=bad.sf2",
+            "/api/soundfonts/upload?set=drop-4&name=bad.sf2",
             b"not a soundfont".to_vec(),
         )
         .await;
@@ -410,23 +572,124 @@ mod tests {
         )
         .await;
         assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
-        let (_, p) = call(&app, "GET", "/api/project", None).await;
-        assert_eq!(data_of(&p)["sf2"], path.as_str());
+        assert!(v["error"].as_str().unwrap().contains("bad.sf2"), "{v}");
+        let (_, p2) = call(&app, "GET", "/api/project", None).await;
+        assert_eq!(data_of(&p2)["sf2"], second);
+        let (_, after) = call(&app, "GET", "/api/soundbanks", None).await;
+        assert_eq!(after["count"].as_u64(), before, "{after}");
+        assert!(std::fs::read_dir(dir.join("soundbanks").join("banks"))
+            .unwrap()
+            .flatten()
+            .all(|e| !e.file_name().to_string_lossy().starts_with(".import-")));
 
-        // One undo restores the library before the drop.
-        let (s, _) = call(&app, "POST", "/api/undo", None).await;
-        assert_eq!(s, StatusCode::OK);
-        let (_, p) = call(&app, "GET", "/api/project", None).await;
-        assert!(data_of(&p).get("sf2").is_none(), "{}", data_of(&p));
-
-        // A path as text (JSON): linked in place, no copy.
+        // A path as text: copied too, the original untouched.
         let direct = dir.join("direct.sf2");
-        std::fs::write(&direct, &bytes).unwrap();
+        let mut third = sf2::tests_support::tiny_sf2();
+        third[200] ^= 0x01; // a different sample byte: same shape, different content
+        std::fs::write(&direct, &third).unwrap();
         let body = json!({ "device": device, "path": direct.to_string_lossy() });
         let (s, v) = call(&app, "POST", "/api/soundfonts/library", Some(body)).await;
         assert_eq!(s, StatusCode::OK, "{v}");
         assert_eq!(v["linked"], "new", "{v}");
-        assert_eq!(v["path"], direct.to_string_lossy().as_ref());
+        assert_eq!(v["soundbank"]["id"], "direct", "{v}");
+        assert!(v["path"].as_str().unwrap().starts_with("soundbank:"));
+        assert!(direct.exists());
+
+        // One undo restores the device before the last drop.
+        let (s, _) = call(&app, "POST", "/api/undo", None).await;
+        assert_eq!(s, StatusCode::OK);
+        let (_, p) = call(&app, "GET", "/api/project", None).await;
+        assert_eq!(data_of(&p)["sf2"], second);
+    }
+
+    #[tokio::test]
+    async fn an_imported_preset_links_the_bank_in_a_new_project_and_undoes() {
+        use crate::tests::{call, studio};
+        let (app, dir) = studio("soundfont-apply-link");
+        let device = multisampler(&app).await;
+        let source = dir.join("sources").join("Pokemon_DPP.sf2");
+        std::fs::create_dir_all(source.parent().unwrap()).unwrap();
+        std::fs::write(&source, sf2::tests_support::multi_preset_sf2()).unwrap();
+        let (s, v) = call(
+            &app,
+            "POST",
+            "/api/soundfonts/library",
+            Some(json!({ "device": device, "path": source.to_string_lossy() })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        let reference = "soundbank:pokemon-dpp/Pokemon_DPP.sf2";
+
+        // A new project has not linked the bank yet.
+        let (s, _) = call(&app, "POST", "/api/files/new", Some(json!({}))).await;
+        assert_eq!(s, StatusCode::OK);
+        let fresh = multisampler(&app).await;
+        let before = {
+            let (_, p) = call(&app, "GET", "/api/project", None).await;
+            p
+        };
+        let (s, v) = call(
+            &app,
+            "POST",
+            "/api/presets/apply",
+            Some(json!({ "device": fresh, "kind": "synth.multisampler", "name": "Pokemon DPP – Ocarina" })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        let (_, p) = call(&app, "GET", "/api/project", None).await;
+        let data = data_of(&p);
+        assert_eq!(data["sf2"], reference);
+        assert_eq!(data["sf2_preset"], "0:1");
+        assert!(data.get("sfz").is_none() && data.get("folder").is_none());
+        assert_eq!(p["soundbanks"].as_array().unwrap().len(), 1, "{p}");
+        assert_eq!(p["soundbanks"][0]["id"], "pokemon-dpp");
+        assert_eq!(p["soundbanks"][0]["format"], "sf2");
+        assert_eq!(p["soundbanks"][0]["sha256"].as_str().unwrap().len(), 64);
+        assert_eq!(
+            p["revision"].as_u64(),
+            before["revision"].as_u64().map(|r| r + 1)
+        );
+
+        // One undo takes back the preset and the link.
+        let (s, _) = call(&app, "POST", "/api/undo", None).await;
+        assert_eq!(s, StatusCode::OK);
+        let (_, p) = call(&app, "GET", "/api/project", None).await;
+        assert_eq!(data_of(&p)["sf2"], Value::Null);
+        assert!(
+            p.get("soundbanks")
+                .and_then(|v| v.as_array())
+                .is_none_or(|a| a.is_empty()),
+            "{p}"
+        );
+        let (s, _) = call(&app, "POST", "/api/redo", None).await;
+        assert_eq!(s, StatusCode::OK);
+
+        // With the library copy gone, apply fails cleanly and the preset leaves the list.
+        std::fs::remove_dir_all(dir.join("soundbanks").join("banks").join("pokemon-dpp")).unwrap();
+        let (s, p) = call(&app, "GET", "/api/project", None).await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, v) = call(
+            &app,
+            "POST",
+            "/api/presets/apply",
+            Some(json!({ "device": fresh, "kind": "synth.multisampler", "name": "Pokemon DPP – Ocarina" })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+        let err = v["error"].as_str().unwrap();
+        assert!(err.contains("Pokemon DPP"), "{err}");
+        let (_, after) = call(&app, "GET", "/api/project", None).await;
+        assert_eq!(data_of(&after)["sf2"], reference);
+        assert_eq!(after["revision"], p["revision"]);
+        let (_, presets) = call(&app, "GET", "/api/presets?kind=synth.multisampler", None).await;
+        assert!(
+            presets["presets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|p| !p["name"].as_str().unwrap().contains("Ocarina")),
+            "{presets}"
+        );
     }
 
     #[tokio::test]

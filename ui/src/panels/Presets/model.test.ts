@@ -66,6 +66,17 @@ describe("preset entries", () => {
     expect(filterPresets(entries, { ...NO_FILTER, category: "Keys" }).map((e) => e.name)).toEqual(["Dark Bell"]);
     expect(filterPresets(entries, { ...NO_FILTER, favouritesOnly: true, kind: "fx.delay" }).map((e) => e.name)).toEqual(["Slapback"]);
   });
+
+  it("finds an imported SoundFont preset by its name and shows its bank category", () => {
+    const imported = presetEntries(
+      [],
+      [userPreset("Pokemon DPP – Ocarina", "synth.multisampler", { tags: ["soundfont", "pokemon-dpp"], category: "Pokemon DPP" })],
+      new Set(),
+    );
+    expect(imported[0]).toMatchObject({ kind: "synth.multisampler", source: "user", category: "Pokemon DPP" });
+    expect(filterPresets(imported, { ...NO_FILTER, query: "ocarina" }).map((e) => e.name)).toEqual(["Pokemon DPP – Ocarina"]);
+    expect(filterPresets(imported, { ...NO_FILTER, kind: "synth.multisampler" })).toHaveLength(1);
+  });
 });
 
 describe("chains and templates", () => {

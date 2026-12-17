@@ -4,13 +4,13 @@
 
 [MCP reference](README.md)
 
-The presets of a SoundFont (.sf2) file: index, name, bank and program, for load_multisample's `preset`.
+The presets of a SoundFont (.sf2) file: index, name, bank and program, for load_multisample's `preset`. Accepts a plain path or a `soundbank:<id>[/<file>]` library reference.
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `path` | string | yes | .sf2 path (absolute, or relative to the data directory) |
+| `path` | string | yes | .sf2 path (absolute, relative to the data directory, or ~/...), or soundbank:<id>[/<file>] |
 
 <details><summary>Input schema</summary>
 
@@ -18,7 +18,7 @@ The presets of a SoundFont (.sf2) file: index, name, bank and program, for load_
 {
   "properties": {
     "path": {
-      "description": ".sf2 path (absolute, or relative to the data directory)",
+      "description": ".sf2 path (absolute, relative to the data directory, or ~/...), or soundbank:<id>[/<file>]",
       "type": "string"
     }
   },

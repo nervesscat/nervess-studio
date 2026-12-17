@@ -35,6 +35,15 @@ pub struct Library {
     bundled: Option<PathBuf>,
 }
 
+/// What [`Library::import_sf2`] did.
+#[derive(Debug, Clone)]
+pub struct Imported {
+    /// The library entry holding the copy.
+    pub entry: Entry,
+    /// True when the same content was already in the library and nothing was copied.
+    pub reused: bool,
+}
+
 /// What [`Library::merge_discovered`] did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Merge {
@@ -282,6 +291,13 @@ impl Library {
         p.exists().then_some(p)
     }
 
+    /// The on-disk path a data value names, when it is a `soundbank:<id>[/<rel>]` path of this
+    /// library (through the library, not the process's resolver).
+    pub fn data_path(&self, value: &str) -> Option<PathBuf> {
+        let (id, rel) = studio_synths::bankref::parse(value)?;
+        self.path_of(id, rel)
+    }
+
     /// Makes this the process's library: the one the multisampler resolves `soundbank:` paths
     /// through, and the one the MCP tools and routes use ([`Library::home`]), so a tool never
     /// reads one library while renders read another. The studio, `nervess` and the stdio MCP
@@ -308,6 +324,120 @@ impl Library {
                 None => es.push(entry),
             }
             Ok(())
+        })
+    }
+
+    /// Copies a SoundFont into the library, once per content: a valid `.sf2` whose SHA-256
+    /// matches an on-disk SoundFont copy in the library reuses that entry and file (no second
+    /// entry, no second copy); anything else gets a fresh id and its own folder under
+    /// `<data>/soundbanks/banks/<id>/`. The source file is never changed or moved. The file is
+    /// parsed before anything is written, and the copy lands through a staging folder so a
+    /// failure leaves neither a partial folder nor an entry.
+    pub fn import_sf2(&self, source: &Path) -> Result<Imported, String> {
+        let source =
+            std::path::absolute(source).map_err(|e| format!("{}: {e}", source.display()))?;
+        let shown = source
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| source.display().to_string());
+        if !source.is_file() {
+            return Err(format!("{shown}: not a file"));
+        }
+        let ext = source
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        if ext != "sf2" {
+            return Err(format!("{shown}: not an .sf2 file"));
+        }
+        // Parse before copying: an invalid file leaves nothing behind.
+        studio_synths::sf2::presets(&source).map_err(|e| format!("{shown}: {e}"))?;
+        let sha = sha256_file(&source).map_err(|e| format!("{shown}: {e}"))?;
+        let size = source
+            .metadata()
+            .map(|m| m.len())
+            .map_err(|e| format!("{shown}: {e}"))?;
+        let file = source
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.edit(|es| {
+            if let Some(e) = es.iter().find(|e| {
+                e.format == Format::Sf2
+                    && e.origin == Origin::Downloaded
+                    && e.sha256.eq_ignore_ascii_case(&sha)
+                    && self.main_path(e).is_some_and(|p| p.is_file())
+            }) {
+                return Ok(Imported {
+                    entry: e.clone(),
+                    reused: true,
+                });
+            }
+            let base_name = readable_name(&file);
+            let base_id = slug(&base_name);
+            let taken: Vec<String> = es
+                .iter()
+                .map(|e| e.id.clone())
+                .chain(catalog::entries().into_iter().map(|e| e.id))
+                .collect();
+            let id = if !taken.contains(&base_id) {
+                base_id.clone()
+            } else {
+                (2..)
+                    .map(|n| format!("{base_id}-{n}"))
+                    .find(|id| !taken.contains(id))
+                    .unwrap()
+            };
+            let name = if id == base_id {
+                base_name
+            } else if let Some(n) = id.strip_prefix(&format!("{base_id}-")) {
+                format!("{base_name} {n}")
+            } else {
+                base_name
+            };
+            let banks = self.banks_dir();
+            fs::create_dir_all(&banks).map_err(|e| format!("soundbank library: {e}"))?;
+            let dest = banks.join(&id);
+            let _ = fs::remove_dir_all(&dest);
+            let stage = banks.join(format!(".import-{}-{}", id, std::process::id()));
+            let _ = fs::remove_dir_all(&stage);
+            let result = (|| -> Result<(), String> {
+                fs::create_dir_all(&stage).map_err(|e| format!("soundbank library: {e}"))?;
+                fs::copy(&source, stage.join(&file)).map_err(|e| format!("{shown}: {e}"))?;
+                fs::rename(&stage, &dest).map_err(|e| format!("soundbank library: {e}"))?;
+                Ok(())
+            })();
+            if let Err(e) = result {
+                let _ = fs::remove_dir_all(&stage);
+                let _ = fs::remove_dir_all(&dest);
+                return Err(e);
+            }
+            let entry = Entry {
+                id,
+                name,
+                family: "Other".into(),
+                format: Format::Sf2,
+                file,
+                origin: Origin::Downloaded,
+                source: None,
+                licence: Licence::unknown(),
+                attribution: String::new(),
+                homepage: String::new(),
+                notes: String::new(),
+                tags: Vec::new(),
+                size_bytes: size,
+                sha256: sha,
+                discovery: None,
+            };
+            match es.iter_mut().find(|e| e.id == entry.id) {
+                Some(e) => *e = entry.clone(),
+                None => es.push(entry.clone()),
+            }
+            Ok(Imported {
+                entry,
+                reused: false,
+            })
         })
     }
 
@@ -555,6 +685,35 @@ impl Library {
                 .collect(),
             _ => vec!["Default".into()],
         })
+    }
+}
+
+/// A readable bank name from a file name: its stem with underscores, hyphens and repeated
+/// spaces turned into single spaces (for example `Pokemon_DPP.sf2` → `Pokemon DPP`).
+pub fn readable_name(file: &str) -> String {
+    let stem = Path::new(file)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| file.to_string());
+    let mut out = String::new();
+    let mut space = false;
+    for c in stem.chars() {
+        if c == '_' || c == '-' || c.is_whitespace() {
+            if !out.is_empty() {
+                space = true;
+            }
+        } else {
+            if space {
+                out.push(' ');
+                space = false;
+            }
+            out.push(c);
+        }
+    }
+    if out.is_empty() {
+        "SoundFont".into()
+    } else {
+        out
     }
 }
 

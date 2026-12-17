@@ -96,6 +96,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "linked_path": null,
       "name": "Xylophone (medium mallets), SFZ",
       "notes": "Small SFZ with FLAC samples, soft and loud layers. A quick way to try the library.",
+      "sha256": "",
       "size_bytes": 2450859,
       "source_url": "https://freepats.zenvoid.org/ChromaticPercussion/Xylophone1/Xylophone-MediumMallets-SFZ+FLAC-20200706.tar.gz",
       "state": "available",

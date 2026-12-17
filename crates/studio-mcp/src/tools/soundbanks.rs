@@ -120,10 +120,12 @@ pub fn tools() -> Vec<Tool> {
     ]
 }
 
-/// The process's library (the one renders resolve banks through), else the one under the data
-/// dir: offline tools and tests that installed none.
-fn library(ctx: &Ctx) -> Library {
-    Library::home().unwrap_or_else(|| Library::open(&ctx.data_dir))
+/// The library under the tool's data dir: what the studio, the offline tools and tests hold, and
+/// the same one renders resolve banks from. (A process-wide [`Library::home`] is not consulted:
+/// it belongs to whichever studio or test installed it last, and this call's data dir is the one
+/// its tools read and write.)
+pub(crate) fn library(ctx: &Ctx) -> Library {
+    Library::open(&ctx.data_dir)
 }
 
 /// The linked soundbanks this machine lacks (empty when the project links none or all are here):
@@ -149,6 +151,7 @@ fn view_json(v: &View) -> Value {
         "state": v.state,
         "downloadable": v.downloadable,
         "size_bytes": e.size_bytes,
+        "sha256": e.sha256,
         "licence": { "id": e.licence.id, "name": e.licence.name, "url": e.licence.url,
                      "redistributable": e.licence.redistributable() },
         "attribution": e.attribution,

@@ -89,6 +89,19 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
     void reload();
   }, [reload]);
 
+  // Presets are files under the data dir, not project state: coming back to the window (after an
+  // import from another tab, or after the studio wrote them) shows them without a reload.
+  useEffect(() => {
+    const again = () => void reload();
+    const visible = () => document.visibilityState === "visible" && again();
+    window.addEventListener("focus", again);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      window.removeEventListener("focus", again);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [reload]);
+
   const target = useMemo(() => targetDevice(project, selectedTrack, selectedDevice), [project, selectedTrack, selectedDevice]);
   const track = project?.tracks.find((t) => t.id === selectedTrack) ?? null;
 

@@ -11,6 +11,11 @@ use studio_core::{Actor, Project, Session};
 /// being empty hold this, so they do not see each other's plugins.
 pub static PLUGIN_REGISTRY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Tests that install the process-wide soundbank resolver (so renders can read
+/// `soundbank:` paths) hold this: the resolver is one per process, while each test has its own
+/// data dir.
+pub static SOUNDBANK_RESOLVER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub struct Studio {
     pub session: Session,
     pub data_dir: PathBuf,

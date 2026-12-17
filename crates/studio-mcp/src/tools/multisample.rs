@@ -4,12 +4,16 @@
 
 use crate::notation::pitch_value;
 use crate::plan::{reply, Plan};
+use crate::tools::soundbanks::library;
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use studio_core::{Command, Id};
+use studio_files::presets::{self as store, PresetStore};
+use studio_soundbank::Entry;
 use studio_synths::multisampler::load_sample;
-use studio_synths::{sf2, sfz};
+use studio_synths::{bankref, sf2, sfz};
 
 const KIND: &str = "synth.multisampler";
 
@@ -17,19 +21,19 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "load_multisample",
-            description: "Load a sampled-instrument library into a synth.multisampler: an .sfz file (its regions become zones; sample paths resolve against its folder), a folder of WAVs auto-mapped by file name (note like C4, velocity layer pp..ff or v1.., round robin rr1.., `rel` release samples) or a SoundFont .sf2 (one preset: `preset` = index, \"bank:program\" or name; default the first). Checked by parsing it first; replaces the previously loaded library (inline zones from set_zone stay). One undoable step; returns the zone count, key range and (for SFZ) the opcodes it ignored.",
+            description: "Load a sampled-instrument library into a synth.multisampler: an .sfz file (its regions become zones; sample paths resolve against its folder), a folder of WAVs auto-mapped by file name (note like C4, velocity layer pp..ff or v1.., round robin rr1.., `rel` release samples) or a SoundFont .sf2 (one preset: `preset` = index, \"bank:program\" or name; default the first). A SoundFont from outside the library is copied into the soundbank library once per content (never moved), its presets become synth.multisampler user presets named `<Bank> – <Preset>`, and the device points at the library copy (`soundbank:<id>/<file>`) so it keeps playing if the original is deleted; a `soundbank:` path or a file already in the library loads without another copy. Checked by parsing it first; replaces the previously loaded library (inline zones from set_zone stay). One undoable step; returns the zone count, key range and (for SFZ) the opcodes it ignored.",
             input_schema: || json!({ "type": "object", "properties": {
                 "device": { "type": ["integer", "string"], "description": "Device id, or a track name for its instrument" },
-                "path": { "type": "string", "description": ".sfz or .sf2 path or a folder of WAVs (absolute, or relative to the data directory); \"\" unloads" },
+                "path": { "type": "string", "description": ".sfz or .sf2 path (absolute, relative to the data directory, or ~/...), a folder of WAVs, a soundbank:<id>[/<file>] reference, or \"\" to unload" },
                 "preset": { "type": ["integer", "string"], "description": "SoundFont preset: index, \"bank:program\" or name" },
             }, "required": ["device", "path"] }),
             call: load_multisample,
         },
         Tool {
             name: "list_soundfont_presets",
-            description: "The presets of a SoundFont (.sf2) file: index, name, bank and program, for load_multisample's `preset`.",
+            description: "The presets of a SoundFont (.sf2) file: index, name, bank and program, for load_multisample's `preset`. Accepts a plain path or a `soundbank:<id>[/<file>]` library reference.",
             input_schema: || json!({ "type": "object", "properties": {
-                "path": { "type": "string", "description": ".sf2 path (absolute, or relative to the data directory)" },
+                "path": { "type": "string", "description": ".sf2 path (absolute, relative to the data directory, or ~/...), or soundbank:<id>[/<file>]" },
             }, "required": ["path"] }),
             call: list_soundfont_presets,
         },
@@ -60,11 +64,21 @@ pub fn tools() -> Vec<Tool> {
     ]
 }
 
-/// A path argument: absolute as given, else under the data directory.
+/// A path argument: absolute as given, `~/...` under the user's home, else under the data dir.
 fn resolve_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
     let p = p.trim();
     if p.is_empty() {
         return Err("an empty path".into());
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
+    if p == "~" {
+        return home.ok_or_else(|| "cannot tell the user's home directory".to_string());
+    }
+    if let Some(rest) = p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")) {
+        let home = home.ok_or_else(|| "cannot tell the user's home directory".to_string())?;
+        return Ok(home.join(rest));
     }
     let p = Path::new(p);
     Ok(if p.is_absolute() {
@@ -73,6 +87,99 @@ fn resolve_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
         let data = std::path::absolute(&ctx.data_dir).unwrap_or_else(|_| ctx.data_dir.clone());
         data.join(p)
     })
+}
+
+/// The `soundbank:<id>/<file>` reference a device stores for a library entry.
+fn soundbank_ref(entry: &Entry) -> String {
+    if entry.file.is_empty() {
+        format!("soundbank:{}", entry.id)
+    } else {
+        format!("soundbank:{}/{}", entry.id, entry.file)
+    }
+}
+
+/// The on-disk path a data value stands for: through the library for a `soundbank:` reference.
+fn data_path(ctx: &Ctx, value: &str) -> PathBuf {
+    library(ctx)
+        .data_path(value)
+        .unwrap_or_else(|| PathBuf::from(bankref::resolve(value)))
+}
+
+/// `<Bank> – <Preset>`, kept within the preset store's name limit: the bank part is shortened
+/// first so the SoundFont's preset name stays whole where it fits.
+fn preset_title(bank: &str, preset: &str, suffix: &str) -> String {
+    let sep = " – ";
+    let fixed = suffix.chars().count() + sep.chars().count();
+    let room = store::MAX_NAME.saturating_sub(fixed + preset.chars().count());
+    let bank: String = bank.chars().take(room).collect();
+    let bank = bank.trim_end();
+    if bank.is_empty() {
+        let room = store::MAX_NAME.saturating_sub(suffix.chars().count());
+        let p: String = preset.chars().take(room).collect();
+        format!("{}{suffix}", p.trim_end())
+    } else {
+        format!("{bank}{sep}{preset}{suffix}")
+    }
+}
+
+/// Registers every preset of a SoundFont as a `synth.multisampler` user preset whose data points
+/// at the library copy. Re-importing the same file reuses existing presets (same data), never
+/// overwrites a preset of another name, and gives repeated or colliding names a deterministic
+/// suffix. Returns how many presets were created.
+fn register_presets(
+    ctx: &Ctx,
+    entry: &Entry,
+    presets: &[sf2::PresetInfo],
+) -> Result<usize, String> {
+    let store = PresetStore::new(&ctx.data_dir);
+    let mut existing = store.list_devices(Some(KIND));
+    let sf2_ref = soundbank_ref(entry);
+    let mut created = 0;
+    for p in presets {
+        let selector = format!("{}:{}", p.bank, p.program);
+        let same = existing.iter().find(|u| {
+            u.data.get("sf2") == Some(&sf2_ref)
+                && u.data.get("sf2_preset").map(String::as_str) == Some(selector.as_str())
+        });
+        if same.is_some() {
+            continue;
+        }
+        let repeated = presets.iter().filter(|q| q.name == p.name).count() > 1;
+        let suffix = if repeated {
+            format!(" ({selector})")
+        } else {
+            String::new()
+        };
+        let mut name = preset_title(&entry.name, &p.name, &suffix);
+        let mut n = 2;
+        while existing
+            .iter()
+            .any(|u| u.kind == KIND && u.name.eq_ignore_ascii_case(name.trim()))
+        {
+            name = preset_title(&entry.name, &p.name, &format!("{suffix} ({n})"));
+            n += 1;
+        }
+        let preset = store::UserPreset {
+            name,
+            kind: KIND.into(),
+            tags: vec!["soundfont".into(), entry.id.clone()],
+            category: entry.name.clone(),
+            params: BTreeMap::new(),
+            data: BTreeMap::from([
+                ("sf2".to_string(), sf2_ref.clone()),
+                ("sf2_preset".to_string(), selector),
+            ]),
+            created: 0,
+            modified: 0,
+        };
+        let saved = store.save_device(preset, false).map_err(|e| match e {
+            studio_files::Error::Invalid { reason, .. } => reason,
+            e => e.to_string(),
+        })?;
+        existing.push(saved);
+        created += 1;
+    }
+    Ok(created)
 }
 
 fn multisampler(ctx: &Ctx, a: &Value) -> Result<Id, String> {
@@ -150,12 +257,20 @@ fn load_multisample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         plan.commit(ctx)?;
         return Ok(reply(ctx, json!({ "device": device, "unloaded": true })));
     }
-    let path = resolve_path(ctx, raw)?;
+    let is_bank = bankref::parse(raw.trim()).is_some();
+    let path = if is_bank {
+        PathBuf::new()
+    } else {
+        resolve_path(ctx, raw)?
+    };
     let shown = path.to_string_lossy().into_owned();
-    let ext = path
-        .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
+    let ext = if is_bank {
+        "sf2".to_string()
+    } else {
+        path.extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default()
+    };
     let out = match ext.as_str() {
         _ if path.is_dir() => {
             let regions = studio_synths::automap::map_folder(&path)?;
@@ -206,16 +321,52 @@ fn load_multisample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             })
         }
         "sf2" => {
-            let loaded = sf2::load(&path, &preset)?;
-            let regions: Vec<sfz::Region> = loaded.zones.iter().map(|(r, _)| r.clone()).collect();
-            set(&mut plan, "sfz", "")?;
-            set(&mut plan, "folder", "")?;
-            set(&mut plan, "sf2", &shown)?;
+            let lib = library(ctx);
+            let (entry, source_path, data_value, reused) = match bankref::parse(raw.trim()) {
+                Some((id, rel)) => {
+                    let entry = lib.get(id).ok_or_else(|| {
+                        format!("no soundbank `{id}`; list_soundbanks shows them")
+                    })?;
+                    let p = lib.path_of(id, rel).ok_or_else(|| {
+                        format!("soundbank `{id}`: the SoundFont is missing from the library")
+                    })?;
+                    let value = if rel.is_empty() {
+                        soundbank_ref(&entry)
+                    } else {
+                        raw.trim().to_string()
+                    };
+                    (entry, p, value, true)
+                }
+                None => {
+                    let imported = lib.import_sf2(&path)?;
+                    let p = lib
+                        .main_path(&imported.entry)
+                        .ok_or_else(|| format!("{shown}: the library copy is missing"))?;
+                    let value = soundbank_ref(&imported.entry);
+                    (imported.entry, p, value, imported.reused)
+                }
+            };
+            let loaded = sf2::load(&source_path, &preset)?;
+            let presets = sf2::presets(&source_path)?;
+            let created = register_presets(ctx, &entry, &presets)?;
+            for k in ["sfz", "folder"] {
+                set(&mut plan, k, "")?;
+            }
+            set(&mut plan, "sf2", &data_value)?;
             set(&mut plan, "sf2_preset", &preset)?;
+            if !plan.project().soundbanks.iter().any(|l| l.id == entry.id) {
+                plan.push(Command::LinkSoundbank {
+                    link: studio_soundbank::link_for(&entry),
+                })?;
+            }
+            let regions: Vec<sfz::Region> = loaded.zones.iter().map(|(r, _)| r.clone()).collect();
             json!({
                 "device": device,
                 "format": "sf2",
-                "path": shown,
+                "path": data_value,
+                "soundbank": { "id": entry.id, "name": entry.name, "file": entry.file },
+                "reused": reused,
+                "presets_added": created,
                 "preset": { "name": loaded.preset.name, "bank": loaded.preset.bank, "program": loaded.preset.program },
                 "zones": regions.len(),
                 "keys": key_span(&regions),
@@ -228,7 +379,11 @@ fn load_multisample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 }
 
 fn list_soundfont_presets(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
-    let path = resolve_path(ctx, args::str(a, "path")?)?;
+    let raw = args::str(a, "path")?;
+    let path = match library(ctx).data_path(raw.trim()) {
+        Some(p) => p,
+        None => resolve_path(ctx, raw)?,
+    };
     let list: Vec<Value> = sf2::presets(&path)?
         .into_iter()
         .enumerate()
@@ -347,13 +502,15 @@ fn list_zones(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let mut zones = Vec::new();
     let mut errors = Vec::new();
     if let Some(path) = data.get("folder").filter(|p| !p.is_empty()) {
-        match studio_synths::automap::map_folder(Path::new(path)) {
+        let path = data_path(ctx, path);
+        match studio_synths::automap::map_folder(&path) {
             Ok(r) => zones.extend(r.iter().map(|r| region_json(r, "folder"))),
             Err(e) => errors.push(format!("folder: {e}")),
         }
     }
     if let Some(path) = data.get("sfz").filter(|p| !p.is_empty()) {
-        match sfz::load(Path::new(path)) {
+        let path = data_path(ctx, path);
+        match sfz::load(&path) {
             Ok(p) => zones.extend(p.regions.iter().map(|r| region_json(r, "sfz"))),
             Err(e) => errors.push(format!("sfz: {e}")),
         }
@@ -361,11 +518,12 @@ fn list_zones(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let mut soundfont = Value::Null;
     if let Some(path) = data.get("sf2").filter(|p| !p.is_empty()) {
         let preset = data.get("sf2_preset").cloned().unwrap_or_default();
-        match sf2::load(Path::new(path), &preset) {
+        let path = data_path(ctx, path);
+        match sf2::load(&path, &preset) {
             Ok(l) => {
                 let regions: Vec<sfz::Region> = l.zones.into_iter().map(|(r, _)| r).collect();
                 soundfont = json!({
-                    "path": path,
+                    "path": path.to_string_lossy(),
                     "preset": l.preset.name,
                     "zones": regions.len(),
                     "keys": key_span(&regions),
@@ -397,6 +555,7 @@ fn list_zones(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 mod tests {
     use crate::testing::Studio;
     use serde_json::json;
+    use studio_soundbank::Library;
 
     fn studio() -> Studio {
         let mut s = Studio::new();
@@ -502,6 +661,10 @@ mod tests {
         assert_eq!(v["zones"], 2);
         let d = data(&s);
         assert!(!d.contains_key("sfz"), "the SFZ is replaced");
+        assert!(
+            d["sf2"].starts_with("soundbank:"),
+            "the SoundFont plays from its library copy: {d:?}"
+        );
         assert_eq!(d["sf2_preset"], "0:5");
         let l = s.ok("list_zones", json!({ "device": "Lib" }));
         assert_eq!(l["soundfont"]["preset"], "Test");
@@ -525,7 +688,12 @@ mod tests {
 
     #[test]
     fn a_library_loads_plays_and_undoes_as_one_step() {
+        let _guard = crate::testing::SOUNDBANK_RESOLVER
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let mut s = Studio::new();
+        let lib = Library::open(&s.data_dir);
+        lib.install_resolver();
         s.ok(
             "create_track",
             json!({ "name": "Lib", "instrument": "synth.multisampler", "notes": "C4 E4 G4" }),
@@ -552,7 +720,7 @@ mod tests {
         );
         let d = data(&s);
         assert!(
-            d["sf2"].ends_with("font.sf2") && !d.contains_key("sfz"),
+            d["sf2"] == "soundbank:font/font.sf2" && !d.contains_key("sfz"),
             "{d:?}"
         );
         let r = s.ok("render_track", json!({ "track": "Lib", "seconds": 1.0 }));
@@ -560,6 +728,412 @@ mod tests {
         s.ok("undo", json!({}));
         assert!(data(&s)["sfz"].ends_with("synth.sfz"));
         assert!(!data(&s).contains_key("sf2"));
+    }
+
+    #[test]
+    fn importing_never_overwrites_an_existing_preset_and_keeps_names_short() {
+        let mut s = studio();
+        // A user preset already holding the name the SoundFont's Flute preset would take.
+        s.ok(
+            "save_preset",
+            json!({ "device": "Lib", "name": "Pokemon DPP – Flute", "tags": ["mine"], "category": "Mine" }),
+        );
+        let dir = s.data_dir.join("libs");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("Pokemon_DPP.sf2"),
+            studio_synths::sf2::tests_support::multi_preset_sf2(),
+        )
+        .unwrap();
+        s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": "libs/Pokemon_DPP.sf2" }),
+        );
+        let p = s.ok("list_user_presets", json!({ "kind": "synth.multisampler" }));
+        let list = p["presets"].as_array().unwrap();
+        let mine = list
+            .iter()
+            .find(|x| x["name"] == "Pokemon DPP – Flute")
+            .unwrap();
+        assert_eq!(mine["category"], "Mine", "{mine}");
+        assert_eq!(mine["tags"], json!(["mine"]), "{mine}");
+        assert!(list.iter().any(|x| x["name"] == "Pokemon DPP – Ocarina"));
+        assert!(list.iter().any(|x| x["name"] == "Pokemon DPP – Flute (2)"));
+
+        // A very long file name keeps the stored preset names within the store's 80 characters,
+        // shortening the bank part and leaving the SoundFont preset name whole.
+        let long = format!("{}.sf2", "A_very_long_SoundFont_bank_name_".repeat(4));
+        std::fs::write(
+            dir.join(&long),
+            studio_synths::sf2::tests_support::tiny_sf2(),
+        )
+        .unwrap();
+        s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": format!("libs/{long}") }),
+        );
+        let p = s.ok("list_user_presets", json!({ "kind": "synth.multisampler" }));
+        let test = p["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["name"].as_str().unwrap().ends_with(" – Test"))
+            .unwrap();
+        let name = test["name"].as_str().unwrap();
+        assert!(name.chars().count() <= 80, "{name}");
+    }
+
+    #[test]
+    fn a_soundfont_is_copied_once_and_its_presets_are_registered() {
+        let mut s = studio();
+        let dir = s.data_dir.join("libs");
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("Pokemon_DPP.sf2");
+        let bytes = studio_synths::sf2::tests_support::multi_preset_sf2();
+        std::fs::write(&source, &bytes).unwrap();
+
+        let v = s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": "libs/Pokemon_DPP.sf2" }),
+        );
+        assert_eq!(v["format"], "sf2");
+        assert_eq!(v["zones"], 1);
+        assert_eq!(v["reused"], false);
+        assert_eq!(v["soundbank"]["id"], "pokemon-dpp");
+        let reference = "soundbank:pokemon-dpp/Pokemon_DPP.sf2";
+        assert_eq!(v["path"], reference);
+        let d = data(&s);
+        assert_eq!(d["sf2"], reference);
+        // The original stays; the copy is in the library with the content's hash.
+        assert_eq!(std::fs::read(&source).unwrap(), bytes);
+        let lib = Library::open(&s.data_dir);
+        let entry = lib.get("pokemon-dpp").unwrap();
+        assert_eq!(entry.name, "Pokemon DPP");
+        assert_eq!(entry.format, studio_soundbank::Format::Sf2);
+        let copy = lib.main_path(&entry).unwrap();
+        assert!(copy.starts_with(s.data_dir.join("soundbanks").join("banks")));
+        assert_eq!(std::fs::read(&copy).unwrap(), bytes);
+        assert_eq!(
+            entry.sha256,
+            studio_soundbank::library::sha256_file(&source).unwrap()
+        );
+        assert_eq!(entry.size_bytes, bytes.len() as u64);
+
+        // Every preset is listed as a synth.multisampler user preset named `<Bank> – <Preset>`.
+        let p = s.ok("list_user_presets", json!({ "kind": "synth.multisampler" }));
+        let names: Vec<&str> = p["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|x| x["name"].as_str())
+            .collect();
+        for want in [
+            "Pokemon DPP – Ocarina",
+            "Pokemon DPP – Flute",
+            "Pokemon DPP – Piano (0:0)",
+            "Pokemon DPP – Piano (1:0)",
+        ] {
+            assert!(names.contains(&want), "missing {want:?} in {names:?}");
+        }
+        for x in p["presets"].as_array().unwrap() {
+            assert_eq!(x["kind"], "synth.multisampler");
+            assert!(x["tags"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t == "soundfont"));
+        }
+
+        // The SoundFont preset list and the bank tools see the library copy.
+        let list = s.ok(
+            "list_soundfont_presets",
+            json!({ "path": "soundbank:pokemon-dpp/Pokemon_DPP.sf2" }),
+        );
+        assert_eq!(list["presets"].as_array().unwrap().len(), 4, "{list}");
+        assert_eq!(list["presets"][1]["name"], "Ocarina");
+        let banks = s.ok("list_soundbanks", json!({}));
+        let bank = banks["soundbanks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b["id"] == "pokemon-dpp")
+            .unwrap();
+        assert_eq!(bank["name"], "Pokemon DPP");
+        assert_eq!(bank["format"], "sf2");
+        assert_eq!(bank["state"], "downloaded");
+        assert_eq!(bank["linked_path"], serde_json::Value::Null);
+        assert_eq!(bank["downloadable"], false);
+        assert_eq!(
+            s.ok("soundbank_programs", json!({ "id": "pokemon-dpp" }))["programs"],
+            json!(["Piano", "Ocarina", "Flute", "Piano"])
+        );
+
+        // Loading a preset by name picks Ocarina's bank:program.
+        let v = s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": reference, "preset": "Ocarina" }),
+        );
+        assert_eq!(v["preset"]["bank"], 0);
+        assert_eq!(v["preset"]["program"], 1);
+        assert_eq!(data(&s)["sf2_preset"], "Ocarina");
+        let zones = s.ok("list_zones", json!({ "device": "Lib" }));
+        assert_eq!(zones["soundfont"]["preset"], "Ocarina");
+
+        // A relative path under the data dir and a ~/... path both load; the same content
+        // anywhere reuses the entry and its presets.
+        let again = s.data_dir.join("libs").join("Copied_DPP.sf2");
+        std::fs::write(&again, &bytes).unwrap();
+        let v = s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": "libs/Copied_DPP.sf2" }),
+        );
+        assert_eq!(v["reused"], true, "{v}");
+        assert_eq!(v["path"], reference);
+        assert_eq!(v["soundbank"]["id"], "pokemon-dpp");
+        let p2 = s.ok("list_user_presets", json!({ "kind": "synth.multisampler" }));
+        assert_eq!(
+            p2["presets"].as_array().unwrap().len(),
+            names.len(),
+            "no duplicate presets"
+        );
+        let home = std::env::var_os("HOME").unwrap();
+        let home = std::path::PathBuf::from(home);
+        let file_name = format!(".nervess-sf2-test-{}.sf2", std::process::id());
+        let in_home = home.join(&file_name);
+        std::fs::write(&in_home, &bytes).unwrap();
+        let v = s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": format!("~/{file_name}") }),
+        );
+        std::fs::remove_file(&in_home).ok();
+        assert_eq!(v["soundbank"]["id"], "pokemon-dpp", "{v}");
+        assert_eq!(v["reused"], true, "{v}");
+
+        // A different file with the same name gets its own entry and its own preset names.
+        let other = s.data_dir.join("libs2").join("Pokemon_DPP.sf2");
+        std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+        let mut different = studio_synths::sf2::tests_support::tiny_sf2();
+        different[200] ^= 0x01;
+        std::fs::write(&other, &different).unwrap();
+        let v = s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": other.to_string_lossy() }),
+        );
+        assert_eq!(v["soundbank"]["id"], "pokemon-dpp-2", "{v}");
+        assert_eq!(v["path"], "soundbank:pokemon-dpp-2/Pokemon_DPP.sf2");
+        let p3 = s.ok("list_user_presets", json!({ "kind": "synth.multisampler" }));
+        let names3: Vec<&str> = p3["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|x| x["name"].as_str())
+            .collect();
+        assert!(names3.contains(&"Pokemon DPP 2 – Test"), "{names3:?}");
+        assert!(names3.contains(&"Pokemon DPP – Ocarina"), "{names3:?}");
+        let mut sorted = names3.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(sorted.len(), names3.len(), "no two presets share a name");
+
+        // The first entry still resolves and its presets still load.
+        s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": reference, "preset": "0:1" }),
+        );
+        assert_eq!(data(&s)["sf2"], reference);
+
+        // The library tools work on the imported entry: assign_soundbank loads it in one step.
+        s.ok(
+            "create_track",
+            json!({ "name": "Keys", "instrument": "synth.basic" }),
+        );
+        s.ok(
+            "assign_soundbank",
+            json!({ "track": "Keys", "id": "pokemon-dpp", "preset": "Ocarina" }),
+        );
+        let p = s.project();
+        let keys = p.tracks.iter().find(|t| t.name == "Keys").unwrap();
+        let kd = keys.instrument.as_ref().unwrap();
+        assert_eq!(kd.kind, "synth.multisampler");
+        assert_eq!(kd.data.get("sf2").map(String::as_str), Some(reference));
+        assert_eq!(
+            kd.data.get("sf2_preset").map(String::as_str),
+            Some("Ocarina")
+        );
+        let z = s.ok("list_zones", json!({ "device": "Keys" }));
+        assert_eq!(z["soundfont"]["preset"], "Ocarina");
+        s.ok("undo", json!({}));
+        let p = s.project();
+        let keys = p.tracks.iter().find(|t| t.name == "Keys").unwrap();
+        assert_eq!(keys.instrument.as_ref().unwrap().kind, "synth.basic");
+    }
+
+    #[test]
+    fn imported_presets_load_play_and_undo_after_the_original_is_deleted() {
+        let _guard = crate::testing::SOUNDBANK_RESOLVER
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut s = Studio::new();
+        Library::open(&s.data_dir).install_resolver();
+        s.ok(
+            "create_track",
+            json!({ "name": "Lib", "instrument": "synth.multisampler", "notes": "C4 E4 G4" }),
+        );
+        let dir = s.data_dir.join("libs");
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("Pokemon_DPP.sf2");
+        std::fs::write(
+            &source,
+            studio_synths::sf2::tests_support::multi_preset_sf2(),
+        )
+        .unwrap();
+        s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": "libs/Pokemon_DPP.sf2" }),
+        );
+        // Delete the original: the project still plays from the library copy.
+        std::fs::remove_file(&source).unwrap();
+        let r = s.ok("render_track", json!({ "track": "Lib", "seconds": 1.0 }));
+        assert_eq!(r["silent"], false, "{r}");
+
+        // A new project sees the presets; applying one links the bank and loads it in one step.
+        s.ok("new_project", json!({}));
+        s.ok(
+            "create_track",
+            json!({ "name": "Fresco", "instrument": "synth.multisampler", "notes": "C4 E4 G4" }),
+        );
+        let p = s.ok("list_user_presets", json!({ "kind": "synth.multisampler" }));
+        assert!(p["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["name"] == "Pokemon DPP – Ocarina"));
+        let before = s.project().clone();
+        s.ok(
+            "apply_user_preset",
+            json!({ "device": "Fresco", "preset": "Pokemon DPP – Ocarina" }),
+        );
+        let p = s.project();
+        let d = p.tracks[0].instrument.as_ref().unwrap();
+        assert_eq!(
+            d.data.get("sf2").map(String::as_str),
+            Some("soundbank:pokemon-dpp/Pokemon_DPP.sf2")
+        );
+        assert_eq!(d.data.get("sf2_preset").map(String::as_str), Some("0:1"));
+        assert!(!d.data.contains_key("sfz") && !d.data.contains_key("folder"));
+        assert_eq!(p.soundbanks.len(), 1);
+        assert_eq!(p.soundbanks[0].id, "pokemon-dpp");
+        let st = s.ok("soundbank_status", json!({ "verify": true }));
+        assert_eq!(st["problems"], 0, "{st}");
+        assert!(s.ok("soundbank_credits", json!({}))["credits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["name"] == "Pokemon DPP"));
+        // Ocarina renders non-silent and audibly different from Flute (12 dB down).
+        let ocarina = s.ok("render_track", json!({ "track": "Fresco", "seconds": 1.0 }));
+        assert_eq!(ocarina["silent"], false, "{ocarina}");
+        // One undo takes back the preset and the project link.
+        s.ok("undo", json!({}));
+        let after = s.project();
+        assert!(after.soundbanks.is_empty(), "{:?}", after.soundbanks);
+        let d = after.tracks[0].instrument.as_ref().unwrap();
+        assert!(d.data.is_empty(), "{:?}", d.data);
+        assert_eq!(after.tracks.len(), before.tracks.len());
+        // A second preset of the same SoundFont has its own sound.
+        s.ok(
+            "apply_user_preset",
+            json!({ "device": "Fresco", "preset": "Pokemon DPP – Flute" }),
+        );
+        let flute = s.ok("render_track", json!({ "track": "Fresco", "seconds": 1.0 }));
+        assert_eq!(flute["silent"], false, "{flute}");
+        assert!(
+            flute["rms_db"].as_f64().unwrap() + 3.0 < ocarina["rms_db"].as_f64().unwrap(),
+            "Flute is quieter than Ocarina: {} vs {}",
+            flute["rms_db"],
+            ocarina["rms_db"]
+        );
+        let z = s.ok("list_zones", json!({ "device": "Fresco" }));
+        assert_eq!(z["soundfont"]["preset"], "Flute");
+    }
+
+    #[test]
+    fn a_missing_copy_or_invalid_soundfont_is_refused_cleanly() {
+        let mut s = studio();
+        let dir = s.data_dir.join("libs");
+        std::fs::create_dir_all(&dir).unwrap();
+        let bad = dir.join("bad.sf2");
+        std::fs::write(&bad, b"not a soundfont").unwrap();
+        let before = s.project().clone();
+        let e = s
+            .call(
+                "load_multisample",
+                json!({ "device": "Lib", "path": "libs/bad.sf2" }),
+            )
+            .unwrap_err();
+        assert!(e.contains("bad.sf2"), "{e}");
+        assert!(e.contains("SoundFont"), "{e}");
+        assert_eq!(Library::open(&s.data_dir).entries().len(), 0);
+        assert!(!s.data_dir.join("soundbanks").join("banks").exists());
+        assert_eq!(s.project(), &before);
+
+        // A valid import, then a missing copy is refused by listing and apply.
+        let source = dir.join("Pokemon_DPP.sf2");
+        std::fs::write(
+            &source,
+            studio_synths::sf2::tests_support::multi_preset_sf2(),
+        )
+        .unwrap();
+        s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": "libs/Pokemon_DPP.sf2" }),
+        );
+        let copy = s
+            .data_dir
+            .join("soundbanks")
+            .join("banks")
+            .join("pokemon-dpp");
+        std::fs::remove_dir_all(&copy).unwrap();
+        let e = s
+            .call(
+                "apply_user_preset",
+                json!({ "device": "Lib", "preset": "Pokemon DPP – Ocarina" }),
+            )
+            .unwrap_err();
+        assert!(e.contains("Pokemon DPP"), "{e}");
+        let l = s.ok("list_user_presets", json!({ "kind": "synth.multisampler" }));
+        assert!(l["presets"].as_array().unwrap().is_empty(), "{l}");
+        // Removing the entry deletes its folder and its presets no longer list or apply.
+        s.ok("remove_soundbank", json!({ "id": "pokemon-dpp" }));
+        s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": "libs/Pokemon_DPP.sf2" }),
+        );
+        assert!(s
+            .data_dir
+            .join("soundbanks")
+            .join("banks")
+            .join("pokemon-dpp")
+            .exists());
+        s.ok("remove_soundbank", json!({ "id": "pokemon-dpp" }));
+        assert!(!s
+            .data_dir
+            .join("soundbanks")
+            .join("banks")
+            .join("pokemon-dpp")
+            .exists());
+        let l = s.ok("list_user_presets", json!({ "kind": "synth.multisampler" }));
+        assert!(l["presets"].as_array().unwrap().is_empty(), "{l}");
+        let e = s
+            .call(
+                "apply_user_preset",
+                json!({ "device": "Lib", "preset": "Pokemon DPP – Ocarina" }),
+            )
+            .unwrap_err();
+        assert!(
+            e.contains("pokemon-dpp") || e.contains("Pokemon DPP"),
+            "{e}"
+        );
     }
 
     #[test]

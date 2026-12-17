@@ -185,7 +185,7 @@ describe("live input in the store", () => {
   });
 });
 
-describe("narrow window pane layout persistence", () => {
+describe("narrow window pane drawers and the wide layout", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.resetModules();
@@ -212,33 +212,80 @@ describe("narrow window pane layout persistence", () => {
     return store;
   };
 
-  it("keeps the saved wide layout while a narrow window opens and closes drawers", async () => {
+  it("toggles narrow drawers without touching the wide layout or its save", async () => {
     const { mem, storage } = memoryStorage();
-    mem.set("nervess.ui.v1", JSON.stringify({ browserOpen: true, logOpen: true }));
-    let narrow = true;
-    const store = await loadStore(storage, () => narrow);
-    expect(store.getState().ui).toMatchObject({ browserOpen: true, logOpen: true });
-    // Shell closes both panes transiently on a narrow window; drawers open and close.
-    store.getState().setUi({ browserOpen: false, logOpen: false });
-    store.getState().setUi({ browserOpen: true });
-    store.getState().setUi({ logOpen: true });
+    mem.set("nervess.ui.v1", JSON.stringify({ browserOpen: true, logOpen: false, workspace: "arrange" }));
+    const store = await loadStore(storage, () => true);
+    expect(store.getState().ui).toMatchObject({ browserOpen: true, logOpen: false });
+    expect(store.getState().drawer).toBeNull();
+    store.getState().togglePane("browser");
+    expect(store.getState().drawer).toBe("browser");
+    expect(store.getState().ui).toMatchObject({ browserOpen: true, logOpen: false });
+    store.getState().togglePane("log");
+    expect(store.getState().drawer).toBe("log");
+    store.getState().togglePane("log");
+    expect(store.getState().drawer).toBeNull();
+    // Another setting saved narrow keeps the wide pane flags as they were.
     store.getState().setUi({ theme: "daylight" });
     const saved = JSON.parse(mem.get("nervess.ui.v1")!) as Record<string, unknown>;
-    expect(saved).toMatchObject({ browserOpen: true, logOpen: true, theme: "daylight" });
-    // Widening writes the wide layout normally again.
-    narrow = false;
-    store.getState().setUi({ browserOpen: false, logOpen: true });
-    const widened = JSON.parse(mem.get("nervess.ui.v1")!) as Record<string, unknown>;
-    expect(widened).toMatchObject({ browserOpen: false, logOpen: true });
+    expect(saved).toMatchObject({ browserOpen: true, logOpen: false, theme: "daylight" });
   });
 
-  it("keeps the wide layout another page saved while this one changes drawers narrow", async () => {
+  it("keeps the wide layout another page saved while this narrow page changes drawers or theme", async () => {
     const { mem, storage } = memoryStorage();
     mem.set("nervess.ui.v1", JSON.stringify({ browserOpen: true, logOpen: false }));
     const store = await loadStore(storage, () => true);
-    mem.set("nervess.ui.v1", JSON.stringify({ browserOpen: true, logOpen: true }));
-    store.getState().setUi({ browserOpen: true, logOpen: false });
+    mem.set("nervess.ui.v1", JSON.stringify({ browserOpen: false, logOpen: true }));
+    store.getState().togglePane("browser");
+    store.getState().togglePane("browser");
+    store.getState().setUi({ theme: "daylight" });
     const saved = JSON.parse(mem.get("nervess.ui.v1")!) as Record<string, unknown>;
-    expect(saved).toMatchObject({ browserOpen: true, logOpen: true });
+    expect(saved).toMatchObject({ browserOpen: false, logOpen: true, theme: "daylight" });
+  });
+
+  it("does not borrow another workspace's pane flags when a narrow page saves a setting", async () => {
+    const { mem, storage } = memoryStorage();
+    mem.set("nervess.ui.v1", JSON.stringify({ browserOpen: true, logOpen: true, workspace: "arrange" }));
+    const store = await loadStore(storage, () => true);
+    // Another page switched to Mix (closed) while this narrow page still shows Arrange.
+    mem.set("nervess.ui.v1", JSON.stringify({ browserOpen: false, logOpen: false, workspace: "mix" }));
+    store.getState().setUi({ theme: "daylight" });
+    const saved = JSON.parse(mem.get("nervess.ui.v1")!) as Record<string, unknown>;
+    expect(saved).toMatchObject({ browserOpen: true, logOpen: true, workspace: "arrange", theme: "daylight" });
+  });
+
+  it("saves a narrow layout command's wide pane flags and brings the drawer in line", async () => {
+    const { mem, storage } = memoryStorage();
+    mem.set("nervess.ui.v1", JSON.stringify({ browserOpen: true, logOpen: true, workspace: "arrange" }));
+    const store = await loadStore(storage, () => true);
+    store.getState().setLayout({ browserOpen: false, logOpen: false, workspace: "mix" });
+    expect(store.getState().drawer).toBeNull();
+    let saved = JSON.parse(mem.get("nervess.ui.v1")!) as Record<string, unknown>;
+    expect(saved).toMatchObject({ browserOpen: false, logOpen: false, workspace: "mix" });
+    store.getState().setLayout({ browserOpen: true, logOpen: true, workspace: "arrange" });
+    expect(store.getState().drawer).toBe("browser");
+    saved = JSON.parse(mem.get("nervess.ui.v1")!) as Record<string, unknown>;
+    expect(saved).toMatchObject({ browserOpen: true, logOpen: true, workspace: "arrange" });
+  });
+
+  it("updates the wide pane flags from wide toggles, and only the drawer when narrow", async () => {
+    const { mem, storage } = memoryStorage();
+    mem.set("nervess.ui.v1", JSON.stringify({ browserOpen: true, logOpen: true }));
+    let narrow = false;
+    const store = await loadStore(storage, () => narrow);
+    expect(store.getState().drawer).toBeNull();
+    store.getState().togglePane("browser");
+    expect(store.getState().ui.browserOpen).toBe(false);
+    expect(store.getState().drawer).toBeNull();
+    store.getState().showPane("browser");
+    expect(store.getState().ui.browserOpen).toBe(true);
+    store.getState().togglePane("log");
+    expect(store.getState().ui.logOpen).toBe(false);
+    const saved = JSON.parse(mem.get("nervess.ui.v1")!) as Record<string, unknown>;
+    expect(saved).toMatchObject({ browserOpen: true, logOpen: false });
+    narrow = true;
+    store.getState().togglePane("log");
+    expect(store.getState().drawer).toBe("log");
+    expect(store.getState().ui).toMatchObject({ browserOpen: true, logOpen: false });
   });
 });

@@ -1,10 +1,13 @@
-// Side-pane layout persistence: a narrow window shows the panes as drawers over the centre, so
-// their open state there is transient and never overwrites the wide layout the UI store keeps.
+// Side-pane layout persistence and narrow drawers: a narrow window shows the side panes as
+// drawers over the centre, so their open state there is transient and never overwrites the wide
+// layout the UI store keeps.
 
 export interface PaneLayout {
   browserOpen: boolean;
   logOpen: boolean;
 }
+
+export type SidePaneId = "browser" | "log";
 
 export const NARROW_QUERY = "(max-width: 720px)";
 
@@ -28,4 +31,9 @@ export function readPaneLayout(value: unknown): PaneLayout | null {
 /** What to save: a narrow window keeps the wide layout's pane flags in place of its drawers. */
 export function withWidePanes<T extends PaneLayout>(ui: T, narrow: boolean, wide: PaneLayout): T {
   return narrow ? { ...ui, ...wide } : ui;
+}
+
+/** The narrow drawer a wide pane layout suggests: the browser first, then the log, else none. */
+export function drawerForPanes(layout: PaneLayout): SidePaneId | null {
+  return layout.browserOpen ? "browser" : layout.logOpen ? "log" : null;
 }

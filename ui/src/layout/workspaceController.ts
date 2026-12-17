@@ -1,9 +1,11 @@
 // Ties the workspaces (workspaces.ts) to the store: switching, remembering layout changes in
 // the active workspace, and bringing back a project's workspaces when it opens.
 
-import { useStudio } from "../store";
+import { DEFAULT_UI, savedUi, useStudio } from "../store";
 import { focusArea } from "./focus";
+import { readPaneLayout, type PaneLayout } from "./panes";
 import {
+  isWorkspaceId,
   loadWorkspaces,
   pickLayout,
   projectKey,
@@ -20,12 +22,31 @@ const st = () => useStudio.getState();
 const keyNow = () => projectKey(st().project?.file?.path);
 const wsFor = (key: string): ProjectWorkspaces => loadWorkspaces(key) ?? { active: st().ui.workspace, layouts: {} };
 
+/**
+ * The latest wide pane layout for the workspace this window shows: the UI save (written on every
+ * change) when it names the same workspace, else that workspace's stored layout.
+ */
+export function latestWidePanes(): PaneLayout | null {
+  const active = st().ui.workspace;
+  const saved = savedUi();
+  if (saved) {
+    const storedWs = isWorkspaceId(saved.workspace) ? saved.workspace : DEFAULT_UI.workspace;
+    if (storedWs === active) {
+      const panes = readPaneLayout(saved);
+      if (panes) return panes;
+    }
+  }
+  const layout = loadWorkspaces(keyNow())?.layouts[active];
+  if (layout) return { browserOpen: layout.browserOpen, logOpen: layout.logOpen };
+  return readPaneLayout(saved);
+}
+
 /** Shows workspace `id` (the one showing starts over), keeping the one left as it was. */
 export function applyWorkspace(id: WorkspaceId) {
   const key = keyNow();
   const { ws, layout } = switchTo(wsFor(key), pickLayout(st().ui), id, window.innerHeight);
   saveWorkspaces(key, ws);
-  st().setUi({ ...layout, workspace: id });
+  st().setLayout({ ...layout, workspace: id });
   if (layout.bottomOpen && id !== "arrange") requestAnimationFrame(() => focusArea(layout.bottomTab));
   else requestAnimationFrame(() => focusArea("playlist"));
 }
@@ -51,6 +72,7 @@ export function installWorkspaces(): () => void {
       // Leaving a project: it keeps its layout. Then the one opened gets its own back.
       if (timer) flush();
       key = nextKey;
+      if (s.drawer !== null) st().setDrawer(null);
       const ws = loadWorkspaces(key);
       // A new project (or one never seen here, or just saved under a name) keeps the window.
       if (!ws) {

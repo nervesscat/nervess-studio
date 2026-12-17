@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isNarrowWindow, NARROW_QUERY, readPaneLayout, withWidePanes } from "./panes";
+import { drawerForPanes, isNarrowWindow, NARROW_QUERY, readPaneLayout, withWidePanes } from "./panes";
 
 describe("side pane layout persistence", () => {
   afterEach(() => {
@@ -28,5 +28,12 @@ describe("side pane layout persistence", () => {
     expect(isNarrowWindow()).toBe(false);
     vi.stubGlobal("window", undefined);
     expect(isNarrowWindow()).toBe(false);
+  });
+
+  it("suggests the narrow drawer that fits a wide layout, one at a time", () => {
+    expect(drawerForPanes({ browserOpen: true, logOpen: true })).toBe("browser");
+    expect(drawerForPanes({ browserOpen: true, logOpen: false })).toBe("browser");
+    expect(drawerForPanes({ browserOpen: false, logOpen: true })).toBe("log");
+    expect(drawerForPanes({ browserOpen: false, logOpen: false })).toBeNull();
   });
 });

@@ -3,6 +3,7 @@ import { cycleArea, focusArea } from "../layout/focus";
 import { layoutPatch, type LayoutPreset } from "../layout/presets";
 import { applyWorkspace } from "../layout/workspaceController";
 import { toggleDock } from "../layout/dock";
+import { isNarrowWindow } from "../layout/panes";
 import { nextTheme } from "../layout/theme";
 import { beatsPerBar } from "../lib/time";
 import { newProject, openImport } from "../panels/Transport/actions";
@@ -67,15 +68,15 @@ export function globalShortcuts(): Shortcut[] {
     Presets: () => showTab("presets"),
     "Taste profile": () => showTab("taste"),
     "Routing matrix": () => showTab("routing"),
-    Browser: () => st().setUi({ browserOpen: !st().ui.browserOpen }),
+    Browser: () => st().togglePane("browser"),
     Mixer: () => showTab("mixer"),
-    "Action log": () => st().setUi({ logOpen: !st().ui.logOpen }),
+    "Action log": () => st().togglePane("log"),
     "Agent panel": showAgent,
     "Input (MIDI, audio, mappings)": () => showTab("input"),
     "Controllers (scripts, test, what the knobs control)": () => showTab("controllers"),
     "MIDI monitor": () => showTab("midimon"),
     "Search devices and presets": () => {
-      st().setUi({ browserOpen: true });
+      st().showPane("browser");
       requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".br-search input")?.select());
     },
     "Command palette": () => st().setDialog(st().dialog === "palette" ? null : "palette"),
@@ -105,13 +106,17 @@ function showTab(tab: BottomTab) {
 
 /** Unfolds the agent panel (opening the right pane if needed), or folds it when it shows. */
 function showAgent() {
-  const ui = st().ui;
-  if (ui.logOpen && ui.agentOpen) st().setUi({ agentOpen: false });
-  else st().setUi({ logOpen: true, agentOpen: true });
+  const s = st();
+  const logOpen = isNarrowWindow() ? s.drawer === "log" : s.ui.logOpen;
+  if (logOpen && s.ui.agentOpen) s.setUi({ agentOpen: false });
+  else {
+    s.showPane("log");
+    s.setUi({ agentOpen: true });
+  }
 }
 
 function applyLayout(preset: LayoutPreset) {
-  st().setUi(layoutPatch(preset, st().ui, window.innerHeight));
+  st().setLayout(layoutPatch(preset, st().ui, window.innerHeight));
   if (preset === "edit" || preset === "mix") requestAnimationFrame(() => focusArea(st().ui.bottomTab));
 }
 

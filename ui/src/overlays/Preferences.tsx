@@ -23,6 +23,7 @@ export function Preferences() {
   const [open, setOpen] = useState(false);
   const theme = useStudio((s) => s.ui.theme);
   const setUi = useStudio((s) => s.setUi);
+  const setLayout = useStudio((s) => s.setLayout);
   const setDialog = useStudio((s) => s.setDialog);
   useShortcuts(GLOBAL, bindKeys(PREFERENCES_KEYS, { "Preferences…": () => setOpen((o) => !o) }));
   if (!open) return null;
@@ -76,8 +77,8 @@ export function Preferences() {
           <section className="pf-section">
             <div className="pf-label">Layout</div>
             <div className="pf-row">
-              <button onClick={() => setUi(layoutPatch("reset", useStudio.getState().ui, window.innerHeight))}>Reset panes to their default sizes</button>
-              <button onClick={() => setUi({ browserOpen: true, logOpen: true, bottomOpen: true })}>Show every pane</button>
+              <button onClick={() => setLayout(layoutPatch("reset", useStudio.getState().ui, window.innerHeight))}>Reset panes to their default sizes</button>
+              <button onClick={() => setLayout({ browserOpen: true, logOpen: true, bottomOpen: true })}>Show every pane</button>
             </div>
           </section>
           <section className="pf-section">

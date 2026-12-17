@@ -5,7 +5,7 @@ import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
 import { share } from "./lib/share";
 import { wakeFrames } from "./components/ticker";
-import { isWorkspaceId, type WorkspaceId } from "./layout/workspaces";
+import { isWorkspaceId, loadWorkspaces, projectKey, type WorkspaceId } from "./layout/workspaces";
 import { drawerForPanes, isNarrowWindow, readPaneLayout, withWidePanes, type PaneLayout, type SidePaneId } from "./layout/panes";
 
 export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "taste" | "input" | "controllers" | "midimon" | "routing";
@@ -92,9 +92,10 @@ export function savedWidePanes(): PaneLayout | null {
 /**
  * Saves the UI. A narrow window's own pane flags are its wide layout too, but another page may
  * have changed the wide layout more recently: when only other settings change, the stored wide
- * pane flags are kept in the save. Explicit layout commands pass `wideChanged`.
+ * pane flags are kept in the save, from the UI save or (if it names another workspace) from this
+ * workspace's stored layout. Explicit layout commands pass `wideChanged`.
  */
-function saveUi(ui: UiState, wideChanged: boolean) {
+function saveUi(ui: UiState, wideChanged: boolean, projectPath: string | null | undefined) {
   try {
     let out = ui;
     if (isNarrowWindow() && !wideChanged) {
@@ -102,6 +103,11 @@ function saveUi(ui: UiState, wideChanged: boolean) {
       const savedWs = saved && isWorkspaceId(saved.workspace) ? saved.workspace : DEFAULT_UI.workspace;
       if (saved && savedWs === ui.workspace) {
         const stored = readPaneLayout(saved);
+        if (stored) out = withWidePanes(ui, true, stored);
+      } else {
+        const ws = loadWorkspaces(projectKey(projectPath));
+        const layouts = ws?.layouts && typeof ws.layouts === "object" ? (ws.layouts as Record<string, unknown>) : null;
+        const stored = readPaneLayout(layouts?.[ui.workspace]);
         if (stored) out = withWidePanes(ui, true, stored);
       }
     }
@@ -457,13 +463,13 @@ export const useStudio = create<StudioState>((set, get) => {
     setUi: (patch) => {
       const ui = { ...get().ui, ...patch };
       set({ ui });
-      saveUi(ui, "browserOpen" in patch || "logOpen" in patch);
+      saveUi(ui, "browserOpen" in patch || "logOpen" in patch, get().project?.file?.path);
     },
     setLayout: (patch) => {
       const wideChanged = "browserOpen" in patch || "logOpen" in patch;
       const ui = { ...get().ui, ...patch };
       set({ ui });
-      saveUi(ui, wideChanged);
+      saveUi(ui, wideChanged, get().project?.file?.path);
       if (wideChanged && isNarrowWindow()) {
         const drawer = drawerForPanes(ui);
         if (get().drawer !== drawer) set({ drawer });

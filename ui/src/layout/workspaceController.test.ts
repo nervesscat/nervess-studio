@@ -111,6 +111,40 @@ describe("workspaces in narrow windows", () => {
     expect(storedWs[0].ws.layouts.arrange).toMatchObject({ browserOpen: true, logOpen: true });
   });
 
+  it("ignores partial or malformed stored workspace layouts and never borrows another workspace's flags", async () => {
+    // (a) A partial stored layout is not a pane layout: no fallback to stale local flags.
+    const partial = await loadController({
+      ws: [{ key: "(unsaved)", ws: { active: "arrange", layouts: { arrange: { bottomTab: "pianoroll" } } } }],
+    });
+    expect(partial.latestWidePanes()).toBeNull();
+
+    // (b) Null layouts do not throw or fall back to a UI save of another workspace.
+    const malformed = await loadController({
+      ws: [{ key: "(unsaved)", ws: { active: "arrange", layouts: null } }],
+    });
+    expect(malformed.latestWidePanes()).toBeNull();
+    malformed.mem.set("nervess.ui.v1", JSON.stringify({ browserOpen: false, logOpen: false, workspace: "mix" }));
+    expect(malformed.latestWidePanes()).toBeNull();
+
+    // (c) Saved UI names Mix and the active Arrange has no stored layout: do not borrow Mix.
+    const borrowed = await loadController({
+      ui: { browserOpen: true, logOpen: true, workspace: "arrange" },
+    });
+    borrowed.mem.set("nervess.ui.v1", JSON.stringify({ browserOpen: false, logOpen: false, workspace: "mix" }));
+    expect(borrowed.latestWidePanes()).toBeNull();
+  });
+
+  it("uses a valid stored layout even when the UI save is partial or names another workspace", async () => {
+    const { mem, latestWidePanes } = await loadController({
+      ui: { browserOpen: true, logOpen: true, workspace: "arrange" },
+      ws: [{ key: "(unsaved)", ws: { active: "arrange", layouts: { arrange: PANE_LAYOUT } } }],
+    });
+    mem.set("nervess.ui.v1", JSON.stringify({ browserOpen: false, workspace: "arrange" }));
+    expect(latestWidePanes()).toEqual({ browserOpen: true, logOpen: true });
+    mem.set("nervess.ui.v1", JSON.stringify({ browserOpen: false, logOpen: false, workspace: "mix" }));
+    expect(latestWidePanes()).toEqual({ browserOpen: true, logOpen: true });
+  });
+
   it("reads the latest wide layout another page saved for the same workspace", async () => {
     const { mem, store, latestWidePanes } = await loadController({
       ui: { browserOpen: true, logOpen: true, workspace: "arrange" },

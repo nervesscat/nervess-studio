@@ -254,3 +254,56 @@ test("widening restores the wide layout another tab saved while this one was nar
   await shot(tabA, testInfo, "workspaces-multi-tab-narrow-widen-keeps-wide-layout");
   await tabA.close();
 });
+
+
+test("narrow theme save after another tab switched workspace widens to this workspace's saved panes", async ({ studio: tabB, context }, testInfo) => {
+  // Tab A opens narrow while Arrange still has both panes open.
+  await expect(tabB.locator("aside.side-pane")).toHaveCount(2);
+  const tabA = await context.newPage();
+  await tabA.addInitScript(() => localStorage.setItem("nervess.welcome.seen", "1"));
+  await tabA.setViewportSize({ width: 390, height: 844 });
+  await tabA.goto("/");
+  await expect(tabA.getByRole("button", { name: "+ Track" })).toBeVisible();
+
+  // Tab B closes the Browser pane in Arrange, then switches to Mix.
+  await tabB.bringToFront();
+  await tabB.locator("body").click({ position: { x: 800, y: 300 } });
+  await tabB.keyboard.press("F8");
+  await expect(tabB.locator('.side-pane[data-scope="log"]')).toHaveCount(1);
+  await expect(tabB.locator('.side-pane[data-scope="browser"]')).toHaveCount(0);
+  await expect.poll(async () => (await readStored(tabB)).ws?.layouts.arrange).toMatchObject({
+    browserOpen: false,
+    logOpen: true,
+  });
+  const wsB = tabB.getByRole("radiogroup", { name: "Workspace" });
+  await wsB.getByRole("radio", { name: "Mix" }).click();
+  await expect.poll(async () => (await readStored(tabB)).ui).toMatchObject({
+    workspace: "mix",
+    browserOpen: false,
+    logOpen: false,
+  });
+  await expect.poll(async () => (await readStored(tabB)).ws?.active).toBe("mix");
+  expect((await readStored(tabB)).ws?.layouts.arrange).toMatchObject({ browserOpen: false, logOpen: true });
+
+  // Tab A changes the theme narrow: its stale wide flags are not written; Arrange's stored
+  // layout (Browser closed, log open) is kept in the UI save.
+  await tabA.bringToFront();
+  await tabA.locator(".panel.pl").focus();
+  await tabA.keyboard.press("Control+Alt+T");
+  await expect.poll(() => tabA.evaluate(() => document.documentElement.dataset.theme ?? "graphite")).not.toBe("graphite");
+  await expect.poll(async () => (await readStored(tabA)).ui).toMatchObject({
+    workspace: "arrange",
+    browserOpen: false,
+    logOpen: true,
+  });
+  expect((await readStored(tabA)).ws?.layouts.arrange).toMatchObject({ browserOpen: false, logOpen: true });
+
+  // Widening shows Arrange with the log pane only.
+  await tabA.setViewportSize({ width: 1600, height: 1000 });
+  await expect(tabA.locator("aside.side-pane")).toHaveCount(1);
+  await expect(tabA.locator('.side-pane[data-scope="log"]')).toHaveCount(1);
+  await expect(tabA.locator('.side-pane[data-scope="browser"]')).toHaveCount(0);
+  expect((await readStored(tabA)).ui).toMatchObject({ workspace: "arrange", browserOpen: false, logOpen: true });
+  await shot(tabA, testInfo, "workspaces-multi-tab-theme-save-widens-to-stored-layout");
+  await tabA.close();
+});

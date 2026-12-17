@@ -36,9 +36,9 @@ export function latestWidePanes(): PaneLayout | null {
       if (panes) return panes;
     }
   }
-  const layout = loadWorkspaces(keyNow())?.layouts[active];
-  if (layout) return { browserOpen: layout.browserOpen, logOpen: layout.logOpen };
-  return readPaneLayout(saved);
+  const ws = loadWorkspaces(keyNow());
+  const layouts = ws?.layouts && typeof ws.layouts === "object" ? (ws.layouts as Record<string, unknown>) : null;
+  return readPaneLayout(layouts?.[active]);
 }
 
 /** Shows workspace `id` (the one showing starts over), keeping the one left as it was. */

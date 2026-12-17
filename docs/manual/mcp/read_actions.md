@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Action log · `crates/studio-mcp/src/tools/log.rs`
 
-Recent entries of the action log (newest last): every command, undo, redo and event, with who did it (human or agent) and from where. Use it to learn the human's taste: what they keep, change back, tweak and replay.
+Recent entries of the action log (newest last), in `actions`: every command, undo, redo and event, with who did it (human or agent) and from where. Use it to learn the human's taste: what they keep, change back, tweak and replay.
 
 ## Arguments
 
@@ -53,66 +53,66 @@ Call (`tools/call` params):
 Result (`structuredContent`; `content[0].text` carries the same as text):
 
 ```json
-[
-  {
-    "action": "command",
-    "actor": {
-      "kind": "human",
-      "name": "human"
-    },
-    "at_ms": 1767229260000,
-    "command": {
-      "device": 66,
-      "params": {
-        "feedback": 0.30000001192092896
+{
+  "actions": [
+    {
+      "action": "command",
+      "actor": {
+        "kind": "human",
+        "name": "human"
       },
-      "type": "set_params"
+      "at_ms": 1767229260000,
+      "command": {
+        "device": 66,
+        "params": {
+          "feedback": 0.30000001192092896
+        },
+        "type": "set_params"
+      },
+      "joins": false,
+      "outcome": {
+        "created": []
+      },
+      "project": "Night Drive",
+      "seq": 61,
+      "source": "mcp",
+      "tempo_bpm": 112.0
     },
-    "joins": false,
-    "outcome": {
-      "created": []
+    {
+      "action": "command",
+      "actor": {
+        "kind": "human",
+        "name": "human"
+      },
+      "at_ms": 1767229320000,
+      "command": {
+        "device": 300,
+        "type": "remove_device"
+      },
+      "joins": false,
+      "outcome": {
+        "created": []
+      },
+      "project": "Night Drive",
+      "seq": 62,
+      "source": "mcp",
+      "tempo_bpm": 112.0
     },
-    "project": "Night Drive",
-    "seq": 61,
-    "source": "mcp",
-    "tempo_bpm": 112.0
-  },
-  {
-    "action": "command",
-    "actor": {
-      "kind": "human",
-      "name": "human"
-    },
-    "at_ms": 1767229320000,
-    "command": {
-      "device": 300,
-      "type": "remove_device"
-    },
-    "joins": false,
-    "outcome": {
-      "created": []
-    },
-    "project": "Night Drive",
-    "seq": 62,
-    "source": "mcp",
-    "tempo_bpm": 112.0
-  },
-  {
-    "action": "event",
-    "actor": {
-      "kind": "agent",
-      "name": "docs"
-    },
-    "at_ms": 1767229380000,
-    "detail": {
-      "about": "synth.fm4",
-      "sentiment": "like",
-      "text": "love that bass, keep it"
-    },
-    "project": "Night Drive",
-    "seq": 63,
-    "source": "mcp",
-    "tempo_bpm": 112.0,
-… (3 more lines)
+    {
+      "action": "event",
+      "actor": {
+        "kind": "agent",
+        "name": "docs"
+      },
+      "at_ms": 1767229380000,
+      "detail": {
+        "about": "synth.fm4",
+        "sentiment": "like",
+        "text": "love that bass, keep it"
+      },
+      "project": "Night Drive",
+      "seq": 63,
+      "source": "mcp",
+… (5 more lines)
 ```
 

@@ -36,7 +36,7 @@ test("the human posts a request, an agent answers it over MCP, and the reply sho
 
   // An agent reads the open requests over MCP and marks one done with its reply.
   const agent = await mcpAgent(request, "inbox-agent");
-  const open = (await agent("inbox", {})) as { id: number; text: string }[];
+  const open = ((await agent("inbox", {})) as { requests: { id: number; text: string }[] }).requests;
   const req = open.find((r) => r.text === "Make the bass darker");
   expect(req, "the request is open for agents").toBeTruthy();
   await agent("inbox_done", { id: req!.id, reply: "Rolled the top off the bass." });

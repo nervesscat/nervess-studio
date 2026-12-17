@@ -16,7 +16,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "write_euclid",
-            description: "Write a euclidean rhythm: `pulses` hits spread as evenly as possible over `steps` steps, shifted `rotate` steps later. Or a `pattern` by name: tresillo, cinquillo, aksak, samba, west_african_bell, ruchenitza, four_on_floor, offbeat_hats. `drum` (kick, snare, clap, chh, ohh, rim, tom... or a MIDI pitch / note name, default kick); `step` per step (default 1/16); `bars` (default 4) of repeats; `velocity` (0.8), `accent` added to each cycle's first hit (0.15), `gate` (0..1 of a step, 0.5). `layers` writes several in one clip: [{\"drum\":\"kick\",\"pulses\":3,\"steps\":8},{\"drum\":\"chh\",\"pulses\":7,\"steps\":12},{\"drum\":\"rim\",\"pattern\":\"cinquillo\",\"rotate\":2}]. Target as in write_chords; a new track gets a drum kit. One undoable step. Returns each layer's grid, e.g. E(3,8) = \"x..x..x.\".",
+            description: "Write a euclidean rhythm: `pulses` hits spread as evenly as possible over `steps` steps, shifted `rotate` steps later. Or a `pattern` by name: tresillo, cinquillo, aksak, samba, west_african_bell, ruchenitza, four_on_floor, offbeat_hats. `drum` (kick, snare, clap, chh, ohh, rim, tom... or a MIDI pitch / note name, default kick); `step` per step (default 1/16); `bars` (default 4) of repeats; `velocity` (0.8, as 0..1 or MIDI 1..127), `accent` added to each cycle's first hit (0.15), `gate` (0..1 of a step, 0.5). `layers` writes several in one clip: [{\"drum\":\"kick\",\"pulses\":3,\"steps\":8},{\"drum\":\"chh\",\"pulses\":7,\"steps\":12},{\"drum\":\"rim\",\"pattern\":\"cinquillo\",\"rotate\":2}]. Target as in write_chords; a new track gets a drum kit. One undoable step. Returns each layer's grid, e.g. E(3,8) = \"x..x..x.\".",
             input_schema: || {
                 let layer = json!({ "type": "object", "properties": {
                     "drum": { "type": ["string", "integer"] },
@@ -24,7 +24,7 @@ pub fn tools() -> Vec<Tool> {
                     "steps": { "type": "integer", "minimum": 1, "maximum": 64 },
                     "rotate": { "type": "integer" },
                     "pattern": { "type": "string" },
-                    "velocity": { "type": "number" },
+                    "velocity": { "type": "number", "description": "0..1 or MIDI 1..127; default 0.8" },
                 } });
                 writer_schema(&[
                     ("pulses", json!({ "type": "integer", "minimum": 0 })),
@@ -34,7 +34,7 @@ pub fn tools() -> Vec<Tool> {
                     ("drum", json!({ "type": ["string", "integer"], "description": "Drum name or pitch, default kick" })),
                     ("step", json!({ "type": ["number", "string"], "description": "Beats or a note value, default 1/16" })),
                     ("bars", json!({ "type": "integer", "minimum": 1 })),
-                    ("velocity", json!({ "type": "number" })),
+                    ("velocity", json!({ "type": "number", "description": "0..1 or MIDI 1..127; default 0.8" })),
                     ("accent", json!({ "type": "number" })),
                     ("gate", json!({ "type": "number" })),
                     ("layers", json!({ "type": "array", "items": layer })),
@@ -135,8 +135,14 @@ fn layer(a: &Value, defaults: &Value) -> Result<(u8, Vec<bool>, f32), String> {
         ));
     }
     r += args::opt_i64(a, "rotate")?.unwrap_or(0);
-    let velocity = match get("velocity").and_then(Value::as_f64) {
-        Some(v) => args::in_range("velocity", v, 0.05, 1.0)?,
+    let velocity = match get("velocity").filter(|v| !v.is_null()) {
+        Some(v) => {
+            let n = v
+                .as_f64()
+                .filter(|n| n.is_finite())
+                .ok_or_else(|| format!("`velocity`: a number 0..1 or 1..127, got {v}"))?;
+            crate::notation::velocity_value(n).map_err(|e| format!("`velocity`: {e}"))?
+        }
         None => 0.8,
     };
     Ok((
@@ -368,6 +374,53 @@ mod tests {
         assert!(s
             .call("write_euclid", json!({ "pattern": "polka" }))
             .is_err());
+    }
+
+    #[test]
+    fn euclid_velocity_takes_unit_and_midi_scales() {
+        let mut s = Studio::new();
+        let v = s.ok(
+            "write_euclid",
+            json!({ "pattern": "tresillo", "bars": 1, "track": "Perc", "instrument": "basic",
+                    "velocity": 100, "accent": 0 }),
+        );
+        let clip = v["clip"].as_u64().unwrap();
+        let notes = |s: &Studio, clip: u64| match &s.project().clip(clip).unwrap().content {
+            studio_core::ClipContent::Midi { notes } => notes.clone(),
+            _ => panic!(),
+        };
+        assert!(!notes(&s, clip).is_empty());
+        assert!(
+            notes(&s, clip)
+                .iter()
+                .all(|n| (n.velocity as f64 - 100.0 / 127.0).abs() < 1e-6),
+            "{:?}",
+            notes(&s, clip)
+        );
+        let v = s.ok(
+            "write_euclid",
+            json!({ "track": "Perc", "bars": 2, "accent": 0, "layers": [
+                { "drum": "kick", "pulses": 4, "steps": 16, "velocity": 0.5 },
+                { "drum": "chh", "pulses": 7, "steps": 12, "rotate": 1, "velocity": 64 },
+            ] }),
+        );
+        let clip = v["clip"].as_u64().unwrap();
+        let ns = notes(&s, clip);
+        assert!(ns
+            .iter()
+            .any(|n| n.pitch == 36 && (n.velocity - 0.5).abs() < 1e-6));
+        assert!(ns
+            .iter()
+            .any(|n| n.pitch == 42 && (n.velocity as f64 - 64.0 / 127.0).abs() < 1e-6));
+        for bad in [128, -1] {
+            let e = s
+                .call(
+                    "write_euclid",
+                    json!({ "pattern": "tresillo", "velocity": bad }),
+                )
+                .unwrap_err();
+            assert!(e.contains("0..1 or 1..127"), "{bad}: {e}");
+        }
     }
 
     #[test]

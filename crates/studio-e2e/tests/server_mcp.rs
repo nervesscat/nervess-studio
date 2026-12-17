@@ -197,7 +197,7 @@ async fn core_tools_edit_the_same_project_as_the_api() {
     let read = mcp
         .ok("read_actions", json!({ "actor": "agent", "limit": 3 }))
         .await;
-    let read = read.as_array().unwrap();
+    let read = read["actions"].as_array().unwrap();
     assert_eq!(read.len(), 3);
     assert!(read.iter().all(|e| e["actor"] == agent));
     s.stop().await;

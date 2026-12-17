@@ -10,7 +10,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "inbox",
-            description: "Requests the human posted to agents from the UI, oldest first: {id, text, track?, by, at_ms, handled?}. Open ones only by default. Check it at the start of a session and after finishing a task; do what an open request asks, then mark it with inbox_done.",
+            description: "Requests the human posted to agents from the UI, oldest first, in `requests`: [{id, text, track?, by, at_ms, handled?}]. Open ones only by default. Check it at the start of a session and after finishing a task; do what an open request asks, then mark it with inbox_done.",
             input_schema: || {
                 json!({
                     "type": "object",
@@ -45,7 +45,8 @@ fn list(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         .into_iter()
         .filter(|r| all || r.handled.is_none())
         .collect();
-    serde_json::to_value(requests).map_err(|e| e.to_string())
+    // An object: MCP's structuredContent must be a record, not an array.
+    Ok(json!({ "requests": requests }))
 }
 
 fn done(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
@@ -80,8 +81,9 @@ mod tests {
             studio_log::inbox::post(&mut s.session, &path, &human, Source::Ui, text, None).unwrap();
         }
         let open = s.ok("inbox", json!({}));
-        assert_eq!(open.as_array().unwrap().len(), 2);
-        assert_eq!(open[0]["text"], "make the bass darker");
+        assert!(open.is_object(), "{open}");
+        assert_eq!(open["requests"].as_array().unwrap().len(), 2);
+        assert_eq!(open["requests"][0]["text"], "make the bass darker");
 
         let r = s.ok(
             "inbox_done",
@@ -99,10 +101,13 @@ mod tests {
             .is_err());
 
         let open = s.ok("inbox", json!({}));
-        assert_eq!(open.as_array().unwrap().len(), 1);
-        assert_eq!(open[0]["id"], 2);
+        assert_eq!(open["requests"].as_array().unwrap().len(), 1);
+        assert_eq!(open["requests"][0]["id"], 2);
         let all = s.ok("inbox", json!({ "include_handled": true }));
-        assert_eq!(all[0]["handled"]["reply"], "Lowered the cutoff.");
+        assert_eq!(
+            all["requests"][0]["handled"]["reply"],
+            "Lowered the cutoff."
+        );
         let _ = std::fs::remove_dir_all(&s.data_dir);
     }
 }

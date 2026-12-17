@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Notes · `crates/studio-mcp/src/tools/notes.rs`
 
-Change a clip's notes in one undoable step, all of them or those matching the filter (pitch, pitch_min/pitch_max, from/to in beats): transpose (semitones), octave (+/- octaves), shift (beats, later/earlier), velocity (set 0..1), velocity_scale (multiply), length (set: beats or a note value, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25), length_scale (multiply), legato (each note lasts until the next start), reverse (mirror inside the clip). `all_named: true` edits every clip with that name (a pattern and its copies) in the same step.
+Change a clip's notes in one undoable step, all of them or those matching the filter (pitch, pitch_min/pitch_max, from/to in beats): transpose (semitones), octave (+/- octaves), shift (beats, later/earlier), velocity (set: 0..1 or 1..127), velocity_scale (multiply), length (set: beats or a note value, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25), length_scale (multiply), legato (each note lasts until the next start), reverse (mirror inside the clip). `all_named: true` edits every clip with that name (a pattern and its copies) in the same step.
 
 ## Arguments
 
@@ -24,7 +24,7 @@ Change a clip's notes in one undoable step, all of them or those matching the fi
 | `shift` | number |  | Beats, negative = earlier |
 | `to` | number |  | Only notes starting before |
 | `transpose` | number |  | Semitones |
-| `velocity` | number |  | Set velocity 0..1 |
+| `velocity` | number |  | Set velocity: 0..1 or 1..127 (MIDI) |
 | `velocity_scale` | number |  | Multiply velocity |
 
 <details><summary>Input schema</summary>
@@ -100,7 +100,7 @@ Change a clip's notes in one undoable step, all of them or those matching the fi
       "type": "number"
     },
     "velocity": {
-      "description": "Set velocity 0..1",
+      "description": "Set velocity: 0..1 or 1..127 (MIDI)",
       "type": "number"
     },
     "velocity_scale": {

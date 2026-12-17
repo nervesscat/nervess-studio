@@ -13,7 +13,7 @@ Play notes on a track's instrument now, through the studio's audio output, for t
 | `pitches` | array of integer or string | yes | MIDI note numbers or names like "C4", "F#3" |
 | `seconds` | number ≤ 10 |  | How long the notes are held; default 1 |
 | `track` | integer | yes | Track id (with an instrument) |
-| `velocity` | number ≥ 0 ≤ 1 |  | Default 0.8 |
+| `velocity` | number |  | 0..1 or MIDI 1..127; default 0.8 |
 
 <details><summary>Input schema</summary>
 
@@ -43,9 +43,7 @@ Play notes on a track's instrument now, through the studio's audio output, for t
       "type": "integer"
     },
     "velocity": {
-      "description": "Default 0.8",
-      "maximum": 1,
-      "minimum": 0,
+      "description": "0..1 or MIDI 1..127; default 0.8",
       "type": "number"
     }
   },

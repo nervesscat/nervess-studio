@@ -1,12 +1,46 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, dispatchMessage, midiIn } from "./api/client";
-import type { IoStatus, Metronome } from "./api/types";
+import type { IoStatus, Metronome, Project } from "./api/types";
 import { SEEK_LOG_MS, useStudio, withDeviceNames } from "./store";
 
 describe("store", () => {
   it("keeps the selection", () => {
     useStudio.getState().select({ selectedTrack: 3 });
     expect(useStudio.getState().selectedTrack).toBe(3);
+  });
+
+  it("drops a selected device that belongs to another track", () => {
+    const project = {
+      tracks: [
+        { id: 1, kind: "instrument", instrument: { id: 5 }, bus: { effects: [] } },
+        { id: 2, kind: "instrument", instrument: { id: 6 }, bus: { effects: [] } },
+        { id: 3, kind: "instrument", instrument: null, bus: { effects: [] } },
+      ],
+      master: { effects: [{ id: 9 }] },
+    } as unknown as Project;
+    const prev = useStudio.getState();
+    try {
+      useStudio.setState({ project, selectedTrack: 1, selectedDevice: 5, ioAvailable: false });
+      // Another track: track 1's device is no longer the selection.
+      useStudio.getState().select({ selectedTrack: 2 });
+      expect(useStudio.getState().selectedDevice).toBeNull();
+      // The same call selecting a device of the new track keeps it.
+      useStudio.getState().select({ selectedTrack: 1 });
+      useStudio.getState().select({ selectedTrack: 2, selectedDevice: 6 });
+      expect(useStudio.getState().selectedDevice).toBe(6);
+      // Changing to a track without instruments clears the old track's device.
+      useStudio.getState().select({ selectedTrack: 3 });
+      expect(useStudio.getState().selectedDevice).toBeNull();
+      // A master effect stays selected when no track is selected; a track's does not.
+      useStudio.getState().select({ selectedTrack: null, selectedDevice: 9 });
+      useStudio.getState().select({ selectedTrack: 1 });
+      expect(useStudio.getState().selectedDevice).toBeNull();
+      useStudio.getState().select({ selectedTrack: null, selectedDevice: 9 });
+      useStudio.getState().select({ selectedTrack: null });
+      expect(useStudio.getState().selectedDevice).toBe(9);
+    } finally {
+      useStudio.setState({ project: prev.project, selectedTrack: prev.selectedTrack, selectedDevice: prev.selectedDevice, ioAvailable: prev.ioAvailable });
+    }
   });
 });
 

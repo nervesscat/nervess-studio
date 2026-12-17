@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Taste · `crates/studio-mcp/src/tools/taste.rs`
 
-The action log split into working sessions (a new one after a gap with no activity, 30 minutes by default): when each ran, its seq range, how many actions by the human and by agents, which agents and projects. Pair with query_actions (since_ms/until_ms) to read one session.
+The action log split into working sessions (a new one after a gap with no activity, 30 minutes by default), in `sessions`: when each ran, its seq range, how many actions by the human and by agents, which agents and projects. Pair with query_actions (since_ms/until_ms) to read one session.
 
 ## Arguments
 
@@ -47,31 +47,33 @@ Call (`tools/call` params):
 Result (`structuredContent`; `content[0].text` carries the same as text):
 
 ```json
-[
-  {
-    "agents": [
-      "docs"
-    ],
-    "by_action": {
-      "command": 53,
-      "event": 8,
-      "redo": 1,
-      "undo": 1
-    },
-    "by_actor": {
-      "agent": 61,
-      "human": 2
-    },
-    "end_ms": 1767229380000,
-    "end_seq": 63,
-    "entries": 63,
-    "index": 0,
-    "projects": [
-      "Night Drive"
-    ],
-    "start_ms": 1767225660000,
-    "start_seq": 1
-  }
-]
+{
+  "sessions": [
+    {
+      "agents": [
+        "docs"
+      ],
+      "by_action": {
+        "command": 53,
+        "event": 8,
+        "redo": 1,
+        "undo": 1
+      },
+      "by_actor": {
+        "agent": 61,
+        "human": 2
+      },
+      "end_ms": 1767229380000,
+      "end_seq": 63,
+      "entries": 63,
+      "index": 0,
+      "projects": [
+        "Night Drive"
+      ],
+      "start_ms": 1767225660000,
+      "start_seq": 1
+    }
+  ]
+}
 ```
 

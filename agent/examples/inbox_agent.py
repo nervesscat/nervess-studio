@@ -66,7 +66,7 @@ def handle(studio: Studio, req: dict) -> str | None:
 
 def check(studio: Studio) -> int:
     handled = 0
-    for req in studio.call("inbox"):
+    for req in studio.call("inbox")["requests"]:
         try:
             reply = handle(studio, req)
         except ToolError as e:

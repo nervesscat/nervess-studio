@@ -20,7 +20,7 @@ Create a track in one undoable step: its instrument (a kind like "synth.fm4", a 
 | `length` | number or string |  | Beats, a note value (1/1 = 4 beats) or "2 bars"; default the notes rounded up to whole bars |
 | `mute` | boolean |  |  |
 | `name` | string |  | Track name; default the instrument's name |
-| `notes` | string or array |  | Note text like "C4:1 E4:0.5 [C4 E4 G4]:2" (pitch:length), or [{pitch, start, length, velocity}] (starts relative to the clip); lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25) |
+| `notes` | string or array |  | Note text like "C4:1 E4:0.5 [C4 E4 G4]:2" (pitch:length), or [{pitch, start, length, velocity}] (starts relative to the clip; velocity 0..1 or MIDI 1..127, above 1 divided by 127); lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25) |
 | `pan` | number |  | -1 (left) .. 1 (right) |
 | `pitch` | integer or string |  | Pitch of a single `grid` row |
 | `preset` | string |  | Preset name of the instrument |
@@ -87,7 +87,7 @@ Create a track in one undoable step: its instrument (a kind like "synth.fm4", a 
       "type": "string"
     },
     "notes": {
-      "description": "Note text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" (pitch:length), or [{pitch, start, length, velocity}] (starts relative to the clip); lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25)",
+      "description": "Note text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" (pitch:length), or [{pitch, start, length, velocity}] (starts relative to the clip; velocity 0..1 or MIDI 1..127, above 1 divided by 127); lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25)",
       "type": [
         "string",
         "array"

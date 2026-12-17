@@ -6,6 +6,7 @@ import { isThemeId, type ThemeId } from "./layout/theme";
 import { share } from "./lib/share";
 import { wakeFrames } from "./components/ticker";
 import { isWorkspaceId, type WorkspaceId } from "./layout/workspaces";
+import { deviceForTrack } from "./lib/selection";
 
 export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "taste" | "input" | "controllers" | "midimon" | "routing";
 
@@ -252,6 +253,13 @@ export const useStudio = create<StudioState>((set, get) => {
     select: (s) => {
       const before = get();
       set(s);
+      const after = get();
+      // Changing the selected track drops a device of another track (or of the master): a stale
+      // device must not take an edit meant for the track now shown.
+      if (after.selectedTrack !== before.selectedTrack && after.project && after.selectedDevice !== null) {
+        const kept = deviceForTrack(after.project, after.selectedDevice, after.selectedTrack);
+        if (kept !== after.selectedDevice) set({ selectedDevice: kept });
+      }
       // Hardware controller knobs follow the selected device (and a track alone, its first one).
       const { selectedTrack: track, selectedDevice: device, ioAvailable } = get();
       if (ioAvailable && (device !== before.selectedDevice || (s.selectedTrack !== undefined && track !== before.selectedTrack)))

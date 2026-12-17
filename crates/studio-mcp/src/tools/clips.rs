@@ -17,7 +17,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "add_clip",
-            description: concat!("Add a clip to a track (id or name) in one undoable step. MIDI notes come from `notes`: text like \"C4:1 E4:0.5 [C4 E4 G4]:2 r:1 G4:1/8*4@0.6\" (pitch:length; ", notation::lengths_doc!(), "; sticky lengths, [chord], r rest, - tie, @velocity, *repeat, beat= absolute position) or an array of {pitch, start, length, velocity}; or from `grid`: step rows like {\"kick\": \"x...x...x...x...\", \"hat\": \"..x...x...x...x.\"} (x hit, X accent, o ghost, . rest, - hold; one 16th per step unless `step`). `start` is beats or \"bar.beat\" (default: after the track's last clip); `length` defaults to the notes rounded up to whole bars; `repeat` places that many copies back to back. On an audio track give `source` (a WAV path) and `length` instead."),
+            description: concat!("Add a clip to a track (id or name) in one undoable step. MIDI notes come from `notes`: text like \"C4:1 E4:0.5 [C4 E4 G4]:2 r:1 G4:1/8*4@0.6\" (pitch:length; ", notation::lengths_doc!(), "; sticky lengths, [chord], r rest, - tie, @velocity (0..1 or MIDI 1..127), *repeat, beat= absolute position) or an array of {pitch, start, length, velocity} (velocity 0..1 or MIDI 1..127); or from `grid`: step rows like {\"kick\": \"x...x...x...x...\", \"hat\": \"..x...x...x...x.\"} (x hit, X accent, o ghost, . rest, - hold; one 16th per step unless `step`). `start` is beats or \"bar.beat\" (default: after the track's last clip); `length` defaults to the notes rounded up to whole bars; `repeat` places that many copies back to back. On an audio track give `source` (a WAV path) and `length` instead."),
             input_schema: clip_schema,
             call: add_clip,
         },
@@ -71,7 +71,7 @@ pub fn clip_schema() -> Value {
         "start": { "type": ["number", "string"], "description": "Beats, or \"bar.beat\" like \"5.1\" (1-based); default after the track's last clip" },
         "length": { "type": ["number", "string"], "description": "Beats, a note value (1/1 = 4 beats) or \"2 bars\"; default the notes rounded up to whole bars" },
         "name": { "type": "string" },
-        "notes": { "type": ["string", "array"], "description": concat!("Note text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" (pitch:length), or [{pitch, start, length, velocity}] (starts relative to the clip); ", notation::lengths_doc!()) },
+        "notes": { "type": ["string", "array"], "description": concat!("Note text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" (pitch:length), or [{pitch, start, length, velocity}] (starts relative to the clip; velocity 0..1 or MIDI 1..127, above 1 divided by 127); ", notation::lengths_doc!()) },
         "grid": { "type": ["object", "string"], "description": "Step rows {\"kick\": \"x...x...\", \"C2\": \"x.x.\"}, or one row string with `pitch`" },
         "pitch": { "type": ["integer", "string"], "description": "Pitch of a single `grid` row" },
         "step": { "type": ["number", "string"], "description": "Grid step length: beats or a note value; default 1/16 (0.25 beats)" },
@@ -349,6 +349,38 @@ mod tests {
         s.ok("undo", json!({}));
         s.ok("undo", json!({}));
         assert!(s.project().clips.is_empty());
+    }
+
+    #[test]
+    fn clip_notes_take_unit_and_midi_velocities() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Lead", "instrument": "basic" }),
+        );
+        let text = s.ok(
+            "add_clip",
+            json!({ "track": "Lead", "notes": "C4:1@100 D4:1@0.5" }),
+        );
+        let a = text["clip"].as_u64().unwrap();
+        let notes_a = |s: &Studio, id: u64| match &s.project().clip(id).unwrap().content {
+            ClipContent::Midi { notes } => notes.clone(),
+            _ => panic!(),
+        };
+        let n = notes_a(&s, a);
+        assert!((n[0].velocity as f64 - 100.0 / 127.0).abs() < 1e-6, "{n:?}");
+        assert!((n[1].velocity as f64 - 0.5).abs() < 1e-6, "{n:?}");
+        let arr = s.ok(
+            "add_clip",
+            json!({ "track": "Lead", "notes": [
+                { "pitch": "E4", "start": 0, "length": 1, "velocity": 100 },
+                { "pitch": "F4", "start": 0, "length": 1, "velocity": 0.25 },
+            ] }),
+        );
+        let b = arr["clip"].as_u64().unwrap();
+        let n = notes_a(&s, b);
+        assert!((n[0].velocity as f64 - 100.0 / 127.0).abs() < 1e-6, "{n:?}");
+        assert!((n[1].velocity as f64 - 0.25).abs() < 1e-6, "{n:?}");
     }
 
     #[test]

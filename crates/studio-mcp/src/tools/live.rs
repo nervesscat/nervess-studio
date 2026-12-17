@@ -28,7 +28,7 @@ pub fn tools() -> Vec<Tool> {
                         "minItems": 1, "maxItems": 16,
                         "description": "MIDI note numbers or names like \"C4\", \"F#3\""
                     },
-                    "velocity": { "type": "number", "minimum": 0, "maximum": 1, "description": "Default 0.8" },
+                    "velocity": { "type": "number", "description": "0..1 or MIDI 1..127; default 0.8" },
                     "seconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 10, "description": "How long the notes are held; default 1" }
                 },
                 "required": ["track", "pitches"]
@@ -90,11 +90,17 @@ fn audition(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     if pitches.is_empty() || pitches.len() > 16 {
         return Err("pitches: 1 to 16 notes".into());
     }
-    let velocity = args.get("velocity").and_then(Value::as_f64).unwrap_or(0.8);
+    let velocity = match args.get("velocity").filter(|v| !v.is_null()) {
+        None => 0.8,
+        Some(v) => {
+            let n = v
+                .as_f64()
+                .filter(|n| n.is_finite())
+                .ok_or_else(|| format!("velocity: a number 0..1 or 1..127, got {v}"))?;
+            crate::notation::velocity_value(n).map_err(|e| format!("velocity: {e}"))? as f64
+        }
+    };
     let seconds = args.get("seconds").and_then(Value::as_f64).unwrap_or(1.0);
-    if !(0.0..=1.0).contains(&velocity) {
-        return Err("velocity: 0 to 1".into());
-    }
     if !(seconds > 0.0 && seconds <= 10.0) {
         return Err("seconds: above 0, up to 10".into());
     }
@@ -160,11 +166,21 @@ mod tests {
             json!({ "track": track, "pitches": [] }),
             json!({ "track": track, "pitches": [128] }),
             json!({ "track": track, "pitches": [60], "seconds": 0 }),
-            json!({ "track": track, "pitches": [60], "velocity": 2 }),
+            json!({ "track": track, "pitches": [60], "velocity": 128 }),
+            json!({ "track": track, "pitches": [60], "velocity": -1 }),
             json!({ "track": 999, "pitches": [60] }),
         ] {
             assert!(s.call("audition", bad.clone()).is_err(), "{bad}");
         }
         assert_eq!(s.host.as_ref().unwrap().auditions.len(), 1);
+
+        // Audition velocity takes 0..1 or MIDI 1..127 (divided by 127).
+        let v = s.ok(
+            "audition",
+            json!({ "track": track, "pitches": [60], "velocity": 100, "seconds": 0.25 }),
+        );
+        let want = 100.0 / 127.0;
+        assert!((v["velocity"].as_f64().unwrap() - want).abs() < 1e-6, "{v}");
+        assert!((s.host.as_ref().unwrap().auditions[1].2 as f64 - want).abs() < 1e-6);
     }
 }

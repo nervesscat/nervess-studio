@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Taste · `crates/studio-mcp/src/tools/taste.rs`
 
-Recent feedback, newest first: what the human said (logged with log_feedback) and how they treated agent edits that did not stay as made (undone, reverted, adjusted). Check it at the start of a session and after a round of edits.
+Recent feedback, newest first, in `feedback`: what the human said (logged with log_feedback) and how they treated agent edits that did not stay as made (undone, reverted, adjusted). Check it at the start of a session and after a round of edits.
 
 ## Arguments
 
@@ -54,49 +54,51 @@ Call (`tools/call` params):
 Result (`structuredContent`; `content[0].text` carries the same as text):
 
 ```json
-[
-  {
-    "about": "synth.fm4",
-    "at_ms": 1767229380000,
-    "by": "docs",
-    "sentiment": "like",
-    "seq": 63,
-    "text": "love that bass, keep it",
-    "type": "said"
-  },
-  {
-    "about": "fx.chorus",
-    "agent": "docs",
-    "at_ms": 1767228240000,
-    "command_type": "add_effect",
-    "commands": 1,
-    "decided_by": 62,
-    "fate": "reverted",
-    "seq": 44,
-    "type": "edit"
-  },
-  {
-    "about": "synth.fm4",
-    "agent": "docs",
-    "at_ms": 1767228060000,
-    "command_type": "set_params",
-    "commands": 1,
-    "decided_by": 61,
-    "fate": "adjusted",
-    "seq": 41,
-    "type": "edit"
-  },
-  {
-    "about": "synth.fm4",
-    "agent": "docs",
-    "at_ms": 1767228180000,
-    "command_type": "set_params",
-    "commands": 1,
-    "decided_by": 61,
-    "fate": "adjusted",
-    "seq": 43,
-    "type": "edit"
-  }
-]
+{
+  "feedback": [
+    {
+      "about": "synth.fm4",
+      "at_ms": 1767229380000,
+      "by": "docs",
+      "sentiment": "like",
+      "seq": 63,
+      "text": "love that bass, keep it",
+      "type": "said"
+    },
+    {
+      "about": "fx.chorus",
+      "agent": "docs",
+      "at_ms": 1767228240000,
+      "command_type": "add_effect",
+      "commands": 1,
+      "decided_by": 62,
+      "fate": "reverted",
+      "seq": 44,
+      "type": "edit"
+    },
+    {
+      "about": "synth.fm4",
+      "agent": "docs",
+      "at_ms": 1767228060000,
+      "command_type": "set_params",
+      "commands": 1,
+      "decided_by": 61,
+      "fate": "adjusted",
+      "seq": 41,
+      "type": "edit"
+    },
+    {
+      "about": "synth.fm4",
+      "agent": "docs",
+      "at_ms": 1767228180000,
+      "command_type": "set_params",
+      "commands": 1,
+      "decided_by": 61,
+      "fate": "adjusted",
+      "seq": 43,
+      "type": "edit"
+    }
+  ]
+}
 ```
 

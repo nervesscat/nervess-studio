@@ -18,8 +18,8 @@ Sent with `initialize`; what an agent reads first:
 | --- | --- |
 | [`get_project`](get_project.md) | The whole project: tempo, tracks (with instrument, effects, volume, pan), clips with their notes, master bus. |
 | [`execute`](execute.md) | Apply commands to the project, as one undoable step (all or nothing). |
-| [`undo`](undo.md) | Undo the last change (yours or the human's). |
-| [`redo`](redo.md) | Redo the last undone change. |
+| [`undo`](undo.md) | Undo the newest change. |
+| [`redo`](redo.md) | Redo the next undone change. |
 
 ### Reading the arrangement
 
@@ -73,7 +73,7 @@ Sent with `initialize`; what an agent reads first:
 | [`add_notes`](add_notes.md) | Add notes to a MIDI clip, keeping the ones there. |
 | [`set_notes`](set_notes.md) | Replace every note of a MIDI clip with `notes` (text or array, as in add_notes) or `grid` rows, as one undoable step. |
 | [`remove_notes`](remove_notes.md) | Remove notes from a clip: by `ids`, or those matching `pitch` (name or number) and/or the range `from`..`to` (beats in the clip), or `all: true`. |
-| [`transform_notes`](transform_notes.md) | Change a clip's notes in one undoable step, all of them or those matching the filter (pitch, pitch_min/pitch_max, from/to in beats): transpose (semitones), octave (+/- octaves), shift (beats, later/earlier), velocity (set 0..1), velocity_scale (multiply), length (set: beats or a note value, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25), length_scale (multiply), legato (each note lasts until the next start), reverse (mirror inside the clip). |
+| [`transform_notes`](transform_notes.md) | Change a clip's notes in one undoable step, all of them or those matching the filter (pitch, pitch_min/pitch_max, from/to in beats): transpose (semitones), octave (+/- octaves), shift (beats, later/earlier), velocity (set: 0..1 or 1..127), velocity_scale (multiply), length (set: beats or a note value, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25), length_scale (multiply), legato (each note lasts until the next start), reverse (mirror inside the clip). |
 
 ### Music helpers
 
@@ -130,7 +130,7 @@ Sent with `initialize`; what an agent reads first:
 
 | Tool | What it does |
 | --- | --- |
-| [`list_devices`](list_devices.md) | Every instrument and effect you can add: kind (for create_track / add_effect), name, category, description, preset count and parameters (id, name, group, range, default, unit, choices). |
+| [`list_devices`](list_devices.md) | Every instrument and effect you can add, in `devices`: kind (for create_track / add_effect), name, category, description, preset count and parameters (id, name, group, range, default, unit, choices). |
 | [`find_devices`](find_devices.md) | Search instruments and effects by words ("warm pad", "808", "tape echo", "fm bass") over kind, name, category, description and preset names and tags. |
 | [`list_presets`](list_presets.md) | The presets of a device kind (or of a device in the project), with their tags; `tag` or `query` narrows them. |
 | [`get_device`](get_device.md) | A device in the project: where it is, kind, bypass, and every parameter with its current value (and choice label), default, range and unit; `changed_only: true` lists only those off their default. |
@@ -145,7 +145,7 @@ Sent with `initialize`; what an agent reads first:
 | Tool | What it does |
 | --- | --- |
 | [`apply_adjective`](apply_adjective.md) | Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like "airy", "fatter", "roomier", "gritty", "gentler" work). |
-| [`list_adjectives`](list_adjectives.md) | The words apply_adjective understands, each with what it does. |
+| [`list_adjectives`](list_adjectives.md) | The words apply_adjective understands, in `adjectives`, each with what it does. |
 | [`describe_sound`](describe_sound.md) | Where each enabled device of a track (or one `device`) sits along the macro words, as words: "bright" or "dark", "warm" or "thin", "punchy" or "soft", "wide" or "narrow", "spacious" or "dry", "dirty" or "clean" (only the ends it is near), with each position 0..1. |
 | [`macro_taste`](macro_taste.md) | How the human uses the sound macros, from the action log: per adjective, how often they applied it, how often they kept it (did not undo it next), their usual amount, and the device kinds they used it on. |
 
@@ -320,7 +320,7 @@ Sent with `initialize`; what an agent reads first:
 
 | Tool | What it does |
 | --- | --- |
-| [`inbox`](inbox.md) | Requests the human posted to agents from the UI, oldest first: {id, text, track?, by, at_ms, handled?}. |
+| [`inbox`](inbox.md) | Requests the human posted to agents from the UI, oldest first, in `requests`: [{id, text, track?, by, at_ms, handled?}]. |
 | [`inbox_done`](inbox_done.md) | Mark an inbox request handled, with a short reply the human sees next to it (what you did, or why you could not). |
 
 ### Translation
@@ -346,17 +346,17 @@ Sent with `initialize`; what an agent reads first:
 
 | Tool | What it does |
 | --- | --- |
-| [`read_actions`](read_actions.md) | Recent entries of the action log (newest last): every command, undo, redo and event, with who did it (human or agent) and from where. |
+| [`read_actions`](read_actions.md) | Recent entries of the action log (newest last), in `actions`: every command, undo, redo and event, with who did it (human or agent) and from where. |
 
 ### Taste
 
 | Tool | What it does |
 | --- | --- |
-| [`query_actions`](query_actions.md) | Search the whole action log (rotated files included), oldest first: filter by who (human or agent, by name), source, action (command, rejected, undo, redo, event), command type (e.g. |
-| [`list_sessions`](list_sessions.md) | The action log split into working sessions (a new one after a gap with no activity, 30 minutes by default): when each ran, its seq range, how many actions by the human and by agents, which agents and projects. |
+| [`query_actions`](query_actions.md) | Search the whole action log (rotated files included), oldest first, in `actions`: filter by who (human or agent, by name), source, action (command, rejected, undo, redo, event), command type (e.g. |
+| [`list_sessions`](list_sessions.md) | The action log split into working sessions (a new one after a gap with no activity, 30 minutes by default), in `sessions`: when each ran, its seq range, how many actions by the human and by agents, which agents and projects. |
 | [`taste_profile`](taste_profile.md) | What the human likes, learnt from everything they did: the devices they keep and remove and where their parameters settle, presets kept, tempos, keys and note ranges, mix habits (levels, pan, effect chains), how they received each agent's edits (kept, adjusted, reverted, undone) and what they said. |
 | [`taste_for_device`](taste_for_device.md) | The human's history with one device kind (e.g. |
-| [`recent_feedback`](recent_feedback.md) | Recent feedback, newest first: what the human said (logged with log_feedback) and how they treated agent edits that did not stay as made (undone, reverted, adjusted). |
+| [`recent_feedback`](recent_feedback.md) | Recent feedback, newest first, in `feedback`: what the human said (logged with log_feedback) and how they treated agent edits that did not stay as made (undone, reverted, adjusted). |
 | [`log_feedback`](log_feedback.md) | Record something the human told you about their taste, in their words ("less reverb on pads", "I like the darker bass"), so later sessions and other agents know it. |
 | [`logging`](logging.md) | The human's privacy switch for the action log. |
 | [`forget_actions`](forget_actions.md) | Delete from the action log everything logged in a time range (Unix ms, inclusive), rotated files included, so the taste profile no longer learns from it. |
@@ -525,7 +525,7 @@ Sent with `initialize`; what an agent reads first:
 | [`remove_warp_markers`](remove_warp_markers.md) | Remove warp markers from an audio clip in one undoable step: the ids in `markers`, or all of them when it is left out. |
 | [`quantize_audio`](quantize_audio.md) | Quantize an audio clip: find its transients (drum hits, plucks, note attacks) and pin each to the nearest line of the `grid` (beats of the arrangement, default 0.25 = sixteenths) with a warp marker, in one undoable step; the audio between is stretched to fit. |
 | [`check_master`](check_master.md) | Is the mix ready to ship? Renders the master (or one `track` alone, through the master chain) and checks it against a delivery `target`: "streaming" (default) / "spotify" / "youtube" -14 LUFS and -1 dBTP, "apple_music" -16 / -1, "podcast" -16 / -1, "club" -8 / -0.3, "broadcast_ebu" -23 / -1; `lufs` and `true_peak` override either number. |
-| [`dev_errors`](dev_errors.md) | DEV TOOL: the studio's error log (warnings, errors, panics, audio-thread and plugin-host problems, UI errors), grouped by fingerprint with counts, most recent first. |
+| [`dev_errors`](dev_errors.md) | DEV TOOL: the studio's error log (warnings, errors, panics, audio-thread and plugin-host problems, UI errors), grouped by fingerprint with counts, most recent first, in `groups`. |
 | [`dev_error_context`](dev_error_context.md) | DEV TOOL: one error from dev_errors (by its id) with the action-log entries just before and after it, so you can see what the human or an agent did in the moments before it failed. |
 | [`dev_errors_clear`](dev_errors_clear.md) | DEV TOOL: delete the studio's error log (and its rotated files), to start a clean debugging run. |
 

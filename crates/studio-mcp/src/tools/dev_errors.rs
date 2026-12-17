@@ -9,7 +9,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "dev_errors",
-            description: "DEV TOOL: the studio's error log (warnings, errors, panics, audio-thread and plugin-host problems, UI errors), grouped by fingerprint with counts, most recent first. Filter with since (unix ms), level (warn, error, panic), source (server, engine, audio-thread, host, mcp, files, ui, desktop, other). Pass ungrouped=true for the records themselves, oldest first. Each group's last_id goes to dev_error_context.",
+            description: "DEV TOOL: the studio's error log (warnings, errors, panics, audio-thread and plugin-host problems, UI errors), grouped by fingerprint with counts, most recent first, in `groups`. Filter with since (unix ms), level (warn, error, panic), source (server, engine, audio-thread, host, mcp, files, ui, desktop, other). Pass ungrouped=true for the records themselves, oldest first, in `errors`. Each group's last_id goes to dev_error_context.",
             input_schema: || {
                 json!({
                     "type": "object",
@@ -73,10 +73,11 @@ fn list(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         ),
     };
     let records = query::query(&path(ctx), &filter).map_err(|e| e.to_string())?;
+    // Objects: MCP's structuredContent must be a record, not an array. Same keys as the HTTP route.
     if args.get("ungrouped").and_then(Value::as_bool) == Some(true) {
-        serde_json::to_value(records).map_err(|e| e.to_string())
+        Ok(json!({ "errors": records }))
     } else {
-        serde_json::to_value(query::group(&records)).map_err(|e| e.to_string())
+        Ok(json!({ "groups": query::group(&records) }))
     }
 }
 
@@ -150,8 +151,12 @@ mod tests {
         drop(f);
 
         let groups = s.ok("dev_errors", json!({}));
-        assert_eq!(groups.as_array().unwrap().len(), 1, "same fingerprint");
-        assert_eq!(groups[0]["count"], 2);
+        assert_eq!(
+            groups["groups"].as_array().unwrap().len(),
+            1,
+            "same fingerprint"
+        );
+        assert_eq!(groups["groups"][0]["count"], 2);
 
         let ctx = s.ok(
             "dev_error_context",
@@ -170,8 +175,7 @@ mod tests {
             .call("dev_error_context", json!({ "id": "nope" }))
             .is_err());
         assert_eq!(s.ok("dev_errors_clear", json!({}))["removed"], 1);
-        assert!(s
-            .ok("dev_errors", json!({ "ungrouped": true }))
+        assert!(s.ok("dev_errors", json!({ "ungrouped": true }))["errors"]
             .as_array()
             .unwrap()
             .is_empty());

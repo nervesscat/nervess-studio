@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Instruments and effects · `crates/studio-mcp/src/tools/devices.rs`
 
-Every instrument and effect you can add: kind (for create_track / add_effect), name, category, description, preset count and parameters (id, name, group, range, default, unit, choices). `brief: true` leaves the parameters out; filter by `role` or `category`.
+Every instrument and effect you can add, in `devices`: kind (for create_track / add_effect), name, category, description, preset count and parameters (id, name, group, range, default, unit, choices). `brief: true` leaves the parameters out; filter by `role` or `category`.
 
 ## Arguments
 
@@ -56,66 +56,66 @@ Call (`tools/call` params):
 Result (`structuredContent`; `content[0].text` carries the same as text):
 
 ```json
-[
-  {
-    "category": "Analog",
-    "description": "Simple polyphonic subtractive synth: one oscillator, resonant low-pass, ADSR.",
-    "kind": "synth.basic",
-    "name": "Basic",
-    "presets": 16,
-    "role": "instrument"
-  },
-  {
-    "category": "External",
-    "description": "Plays a hardware synth over MIDI: notes, wheels, program and bank on a port and channel, with a delay to line it up. Makes no sound itself; record or monitor the synth through an audio input.",
-    "kind": "synth.external",
-    "name": "External Instrument",
-    "presets": 0,
-    "role": "instrument"
-  },
-  {
-    "category": "Analog",
-    "description": "Mono/Poly-style four-VCO synth: Mono (four VCOs stacked), Poly (each VCO a voice), Unison/Share; Sync and X-Mod effects with an envelope sweep, 24 dB filter. Fat leads, sync sweeps, x-mod bells, four-voice pads, arps.",
-    "kind": "synth.monopoly",
-    "name": "MonoPoly",
-    "presets": 12,
-    "role": "instrument"
-  },
-  {
-    "category": "Chip",
-    "description": "NES-style 8-bit synth: pulse with duty, 4-bit triangle, LFSR noise, 16-level volume, arpeggio (chord shapes or held keys), period-stepped portamento, mono/legato, sweep and vibrato. Noise pitch follows the tracker convention (16 periods, repeating every 16 semitones).",
-    "kind": "synth.chip",
-    "name": "Chip 2A03",
-    "presets": 16,
-    "role": "instrument"
-  },
-  {
-    "category": "Analog",
-    "description": "Pro-One-style monosynth: two VCOs with sync, a low-freq Osc B, noise, 24 dB filter, two ADSRs and the Pro-One mod panel (filter env, Osc B and LFO, direct or by wheel, into osc pitch, PW and filter), glide, arpeggiator.",
-    "kind": "synth.proone",
-    "name": "Pro-One",
-    "presets": 10,
-    "role": "instrument"
-  },
-  {
-    "category": "Analog",
-    "description": "Minimoog-style monosynth: 3 oscillators, noise, overdriven mixer into the Moog ladder, filter/loudness contours, glide and legato. Fat basses and leads.",
-    "kind": "synth.mono",
-    "name": "Mono",
-    "presets": 17,
-    "role": "instrument"
-  },
-  {
-    "category": "Analog",
-    "description": "TB-303-style acid bass: saw or square VCO, squelchy resonant low-pass, env mod and decay, accent with a building accent sweep, slide, overdrive. Play hard (velocity over the threshold) for accents, overlap notes to slide.",
-    "kind": "synth.acid",
-    "name": "Acid",
-    "presets": 10,
-    "role": "instrument"
-  },
-  {
-    "category": "Analog",
-    "description": "MS-20-style monosynth: two VCOs with ring mod, overdrive into screaming self-oscillating 12 dB high-pass and low-pass filters, EG-1 / EG-2, an MG with symmetry, portamento. Acid, squelchy bass, ring bells, sirens, noise FX.",
-… (262 more lines)
+{
+  "devices": [
+    {
+      "category": "Analog",
+      "description": "Simple polyphonic subtractive synth: one oscillator, resonant low-pass, ADSR.",
+      "kind": "synth.basic",
+      "name": "Basic",
+      "presets": 16,
+      "role": "instrument"
+    },
+    {
+      "category": "External",
+      "description": "Plays a hardware synth over MIDI: notes, wheels, program and bank on a port and channel, with a delay to line it up. Makes no sound itself; record or monitor the synth through an audio input.",
+      "kind": "synth.external",
+      "name": "External Instrument",
+      "presets": 0,
+      "role": "instrument"
+    },
+    {
+      "category": "Analog",
+      "description": "Mono/Poly-style four-VCO synth: Mono (four VCOs stacked), Poly (each VCO a voice), Unison/Share; Sync and X-Mod effects with an envelope sweep, 24 dB filter. Fat leads, sync sweeps, x-mod bells, four-voice pads, arps.",
+      "kind": "synth.monopoly",
+      "name": "MonoPoly",
+      "presets": 12,
+      "role": "instrument"
+    },
+    {
+      "category": "Chip",
+      "description": "NES-style 8-bit synth: pulse with duty, 4-bit triangle, LFSR noise, 16-level volume, arpeggio (chord shapes or held keys), period-stepped portamento, mono/legato, sweep and vibrato. Noise pitch follows the tracker convention (16 periods, repeating every 16 semitones).",
+      "kind": "synth.chip",
+      "name": "Chip 2A03",
+      "presets": 16,
+      "role": "instrument"
+    },
+    {
+      "category": "Analog",
+      "description": "Pro-One-style monosynth: two VCOs with sync, a low-freq Osc B, noise, 24 dB filter, two ADSRs and the Pro-One mod panel (filter env, Osc B and LFO, direct or by wheel, into osc pitch, PW and filter), glide, arpeggiator.",
+      "kind": "synth.proone",
+      "name": "Pro-One",
+      "presets": 10,
+      "role": "instrument"
+    },
+    {
+      "category": "Analog",
+      "description": "Minimoog-style monosynth: 3 oscillators, noise, overdriven mixer into the Moog ladder, filter/loudness contours, glide and legato. Fat basses and leads.",
+      "kind": "synth.mono",
+      "name": "Mono",
+      "presets": 17,
+      "role": "instrument"
+    },
+    {
+      "category": "Analog",
+      "description": "TB-303-style acid bass: saw or square VCO, squelchy resonant low-pass, env mod and decay, accent with a building accent sweep, slide, overdrive. Play hard (velocity over the threshold) for accents, overlap notes to slide.",
+      "kind": "synth.acid",
+      "name": "Acid",
+      "presets": 10,
+      "role": "instrument"
+    },
+    {
+      "category": "Analog",
+… (264 more lines)
 ```
 

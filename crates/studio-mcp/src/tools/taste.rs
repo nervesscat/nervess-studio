@@ -18,7 +18,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "query_actions",
-            description: "Search the whole action log (rotated files included), oldest first: filter by who (human or agent, by name), source, action (command, rejected, undo, redo, event), command type (e.g. set_param, add_effect), event kind (e.g. play), time window (or the last few minutes), session (-1 for the latest), track, device (an id, a kind like synth.basic, or a namespace like fx) and project. Use it to see what the human did with a device, which agent edits they undid, how they work.",
+            description: "Search the whole action log (rotated files included), oldest first, in `actions`: filter by who (human or agent, by name), source, action (command, rejected, undo, redo, event), command type (e.g. set_param, add_effect), event kind (e.g. play), time window (or the last few minutes), session (-1 for the latest), track, device (an id, a kind like synth.basic, or a namespace like fx) and project. Use it to see what the human did with a device, which agent edits they undid, how they work.",
             input_schema: || {
                 json!({
                     "type": "object",
@@ -44,7 +44,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "list_sessions",
-            description: "The action log split into working sessions (a new one after a gap with no activity, 30 minutes by default): when each ran, its seq range, how many actions by the human and by agents, which agents and projects. Pair with query_actions (since_ms/until_ms) to read one session.",
+            description: "The action log split into working sessions (a new one after a gap with no activity, 30 minutes by default), in `sessions`: when each ran, its seq range, how many actions by the human and by agents, which agents and projects. Pair with query_actions (since_ms/until_ms) to read one session.",
             input_schema: || {
                 json!({
                     "type": "object",
@@ -86,7 +86,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "recent_feedback",
-            description: "Recent feedback, newest first: what the human said (logged with log_feedback) and how they treated agent edits that did not stay as made (undone, reverted, adjusted). Check it at the start of a session and after a round of edits.",
+            description: "Recent feedback, newest first, in `feedback`: what the human said (logged with log_feedback) and how they treated agent edits that did not stay as made (undone, reverted, adjusted). Check it at the start of a session and after a round of edits.",
             input_schema: || {
                 json!({
                     "type": "object",
@@ -222,7 +222,8 @@ fn query_actions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     filter.limit = Some(filter.limit.unwrap_or(200));
     let entries = log_entries(ctx);
     let found = query::query(&entries, &filter);
-    serde_json::to_value(found).map_err(|e| e.to_string())
+    // An object: MCP's structuredContent must be a record, not an array.
+    Ok(json!({ "actions": found }))
 }
 
 fn list_sessions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
@@ -235,7 +236,8 @@ fn list_sessions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let mut sessions = query::sessions(&log_entries(ctx), gap_ms);
     let start = sessions.len().saturating_sub(limit);
     sessions.drain(..start);
-    serde_json::to_value(sessions).map_err(|e| e.to_string())
+    // An object: MCP's structuredContent must be a record, not an array.
+    Ok(json!({ "sessions": sessions }))
 }
 
 fn taste_profile(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
@@ -332,7 +334,8 @@ fn recent_feedback(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     }
     items.sort_by_key(|(when, _)| std::cmp::Reverse(*when));
     items.truncate(limit);
-    Ok(json!(items.into_iter().map(|(_, v)| v).collect::<Vec<_>>()))
+    // An object: MCP's structuredContent must be a record, not an array.
+    Ok(json!({ "feedback": items.into_iter().map(|(_, v)| v).collect::<Vec<_>>() }))
 }
 
 fn log_feedback(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
@@ -503,19 +506,21 @@ mod tests {
         session.undo(&Actor::human(), Source::Ui);
         let mut ctx = Ctx::new(&mut session, Actor::agent("test"), dir.clone());
         let undos = query_actions(&mut ctx, &json!({ "actions": ["undo"] })).unwrap();
-        assert_eq!(undos.as_array().unwrap().len(), 1);
+        assert_eq!(undos["actions"].as_array().unwrap().len(), 1);
         let agent = query_actions(&mut ctx, &json!({ "actor_kind": "agent" })).unwrap();
-        assert_eq!(agent[0]["actor"]["name"], "claude");
+        assert_eq!(agent["actions"][0]["actor"]["name"], "claude");
         assert!(query_actions(&mut ctx, &json!({ "actor_kind": "robot" })).is_err());
         let sessions = list_sessions(&mut ctx, &json!({})).unwrap();
-        assert_eq!(sessions.as_array().unwrap().len(), 1);
-        assert_eq!(sessions[0]["entries"], 3);
+        assert_eq!(sessions["sessions"].as_array().unwrap().len(), 1);
+        assert_eq!(sessions["sessions"][0]["entries"], 3);
         let latest = json!({ "session": -1, "last_minutes": 5, "track": 7 });
-        assert_eq!(query_actions(&mut ctx, &latest).unwrap(), json!([]));
+        assert_eq!(
+            query_actions(&mut ctx, &latest).unwrap(),
+            json!({ "actions": [] })
+        );
         let latest = json!({ "session": -1, "last_minutes": 5 });
         assert_eq!(
-            query_actions(&mut ctx, &latest)
-                .unwrap()
+            query_actions(&mut ctx, &latest).unwrap()["actions"]
                 .as_array()
                 .unwrap()
                 .len(),
@@ -567,10 +572,11 @@ mod tests {
         assert!(log_feedback(&mut ctx, &json!({ "text": "x", "sentiment": "meh" })).is_err());
 
         let recent = recent_feedback(&mut ctx, &json!({})).unwrap();
-        assert_eq!(recent[0]["type"], "said");
-        assert_eq!(recent[0]["text"], "too washy");
-        assert_eq!(recent[1]["fate"], "reverted");
-        assert_eq!(recent[1]["about"], "fx.reverb");
+        assert!(recent.is_object(), "{recent}");
+        assert_eq!(recent["feedback"][0]["type"], "said");
+        assert_eq!(recent["feedback"][0]["text"], "too washy");
+        assert_eq!(recent["feedback"][1]["fate"], "reverted");
+        assert_eq!(recent["feedback"][1]["about"], "fx.reverb");
 
         let fx_taste = taste_for_device(&mut ctx, &json!({ "kind": "fx" })).unwrap();
         assert_eq!(fx_taste["devices"][0]["removed"], 1);

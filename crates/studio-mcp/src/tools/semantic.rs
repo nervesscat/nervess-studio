@@ -29,7 +29,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "list_adjectives",
-            description: "The words apply_adjective understands, each with what it does. With a `device` (id or path) or a device `kind`, also which parameters each one would move on it, from where they are now, and `steps_left`: how many more whole steps would still change something (0 at the end of its range; counted up to 8), and `position`: where the device sits along that word's axis, 0 (as little as it goes) to 1 (as much).",
+            description: "The words apply_adjective understands, in `adjectives`, each with what it does. With a `device` (id or path) or a device `kind`, also which parameters each one would move on it, from where they are now, and `steps_left`: how many more whole steps would still change something (0 at the end of its range; counted up to 8), and `position`: where the device sits along that word's axis, 0 (as little as it goes) to 1 (as much).",
             input_schema: || json!({ "type": "object", "properties": {
                 "device": { "type": ["integer", "string"] },
                 "kind": { "type": "string" },
@@ -313,7 +313,8 @@ fn list_adjectives(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             v
         })
         .collect();
-    Ok(json!(list))
+    // An object: MCP's structuredContent must be a record, not an array.
+    Ok(json!({ "adjectives": list }))
 }
 
 /// The track to listen to: the one named, or the one holding the device (`None`: the master).
@@ -785,7 +786,7 @@ mod tests {
             json!({ "device": "Pad/fx.hall", "adjective": "more space", "to": 0.9 }),
         );
         let l = s.ok("list_adjectives", json!({ "device": "Pad/fx.hall" }));
-        let pos = l
+        let pos = l["adjectives"]
             .as_array()
             .unwrap()
             .iter()
@@ -941,9 +942,9 @@ mod tests {
     fn list_adjectives_shows_a_devices_moves() {
         let mut s = Studio::new();
         let all = s.ok("list_adjectives", json!({}));
-        assert_eq!(all.as_array().unwrap().len(), 8);
+        assert_eq!(all["adjectives"].as_array().unwrap().len(), 8);
         let v = s.ok("list_adjectives", json!({ "kind": "fx.hall" }));
-        let space = v
+        let space = v["adjectives"]
             .as_array()
             .unwrap()
             .iter()

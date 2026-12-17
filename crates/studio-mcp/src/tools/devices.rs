@@ -17,7 +17,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "list_devices",
-            description: "Every instrument and effect you can add: kind (for create_track / add_effect), name, category, description, preset count and parameters (id, name, group, range, default, unit, choices). `brief: true` leaves the parameters out; filter by `role` or `category`.",
+            description: "Every instrument and effect you can add, in `devices`: kind (for create_track / add_effect), name, category, description, preset count and parameters (id, name, group, range, default, unit, choices). `brief: true` leaves the parameters out; filter by `role` or `category`.",
             input_schema: || json!({ "type": "object", "properties": {
                 "role": { "type": "string", "enum": ["instrument", "effect"] },
                 "category": { "type": "string" },
@@ -153,7 +153,8 @@ fn list_devices(_: &mut Ctx, a: &Value) -> Result<Value, String> {
             v
         })
         .collect();
-    Ok(json!(list))
+    // An object: MCP's structuredContent must be a record, not an array.
+    Ok(json!({ "devices": list }))
 }
 
 fn preset_matches(kind: &str, query: &str) -> Vec<&'static str> {

@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Taste · `crates/studio-mcp/src/tools/taste.rs`
 
-Search the whole action log (rotated files included), oldest first: filter by who (human or agent, by name), source, action (command, rejected, undo, redo, event), command type (e.g. set_param, add_effect), event kind (e.g. play), time window (or the last few minutes), session (-1 for the latest), track, device (an id, a kind like synth.basic, or a namespace like fx) and project. Use it to see what the human did with a device, which agent edits they undid, how they work.
+Search the whole action log (rotated files included), oldest first, in `actions`: filter by who (human or agent, by name), source, action (command, rejected, undo, redo, event), command type (e.g. set_param, add_effect), event kind (e.g. play), time window (or the last few minutes), session (-1 for the latest), track, device (an id, a kind like synth.basic, or a namespace like fx) and project. Use it to see what the human did with a device, which agent edits they undid, how they work.
 
 ## Arguments
 
@@ -139,66 +139,66 @@ Call (`tools/call` params):
 Result (`structuredContent`; `content[0].text` carries the same as text):
 
 ```json
-[
-  {
-    "action": "command",
-    "actor": {
-      "kind": "agent",
-      "name": "docs"
-    },
-    "at_ms": 1767228060000,
-    "command": {
-      "device": 66,
-      "params": {
-        "algorithm": 0.0,
-        "arp": 0.0,
-        "arp_gate": 0.5,
-        "arp_hold": 0.0,
-        "arp_range": 0.0,
-        "arp_rate": 3.0,
-        "bend_range": 2.0,
-        "detune": 12.0,
-        "feedback": 0.4000000059604645,
-        "gain": -1.5,
-        "op1_attack": 0.0020000000949949026,
-        "op1_decay": 1.2000000476837158,
-        "op1_detune": 0.0,
-        "op1_level": 1.0,
-        "op1_ratio": 1.0,
-        "op1_release": 0.10000000149011612,
-        "op1_sustain": 0.30000001192092896,
-        "op1_vel": 0.30000001192092896,
-        "op2_attack": 0.0020000000949949026,
-        "op2_decay": 0.4000000059604645,
-        "op2_detune": 0.0,
-        "op2_level": 0.7799999713897705,
-        "op2_ratio": 1.0,
-        "op2_release": 0.10000000149011612,
-        "op2_sustain": 0.20000000298023224,
-        "op2_vel": 0.699999988079071,
-        "op3_attack": 0.0020000000949949026,
-        "op3_decay": 0.15000000596046448,
-        "op3_detune": 0.0,
-        "op3_level": 0.6499999761581421,
-        "op3_ratio": 3.0,
-        "op3_release": 0.30000001192092896,
-        "op3_sustain": 0.0,
-        "op3_vel": 0.800000011920929,
-        "op4_attack": 0.0020000000949949026,
-        "op4_decay": 0.20000000298023224,
-        "op4_detune": 0.0,
-        "op4_level": 0.6000000238418579,
-        "op4_ratio": 1.0,
-        "op4_release": 0.30000001192092896,
-        "op4_sustain": 0.0,
-        "op4_vel": 0.30000001192092896,
-        "portamento": 0.0,
-        "rate_scale": 0.30000001192092896,
-        "spread": 0.699999988079071,
-        "transpose": 0.0,
-        "unison": 1.0,
-        "vib_depth": 0.0,
-        "vib_rate": 5.5,
-… (38 more lines)
+{
+  "actions": [
+    {
+      "action": "command",
+      "actor": {
+        "kind": "agent",
+        "name": "docs"
+      },
+      "at_ms": 1767228060000,
+      "command": {
+        "device": 66,
+        "params": {
+          "algorithm": 0.0,
+          "arp": 0.0,
+          "arp_gate": 0.5,
+          "arp_hold": 0.0,
+          "arp_range": 0.0,
+          "arp_rate": 3.0,
+          "bend_range": 2.0,
+          "detune": 12.0,
+          "feedback": 0.4000000059604645,
+          "gain": -1.5,
+          "op1_attack": 0.0020000000949949026,
+          "op1_decay": 1.2000000476837158,
+          "op1_detune": 0.0,
+          "op1_level": 1.0,
+          "op1_ratio": 1.0,
+          "op1_release": 0.10000000149011612,
+          "op1_sustain": 0.30000001192092896,
+          "op1_vel": 0.30000001192092896,
+          "op2_attack": 0.0020000000949949026,
+          "op2_decay": 0.4000000059604645,
+          "op2_detune": 0.0,
+          "op2_level": 0.7799999713897705,
+          "op2_ratio": 1.0,
+          "op2_release": 0.10000000149011612,
+          "op2_sustain": 0.20000000298023224,
+          "op2_vel": 0.699999988079071,
+          "op3_attack": 0.0020000000949949026,
+          "op3_decay": 0.15000000596046448,
+          "op3_detune": 0.0,
+          "op3_level": 0.6499999761581421,
+          "op3_ratio": 3.0,
+          "op3_release": 0.30000001192092896,
+          "op3_sustain": 0.0,
+          "op3_vel": 0.800000011920929,
+          "op4_attack": 0.0020000000949949026,
+          "op4_decay": 0.20000000298023224,
+          "op4_detune": 0.0,
+          "op4_level": 0.6000000238418579,
+          "op4_ratio": 1.0,
+          "op4_release": 0.30000001192092896,
+          "op4_sustain": 0.0,
+          "op4_vel": 0.30000001192092896,
+          "portamento": 0.0,
+          "rate_scale": 0.30000001192092896,
+          "spread": 0.699999988079071,
+          "transpose": 0.0,
+          "unison": 1.0,
+          "vib_depth": 0.0,
+… (40 more lines)
 ```
 

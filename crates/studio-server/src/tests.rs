@@ -481,6 +481,23 @@ async fn malformed_requests_answer_json_errors() {
 }
 
 #[tokio::test]
+async fn human_undo_takes_back_an_agents_step() {
+    let (app, _dir) = studio("human-undo-agent");
+    let mcp = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": "execute", "arguments": { "commands": [
+            { "type": "add_track", "name": "Agent track", "kind": "instrument" }
+        ] } } });
+    let (s, r) = call(&app, "POST", "/mcp", Some(mcp)).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(p["tracks"].as_array().unwrap().len(), 1);
+    let (s, _) = call(&app, "POST", "/api/undo", None).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert!(p["tracks"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn inbox_posts_lists_and_shows_replies() {
     let (app, dir) = studio("inbox");
     let (s, r) = call(
@@ -504,10 +521,9 @@ async fn inbox_posts_lists_and_shows_replies() {
                 "params": { "name": name, "arguments": args } })
     };
     let (_, open) = call(&app, "POST", "/mcp", Some(mcp(1, "inbox", json!({})))).await;
-    assert_eq!(
-        open["result"]["structuredContent"][0]["text"],
-        "make the bass darker"
-    );
+    let sc = &open["result"]["structuredContent"];
+    assert!(sc.is_object(), "{open}");
+    assert_eq!(sc["requests"][0]["text"], "make the bass darker");
     let done = mcp(2, "inbox_done", json!({ "id": 1, "reply": "Cutoff down." }));
     let (_, d) = call(&app, "POST", "/mcp", Some(done)).await;
     assert_eq!(

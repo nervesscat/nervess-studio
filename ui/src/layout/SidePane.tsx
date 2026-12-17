@@ -31,16 +31,16 @@ export function SidePane({ side, open, width, label, keys, scope, drawer = false
   const rail = useRef<HTMLButtonElement>(null);
   const closePane = useRef<HTMLButtonElement>(null);
   const pane = useRef<HTMLElement>(null);
-  const wasDrawerOpen = useRef(drawer && open);
+  const wasDrawerOpen = useRef(drawer && open && !covered);
 
   // A drawer covers the centre: move focus into it when it opens, and give it back to the rail
   // that opens it when it closes, so Tab acts on what is on screen instead of behind the drawer.
   useEffect(() => {
-    const openDrawer = drawer && open;
+    const openDrawer = drawer && open && !covered;
     if (openDrawer && !wasDrawerOpen.current) (closePane.current ?? pane.current)?.focus({ preventScroll: true });
-    else if (!openDrawer && wasDrawerOpen.current && drawer && !open) rail.current?.focus({ preventScroll: true });
+    else if (!openDrawer && wasDrawerOpen.current && drawer && !open && !covered) rail.current?.focus({ preventScroll: true });
     wasDrawerOpen.current = openDrawer;
-  }, [drawer, open]);
+  }, [drawer, open, covered]);
 
   if (!open) {
     return (
@@ -76,12 +76,13 @@ export function SidePane({ side, open, width, label, keys, scope, drawer = false
     const first = list[0];
     const last = list[list.length - 1];
     const active = document.activeElement;
+    const atFocusable = list.includes(active as HTMLElement);
     if (e.shiftKey) {
-      if (active === first || !root.contains(active)) {
+      if (active === first || !atFocusable) {
         e.preventDefault();
         last.focus({ preventScroll: true });
       }
-    } else if (active === last || !root.contains(active)) {
+    } else if (active === last || !atFocusable) {
       e.preventDefault();
       first.focus({ preventScroll: true });
     }

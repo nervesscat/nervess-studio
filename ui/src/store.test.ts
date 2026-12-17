@@ -184,3 +184,61 @@ describe("live input in the store", () => {
     }
   });
 });
+
+describe("narrow window pane layout persistence", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  const memoryStorage = () => {
+    const mem = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => void mem.set(k, v),
+      removeItem: (k: string) => void mem.delete(k),
+      clear: () => mem.clear(),
+      key: () => null,
+      length: 0,
+    } as Storage;
+    return { mem, storage };
+  };
+
+  const loadStore = async (storage: Storage, narrow: () => boolean) => {
+    vi.resetModules();
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal("window", { matchMedia: () => ({ matches: narrow() }) });
+    const { useStudio: store } = await import("./store");
+    return store;
+  };
+
+  it("keeps the saved wide layout while a narrow window opens and closes drawers", async () => {
+    const { mem, storage } = memoryStorage();
+    mem.set("nervess.ui.v1", JSON.stringify({ browserOpen: true, logOpen: true }));
+    let narrow = true;
+    const store = await loadStore(storage, () => narrow);
+    expect(store.getState().ui).toMatchObject({ browserOpen: true, logOpen: true });
+    // Shell closes both panes transiently on a narrow window; drawers open and close.
+    store.getState().setUi({ browserOpen: false, logOpen: false });
+    store.getState().setUi({ browserOpen: true });
+    store.getState().setUi({ logOpen: true });
+    store.getState().setUi({ theme: "daylight" });
+    const saved = JSON.parse(mem.get("nervess.ui.v1")!) as Record<string, unknown>;
+    expect(saved).toMatchObject({ browserOpen: true, logOpen: true, theme: "daylight" });
+    // Widening writes the wide layout normally again.
+    narrow = false;
+    store.getState().setUi({ browserOpen: false, logOpen: true });
+    const widened = JSON.parse(mem.get("nervess.ui.v1")!) as Record<string, unknown>;
+    expect(widened).toMatchObject({ browserOpen: false, logOpen: true });
+  });
+
+  it("keeps the wide layout another page saved while this one changes drawers narrow", async () => {
+    const { mem, storage } = memoryStorage();
+    mem.set("nervess.ui.v1", JSON.stringify({ browserOpen: true, logOpen: false }));
+    const store = await loadStore(storage, () => true);
+    mem.set("nervess.ui.v1", JSON.stringify({ browserOpen: true, logOpen: true }));
+    store.getState().setUi({ browserOpen: true, logOpen: false });
+    const saved = JSON.parse(mem.get("nervess.ui.v1")!) as Record<string, unknown>;
+    expect(saved).toMatchObject({ browserOpen: true, logOpen: true });
+  });
+});

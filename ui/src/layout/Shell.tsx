@@ -67,14 +67,20 @@ export function Shell({ transport, browser, playlist, editors, log }: Props) {
         setUi(!shown.current.browser ? { logOpen: false } : { browserOpen: false });
       }
     } else if (wasNarrow.current) {
-      const back = { browserOpen: wide.current.browser || ui.browserOpen, logOpen: wide.current.log || ui.logOpen };
+      const back = { browserOpen: wide.current.browser, logOpen: wide.current.log };
       if (back.browserOpen !== ui.browserOpen || back.logOpen !== ui.logOpen) setUi(back);
     }
     wasNarrow.current = narrow;
     shown.current = { browser: ui.browserOpen, log: ui.logOpen };
   }, [narrow, ui.browserOpen, ui.logOpen, setUi]);
+  // A narrow window before the effect has closed the wide store state is not a drawer yet: keep
+  // the panes closed so resizing/mounting does not flash or take focus into a pane.
+  const panesHidden = narrow && !wasNarrow.current;
+  const inDrawerMode = narrow && wasNarrow.current;
+  const browserOpen = !panesHidden && ui.browserOpen;
+  const logOpen = !panesHidden && ui.logOpen;
   // The narrow drawer covering the centre (one pane at a time).
-  const drawer = narrow ? (ui.browserOpen ? "browser" : ui.logOpen ? "log" : null) : null;
+  const drawer = inDrawerMode ? (browserOpen ? "browser" : logOpen ? "log" : null) : null;
 
   const resize = (key: keyof typeof LIMITS, sign: 1 | -1, room: () => number) => ({
     onStart: () => (start.current = ui[key]),
@@ -92,22 +98,22 @@ export function Shell({ transport, browser, playlist, editors, log }: Props) {
       <div className={`studio-main${swapped ? " is-swapped" : ""}`}>
         <SidePane
           side={br.side}
-          open={ui.browserOpen}
+          open={browserOpen}
           width={ui.browserWidth}
           label="Browser"
           keys="F8"
           scope="browser"
-          drawer={narrow}
+          drawer={inDrawerMode}
           covered={!!drawer && drawer !== "browser"}
           onToggle={() => setUi({ browserOpen: !ui.browserOpen })}
         >
           {browser}
         </SidePane>
-        {ui.browserOpen && (
+        {browserOpen && (
           <Splitter
             axis="x"
             title="Drag to resize, double-click to hide"
-            {...resize("browserWidth", br.grow, sideRoom(ui.logOpen ? ui.logWidth : 0))}
+            {...resize("browserWidth", br.grow, sideRoom(logOpen ? ui.logWidth : 0))}
             onDoubleClick={() => setUi({ browserOpen: false })}
           />
         )}
@@ -127,22 +133,22 @@ export function Shell({ transport, browser, playlist, editors, log }: Props) {
             <BottomArea panels={editors} />
           </div>
         </div>
-        {ui.logOpen && (
+        {logOpen && (
           <Splitter
             axis="x"
             title="Drag to resize, double-click to hide"
-            {...resize("logWidth", lg.grow, sideRoom(ui.browserOpen ? ui.browserWidth : 0))}
+            {...resize("logWidth", lg.grow, sideRoom(browserOpen ? ui.browserWidth : 0))}
             onDoubleClick={() => setUi({ logOpen: false })}
           />
         )}
         <SidePane
           side={lg.side}
-          open={ui.logOpen}
+          open={logOpen}
           width={ui.logWidth}
           label="Action log"
           keys="F10"
           scope="log"
-          drawer={narrow}
+          drawer={inDrawerMode}
           covered={!!drawer && drawer !== "log"}
           onToggle={() => setUi({ logOpen: !ui.logOpen })}
         >

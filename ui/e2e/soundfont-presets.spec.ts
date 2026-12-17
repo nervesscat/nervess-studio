@@ -499,10 +499,21 @@ test("SoundFont presets: copy on drop, play after deletion, list and apply in a 
   // Both wide side panes are open on the desktop window; narrowing hides them transiently.
   await expect(page.locator("aside.side-pane")).toHaveCount(2);
 
+  // Resizing while typing in the Presets search keeps focus and keystrokes in the centre.
+  await search.focus();
+  await search.fill("Oc");
   // 390 dark: the Presets panel is full width and rows (the long one included) fit inside it.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator("aside.side-pane")).toHaveCount(0);
   await expect(page.locator("button.side-rail")).toHaveCount(2);
+  await expect(search, "390: resizing keeps focus in the Presets search").toBeFocused();
+  await page.keyboard.type("arina");
+  await expect(search, "390: typing continues in the centre after resizing").toHaveValue("Ocarina");
+  const savedWhileNarrow = await page.evaluate(
+    () => JSON.parse(localStorage.getItem("nervess.ui.v1") ?? "{}") as { browserOpen?: boolean; logOpen?: boolean },
+  );
+  expect(savedWhileNarrow.browserOpen, "390: the saved wide browser pane stays open while narrow").toBe(true);
+  expect(savedWhileNarrow.logOpen, "390: the saved wide log pane stays open while narrow").toBe(true);
   await expect(page.locator(".panel.ps")).toBeVisible();
   await checkLayout("390 dark");
   await shot(page, testInfo, "presets-390-dark");
@@ -587,9 +598,80 @@ test("SoundFont presets: copy on drop, play after deletion, list and apply in a 
   expect(Math.abs(drawerBox.top - drawerBox.mainTop), "390: the drawer covers the area below the transport").toBeLessThanOrEqual(1);
   expect(Math.abs(drawerBox.bottom - drawerBox.mainBottom), "390: the drawer covers the area above the status line").toBeLessThanOrEqual(1);
   await shot(page, testInfo, "presets-390-browser-drawer");
+  // Clicking a blank part of the drawer focuses the aside itself; Tab and Shift+Tab still stay
+  // inside the drawer and Escape still closes it.
+  const blankPoint = await drawer.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const focusable =
+      'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    let fallback: { x: number; y: number } | null = null;
+    for (let y = r.top + 2; y < r.bottom; y += 2) {
+      for (let x = r.left + 2; x < r.right; x += 2) {
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || !el.contains(hit)) continue;
+        if (hit === el) return { x, y };
+        // A non-focusable child inside the aside also clicks on the blank drawer body.
+        if (!fallback && hit.closest("[tabindex]") === el && !hit.closest(focusable)) fallback = { x, y };
+      }
+    }
+    return fallback;
+  });
+  expect(blankPoint, "390: the drawer has a blank area to click").not.toBeNull();
+  await page.mouse.click(blankPoint!.x, blankPoint!.y);
+  expect(
+    await drawer.evaluate((el) => document.activeElement === el),
+    "390: a blank click inside the drawer focuses the drawer itself",
+  ).toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  expect(
+    await drawer.evaluate((el) => el.contains(document.activeElement)),
+    "390: Shift+Tab from the drawer itself stays inside the drawer",
+  ).toBe(true);
+  await page.keyboard.press("Tab");
+  expect(
+    await drawer.evaluate((el) => el.contains(document.activeElement)),
+    "390: Tab from the drawer itself stays inside the drawer",
+  ).toBe(true);
+  await expect(page.locator(".tp-help"), "390: focus stays off the transport bar").not.toBeFocused();
+  await page.evaluate(() => {
+    (document.querySelector('.side-pane[data-scope="browser"]') as HTMLElement | null)?.focus();
+  });
+  await page.keyboard.press("Escape");
+  await expect(drawer, "390: Escape closes the drawer after a blank click").toHaveCount(0);
+  await expect(browserRail, "390: closing after a blank click returns focus to the browser rail").toBeFocused();
+  await browserRail.click();
+  await expect(drawer).toBeVisible();
+  await expect(drawerClose).toBeFocused();
   await drawerClose.click();
   await expect(drawer).toHaveCount(0);
   await expect(browserRail, "390: the close button returns focus to the browser rail").toBeFocused();
+  await expect(page.locator(".panel.ps")).toBeVisible();
+  await checkLayout("390 after the drawer");
+
+  // Switching from the browser drawer to the action log drawer with F10 focuses the log drawer;
+  // Escape closes it and returns focus to its rail, and the reverse swap works too.
+  await page.keyboard.press("F8");
+  await expect(drawerClose).toBeFocused();
+  await page.keyboard.press("F10");
+  const logDrawer = page.locator('.side-pane[data-scope="log"]');
+  const logClose = logDrawer.locator(".pane-close");
+  await expect(drawer, "390: F10 closes the browser drawer").toHaveCount(0);
+  await expect(logDrawer, "390: F10 opens the action log drawer").toBeVisible();
+  await expect(logClose, "390: F10 swap focuses the log drawer").toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(logDrawer, "390: Escape closes the log drawer after the swap").toHaveCount(0);
+  await expect(
+    page.locator('button.side-rail[title^="Show action log"]'),
+    "390: Escape returns focus to the log rail after the swap",
+  ).toBeFocused();
+  await page.keyboard.press("F10");
+  await expect(logClose, "390: F10 reopens the log drawer focused").toBeFocused();
+  await page.keyboard.press("F8");
+  await expect(drawer, "390: F8 swaps to the browser drawer").toBeVisible();
+  await expect(drawerClose, "390: F8 swap focuses the browser drawer").toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(drawer, "390: Escape closes the browser drawer after the reverse swap").toHaveCount(0);
+  await expect(browserRail, "390: Escape returns focus to the browser rail after the reverse swap").toBeFocused();
   await expect(page.locator(".panel.ps")).toBeVisible();
   await checkLayout("390 after the drawer");
 
@@ -636,16 +718,54 @@ test("SoundFont presets: copy on drop, play after deletion, list and apply in a 
   const reloaded = await context.newPage();
   await reloaded.goto("/");
   await expect(reloaded.locator("aside.side-pane"), "reload keeps the wide panes open").toHaveCount(2);
+  await reloaded.reload();
+  await expect(reloaded.locator("aside.side-pane"), "reloading at 1600 keeps the wide panes open").toHaveCount(2);
+  const savedReloaded = await reloaded.evaluate(
+    () => JSON.parse(localStorage.getItem("nervess.ui.v1") ?? "{}") as { browserOpen?: boolean; logOpen?: boolean },
+  );
+  expect(savedReloaded.browserOpen, "1600 reload: the browser pane stayed saved open").toBe(true);
+  expect(savedReloaded.logOpen, "1600 reload: the log pane stayed saved open").toBe(true);
   await reloaded.close();
 
   // A fresh page opening narrow with that saved wide layout keeps it for when it widens.
   const narrowPage = await context.newPage();
+  await narrowPage.addInitScript(() => localStorage.setItem("nervess.welcome.seen", "1"));
   await narrowPage.setViewportSize({ width: 390, height: 844 });
   await narrowPage.goto("/");
   await expect(narrowPage.locator("aside.side-pane"), "390 load: panes stay closed as drawers").toHaveCount(0);
   await expect(narrowPage.locator("button.side-rail")).toHaveCount(2);
+  const activeOnNarrowLoad = await narrowPage.evaluate(
+    () => (document.activeElement as HTMLElement | null)?.className ?? "",
+  );
+  expect(activeOnNarrowLoad, "390 load: focus is not stolen to a side rail").not.toContain("side-rail");
+  await narrowPage.keyboard.press("F8");
+  const narrowDrawer = narrowPage.locator('.side-pane[data-scope="browser"]');
+  await expect(narrowDrawer, "390 load: F8 opens the browser drawer").toBeVisible();
+  await expect(narrowDrawer.locator(".pane-close"), "390 load: the opened drawer takes focus").toBeFocused();
+  await narrowPage.keyboard.press("Escape");
+  await expect(narrowPage.locator("aside.side-pane"), "390 load: Escape closes the drawer").toHaveCount(0);
+  const savedOnNarrow = await narrowPage.evaluate(
+    () => JSON.parse(localStorage.getItem("nervess.ui.v1") ?? "{}") as { browserOpen?: boolean; logOpen?: boolean },
+  );
+  expect(savedOnNarrow.browserOpen, "390: drawer toggles keep the saved wide browser pane open").toBe(true);
+  expect(savedOnNarrow.logOpen, "390: drawer toggles keep the saved wide log pane open").toBe(true);
+  // Reloading while narrow keeps that saved wide layout for when the window widens.
+  await narrowPage.reload();
+  await expect(narrowPage.locator("aside.side-pane"), "390 reload: panes stay closed as drawers").toHaveCount(0);
+  await expect(narrowPage.locator("button.side-rail")).toHaveCount(2);
+  const savedAfterReload = await narrowPage.evaluate(
+    () => JSON.parse(localStorage.getItem("nervess.ui.v1") ?? "{}") as { browserOpen?: boolean; logOpen?: boolean },
+  );
+  expect(savedAfterReload.browserOpen, "390 reload: the saved wide browser pane stayed open").toBe(true);
+  expect(savedAfterReload.logOpen, "390 reload: the saved wide log pane stayed open").toBe(true);
   await narrowPage.setViewportSize({ width: 1600, height: 1000 });
-  await expect(narrowPage.locator("aside.side-pane"), "390 load then 1600: saved panes come back").toHaveCount(2);
+  await expect(narrowPage.locator("aside.side-pane"), "390 reload then 1600: saved panes come back").toHaveCount(2);
+  await expect(narrowPage.locator("button.side-rail")).toHaveCount(0);
+  const savedAfterWiden = await narrowPage.evaluate(
+    () => JSON.parse(localStorage.getItem("nervess.ui.v1") ?? "{}") as { browserOpen?: boolean; logOpen?: boolean },
+  );
+  expect(savedAfterWiden.browserOpen, "1600: the restored browser pane is saved").toBe(true);
+  expect(savedAfterWiden.logOpen, "1600: the restored log pane is saved").toBe(true);
   await narrowPage.close();
 
   // Clean up the imported banks so other tests sharing the data dir start clean.

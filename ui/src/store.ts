@@ -6,6 +6,7 @@ import { isThemeId, type ThemeId } from "./layout/theme";
 import { share } from "./lib/share";
 import { wakeFrames } from "./components/ticker";
 import { isWorkspaceId, type WorkspaceId } from "./layout/workspaces";
+import { isNarrowWindow, readPaneLayout, withWidePanes, type PaneLayout } from "./layout/panes";
 
 export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "taste" | "input" | "controllers" | "midimon" | "routing";
 
@@ -53,6 +54,8 @@ export const DEFAULT_UI: UiState = {
 };
 
 const UI_KEY = "nervess.ui.v1";
+/** The wide window's pane layout, apart from the transient drawers a narrow window shows. */
+let widePanes: PaneLayout = { browserOpen: DEFAULT_UI.browserOpen, logOpen: DEFAULT_UI.logOpen };
 
 function loadUi(): UiState {
   try {
@@ -60,17 +63,36 @@ function loadUi(): UiState {
     if (raw) {
       const ui: UiState = { ...DEFAULT_UI, ...JSON.parse(raw), helpOpen: false };
       if (!isWorkspaceId(ui.workspace)) ui.workspace = DEFAULT_UI.workspace;
-      return isThemeId(ui.theme) ? ui : { ...ui, theme: DEFAULT_UI.theme };
+      if (!isThemeId(ui.theme)) ui.theme = DEFAULT_UI.theme;
+      widePanes = { browserOpen: ui.browserOpen, logOpen: ui.logOpen };
+      return ui;
     }
   } catch {
     /* no storage (tests, private mode) */
   }
+  widePanes = { browserOpen: DEFAULT_UI.browserOpen, logOpen: DEFAULT_UI.logOpen };
   return { ...DEFAULT_UI };
+}
+
+/** The wide pane layout as another page last saved it, else this page's last wide layout. */
+function savedWidePanes(): PaneLayout {
+  try {
+    const raw = globalThis.localStorage?.getItem(UI_KEY);
+    if (raw) {
+      const wide = readPaneLayout(JSON.parse(raw));
+      if (wide) widePanes = wide;
+    }
+  } catch {
+    /* unreadable: keep the last known wide layout */
+  }
+  return widePanes;
 }
 
 function saveUi(ui: UiState) {
   try {
-    globalThis.localStorage?.setItem(UI_KEY, JSON.stringify(ui));
+    const narrow = isNarrowWindow();
+    widePanes = narrow ? savedWidePanes() : { browserOpen: ui.browserOpen, logOpen: ui.logOpen };
+    globalThis.localStorage?.setItem(UI_KEY, JSON.stringify(withWidePanes(ui, narrow, widePanes)));
   } catch {
     /* ignore */
   }

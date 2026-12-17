@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useStudio, type BottomTab, type UiState } from "../store";
 import { BottomArea } from "./BottomArea";
 import { CommandPalette } from "./CommandPalette";
@@ -22,6 +22,20 @@ interface Props {
 /** Space the centre keeps when side panes grow. */
 const CENTRE_MIN_W = 360;
 const CENTRE_MIN_H = 140;
+/** Below this width a side pane has no room beside the centre: it opens over it as a drawer. */
+const NARROW = "(max-width: 720px)";
+
+function useNarrow() {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(NARROW);
+    const on = () => setNarrow(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return narrow;
+}
 
 /**
  * The studio window: the menu bar (the desktop shell has native menus instead), transport; browser | playlist over the editor tabs | action log;
@@ -36,6 +50,19 @@ export function Shell({ transport, browser, playlist, editors, log }: Props) {
   const br = dockSide("browser", swapped);
   const lg = dockSide("log", swapped);
   const centre = useRef<HTMLDivElement>(null);
+  const narrow = useNarrow();
+  // A narrow window keeps the centre's full width: the panes start closed when it becomes narrow,
+  // and they open over the centre one at a time, so the other never covers the one just asked for.
+  const wasNarrow = useRef(false);
+  const shown = useRef({ browser: ui.browserOpen, log: ui.logOpen });
+  useEffect(() => {
+    if (narrow) {
+      if (!wasNarrow.current) setUi({ browserOpen: false, logOpen: false });
+      else if (ui.browserOpen && ui.logOpen) setUi(!shown.current.browser ? { logOpen: false } : { browserOpen: false });
+    }
+    wasNarrow.current = narrow;
+    shown.current = { browser: ui.browserOpen, log: ui.logOpen };
+  }, [narrow, ui.browserOpen, ui.logOpen, setUi]);
 
   const resize = (key: keyof typeof LIMITS, sign: 1 | -1, room: () => number) => ({
     onStart: () => (start.current = ui[key]),

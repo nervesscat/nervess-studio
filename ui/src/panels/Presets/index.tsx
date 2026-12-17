@@ -188,6 +188,9 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
 
   /** Arrow keys move the row cursor while the list is focused; Enter applies that row. */
   const onListKey = (e: React.KeyboardEvent) => {
+    // Keys on a row's own controls (favourite star, rename, delete) are theirs: only handle
+    // keys on the listbox itself, so Enter on a button there does not also apply the preset.
+    if (e.target !== e.currentTarget) return;
     if (e.key === "Escape") {
       e.preventDefault();
       patch({ query: "" });
@@ -416,9 +419,10 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
   const deviceRows = useMemo(() => {
     const { star, tags, userTools } = live.current;
     const h = () => live.current;
-    return shownPresets.map((e) => (
+    return shownPresets.map((e, i) => (
     <div
       key={`${e.source}:${e.key}`}
+      id={`ps-opt-${i}`}
       role="option"
       aria-selected={cursor === e.key}
       className={`ps-row${cursor === e.key ? " is-cursor" : ""}${targetKind === e.kind ? " applies" : ""}`}
@@ -557,6 +561,11 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
     ) : (
       rows
     );
+  // The option the keyboard cursor names, while it is rendered (the list is virtualised), so
+  // the listbox announces it with focus still on itself.
+  const cursorIndex = tab === "devices" && cursor !== null ? shownPresets.findIndex((e) => e.key === cursor) : -1;
+  const activeOption =
+    tab === "devices" && cursorIndex >= win.start && cursorIndex < win.end ? `ps-opt-${cursorIndex}` : undefined;
 
   return (
     <div className="panel ps">
@@ -607,6 +616,7 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
         className="ps-list"
         role="listbox"
         aria-label={TAB_LABELS[TABS.indexOf(tab)]}
+        aria-activedescendant={activeOption}
         tabIndex={0}
         onKeyDown={onListKey}
         ref={list}

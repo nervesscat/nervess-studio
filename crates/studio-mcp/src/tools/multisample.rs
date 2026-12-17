@@ -131,6 +131,12 @@ fn preset_title(bank: &str, preset: &str, suffix: &str) -> String {
 /// at the library copy. Re-importing the same file reuses existing presets (same data), never
 /// overwrites a preset of another name, and gives repeated or colliding names a deterministic
 /// suffix. Returns how many presets were created.
+/// Whether a preset is one the import registered for this bank: tagged `soundfont` and with the
+/// library entry's id, not one the user saved from a device that uses the SoundFont.
+fn is_imported(u: &store::UserPreset, id: &str) -> bool {
+    u.tags.iter().any(|t| t == "soundfont") && u.tags.iter().any(|t| t == id)
+}
+
 fn register_presets(
     ctx: &Ctx,
     entry: &Entry,
@@ -143,12 +149,15 @@ fn register_presets(
         .iter()
         .map(|p| format!("{}:{}", p.bank, p.program))
         .collect();
-    // Presets of this library reference whose selector the current copy does not have cannot
-    // load: drop them instead of keeping stale names from an older content under this id.
+    // Imported presets of this library reference whose selector the current copy does not have
+    // cannot load: drop them instead of keeping stale names from an older content under this id.
+    // Only presets this feature registered (tagged `soundfont` and with the entry's id) are
+    // dropped: a user's own preset may use a name or index selector that is still valid here.
     let stale: Vec<String> = existing
         .iter()
         .filter(|u| {
-            u.data.get("sf2") == Some(&sf2_ref)
+            is_imported(u, &entry.id)
+                && u.data.get("sf2") == Some(&sf2_ref)
                 && u.data
                     .get("sf2_preset")
                     .is_some_and(|s| !selectors.contains(s))
@@ -163,7 +172,8 @@ fn register_presets(
     for p in presets {
         let selector = format!("{}:{}", p.bank, p.program);
         let same = existing.iter().find(|u| {
-            u.data.get("sf2") == Some(&sf2_ref)
+            is_imported(u, &entry.id)
+                && u.data.get("sf2") == Some(&sf2_ref)
                 && u.data.get("sf2_preset").map(String::as_str) == Some(selector.as_str())
         });
         if same.is_some() {
@@ -364,8 +374,13 @@ fn load_multisample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
                 }
                 None => {
                     // Check the file and the preset selector first: a failed load must not copy
-                    // the file or save a library entry.
-                    sf2::load(&path, &preset).map_err(|e| format!("{shown}: {e}"))?;
+                    // the file or save a library entry. The reason names the file, not its path:
+                    // the interface already prefixes what the person dropped.
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| shown.clone());
+                    sf2::load(&path, &preset).map_err(|e| format!("{name}: {e}"))?;
                     let imported = lib.import_sf2(&path)?;
                     let p = lib
                         .main_path(&imported.entry)
@@ -1223,6 +1238,173 @@ mod tests {
             link.sha256,
             studio_soundbank::library::sha256_file(&other.join("Pokemon_DPP.sf2")).unwrap()
         );
+    }
+
+    #[test]
+    fn reloading_a_soundfont_keeps_the_presets_the_user_saved_from_it() {
+        let mut s = studio();
+        let dir = s.data_dir.join("libs");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("Pokemon_DPP.sf2"),
+            studio_synths::sf2::tests_support::multi_preset_sf2(),
+        )
+        .unwrap();
+        s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": "libs/Pokemon_DPP.sf2", "preset": "Ocarina" }),
+        );
+        assert_eq!(data(&s)["sf2_preset"], "Ocarina");
+        let reference = data(&s)["sf2"].clone();
+        // The user keeps the loaded SoundFont preset as their own, with its selector as a name.
+        s.ok(
+            "save_preset",
+            json!({ "device": "Lib", "name": "_My Ocarina", "tags": ["mine"], "category": "Mine" }),
+        );
+
+        // Loading the same file again reuses the entry and its presets; the user's stays.
+        let again = s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": "libs/Pokemon_DPP.sf2", "preset": "Ocarina" }),
+        );
+        assert_eq!(again["reused"], true, "{again}");
+        let listed = s.ok("list_user_presets", json!({ "kind": "synth.multisampler" }));
+        let list = listed["presets"].as_array().unwrap();
+        for want in [
+            "Pokemon DPP – Ocarina",
+            "Pokemon DPP – Flute",
+            "Pokemon DPP – Piano (0:0)",
+            "Pokemon DPP – Piano (1:0)",
+            "_My Ocarina",
+        ] {
+            assert!(
+                list.iter().any(|p| p["name"] == want),
+                "missing {want:?} in {listed}"
+            );
+        }
+        let mine = list.iter().find(|p| p["name"] == "_My Ocarina").unwrap();
+        assert_eq!(mine["tags"], json!(["mine"]), "{mine}");
+
+        // An index selector the user saved survives the same round.
+        s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": "libs/Pokemon_DPP.sf2", "preset": "1" }),
+        );
+        assert_eq!(data(&s)["sf2_preset"], "1");
+        s.ok(
+            "save_preset",
+            json!({ "device": "Lib", "name": "_My Index", "tags": ["mine"], "category": "Mine" }),
+        );
+        s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": "libs/Pokemon_DPP.sf2" }),
+        );
+        let listed = s.ok("list_user_presets", json!({ "kind": "synth.multisampler" }));
+        assert!(
+            listed["presets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["name"] == "_My Index"),
+            "{listed}"
+        );
+
+        // Different content under the same library id: the presets the old content registered are
+        // dropped, the user's own are not.
+        let copy = s
+            .data_dir
+            .join("soundbanks")
+            .join("banks")
+            .join("pokemon-dpp")
+            .join("Pokemon_DPP.sf2");
+        std::fs::write(&copy, studio_synths::sf2::tests_support::tiny_sf2()).unwrap();
+        let v = s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": reference }),
+        );
+        assert_eq!(v["soundbank"]["id"], "pokemon-dpp", "{v}");
+        let listed = s.ok("list_user_presets", json!({ "kind": "synth.multisampler" }));
+        let names: Vec<&str> = listed["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p["name"].as_str())
+            .collect();
+        assert!(
+            names.contains(&"Pokemon DPP – Test"),
+            "the new content's preset is registered: {names:?}"
+        );
+        assert!(
+            !names.contains(&"Pokemon DPP – Ocarina"),
+            "the old content's imported preset is dropped: {names:?}"
+        );
+        assert!(
+            names.contains(&"_My Ocarina") && names.contains(&"_My Index"),
+            "the user's own presets stay: {names:?}"
+        );
+    }
+
+    #[test]
+    fn removing_a_bank_keeps_the_preset_the_user_saved_from_it() {
+        let mut s = studio();
+        let dir = s.data_dir.join("libs");
+        std::fs::create_dir_all(&dir).unwrap();
+        let bytes = studio_synths::sf2::tests_support::multi_preset_sf2();
+        std::fs::write(dir.join("Pokemon_DPP.sf2"), &bytes).unwrap();
+        s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": "libs/Pokemon_DPP.sf2", "preset": "0:0" }),
+        );
+        s.ok(
+            "save_preset",
+            json!({ "device": "Lib", "name": "My Chosen", "tags": ["mine"], "category": "Mine" }),
+        );
+
+        let removed = s.ok("remove_soundbank", json!({ "id": "pokemon-dpp" }));
+        assert_eq!(
+            removed["presets_removed"], 4,
+            "only the four imported presets go: {removed}"
+        );
+        let kept: Vec<String> = studio_files::presets::PresetStore::new(&s.data_dir)
+            .list_devices(None)
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        assert_eq!(
+            kept,
+            ["My Chosen"],
+            "the imported presets are gone and the user's stays: {kept:?}"
+        );
+
+        // Re-importing the same SoundFont under the same file name brings the bank back; the
+        // user's preset is listed again and still applies.
+        std::fs::write(dir.join("Pokemon_DPP.sf2"), &bytes).unwrap();
+        let v = s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": "libs/Pokemon_DPP.sf2" }),
+        );
+        assert_eq!(v["soundbank"]["id"], "pokemon-dpp", "{v}");
+        assert_eq!(
+            v["presets_added"], 4,
+            "the user's preset does not stand in for an imported one: {v}"
+        );
+        let listed = s.ok("list_user_presets", json!({ "kind": "synth.multisampler" }));
+        let names: Vec<&str> = listed["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p["name"].as_str())
+            .collect();
+        assert!(names.contains(&"My Chosen"), "{listed}");
+        assert!(
+            names.contains(&"Pokemon DPP – Piano (0:0)"),
+            "the imported presets are registered again: {names:?}"
+        );
+        s.ok(
+            "apply_user_preset",
+            json!({ "device": "Lib", "preset": "My Chosen" }),
+        );
+        assert_eq!(data(&s)["sf2_preset"], "0:0");
     }
 
     #[test]

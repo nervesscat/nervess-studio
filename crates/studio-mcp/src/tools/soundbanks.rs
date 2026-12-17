@@ -366,7 +366,12 @@ fn remove_soundbank(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             .data
             .get("sf2")
             .and_then(|v| studio_synths::bankref::parse(v));
-        if bank.is_some_and(|(bank_id, _)| bank_id == id)
+        // Only presets this feature registered for the bank (tagged `soundfont` and the entry's
+        // id) are removed; a preset the user saved that merely references the bank stays.
+        let imported =
+            preset.tags.iter().any(|t| t == "soundfont") && preset.tags.iter().any(|t| t == &id);
+        if imported
+            && bank.is_some_and(|(bank_id, _)| bank_id == id)
             && store.delete_device(&preset.kind, &preset.name).is_ok()
         {
             presets_removed += 1;

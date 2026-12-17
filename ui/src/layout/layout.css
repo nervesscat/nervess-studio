@@ -15,12 +15,15 @@
 .side-rail span { writing-mode: vertical-rl; text-transform: uppercase; letter-spacing: .08em; font-size: var(--fs-tiny); font-weight: 600; }
 .side-rail-left span { transform: rotate(180deg); }
 .side-rail:hover { color: var(--text-bright); background: var(--hover); }
-/* On a phone the fixed side panes and horizontal splitters would squeeze the centre to nothing:
-   hide them so the open editor (and the Presets panel) gets the full width. */
+/* On a phone a side pane has no room beside the centre: it opens over it as a drawer, one at a
+   time (the rails and F8/F10 still toggle it), and the horizontal splitters go because the drawer
+   takes the whole area. The centre keeps the full width by default. */
 @media (max-width: 720px) {
-  .studio-main > .side-pane,
-  .studio-main > .side-rail,
+  .studio-main { position: relative; }
+  .studio-main > .side-pane { position: absolute; inset: 0; z-index: 12; width: auto !important; border: 0; box-shadow: 0 0 24px var(--shadow); }
+  .studio-main > .side-pane > .pane-close { width: 26px; height: 26px; }
   .studio-main > .splitter-x { display: none; }
+  .studio-main > .side-rail { width: 24px; }
 }
 
 /* Splitters */

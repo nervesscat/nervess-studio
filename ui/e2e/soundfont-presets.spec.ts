@@ -177,6 +177,25 @@ test("SoundFont presets: copy on drop, play after deletion, list and apply in a 
   const device = (await projectTrack(request, track))!.instrument!;
   expect(device.data.sf2.startsWith("soundbank:")).toBe(true);
 
+  // A drop of a file that is not a SoundFont names it once, without its folder, and changes
+  // nothing on the device.
+  const badPath = join(tempDir, "bad.sf2");
+  writeFileSync(badPath, "not a soundfont");
+  const badDt = await page.evaluateHandle((path) => {
+    const transfer = new DataTransfer();
+    transfer.setData("text/plain", path);
+    return transfer;
+  }, badPath);
+  await card.dispatchEvent("drop", { dataTransfer: badDt });
+  const badToast = page.locator(".toast").filter({ hasText: "bad.sf2" });
+  await expect(badToast).toBeVisible();
+  const badText = ((await badToast.locator(".toast-text").textContent()) ?? "").trim();
+  expect(badText, "the failed drop names the file once").toBe("bad.sf2: not a SoundFont 2 file");
+  expect(badText, "the failed drop does not show the folder").not.toContain(tempDir);
+  expect((await projectTrack(request, track))!.instrument!.data.sf2).toBe(reference);
+  await badToast.click();
+  await expect(badToast).toHaveCount(0);
+
   // The imported presets are registered as user presets for the Multisampler.
   await expect
     .poll(async () => {
@@ -247,6 +266,13 @@ test("SoundFont presets: copy on drop, play after deletion, list and apply in a 
   await page.keyboard.press("ArrowDown");
   await expect(row).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled();
+  // The listbox points assistive tech at the row the keyboard cursor is on.
+  const active = await list.getAttribute("aria-activedescendant");
+  expect(active, "the listbox names the cursor row").toMatch(/^ps-opt-\d+$/);
+  const activeRow = page.locator(`[id="${active}"]`);
+  await expect(activeRow).toBeVisible();
+  await expect(activeRow).toHaveAttribute("aria-selected", "true");
+  await expect(activeRow).toHaveAttribute("role", "option");
 
   // A refused apply shows the error and leaves the device as it was.
   await page.route(
@@ -265,6 +291,35 @@ test("SoundFont presets: copy on drop, play after deletion, list and apply in a 
   // Dismiss the error toast before the later layout screenshots.
   await page.locator(".toast").click();
   await expect(page.getByRole("alert").filter({ hasText: "SoundFont copy is gone" })).toHaveCount(0);
+
+  // Enter on a row's favourite star toggles the favourite only: it does not also apply the row.
+  let starApplies = 0;
+  await page.route("**/api/presets/apply", async (route) => {
+    starApplies += 1;
+    await route.continue();
+  });
+  const starButton = row.locator(".ps-star");
+  const pressedBefore = await starButton.getAttribute("aria-pressed");
+  await starButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(starButton).toHaveAttribute("aria-pressed", pressedBefore === "true" ? "false" : "true");
+  expect((await projectTrack(request, fresh))?.instrument?.data.sf2 ?? "", "Enter on the star leaves the device alone").toBe("");
+  expect(starApplies, "Enter on the star sends no apply").toBe(0);
+  await page.keyboard.press("Enter");
+  await expect(starButton).toHaveAttribute("aria-pressed", pressedBefore ?? "false");
+  await page.unroute("**/api/presets/apply");
+
+  // Enter on the listbox itself still applies the cursor row.
+  await list.focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(async () => (await projectTrack(request, fresh))?.instrument?.data.sf2 ?? "", { timeout: 5_000 })
+    .toBe(reference);
+  await page.keyboard.press("Control+z");
+  await expect
+    .poll(async () => (await projectTrack(request, fresh))?.instrument?.data.sf2 ?? "")
+    .toBe("");
 
   // Apply for real with the keyboard: End selects the row, focus Apply, press Enter.
   await list.focus();
@@ -428,6 +483,40 @@ test("SoundFont presets: copy on drop, play after deletion, list and apply in a 
   await checkLayout("390 dark");
   await shot(page, testInfo, "presets-390-dark");
 
+  // At a phone width a side pane opens over the centre as a drawer (never display:none), and
+  // closing it gives the Presets panel its width back.
+  await page.locator(".ps-list").focus();
+  await page.keyboard.press("F8");
+  const drawer = page.locator('.side-pane[data-scope="browser"]');
+  await expect(drawer).toBeVisible();
+  const drawerBox = await page.evaluate(() => {
+    const pane = document.querySelector('.side-pane[data-scope="browser"]') as HTMLElement;
+    const main = document.querySelector(".studio-main") as HTMLElement;
+    const r = pane.getBoundingClientRect();
+    const m = main.getBoundingClientRect();
+    return {
+      display: getComputedStyle(pane).display,
+      width: r.width,
+      left: r.left,
+      right: r.right,
+      top: r.top,
+      bottom: r.bottom,
+      mainTop: m.top,
+      mainBottom: m.bottom,
+    };
+  });
+  expect(drawerBox.display, "390: the opened pane is shown").not.toBe("none");
+  expect(drawerBox.width, "390: the pane drawer has real width").toBeGreaterThan(250);
+  expect(drawerBox.left, "390: the drawer starts inside the viewport").toBeGreaterThanOrEqual(-1);
+  expect(drawerBox.right, "390: the drawer ends inside the viewport").toBeLessThanOrEqual(391);
+  expect(Math.abs(drawerBox.top - drawerBox.mainTop), "390: the drawer covers the area below the transport").toBeLessThanOrEqual(1);
+  expect(Math.abs(drawerBox.bottom - drawerBox.mainBottom), "390: the drawer covers the area above the status line").toBeLessThanOrEqual(1);
+  await shot(page, testInfo, "presets-390-browser-drawer");
+  await drawer.locator(".pane-close").click();
+  await expect(drawer).toHaveCount(0);
+  await expect(page.locator(".panel.ps")).toBeVisible();
+  await checkLayout("390 after the drawer");
+
   await page.locator(".panel.pl").focus();
   await page.keyboard.press("Control+k");
   await page.keyboard.type("Theme: Daylight");
@@ -445,6 +534,19 @@ test("SoundFont presets: copy on drop, play after deletion, list and apply in a 
   await page.locator(".panel.pl").focus();
   await page.keyboard.press("Control+Alt+T");
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme ?? "graphite")).toBe("graphite");
+
+  // A narrow desktop window (700 px) keeps the side panes usable: they open and close, not hidden.
+  await page.setViewportSize({ width: 700, height: 900 });
+  await checkLayout("700 narrow desktop");
+  await page.locator(".ps-list").focus();
+  await page.keyboard.press("F8");
+  await expect(page.locator('.side-pane[data-scope="browser"]')).toBeVisible();
+  await shot(page, testInfo, "presets-700-browser-drawer");
+  await page.keyboard.press("F8");
+  await expect(page.locator('.side-pane[data-scope="browser"]')).toHaveCount(0);
+  await expect(page.locator(".panel.ps")).toBeVisible();
+  await shot(page, testInfo, "presets-700");
+  await page.setViewportSize({ width: 1600, height: 1000 });
 
   // Clean up the imported banks so other tests sharing the data dir start clean.
   await request.post("/api/soundbanks/remove_soundbank", { data: { id: "pokemon-dpp" } });

@@ -67,7 +67,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "remove_soundbank",
-            description: "Removes a soundbank from the library. A downloaded bank's files are deleted; a linked bank's files on the user's disk are never touched. Projects that link it report it missing until it is fetched or linked again.",
+            description: "Removes a soundbank from the library. A downloaded bank's files are deleted; a linked bank's files on the user's disk are never touched. Its imported SoundFont presets are removed too. Projects that link it report it missing until it is fetched or linked again.",
             input_schema: || json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }),
             call: remove_soundbank,
         },
@@ -357,10 +357,25 @@ fn remove_soundbank(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             "no soundbank `{id}` in the library (catalog banks cannot be removed)"
         ));
     }
+    // Imported SoundFont presets point at this entry: remove them with it, so a later import
+    // of different content under the same name (which reuses the id) cannot revive them.
+    let store = studio_files::presets::PresetStore::new(&ctx.data_dir);
+    let mut presets_removed = 0;
+    for preset in store.list_devices(None) {
+        let bank = preset
+            .data
+            .get("sf2")
+            .and_then(|v| studio_synths::bankref::parse(v));
+        if bank.is_some_and(|(bank_id, _)| bank_id == id)
+            && store.delete_device(&preset.kind, &preset.name).is_ok()
+        {
+            presets_removed += 1;
+        }
+    }
     note(ctx, "soundbank_removed", json!({ "id": id }));
     Ok(reply(
         ctx,
-        json!({ "removed": id, "still_linked_by_the_project": used }),
+        json!({ "removed": id, "still_linked_by_the_project": used, "presets_removed": presets_removed }),
     ))
 }
 

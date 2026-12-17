@@ -9,7 +9,7 @@
 .ps-offline { flex: none; padding: 3px 8px; font-size: var(--fs-tiny); color: var(--warn); border-bottom: 1px solid var(--line); }
 .ps-list { flex: 1; min-height: 0; overflow: auto; padding: 2px 0; }
 /* 20px: ROW_H in index.tsx (the device list is virtual). */
-.ps-row { display: flex; align-items: center; gap: 6px; height: 20px; flex: none; padding: 0 6px 0 2px; white-space: nowrap; cursor: default; color: var(--muted); font-size: var(--fs-small); }
+.ps-row { display: flex; align-items: center; gap: 6px; height: 20px; flex: none; padding: 0 6px 0 2px; white-space: nowrap; overflow: hidden; cursor: default; color: var(--muted); font-size: var(--fs-small); }
 .ps-row.applies { color: var(--text); }
 .ps-row:hover { background: var(--hover); }
 .ps-row.is-cursor { background: var(--sel); color: var(--text-bright); }
@@ -19,7 +19,7 @@
 .ps-name { flex: 0 1 auto; min-width: 80px; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .ps-badge { flex: none; font: 700 var(--fs-micro)/13px var(--mono); padding: 0 3px; border-radius: 2px; background: var(--accent-2); color: #111; text-transform: uppercase; }
 .ps-device { flex: none; color: var(--accent); font-size: var(--fs-tiny); }
-.ps-cat { flex: none; color: var(--muted); font-size: var(--fs-tiny); }
+.ps-cat { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-tiny); }
 .ps-desc { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-size: var(--fs-tiny); }
 .ps-tags { flex: 1; min-width: 0; display: flex; gap: 3px; overflow: hidden; }
 .ps-tag { flex: none; font-size: var(--fs-tiny); color: var(--dim); border: 1px solid var(--line); border-radius: 2px; padding: 0 3px; line-height: 13px; }
@@ -29,8 +29,9 @@
 .ps-group-head { position: sticky; top: 0; background: var(--panel); height: 22px; display: flex; align-items: center; gap: 6px; padding: 0 6px; font-weight: 700; font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
 .ps-audition { flex: none; display: flex; align-items: center; gap: 8px; padding: 3px 6px; border-top: 1px solid var(--line); background: var(--panel-3); font-size: var(--fs-small); }
 .ps-levels { color: var(--muted); font-size: var(--fs-tiny); }
-.ps-foot { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px; border-top: 1px solid var(--line); background: var(--panel-2); }
-.ps-target { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-small); }
+.ps-foot { flex: none; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 4px; border-top: 1px solid var(--line); background: var(--panel-2); }
+.ps-foot button { flex: none; }
+.ps-target { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-small); }
 .ps-dim { color: var(--dim); }
 .ps-spacer { flex: 1; }
 /* Dialogs */

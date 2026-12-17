@@ -63,7 +63,8 @@ Loading a SoundFont into a Multisampler copies it into the studio's soundbank li
 each of its presets here as a user preset, named after the file and the preset, for example
 `Pokemon DPP – Ocarina` from `Pokemon_DPP.sf2`. They appear with the other user presets (the
 **user** badge) and apply like any device preset: the Multisampler gets that SoundFont and preset
-in one undo step. Loading the same file again reuses its copy and presets; see
+in one undo step. Loading the same file again reuses its copy and presets; removing the bank from the soundbank
+library removes its imported presets too. See
 [Soundbanks](../developer/soundbanks.md#imported-soundfonts).
 
 ## Commands, undo and the log

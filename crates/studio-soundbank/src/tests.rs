@@ -159,6 +159,25 @@ fn importing_a_soundfont_copies_it_once_and_names_entries() {
 }
 
 #[test]
+fn a_file_name_with_a_backslash_is_refused_before_writing() {
+    let d = tmp("import-backslash");
+    let lib = Library::open(&d);
+    let sources = d.join("sources");
+    std::fs::create_dir_all(&sources).unwrap();
+    let src = sources.join("Foo\\Bar.sf2");
+    std::fs::write(&src, tiny_sf2()).unwrap();
+    for _ in 0..2 {
+        let err = lib.import_sf2(&src).unwrap_err();
+        assert!(err.contains("Foo\\Bar.sf2"), "{err}");
+        assert!(err.contains("backslash"), "{err}");
+        assert!(lib.entries().is_empty(), "{:?}", lib.entries());
+        assert!(!d.join("soundbanks").join("banks").exists());
+    }
+    // The original file is left untouched.
+    assert!(src.is_file());
+}
+
+#[test]
 fn an_import_does_not_reuse_a_linked_file() {
     // A linked entry points at the user's file; only a library copy keeps playing when that
     // file is deleted, so the same content gets its own copy.
@@ -184,6 +203,53 @@ fn readable_names_come_from_file_stems() {
     assert_eq!(readable_name("Pokemon_DPP.sf2"), "Pokemon DPP");
     assert_eq!(readable_name("My-Bank__v2 .sf2"), "My Bank v2");
     assert_eq!(readable_name("_.sf2"), "SoundFont");
+}
+
+#[test]
+fn a_very_long_bank_name_is_shortened_to_fit_its_link() {
+    let d = tmp("import-long-name");
+    let lib = Library::open(&d);
+    let sources = d.join("sources");
+    std::fs::create_dir_all(&sources).unwrap();
+
+    // A readable stem longer than the 200-byte link name limit still imports and links.
+    let mut bytes = tiny_sf2();
+    let long = format!("{}.sf2", "a".repeat(220));
+    let src = sources.join(&long);
+    std::fs::write(&src, &bytes).unwrap();
+    let imported = lib.import_sf2(&src).unwrap();
+    let link = link_for(&imported.entry);
+    assert!(link.name.len() <= 200, "{} bytes", link.name.len());
+    assert!(!link.name.is_empty());
+    assert!(studio_core::apply(
+        &mut studio_core::Project::default(),
+        &studio_core::Command::LinkSoundbank { link }
+    )
+    .is_ok());
+
+    // A multibyte stem that crosses the limit is shortened on a character boundary.
+    bytes[200] ^= 0x01;
+    let wide = format!("{}.sf2", "é".repeat(120)); // 240 UTF-8 bytes before ".sf2"
+    let src2 = sources.join(&wide);
+    std::fs::write(&src2, &bytes).unwrap();
+    let imported2 = lib.import_sf2(&src2).unwrap();
+    assert!(
+        imported2.entry.name.len() <= 190,
+        "{} bytes",
+        imported2.entry.name.len()
+    );
+    assert!(imported2
+        .entry
+        .name
+        .is_char_boundary(imported2.entry.name.len()));
+    assert!(imported2.entry.name.chars().all(|c| c == 'é'));
+    let link2 = link_for(&imported2.entry);
+    assert!(link2.name.len() <= 200, "{} bytes", link2.name.len());
+    assert!(studio_core::apply(
+        &mut studio_core::Project::default(),
+        &studio_core::Command::LinkSoundbank { link: link2 }
+    )
+    .is_ok());
 }
 
 #[test]

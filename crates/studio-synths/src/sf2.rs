@@ -574,14 +574,15 @@ pub mod tests_support {
         let mut phdr = Vec::new();
         let mut pbag = Vec::new();
         let mut pgen = Vec::new();
+        let mut pbag_index = 0u16;
         for (preset_name, bank, program, tune, att) in presets {
-            let bag = (pgen.len() / 4) as u16;
+            // `phdr.bagNdx` is the pbag record index; `pbag.genNdx` is the pgen record index.
             phdr.extend(name(preset_name));
             phdr.extend_from_slice(&program.to_le_bytes());
             phdr.extend_from_slice(&bank.to_le_bytes());
-            phdr.extend_from_slice(&bag.to_le_bytes());
+            phdr.extend_from_slice(&pbag_index.to_le_bytes());
             phdr.extend_from_slice(&[0; 12]);
-            pbag.extend_from_slice(&bag.to_le_bytes());
+            pbag.extend_from_slice(&((pgen.len() / 4) as u16).to_le_bytes());
             pbag.extend_from_slice(&[0, 0]);
             pgen.extend(gen(g::INSTRUMENT, 0));
             if tune != 0 {
@@ -590,15 +591,16 @@ pub mod tests_support {
             if att != 0 {
                 pgen.extend(gen(g::ATTENUATION, att));
             }
+            pbag_index += 1;
         }
-        let terminal_bag = (pgen.len() / 4) as u16;
-        pbag.extend_from_slice(&terminal_bag.to_le_bytes());
+        let terminal_gen = (pgen.len() / 4) as u16;
+        pbag.extend_from_slice(&terminal_gen.to_le_bytes());
         pbag.extend_from_slice(&[0, 0]);
         pgen.extend(gen(0, 0));
         let mut eop = name("EOP");
         eop.extend_from_slice(&0u16.to_le_bytes());
         eop.extend_from_slice(&0u16.to_le_bytes());
-        eop.extend_from_slice(&terminal_bag.to_le_bytes());
+        eop.extend_from_slice(&pbag_index.to_le_bytes());
         eop.extend_from_slice(&[0; 12]);
         phdr.extend(eop);
 
@@ -765,6 +767,54 @@ pub(crate) mod tests {
         assert_eq!(b.volume, -6.0);
         assert_eq!((b.group, b.off_by), (1_002, Some(1_002)));
         assert!(Arc::ptr_eq(buf, buf_b), "the sample is decoded once");
+        std::fs::remove_file(p).ok();
+    }
+
+    #[test]
+    fn every_preset_of_the_multi_preset_fixture_loads_with_its_own_zones() {
+        let p = std::env::temp_dir().join(format!("sf2-multi-{}.sf2", std::process::id()));
+        std::fs::write(&p, tests_support::multi_preset_sf2()).unwrap();
+        let list = presets(&p).unwrap();
+        let got: Vec<(&str, u16, u16)> = list
+            .iter()
+            .map(|i| (i.name.as_str(), i.bank, i.program))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Piano", 0, 0),
+                ("Ocarina", 0, 1),
+                ("Flute", 0, 2),
+                ("Piano", 1, 0),
+            ]
+        );
+        // Every preset, including the duplicate-name second Piano (1:0), has its own zone.
+        for (sel, name, tune, volume) in [
+            ("0:0", "Piano", 0.0, 0.0),
+            ("0:1", "Ocarina", 12.0, 0.0),
+            ("0:2", "Flute", 0.0, -12.0),
+            ("1:0", "Piano", 0.0, -6.0),
+        ] {
+            let l = load(&p, sel).unwrap();
+            assert_eq!(l.preset.name, name, "{sel}");
+            assert_eq!(l.zones.len(), 1, "{sel} should have one playable zone");
+            let (r, _) = &l.zones[0];
+            assert_eq!((r.lokey, r.hikey), (0, 127), "{sel}");
+            assert_eq!(r.tune, tune, "{sel}");
+            assert_eq!(r.volume, volume, "{sel}");
+        }
+        // Piano (1:0) is 6 dB down relative to Piano (0:0).
+        let p00 = load(&p, "0:0").unwrap();
+        let p10 = load(&p, "1:0").unwrap();
+        assert!(
+            p10.zones[0].0.volume < p00.zones[0].0.volume,
+            "Piano (1:0) is attenuated relative to Piano (0:0)"
+        );
+        assert_eq!(
+            p10.zones[0].0.volume,
+            p00.zones[0].0.volume - 6.0,
+            "6 dB attenuation margin"
+        );
         std::fs::remove_file(p).ok();
     }
 

@@ -351,6 +351,14 @@ impl Library {
         if ext != "sf2" {
             return Err(format!("{shown}: not an .sf2 file"));
         }
+        // The library stores the file under a relative path that `join_inside` keeps inside
+        // `banks/<id>/`: a backslash in the file name cannot be copied in, so refuse it before
+        // an entry or a folder is written.
+        if shown.contains('\\') || shown.contains('\0') {
+            return Err(format!(
+                "{shown}: the file name cannot hold a backslash or a null byte"
+            ));
+        }
         // Parse before copying: an invalid file leaves nothing behind.
         studio_synths::sf2::presets(&source).map_err(|e| format!("{shown}: {e}"))?;
         let sha = sha256_file(&source).map_err(|e| format!("{shown}: {e}"))?;
@@ -374,7 +382,17 @@ impl Library {
                     reused: true,
                 });
             }
-            let base_name = readable_name(&file);
+            // A project link stores the bank name in 200 bytes (`SoundbankLink`), and a
+            // same-name entry gets " <n>" appended: keep room for that suffix and shorten the
+            // stem to fit instead of saving a name the link command refuses.
+            let readable = readable_name(&file);
+            let base_name = {
+                let mut end = readable.len().min(190);
+                while end > 0 && !readable.is_char_boundary(end) {
+                    end -= 1;
+                }
+                readable[..end].trim_end().to_string()
+            };
             let base_id = slug(&base_name);
             let taken: Vec<String> = es
                 .iter()

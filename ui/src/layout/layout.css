@@ -15,6 +15,13 @@
 .side-rail span { writing-mode: vertical-rl; text-transform: uppercase; letter-spacing: .08em; font-size: var(--fs-tiny); font-weight: 600; }
 .side-rail-left span { transform: rotate(180deg); }
 .side-rail:hover { color: var(--text-bright); background: var(--hover); }
+/* On a phone the fixed side panes and horizontal splitters would squeeze the centre to nothing:
+   hide them so the open editor (and the Presets panel) gets the full width. */
+@media (max-width: 720px) {
+  .studio-main > .side-pane,
+  .studio-main > .side-rail,
+  .studio-main > .splitter-x { display: none; }
+}
 
 /* Splitters */
 .splitter { flex: none; background: var(--line); position: relative; z-index: 3; }

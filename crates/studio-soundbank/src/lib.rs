@@ -121,11 +121,10 @@ pub fn preset_bank_command(
             entry.name
         ));
     }
-    Ok(
-        (!project.soundbanks.iter().any(|l| l.id == id)).then(|| Command::LinkSoundbank {
-            link: link_for(&entry),
-        }),
-    )
+    let link = link_for(&entry);
+    // An absent link, or one from an older copy of the same id, is (re)written in the same step.
+    let current = project.soundbanks.iter().find(|l| l.id == id);
+    Ok((current != Some(&link)).then(|| Command::LinkSoundbank { link }))
 }
 
 /// The commands that point a multisampler (`device`) at a bank (and a preset of a SoundFont) and

@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // A tiny SoundFont with four presets (one repeated name, two audibly different sounds).
-function multiPresetSf2(): Buffer {
+function multiPresetSf2(amplitude = 16_000): Buffer {
   const chunk = (id: string, body: Buffer) => {
     const head = Buffer.alloc(8);
     head.write(id, 0, "ascii");
@@ -50,7 +50,7 @@ function multiPresetSf2(): Buffer {
   const smpl = Buffer.alloc((frames + 46) * 2);
   for (let i = 0; i < frames + 46; i++) {
     const x = i < frames ? Math.sin((i / frames) * 10 * Math.PI * 2) : 0;
-    smpl.writeInt16LE(Math.trunc(x * 16_000), i * 2);
+    smpl.writeInt16LE(Math.trunc(x * amplitude), i * 2);
   }
 
   // (name, bank, program, coarse tune, attenuation centibels)
@@ -64,9 +64,11 @@ function multiPresetSf2(): Buffer {
   const pbag: Buffer[] = [];
   const pgen: Buffer[] = [];
   let gens = 0;
+  let pbagIndex = 0;
   for (const [preset, bank, program, tune, att] of presets) {
+    // phdr.bagNdx is the pbag record index; pbag.genNdx is the pgen record index.
     const bag = gens;
-    phdr.push(name(preset), u16(program), u16(bank), u16(bag), Buffer.alloc(12));
+    phdr.push(name(preset), u16(program), u16(bank), u16(pbagIndex), Buffer.alloc(12));
     pbag.push(u16(bag), Buffer.alloc(2));
     pgen.push(gen(41, 0)); // INSTRUMENT 0
     gens += 1;
@@ -78,10 +80,11 @@ function multiPresetSf2(): Buffer {
       pgen.push(gen(48, att)); // ATTENUATION
       gens += 1;
     }
+    pbagIndex += 1;
   }
   pbag.push(u16(gens), Buffer.alloc(2));
   pgen.push(gen(0, 0));
-  phdr.push(name("EOP"), u16(0), u16(0), u16(gens), Buffer.alloc(12));
+  phdr.push(name("EOP"), u16(0), u16(0), u16(pbagIndex), Buffer.alloc(12));
 
   const inst = Buffer.concat([name("Inst"), u16(0), name("EOI"), u16(1)]);
   const ibag = Buffer.concat([u16(0), Buffer.alloc(2), u16(3), Buffer.alloc(2)]);
@@ -229,8 +232,23 @@ test("SoundFont presets: copy on drop, play after deletion, list and apply in a 
   await expect(row).toBeVisible();
   await expect(page.locator(".ps-bar .ps-count")).toHaveText("1");
 
+  // Keyboard alone: from Search, Tab to the listbox; ArrowDown selects a row and enables Apply.
+  await expect(page.getByRole("button", { name: "Apply" })).toBeDisabled();
+  await search.focus();
+  let reachedList = false;
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.press("Tab");
+    if (await list.evaluate((el) => el === document.activeElement)) {
+      reachedList = true;
+      break;
+    }
+  }
+  expect(reachedList).toBe(true);
+  await page.keyboard.press("ArrowDown");
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled();
+
   // A refused apply shows the error and leaves the device as it was.
-  await row.click();
   await page.route(
     "**/api/presets/apply",
     (route) =>
@@ -244,9 +262,15 @@ test("SoundFont presets: copy on drop, play after deletion, list and apply in a 
   await page.getByRole("button", { name: "Apply" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "SoundFont copy is gone" })).toBeVisible();
   expect((await projectTrack(request, fresh))?.instrument?.data.sf2 ?? "").toBe("");
+  // Dismiss the error toast before the later layout screenshots.
+  await page.locator(".toast").click();
+  await expect(page.getByRole("alert").filter({ hasText: "SoundFont copy is gone" })).toHaveCount(0);
 
-  // Apply for real with the keyboard: select the row, focus Apply, press Enter.
-  await row.click();
+  // Apply for real with the keyboard: End selects the row, focus Apply, press Enter.
+  await list.focus();
+  await page.keyboard.press("End");
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled();
   await page.getByRole("button", { name: "Apply" }).focus();
   await page.keyboard.press("Enter");
   await expect
@@ -268,11 +292,140 @@ test("SoundFont presets: copy on drop, play after deletion, list and apply in a 
     })
     .toEqual({ sf2: "", banks: 0 });
 
-  // Layout holds at phone width in both themes (long imported names stay inside the row).
-  await page.setViewportSize({ width: 390, height: 844 });
-  await search.fill("Ocarina");
+  // Double-clicking Apply sends one request and adds one undo step; one Ctrl+Z restores state.
   await expect(row).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  await list.focus();
+  await page.keyboard.press("End");
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  const revBefore = (await (await request.get("/api/project")).json()).revision as number;
+  let applyHits = 0;
+  await page.route("**/api/presets/apply", async (route) => {
+    applyHits += 1;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Apply" }).dblclick();
+  await expect
+    .poll(async () => (await projectTrack(request, fresh))?.instrument?.data.sf2 ?? "", { timeout: 5_000 })
+    .toBe(reference);
+  await expect
+    .poll(async () => (await (await request.get("/api/project")).json()).revision as number, { timeout: 5_000 })
+    .toBe(revBefore + 1);
+  expect(applyHits, "double-click sent one apply").toBe(1);
+  await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled();
+  await page.unroute("**/api/presets/apply");
+  await page.keyboard.press("Control+z");
+  await expect
+    .poll(async () => {
+      const p = await (await request.get("/api/project")).json();
+      const d = (p.tracks as TrackInfo[]).find((t) => t.id === fresh)?.instrument?.data ?? {};
+      const banks = Array.isArray(p.soundbanks) ? (p.soundbanks as unknown[]).length : 0;
+      return { sf2: d.sf2 ?? "", banks };
+    })
+    .toEqual({ sf2: "", banks: 0 });
+
+  // A second SoundFont with a very long bank name, to prove long imported rows stay in the panel.
+  await makeMultisamplerTrack(request, "LongHost");
+  const longDir = mkdtempSync(join(tmpdir(), "nervess-sf2-long-"));
+  const longStem = `Long_imported_bank_${"a".repeat(140)}`;
+  const longFile = join(longDir, `${longStem}.sf2`);
+  writeFileSync(longFile, multiPresetSf2(15_000));
+  const longRes = await request.post("/api/soundfonts/library", {
+    data: { device: "LongHost", path: longFile },
+  });
+  expect(longRes.ok()).toBe(true);
+  const longReply = await longRes.json();
+  const longId = longReply.soundbank.id as string;
+  expect(longId.length).toBeGreaterThan(0);
+  rmSync(longDir, { recursive: true, force: true });
+  // Returning focus reloads the presets from the server: the long bank shows up.
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await search.fill("Ocarina");
+  const longRow = list.locator(".ps-row", { hasText: "Long imported bank" });
+  await expect(longRow).toBeVisible();
+  await expect(row).toBeVisible();
+
+  const layout = () =>
+    page.evaluate(() => {
+      const panel = document.querySelector(".panel.ps") as HTMLElement;
+      const listEl = document.querySelector(".ps-list") as HTMLElement;
+      const rows = [...listEl.querySelectorAll(".ps-row")] as HTMLElement[];
+      const longRowEl = rows.find((r) => (r.textContent ?? "").includes("Long imported bank"))!;
+      const cat = longRowEl.querySelector(".ps-cat") as HTMLElement;
+      const r = (el: HTMLElement) => el.getBoundingClientRect();
+      const cs = getComputedStyle(cat);
+      return {
+        panelWidth: r(panel).width,
+        panelBottom: r(panel).bottom,
+        listClient: listEl.clientWidth,
+        listScroll: listEl.scrollWidth,
+        listLeft: r(listEl).left,
+        listRight: r(listEl).right,
+        docScroll: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+        rows: rows.map((el) => ({
+          left: r(el).left,
+          right: r(el).right,
+          text: (el.textContent ?? "").slice(0, 24),
+        })),
+        longRowLeft: r(longRowEl).left,
+        longRowRight: r(longRowEl).right,
+        longName: (longRowEl.querySelector(".ps-name")?.textContent ?? "").length,
+        footButtons: ([...document.querySelectorAll(".ps-foot button")] as HTMLElement[]).map((el) => ({
+          left: r(el).left,
+          right: r(el).right,
+          bottom: r(el).bottom,
+          height: r(el).height,
+          text: (el.textContent ?? "").trim(),
+        })),
+        cat: {
+          right: r(cat).right,
+          textLen: (cat.textContent ?? "").length,
+          overflow: cs.overflow,
+          textOverflow: cs.textOverflow,
+          clientWidth: cat.clientWidth,
+        },
+      };
+    });
+  const checkLayout = async (label: string) => {
+    const m = await layout();
+    expect(m.panelWidth, `${label}: Presets panel has real width`).toBeGreaterThan(250);
+    expect(m.listClient, `${label}: list has real width`).toBeGreaterThan(0);
+    expect(m.listScroll, `${label}: list has no horizontal overflow`).toBeLessThanOrEqual(m.listClient + 1);
+    expect(m.docScroll, `${label}: page has no sideways scroll`).toBeLessThanOrEqual(m.innerWidth + 1);
+    expect(m.rows.length, `${label}: rows are rendered`).toBeGreaterThanOrEqual(2);
+    for (const rowBox of m.rows) {
+      expect(rowBox.left, `${label}: ${rowBox.text} starts inside the viewport`).toBeGreaterThanOrEqual(-1);
+      expect(rowBox.right, `${label}: ${rowBox.text} ends inside the viewport`).toBeLessThanOrEqual(
+        m.innerWidth + 1,
+      );
+    }
+    expect(m.longRowLeft).toBeGreaterThanOrEqual(m.listLeft - 1);
+    expect(m.longRowRight).toBeLessThanOrEqual(m.listRight + 1);
+    expect(m.longRowRight).toBeLessThanOrEqual(m.innerWidth + 1);
+    expect(m.longName, `${label}: long preset row name is rendered`).toBeGreaterThan(20);
+    expect(m.cat.textLen, `${label}: the long bank category is rendered`).toBeGreaterThan(100);
+    expect(m.cat.overflow, `${label}: category clips`).toBe("hidden");
+    expect(m.cat.textOverflow, `${label}: category ellipsizes`).toBe("ellipsis");
+    expect(m.cat.right, `${label}: category stays inside the list`).toBeLessThanOrEqual(m.listRight + 1);
+    expect(m.cat.clientWidth, `${label}: category has width`).toBeGreaterThan(0);
+    expect(m.footButtons.length, `${label}: footer actions are present`).toBeGreaterThanOrEqual(3);
+    for (const b of m.footButtons) {
+      expect(b.left, `${label}: ${b.text} starts inside the viewport`).toBeGreaterThanOrEqual(-1);
+      expect(b.right, `${label}: ${b.text} ends inside the viewport`).toBeLessThanOrEqual(m.innerWidth + 1);
+      expect(b.bottom, `${label}: ${b.text} stays inside the panel`).toBeLessThanOrEqual(m.panelBottom + 1);
+      expect(b.height, `${label}: ${b.text} is not wrapped or clipped`).toBeLessThanOrEqual(32);
+    }
+  };
+
+  // Desktop 1600, dark.
+  await checkLayout("1600 dark");
+  await shot(page, testInfo, "presets-1600-dark-long");
+
+  // 390 dark: the Presets panel is full width and rows (the long one included) fit inside it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".panel.ps")).toBeVisible();
+  await checkLayout("390 dark");
   await shot(page, testInfo, "presets-390-dark");
 
   await page.locator(".panel.pl").focus();
@@ -280,14 +433,20 @@ test("SoundFont presets: copy on drop, play after deletion, list and apply in a 
   await page.keyboard.type("Theme: Daylight");
   await page.keyboard.press("Enter");
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe("daylight");
-  await expect(row).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  await expect(longRow).toBeVisible();
+  await checkLayout("390 light");
   await shot(page, testInfo, "presets-390-light");
+
+  // Desktop light too, then back to graphite and the desktop viewport.
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await expect(longRow).toBeVisible();
+  await checkLayout("1600 light");
+  await shot(page, testInfo, "presets-1600-light-long");
   await page.locator(".panel.pl").focus();
   await page.keyboard.press("Control+Alt+T");
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme ?? "graphite")).toBe("graphite");
-  await page.setViewportSize({ width: 1600, height: 1000 });
 
-  // Clean up the imported bank so other tests sharing the data dir start clean.
+  // Clean up the imported banks so other tests sharing the data dir start clean.
   await request.post("/api/soundbanks/remove_soundbank", { data: { id: "pokemon-dpp" } });
+  await request.post("/api/soundbanks/remove_soundbank", { data: { id: longId } });
 });

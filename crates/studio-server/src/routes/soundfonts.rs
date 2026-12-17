@@ -83,7 +83,13 @@ async fn presets(State(st): State<AppState>, Query(q): Query<Params>) -> Respons
 
 /// The answer for one `sf2` value and `sf2_preset` value (see the module docs).
 pub fn listing(data_dir: &Path, path: &str, preset: &str) -> Result<Value, String> {
-    let resolved = PathBuf::from(resolve_data(data_dir, path));
+    let resolved = if let Some((id, _)) = studio_synths::bankref::parse(path) {
+        Library::open(data_dir)
+            .data_path(path)
+            .ok_or_else(|| format!("soundbank `{id}`: the SoundFont is missing from the library"))?
+    } else {
+        PathBuf::from(resolve_data(data_dir, path))
+    };
     let list = cached(&resolved)?;
     let selected = if preset.trim().is_empty() {
         (!list.is_empty()).then_some(0)
@@ -100,13 +106,13 @@ pub fn listing(data_dir: &Path, path: &str, preset: &str) -> Result<Value, Strin
     Ok(json!({ "presets": presets, "selected": selected }))
 }
 
-/// A data value as the file to read: a `soundbank:` path through this data dir's library, then
-/// the process resolver, else the value itself.
+/// A data value as the file to read: a `soundbank:` path through this data dir's library, else
+/// the value itself.
 fn resolve_data(data_dir: &Path, value: &str) -> String {
     if let Some(p) = Library::open(data_dir).data_path(value) {
         return p.to_string_lossy().into_owned();
     }
-    studio_synths::bankref::resolve(value)
+    value.to_string()
 }
 
 /// The parsed preset list of `path`, from the cache when the file has not changed since.
@@ -349,6 +355,89 @@ mod tests {
         out["outcomes"][0]["created"][0].as_u64().unwrap()
     }
 
+    #[test]
+    fn a_missing_or_other_library_soundbank_reference_is_refused_cleanly() {
+        let base = std::env::temp_dir().join(format!("soundfonts-missing-{}", std::process::id()));
+        let a = base.join("a");
+        let b = base.join("b");
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let file = a.join("shared.sf2");
+        std::fs::write(&file, sf2::tests_support::tiny_sf2()).unwrap();
+        let lib_a = Library::open(&a);
+        let entry = lib_a
+            .add_link(
+                &file,
+                studio_soundbank::LinkRequest {
+                    name: Some("Shared".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(entry.id, "shared");
+        // A process-wide resolver pointing at another data dir must not be used for B.
+        let target = file.clone();
+        studio_synths::bankref::set_resolver(move |id, rel| {
+            (id == "shared" && rel == "shared.sf2").then(|| target.clone())
+        });
+
+        for (path, id) in [
+            ("soundbank:shared/shared.sf2", "shared"),
+            ("soundbank:nope/frh.sf2", "nope"),
+        ] {
+            let err = listing(&b, path, "").unwrap_err();
+            assert!(err.contains(id), "{err}");
+            assert!(err.contains("missing from the library"), "{err}");
+            assert!(!err.contains("No such file"), "{err}");
+            assert!(!err.contains("os error"), "{err}");
+            assert!(!err.contains(&a.to_string_lossy().into_owned()), "{err}");
+        }
+        studio_synths::bankref::set_resolver(|_, _| None);
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[tokio::test]
+    async fn applying_the_same_preset_twice_adds_one_undo_step() {
+        use crate::tests::{call, studio};
+        let (app, _dir) = studio("preset-reapply");
+        let device = multisampler(&app).await;
+        // Save a clean preset, then put a data value on the device the preset does not have.
+        let (s, saved) = call(
+            &app,
+            "POST",
+            "/api/presets",
+            Some(json!({ "device": device, "name": "Clean" })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{saved}");
+        let (s, _) = call(
+            &app,
+            "POST",
+            "/api/commands",
+            Some(json!({ "commands": [
+                { "type": "set_device_data", "device": device, "key": "folder", "value": "/tmp/folder" },
+            ] })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        let apply = json!({ "device": device, "kind": "synth.multisampler", "name": "Clean" });
+        let (s, first) = call(&app, "POST", "/api/presets/apply", Some(apply.clone())).await;
+        assert_eq!(s, StatusCode::OK, "{first}");
+        let (_, after_first) = call(&app, "GET", "/api/project", None).await;
+        assert_eq!(data_of(&after_first)["folder"], Value::Null);
+        let revision = after_first["revision"].as_u64().unwrap();
+        // A second apply is a no-op: no revision bump, no extra undo step.
+        let (s, second) = call(&app, "POST", "/api/presets/apply", Some(apply)).await;
+        assert_eq!(s, StatusCode::OK, "{second}");
+        let (_, after_second) = call(&app, "GET", "/api/project", None).await;
+        assert_eq!(after_second["revision"].as_u64(), Some(revision));
+        // One undo restores the value the preset cleared.
+        let (s, _) = call(&app, "POST", "/api/undo", None).await;
+        assert_eq!(s, StatusCode::OK);
+        let (_, undone) = call(&app, "GET", "/api/project", None).await;
+        assert_eq!(data_of(&undone)["folder"], "/tmp/folder");
+    }
+
     #[tokio::test]
     async fn a_dropped_soundfont_is_copied_into_the_library_once_and_undoes() {
         use crate::tests::{call, studio};
@@ -395,6 +484,11 @@ mod tests {
         assert!(std::path::Path::new(&dropped).exists());
         let (_, p) = call(&app, "GET", "/api/project", None).await;
         assert_eq!(data_of(&p)["sf2"], reference);
+        assert_eq!(
+            data_of(&p)["sf2_preset"],
+            "0:0",
+            "the default preset selector is stored: {p}"
+        );
 
         // The library registers it once, with the content's hash and no linked path.
         let (_, sb) = call(&app, "GET", "/api/soundbanks", None).await;
@@ -477,7 +571,7 @@ mod tests {
         assert_eq!(s, StatusCode::OK);
         let (_, p) = call(&app, "GET", "/api/project", None).await;
         assert_eq!(data_of(&p)["sf2"], reference);
-        assert_eq!(data_of(&p)["sf2_preset"], Value::Null);
+        assert_eq!(data_of(&p)["sf2_preset"], "0:0");
         let (s, _) = call(&app, "POST", "/api/redo", None).await;
         assert_eq!(s, StatusCode::OK);
         let (_, p) = call(&app, "GET", "/api/project", None).await;

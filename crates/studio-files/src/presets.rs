@@ -653,10 +653,16 @@ pub fn device_commands(
             preset.name, preset.kind, device.kind
         ));
     }
-    let mut out = vec![Command::SetParams {
-        device: device.id,
-        params: full_params(&device.kind, &preset.params),
-    }];
+    // Parameters already at the preset's values need no command: applying the same preset again
+    // adds no empty undo step.
+    let mut out = Vec::new();
+    let params = full_params(&device.kind, &preset.params);
+    if params != device.params {
+        out.push(Command::SetParams {
+            device: device.id,
+            params,
+        });
+    }
     for (key, value) in &preset.data {
         if device.data.get(key) != Some(value) {
             out.push(Command::SetDeviceData {

@@ -52,9 +52,11 @@ design of the soundbank **library** (`studio-soundbank`), how projects **link** 
 Loading an `.sf2` into a multisampler (a drop or path in the device rack,
 `POST /api/soundfonts/library`, or the MCP `load_multisample`) copies it into the library:
 `<data>/soundbanks/banks/<id>/<file>`, an `Origin::Downloaded` entry with its file name, size and
-SHA-256. The copy lands through a staging folder and the file is parsed first, so an invalid file
-leaves neither an entry nor a partial folder. The original is never moved or changed; the device
-stores `soundbank:<id>/<file>`, so deleting or renaming the original does not stop playback.
+SHA-256. The copy lands through a staging folder; the file is parsed and its preset selector (when
+given) checked first, and a source file name with a backslash or null byte is refused before any
+write, so a failed import leaves neither an entry nor a partial folder. The original is never moved
+or changed; the device stores `soundbank:<id>/<file>`, so deleting or renaming the original does not
+stop playback.
 
 - **Once per content:** an import whose SHA-256 matches an on-disk SoundFont copy in the library
   reuses that entry and its file. Filename alone never dedupes: a different file with the same
@@ -68,6 +70,10 @@ stores `soundbank:<id>/<file>`, so deleting or renaming the original does not st
   `sf2_preset` to the preset's `bank:program`, clearing the other format keys, and links the bank
   to the project — one undo step. A preset whose entry or copy is gone is refused before the
   project changes and left out of the preset lists.
+- **Removing:** `remove_soundbank` deletes the copy folder and the SoundFont's imported presets.
+  A later import of different content under the same file name can reuse the id, so it starts with
+  only its own presets (and updates a project link to the new copy); any project that linked the
+  removed bank reports it missing.
 
 ## Downloads
 

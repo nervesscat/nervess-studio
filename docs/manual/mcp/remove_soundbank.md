@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-Removes a soundbank from the library. A downloaded bank's files are deleted; a linked bank's files on the user's disk are never touched. Projects that link it report it missing until it is fetched or linked again.
+Removes a soundbank from the library. A downloaded bank's files are deleted; a linked bank's files on the user's disk are never touched. Its imported SoundFont presets are removed too. Projects that link it report it missing until it is fetched or linked again.
 
 ## Arguments
 

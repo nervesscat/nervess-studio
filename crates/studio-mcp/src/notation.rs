@@ -348,17 +348,25 @@ pub fn pitch_value(v: &Value) -> Result<u8, String> {
     }
 }
 
+/// A note velocity as tools and raw commands give it: 0..1 stays as it is; a MIDI velocity
+/// (1..127) is divided by 127; anything else is refused. `studio-core` keeps notes at 0..1.
+pub fn velocity_value(v: f64) -> Result<f32, String> {
+    if !v.is_finite() || v < 0.0 || v > 127.0 {
+        return Err(format!("velocity {v} must be 0..1 or 1..127"));
+    }
+    Ok(if v > 1.0 {
+        (v / 127.0) as f32
+    } else {
+        v as f32
+    })
+}
+
 fn parse_velocity(s: &str) -> Result<f32, String> {
-    let v: f32 = s
+    let v: f64 = s
         .trim()
         .parse()
         .map_err(|_| format!("velocity {s:?} is not a number"))?;
-    let v = if v > 1.0 { v / 127.0 } else { v };
-    if (0.0..=1.0).contains(&v) {
-        Ok(v)
-    } else {
-        Err(format!("velocity {s} must be 0..1 or 1..127"))
-    }
+    velocity_value(v).map_err(|_| format!("velocity {s} must be 0..1 or 1..127"))
 }
 
 /// Notes parsed from text, with where the cursor ended (the pattern's length).
@@ -741,6 +749,27 @@ mod tests {
         assert_eq!(o.notes[1].start, 1.0);
         let back = parse_notes(&format_notes(&o.notes), 4.0).unwrap();
         assert_eq!(sorted(back.notes), sorted(o.notes));
+    }
+
+    #[test]
+    fn velocities_take_unit_and_midi_scales() {
+        assert_eq!(velocity_value(0.0).unwrap(), 0.0);
+        assert_eq!(velocity_value(0.5).unwrap(), 0.5);
+        assert_eq!(velocity_value(1.0).unwrap(), 1.0);
+        assert!((velocity_value(100.0).unwrap() as f64 - 100.0 / 127.0).abs() < 1e-6);
+        assert_eq!(velocity_value(127.0).unwrap(), 1.0);
+        for bad in [-1.0, 127.5, 128.0, f64::NAN, f64::INFINITY] {
+            let e = velocity_value(bad).unwrap_err();
+            assert!(e.contains("0..1 or 1..127"), "{bad}: {e}");
+        }
+        assert_eq!(
+            parse_velocity("100").unwrap(),
+            velocity_value(100.0).unwrap()
+        );
+        assert_eq!(parse_velocity("0.25").unwrap(), 0.25);
+        assert!(parse_velocity("128")
+            .unwrap_err()
+            .contains("0..1 or 1..127"));
     }
 
     #[test]

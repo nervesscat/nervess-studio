@@ -47,8 +47,9 @@ the human likes: their action log and taste profile. Use both, every time.
 
 ## Respect the human
 
-- `undo` takes back the last change *whoever* made it. Before undoing, check `read_actions` (or
-  the `revision` your last edit returned) so you do not undo the human's work.
+- `undo` takes back your own last change; the human's (or another agent's) newest step is
+  refused unless you pass `force: true`. Before forcing it, check `read_actions` (or the
+  `revision` your last edit returned) so you do not undo their work.
 - Do not delete or rewrite tracks, clips or devices the human made unless asked; add new tracks
   or new clips next to them instead.
 - When the human gives feedback in words, record it with `log_feedback` so later sessions learn

@@ -46,7 +46,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "transform_notes",
-            description: "Change a clip's notes in one undoable step, all of them or those matching the filter (pitch, pitch_min/pitch_max, from/to in beats): transpose (semitones), octave (+/- octaves), shift (beats, later/earlier), velocity (set 0..1), velocity_scale (multiply), length (set: beats or a note value, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25), length_scale (multiply), legato (each note lasts until the next start), reverse (mirror inside the clip). `all_named: true` edits every clip with that name (a pattern and its copies) in the same step.",
+            description: "Change a clip's notes in one undoable step, all of them or those matching the filter (pitch, pitch_min/pitch_max, from/to in beats): transpose (semitones), octave (+/- octaves), shift (beats, later/earlier), velocity (set: 0..1 or 1..127), velocity_scale (multiply), length (set: beats or a note value, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25), length_scale (multiply), legato (each note lasts until the next start), reverse (mirror inside the clip). `all_named: true` edits every clip with that name (a pattern and its copies) in the same step.",
             input_schema: || {
                 let mut s = filter_schema();
                 let p = s["properties"].as_object_mut().unwrap();
@@ -54,7 +54,7 @@ pub fn tools() -> Vec<Tool> {
                     ("transpose", "Semitones"),
                     ("octave", "Octaves"),
                     ("shift", "Beats, negative = earlier"),
-                    ("velocity", "Set velocity 0..1"),
+                    ("velocity", "Set velocity: 0..1 or 1..127 (MIDI)"),
                     ("velocity_scale", "Multiply velocity"),
                     ("length_scale", "Multiply length"),
                 ] {
@@ -74,7 +74,7 @@ pub fn tools() -> Vec<Tool> {
 fn notes_schema(with_at: bool) -> Value {
     let mut s = json!({ "type": "object", "properties": {
         "clip": { "type": ["integer", "string"], "description": "Clip id or name" },
-        "notes": { "type": ["string", "array"], "description": concat!("Text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" (pitch:length) or [{pitch, start, length, velocity}]; ", notation::lengths_doc!()) },
+        "notes": { "type": ["string", "array"], "description": concat!("Text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" (pitch:length) or [{pitch, start, length, velocity}], velocity 0..1 or MIDI 1..127 (above 1 divided by 127); ", notation::lengths_doc!()) },
         "grid": { "type": ["object", "string"], "description": "Step rows {\"kick\": \"x...x...\"}, or one row string with `pitch`" },
         "pitch": { "type": ["integer", "string"] },
         "step": { "type": ["number", "string"], "description": "Grid step: beats or a note value; default 1/16 (0.25 beats)" },
@@ -276,7 +276,7 @@ fn transform_notes(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         .saturating_add(args::opt_i64(a, "octave")?.unwrap_or(0).saturating_mul(12));
     let shift = args::opt_f64(a, "shift")?.unwrap_or(0.0);
     let velocity = args::opt_f64(a, "velocity")?
-        .map(|v| args::in_range("velocity", v, 0.0, 1.0))
+        .map(|v| crate::notation::velocity_value(v).map_err(|e| format!("`velocity`: {e}")))
         .transpose()?;
     let vscale = args::opt_f64(a, "velocity_scale")?;
     let length = notation::length_arg(a, "length", bpb)?;
@@ -375,6 +375,14 @@ fn transform_notes(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 mod tests {
     use crate::testing::Studio;
     use serde_json::json;
+    use studio_core::{ClipContent, Note};
+
+    fn notes_of(s: &Studio, clip: u64) -> Vec<Note> {
+        match &s.project().clip(clip).unwrap().content {
+            ClipContent::Midi { notes } => notes.clone(),
+            _ => panic!("not a MIDI clip"),
+        }
+    }
 
     fn clip(s: &mut Studio, notes: &str) -> u64 {
         let v = s.ok(
@@ -489,6 +497,147 @@ mod tests {
         s.ok("remove_notes", json!({ "clip": c, "all": true }));
         assert_eq!(s.ok("get_notes", json!({ "clip": c }))["count"], 0);
         assert!(s.call("remove_notes", json!({ "clip": c })).is_err());
+    }
+
+    #[test]
+    fn execute_note_velocities_accept_midi_and_unit_scales() {
+        let mut s = Studio::new();
+        let c = clip(&mut s, "C4:4");
+        s.ok(
+            "execute",
+            json!({ "commands": [{ "type": "add_notes", "clip": c, "notes": [
+                { "pitch": 61, "start": 0.0, "length": 1.0, "velocity": 100 },
+                { "pitch": 63, "start": 0.0, "length": 1.0, "velocity": 0.5 },
+                { "pitch": 65, "start": 0.0, "length": 1.0, "velocity": 127 },
+                { "pitch": 66, "start": 0.0, "length": 1.0, "velocity": 1 },
+                { "pitch": 68, "start": 0.0, "length": 1.0, "velocity": 0 },
+            ] }] }),
+        );
+        let notes = notes_of(&s, c);
+        let vel =
+            |notes: &[Note], pitch: u8| notes.iter().find(|n| n.pitch == pitch).unwrap().velocity;
+        for (pitch, want) in [
+            (61, 100.0 / 127.0),
+            (63, 0.5),
+            (65, 1.0),
+            (66, 1.0),
+            (68, 0.0),
+        ] {
+            let got = vel(&notes, pitch);
+            assert!(
+                (got as f64 - want).abs() < 1e-6,
+                "pitch {pitch}: {got} != {want}"
+            );
+        }
+        // update_note and set_notes take both scales too.
+        let id = notes.iter().find(|n| n.pitch == 61).unwrap().id;
+        s.ok(
+            "execute",
+            json!({ "commands": [{ "type": "update_note", "clip": c, "note": id, "velocity": 64 }] }),
+        );
+        let notes = notes_of(&s, c);
+        assert!((vel(&notes, 61) as f64 - 64.0 / 127.0).abs() < 1e-6);
+        s.ok(
+            "execute",
+            json!({ "commands": [{ "type": "set_notes", "clip": c, "notes": [
+                { "pitch": 60, "start": 0.0, "length": 1.0, "velocity": 64 },
+                { "pitch": 62, "start": 0.0, "length": 1.0, "velocity": 0.25 },
+            ] }] }),
+        );
+        let notes = notes_of(&s, c);
+        assert_eq!(notes.len(), 2);
+        assert!((vel(&notes, 60) as f64 - 64.0 / 127.0).abs() < 1e-6);
+        assert!((vel(&notes, 62) as f64 - 0.25).abs() < 1e-6);
+        // record_midi's takes take both scales too.
+        let track = s.project().tracks[0].id;
+        s.ok(
+            "execute",
+            json!({ "commands": [{ "type": "record_midi", "track": track, "start": 8.0, "length": 4.0,
+                "takes": [[{ "pitch": 72, "start": 0.0, "length": 1.0, "velocity": 100 }]] }] }),
+        );
+        let rec = s
+            .project()
+            .clips
+            .iter()
+            .find(|x| x.start == 8.0)
+            .expect("a recorded clip");
+        let ClipContent::Midi { notes: recorded } = &rec.content else {
+            panic!()
+        };
+        assert!(
+            (recorded[0].velocity as f64 - 100.0 / 127.0).abs() < 1e-6,
+            "{recorded:?}"
+        );
+    }
+
+    #[test]
+    fn execute_note_velocities_outside_both_scales_are_refused() {
+        let mut s = Studio::new();
+        let c = clip(&mut s, "C4:4");
+        for bad in [json!(128), json!(-1), json!(127.5)] {
+            let e = s
+                .call(
+                    "execute",
+                    json!({ "commands": [{ "type": "add_notes", "clip": c, "notes": [
+                        { "pitch": 60, "start": 0.0, "length": 1.0, "velocity": bad }
+                    ] }] }),
+                )
+                .unwrap_err();
+            assert!(e.contains("0..1 or 1..127"), "{bad}: {e}");
+        }
+        let id = notes_of(&s, c)[0].id;
+        let e = s
+            .call(
+                "execute",
+                json!({ "commands": [{ "type": "update_note", "clip": c, "note": id, "velocity": 128 }] }),
+            )
+            .unwrap_err();
+        assert!(e.contains("0..1 or 1..127"), "{e}");
+        let track = s.project().tracks[0].id;
+        let e = s
+            .call(
+                "execute",
+                json!({ "commands": [{ "type": "record_midi", "track": track, "start": 8.0, "length": 4.0,
+                    "takes": [[{ "pitch": 60, "start": 0.0, "length": 1.0, "velocity": -1 }]] }] }),
+            )
+            .unwrap_err();
+        assert!(e.contains("0..1 or 1..127"), "{e}");
+        // A value that is not a number is left to serde, which says what it wanted.
+        let e = s
+            .call(
+                "execute",
+                json!({ "commands": [{ "type": "add_notes", "clip": c, "notes": [
+                    { "pitch": 60, "start": 0.0, "length": 1.0, "velocity": "loud" }
+                ] }] }),
+            )
+            .unwrap_err();
+        assert!(e.contains("bad commands"), "{e}");
+        assert_eq!(notes_of(&s, c).len(), 1, "nothing changed");
+    }
+
+    #[test]
+    fn transform_velocity_accepts_midi_and_unit_scales() {
+        let mut s = Studio::new();
+        let c = clip(&mut s, "C4 E4");
+        s.ok("transform_notes", json!({ "clip": c, "velocity": 100 }));
+        let notes = notes_of(&s, c);
+        assert_eq!(notes.len(), 2);
+        assert!(
+            notes
+                .iter()
+                .all(|n| (n.velocity as f64 - 100.0 / 127.0).abs() < 1e-6),
+            "{notes:?}"
+        );
+        s.ok("transform_notes", json!({ "clip": c, "velocity": 0.5 }));
+        assert!(notes_of(&s, c)
+            .iter()
+            .all(|n| (n.velocity - 0.5).abs() < 1e-6));
+        for bad in [128.0, -1.0] {
+            let e = s
+                .call("transform_notes", json!({ "clip": c, "velocity": bad }))
+                .unwrap_err();
+            assert!(e.contains("0..1 or 1..127"), "{bad}: {e}");
+        }
     }
 
     #[test]

@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Generators · `crates/studio-mcp/src/tools/music_gen.rs`
 
-Write a euclidean rhythm: `pulses` hits spread as evenly as possible over `steps` steps, shifted `rotate` steps later. Or a `pattern` by name: tresillo, cinquillo, aksak, samba, west_african_bell, ruchenitza, four_on_floor, offbeat_hats. `drum` (kick, snare, clap, chh, ohh, rim, tom... or a MIDI pitch / note name, default kick); `step` per step (default 1/16); `bars` (default 4) of repeats; `velocity` (0.8), `accent` added to each cycle's first hit (0.15), `gate` (0..1 of a step, 0.5). `layers` writes several in one clip: [{"drum":"kick","pulses":3,"steps":8},{"drum":"chh","pulses":7,"steps":12},{"drum":"rim","pattern":"cinquillo","rotate":2}]. Target as in write_chords; a new track gets a drum kit. One undoable step. Returns each layer's grid, e.g. E(3,8) = "x..x..x.".
+Write a euclidean rhythm: `pulses` hits spread as evenly as possible over `steps` steps, shifted `rotate` steps later. Or a `pattern` by name: tresillo, cinquillo, aksak, samba, west_african_bell, ruchenitza, four_on_floor, offbeat_hats. `drum` (kick, snare, clap, chh, ohh, rim, tom... or a MIDI pitch / note name, default kick); `step` per step (default 1/16); `bars` (default 4) of repeats; `velocity` (0.8, as 0..1 or MIDI 1..127), `accent` added to each cycle's first hit (0.15), `gate` (0..1 of a step, 0.5). `layers` writes several in one clip: [{"drum":"kick","pulses":3,"steps":8},{"drum":"chh","pulses":7,"steps":12},{"drum":"rim","pattern":"cinquillo","rotate":2}]. Target as in write_chords; a new track gets a drum kit. One undoable step. Returns each layer's grid, e.g. E(3,8) = "x..x..x.".
 
 ## Arguments
 
@@ -28,7 +28,7 @@ Write a euclidean rhythm: `pulses` hits spread as evenly as possible over `steps
 | `step` | number or string |  | Beats or a note value, default 1/16 |
 | `steps` | integer ≥ 1 ≤ 64 |  |  |
 | `track` | integer or string |  | Track id or name; created if missing |
-| `velocity` | number |  |  |
+| `velocity` | number |  | 0..1 or MIDI 1..127; default 0.8 |
 
 <details><summary>Input schema</summary>
 
@@ -92,6 +92,7 @@ Write a euclidean rhythm: `pulses` hits spread as evenly as possible over `steps
             "type": "integer"
           },
           "velocity": {
+            "description": "0..1 or MIDI 1..127; default 0.8",
             "type": "number"
           }
         },
@@ -148,6 +149,7 @@ Write a euclidean rhythm: `pulses` hits spread as evenly as possible over `steps
       ]
     },
     "velocity": {
+      "description": "0..1 or MIDI 1..127; default 0.8",
       "type": "number"
     }
   },

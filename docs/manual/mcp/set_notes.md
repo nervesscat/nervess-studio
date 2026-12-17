@@ -13,7 +13,7 @@ Replace every note of a MIDI clip with `notes` (text or array, as in add_notes) 
 | `clip` | integer or string | yes | Clip id or name |
 | `grid` | object or string |  | Step rows {"kick": "x...x..."}, or one row string with `pitch` |
 | `grow` | boolean |  | Lengthen the clip to fit the notes; default true |
-| `notes` | string or array |  | Text like "C4:1 E4:0.5 [C4 E4 G4]:2" (pitch:length) or [{pitch, start, length, velocity}]; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25) |
+| `notes` | string or array |  | Text like "C4:1 E4:0.5 [C4 E4 G4]:2" (pitch:length) or [{pitch, start, length, velocity}], velocity 0..1 or MIDI 1..127 (above 1 divided by 127); lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25) |
 | `pitch` | integer or string |  |  |
 | `step` | number or string |  | Grid step: beats or a note value; default 1/16 (0.25 beats) |
 
@@ -41,7 +41,7 @@ Replace every note of a MIDI clip with `notes` (text or array, as in add_notes) 
       "type": "boolean"
     },
     "notes": {
-      "description": "Text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" (pitch:length) or [{pitch, start, length, velocity}]; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25)",
+      "description": "Text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" (pitch:length) or [{pitch, start, length, velocity}], velocity 0..1 or MIDI 1..127 (above 1 divided by 127); lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25)",
       "type": [
         "string",
         "array"

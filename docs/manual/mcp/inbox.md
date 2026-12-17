@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › The human's requests · `crates/studio-mcp/src/tools/inbox.rs`
 
-Requests the human posted to agents from the UI, oldest first: {id, text, track?, by, at_ms, handled?}. Open ones only by default. Check it at the start of a session and after finishing a task; do what an open request asks, then mark it with inbox_done.
+Requests the human posted to agents from the UI, oldest first, in `requests`: [{id, text, track?, by, at_ms, handled?}]. Open ones only by default. Check it at the start of a session and after finishing a task; do what an open request asks, then mark it with inbox_done.
 
 ## Arguments
 
@@ -42,13 +42,15 @@ Call (`tools/call` params):
 Result (`structuredContent`; `content[0].text` carries the same as text):
 
 ```json
-[
-  {
-    "at_ms": 1767234060000,
-    "by": "human",
-    "id": 1,
-    "text": "make the bass a little darker"
-  }
-]
+{
+  "requests": [
+    {
+      "at_ms": 1767234060000,
+      "by": "human",
+      "id": 1,
+      "text": "make the bass a little darker"
+    }
+  ]
+}
 ```
 

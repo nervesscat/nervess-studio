@@ -4,17 +4,24 @@
 
 [MCP reference](README.md) › Project, commands, undo · `crates/studio-mcp/src/tools/project.rs`
 
-Redo the last undone change.
+Redo the next undone change. It is redone when it is yours; the human's or another agent's is refused unless `force: true` (undo_history shows whose each step is).
 
 ## Arguments
 
-None.
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `force` | boolean |  | Redo the next step even when another actor made it |
 
 <details><summary>Input schema</summary>
 
 ```json
 {
-  "properties": {},
+  "properties": {
+    "force": {
+      "description": "Redo the next step even when another actor made it",
+      "type": "boolean"
+    }
+  },
   "type": "object"
 }
 ```

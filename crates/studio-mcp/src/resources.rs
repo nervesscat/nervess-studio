@@ -34,7 +34,8 @@ pub fn all() -> Vec<Resource> {
                 "Every instrument and effect with its parameters, as JSON (same as list_devices).",
             mime_type: "application/json",
             read: |_| {
-                serde_json::to_string_pretty(&studio_engine::device_infos())
+                // The same object list_devices answers: `devices`.
+                serde_json::to_string_pretty(&json!({ "devices": studio_engine::device_infos() }))
                     .map_err(|e| e.to_string())
             },
         },
@@ -83,7 +84,9 @@ pub fn all() -> Vec<Resource> {
                     .filter(|e| e.actor.kind == studio_core::ActorKind::Human)
                     .collect();
                 let start = human.len().saturating_sub(RECENT_ACTIONS);
-                serde_json::to_string_pretty(&human[start..]).map_err(|e| e.to_string())
+                // The same object read_actions answers: `actions`.
+                serde_json::to_string_pretty(&json!({ "actions": &human[start..] }))
+                    .map_err(|e| e.to_string())
             },
         },
         Resource {
@@ -96,7 +99,8 @@ pub fn all() -> Vec<Resource> {
                     .into_iter()
                     .filter(|r| r.handled.is_none())
                     .collect();
-                serde_json::to_string_pretty(&open).map_err(|e| e.to_string())
+                // The same object the inbox tool answers: `requests`.
+                serde_json::to_string_pretty(&json!({ "requests": open })).map_err(|e| e.to_string())
             },
         },
         Resource {
@@ -233,8 +237,8 @@ mod tests {
         let read = s.rpc("resources/read", json!({ "uri": "studio://inbox" }));
         let text = read["result"]["contents"][0]["text"].as_str().unwrap();
         let open: serde_json::Value = serde_json::from_str(text).unwrap();
-        assert_eq!(open.as_array().unwrap().len(), 1, "{text}");
-        assert_eq!(open[0]["text"], "add a breakdown");
+        assert_eq!(open["requests"].as_array().unwrap().len(), 1, "{text}");
+        assert_eq!(open["requests"][0]["text"], "add a breakdown");
         let _ = std::fs::remove_dir_all(&s.data_dir);
     }
 

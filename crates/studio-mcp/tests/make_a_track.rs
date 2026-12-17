@@ -181,7 +181,10 @@ fn an_agent_makes_a_16_bar_track() {
 
     // Pick real devices from the catalogue.
     let devices = c.call("list_devices", json!({}));
-    let devices = devices.as_array().expect("list_devices is a list").clone();
+    let devices = devices["devices"]
+        .as_array()
+        .expect("list_devices returns devices")
+        .clone();
     let drums = kind(&devices, "synth.drums");
     let bass = kind(&devices, "synth.mono");
     let pad = kind(&devices, "synth.poly");
@@ -381,7 +384,7 @@ fn an_agent_makes_a_16_bar_track() {
 
     // The agent's actions are in the log under its client name.
     let actions = c.call("read_actions", json!({ "limit": 5, "actor": "agent" }));
-    let actions = actions.as_array().unwrap();
+    let actions = actions["actions"].as_array().unwrap();
     assert!(!actions.is_empty());
     assert!(actions.iter().all(|a| a["actor"]["name"] == "e2e-agent"));
 }

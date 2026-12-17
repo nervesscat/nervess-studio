@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 pub fn tools() -> Vec<Tool> {
     vec![Tool {
         name: "read_actions",
-        description: "Recent entries of the action log (newest last): every command, undo, redo and event, with who did it (human or agent) and from where. Use it to learn the human's taste: what they keep, change back, tweak and replay.",
+        description: "Recent entries of the action log (newest last), in `actions`: every command, undo, redo and event, with who did it (human or agent) and from where. Use it to learn the human's taste: what they keep, change back, tweak and replay.",
         input_schema: || json!({
             "type": "object",
             "properties": {
@@ -26,5 +26,6 @@ fn read_actions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         kind.is_none_or(|k| serde_json::to_value(e.actor.kind).ok() == Some(json!(k)))
     })
     .unwrap_or_default();
-    serde_json::to_value(&entries).map_err(|e| e.to_string())
+    // An object: MCP's structuredContent must be a record, not an array.
+    Ok(json!({ "actions": entries }))
 }

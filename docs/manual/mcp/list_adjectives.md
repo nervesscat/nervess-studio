@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Sound by words · `crates/studio-mcp/src/tools/semantic.rs`
 
-The words apply_adjective understands, each with what it does. With a `device` (id or path) or a device `kind`, also which parameters each one would move on it, from where they are now, and `steps_left`: how many more whole steps would still change something (0 at the end of its range; counted up to 8), and `position`: where the device sits along that word's axis, 0 (as little as it goes) to 1 (as much).
+The words apply_adjective understands, in `adjectives`, each with what it does. With a `device` (id or path) or a device `kind`, also which parameters each one would move on it, from where they are now, and `steps_left`: how many more whole steps would still change something (0 at the end of its range; counted up to 8), and `position`: where the device sits along that word's axis, 0 (as little as it goes) to 1 (as much).
 
 ## Arguments
 
@@ -50,66 +50,66 @@ Call (`tools/call` params):
 Result (`structuredContent`; `content[0].text` carries the same as text):
 
 ```json
-[
-  {
-    "adjective": "brighter",
-    "changes": [
-      {
-        "from": 0.4,
-        "name": "Contour Amount",
-        "param": "contour",
-        "to": 0.5,
-        "unit": "normal"
-      },
-      {
-        "from": 1500.0,
-        "name": "Cutoff",
-        "param": "cutoff",
-        "to": 2400.0,
-        "unit": "hz"
-      },
-      {
-        "from": 0.2,
-        "name": "Emphasis",
-        "param": "emphasis",
-        "to": 0.25,
-        "unit": "normal"
-      }
-    ],
-    "description": "More top end: filters open, treble and air up, upper harmonics in.",
-    "label": "Brighter",
-    "mapping": "table",
-    "position": 0.33000001311302185,
-    "steps_left": 8
-  },
-  {
-    "adjective": "darker",
-    "changes": [
-      {
-        "from": 0.4,
-        "name": "Contour Amount",
-        "param": "contour",
-        "to": 0.3,
-        "unit": "normal"
-      },
-      {
-        "from": 1500.0,
-        "name": "Cutoff",
-        "param": "cutoff",
-        "to": 930.0,
-        "unit": "hz"
-      }
-    ],
-    "description": "Less top end: filters close, treble down, highs damped.",
-    "label": "Darker",
-    "mapping": "table",
-    "position": 0.550000011920929,
-    "steps_left": 5
-  },
-  {
-    "adjective": "warmer",
-    "changes": [
-      {
-… (130 more lines)
+{
+  "adjectives": [
+    {
+      "adjective": "brighter",
+      "changes": [
+        {
+          "from": 0.4,
+          "name": "Contour Amount",
+          "param": "contour",
+          "to": 0.5,
+          "unit": "normal"
+        },
+        {
+          "from": 1500.0,
+          "name": "Cutoff",
+          "param": "cutoff",
+          "to": 2400.0,
+          "unit": "hz"
+        },
+        {
+          "from": 0.2,
+          "name": "Emphasis",
+          "param": "emphasis",
+          "to": 0.25,
+          "unit": "normal"
+        }
+      ],
+      "description": "More top end: filters open, treble and air up, upper harmonics in.",
+      "label": "Brighter",
+      "mapping": "table",
+      "position": 0.33000001311302185,
+      "steps_left": 8
+    },
+    {
+      "adjective": "darker",
+      "changes": [
+        {
+          "from": 0.4,
+          "name": "Contour Amount",
+          "param": "contour",
+          "to": 0.3,
+          "unit": "normal"
+        },
+        {
+          "from": 1500.0,
+          "name": "Cutoff",
+          "param": "cutoff",
+          "to": 930.0,
+          "unit": "hz"
+        }
+      ],
+      "description": "Less top end: filters close, treble down, highs damped.",
+      "label": "Darker",
+      "mapping": "table",
+      "position": 0.550000011920929,
+      "steps_left": 5
+    },
+    {
+      "adjective": "warmer",
+      "changes": [
+… (132 more lines)
 ```
 

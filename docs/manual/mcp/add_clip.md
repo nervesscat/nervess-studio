@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Clips · `crates/studio-mcp/src/tools/clips.rs`
 
-Add a clip to a track (id or name) in one undoable step. MIDI notes come from `notes`: text like "C4:1 E4:0.5 [C4 E4 G4]:2 r:1 G4:1/8*4@0.6" (pitch:length; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25); sticky lengths, [chord], r rest, - tie, @velocity, *repeat, beat= absolute position) or an array of {pitch, start, length, velocity}; or from `grid`: step rows like {"kick": "x...x...x...x...", "hat": "..x...x...x...x."} (x hit, X accent, o ghost, . rest, - hold; one 16th per step unless `step`). `start` is beats or "bar.beat" (default: after the track's last clip); `length` defaults to the notes rounded up to whole bars; `repeat` places that many copies back to back. On an audio track give `source` (a WAV path) and `length` instead.
+Add a clip to a track (id or name) in one undoable step. MIDI notes come from `notes`: text like "C4:1 E4:0.5 [C4 E4 G4]:2 r:1 G4:1/8*4@0.6" (pitch:length; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25); sticky lengths, [chord], r rest, - tie, @velocity (0..1 or MIDI 1..127), *repeat, beat= absolute position) or an array of {pitch, start, length, velocity} (velocity 0..1 or MIDI 1..127); or from `grid`: step rows like {"kick": "x...x...x...x...", "hat": "..x...x...x...x."} (x hit, X accent, o ghost, . rest, - hold; one 16th per step unless `step`). `start` is beats or "bar.beat" (default: after the track's last clip); `length` defaults to the notes rounded up to whole bars; `repeat` places that many copies back to back. On an audio track give `source` (a WAV path) and `length` instead.
 
 ## Arguments
 
@@ -13,7 +13,7 @@ Add a clip to a track (id or name) in one undoable step. MIDI notes come from `n
 | `grid` | object or string |  | Step rows {"kick": "x...x...", "C2": "x.x."}, or one row string with `pitch` |
 | `length` | number or string |  | Beats, a note value (1/1 = 4 beats) or "2 bars"; default the notes rounded up to whole bars |
 | `name` | string |  |  |
-| `notes` | string or array |  | Note text like "C4:1 E4:0.5 [C4 E4 G4]:2" (pitch:length), or [{pitch, start, length, velocity}] (starts relative to the clip); lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25) |
+| `notes` | string or array |  | Note text like "C4:1 E4:0.5 [C4 E4 G4]:2" (pitch:length), or [{pitch, start, length, velocity}] (starts relative to the clip; velocity 0..1 or MIDI 1..127, above 1 divided by 127); lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25) |
 | `pitch` | integer or string |  | Pitch of a single `grid` row |
 | `repeat` | integer ≥ 1 |  | Copies back to back, including the first; default 1 |
 | `source` | string |  | Audio clips only: WAV path |
@@ -44,7 +44,7 @@ Add a clip to a track (id or name) in one undoable step. MIDI notes come from `n
       "type": "string"
     },
     "notes": {
-      "description": "Note text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" (pitch:length), or [{pitch, start, length, velocity}] (starts relative to the clip); lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25)",
+      "description": "Note text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" (pitch:length), or [{pitch, start, length, velocity}] (starts relative to the clip; velocity 0..1 or MIDI 1..127, above 1 divided by 127); lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25)",
       "type": [
         "string",
         "array"

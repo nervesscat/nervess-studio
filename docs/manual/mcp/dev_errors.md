@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-DEV TOOL: the studio's error log (warnings, errors, panics, audio-thread and plugin-host problems, UI errors), grouped by fingerprint with counts, most recent first. Filter with since (unix ms), level (warn, error, panic), source (server, engine, audio-thread, host, mcp, files, ui, desktop, other). Pass ungrouped=true for the records themselves, oldest first. Each group's last_id goes to dev_error_context.
+DEV TOOL: the studio's error log (warnings, errors, panics, audio-thread and plugin-host problems, UI errors), grouped by fingerprint with counts, most recent first, in `groups`. Filter with since (unix ms), level (warn, error, panic), source (server, engine, audio-thread, host, mcp, files, ui, desktop, other). Pass ungrouped=true for the records themselves, oldest first, in `errors`. Each group's last_id goes to dev_error_context.
 
 ## Arguments
 
@@ -65,6 +65,8 @@ Call (`tools/call` params):
 Result (`structuredContent`; `content[0].text` carries the same as text):
 
 ```json
-[]
+{
+  "groups": []
+}
 ```
 

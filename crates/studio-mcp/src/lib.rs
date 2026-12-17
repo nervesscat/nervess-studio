@@ -336,16 +336,7 @@ fn dispatch(ctx: &mut Ctx, msg: &Value) -> Option<Value> {
                         ctx.tool = "";
                         out
                     } {
-                        // A text answer (describe_project) reads as is; its structured form is
-                        // `{"text": ...}`, since structured content must be an object.
-                        Ok(Value::String(s)) => json!({
-                            "content": [{ "type": "text", "text": s }],
-                            "structuredContent": { "text": s },
-                        }),
-                        Ok(v) => json!({
-                            "content": [{ "type": "text", "text": text_of(&v) }],
-                            "structuredContent": v,
-                        }),
+                        Ok(v) => tool_result(v),
                         Err(e) => {
                             json!({ "content": [{ "type": "text", "text": e }], "isError": true })
                         }
@@ -423,6 +414,23 @@ fn dispatch(ctx: &mut Ctx, msg: &Value) -> Option<Value> {
     })
 }
 
+/// One `tools/call` result: the text copy a client reads and `structuredContent`, which MCP
+/// requires to be an object. A text answer reads as is and goes under `text`; any other value
+/// that is not already an object (an array, a number) goes under `value`, so a tool can never
+/// break the contract.
+fn tool_result(v: Value) -> Value {
+    let text = text_of(&v);
+    let structured = match v {
+        Value::String(s) => json!({ "text": s }),
+        Value::Object(_) => v,
+        other => json!({ "value": other }),
+    };
+    json!({
+        "content": [{ "type": "text", "text": text }],
+        "structuredContent": structured,
+    })
+}
+
 /// A result as the text an agent reads: compact JSON, since every character is a token it pays
 /// for and indentation is a third of a pretty-printed reply.
 fn text_of(v: &Value) -> String {
@@ -489,5 +497,41 @@ mod result_text_tests {
         assert!(!text.contains('\n') && !text.contains("  "), "{text}");
         let parsed: Value = serde_json::from_str(text).unwrap();
         assert_eq!(parsed, reply["result"]["structuredContent"]);
+    }
+
+    #[test]
+    fn inbox_and_recent_feedback_are_objects_on_the_wire() {
+        let mut s = crate::testing::Studio::new();
+        let inbox = s.rpc("tools/call", json!({ "name": "inbox", "arguments": {} }));
+        assert_ne!(inbox["result"]["isError"], true, "{inbox}");
+        let sc = &inbox["result"]["structuredContent"];
+        assert!(
+            sc.is_object(),
+            "structuredContent must be a record: {inbox}"
+        );
+        assert!(sc["requests"].is_array(), "{inbox}");
+        let feedback = s.rpc(
+            "tools/call",
+            json!({ "name": "recent_feedback", "arguments": {} }),
+        );
+        assert_ne!(feedback["result"]["isError"], true, "{feedback}");
+        let sc = &feedback["result"]["structuredContent"];
+        assert!(
+            sc.is_object(),
+            "structuredContent must be a record: {feedback}"
+        );
+        assert!(sc["feedback"].is_array(), "{feedback}");
+    }
+
+    #[test]
+    fn a_result_that_is_not_an_object_is_wrapped() {
+        let plain = tool_result(json!("plain"));
+        assert_eq!(plain["structuredContent"], json!({ "text": "plain" }));
+        assert_eq!(plain["content"][0]["text"], "plain");
+        let array = tool_result(json!([1, 2]));
+        assert_eq!(array["structuredContent"], json!({ "value": [1, 2] }));
+        assert_eq!(array["content"][0]["text"], "[1,2]");
+        let object = tool_result(json!({ "a": 1 }));
+        assert_eq!(object["structuredContent"], json!({ "a": 1 }));
     }
 }

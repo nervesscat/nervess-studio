@@ -72,7 +72,7 @@ async function main() {
 
   const tools = (await studio.request("tools/list")).tools.map((t: Json) => t.name);
   if (tools.includes("inbox")) {
-    const open = (await studio.call("inbox")) as Json[];
+    const open = ((await studio.call("inbox")).requests ?? []) as Json[];
     console.log(open.length ? `inbox: ${open.length} open` : "inbox: empty");
     for (const r of open) console.log(`  #${r.id} ${r.text}`);
   }

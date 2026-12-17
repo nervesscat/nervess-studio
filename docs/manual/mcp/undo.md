@@ -4,17 +4,24 @@
 
 [MCP reference](README.md) › Project, commands, undo · `crates/studio-mcp/src/tools/project.rs`
 
-Undo the last change (yours or the human's).
+Undo the newest change. It is undone when it is yours; the human's or another agent's is refused unless `force: true` (undo_history shows whose each step is).
 
 ## Arguments
 
-None.
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `force` | boolean |  | Undo the newest step even when another actor made it |
 
 <details><summary>Input schema</summary>
 
 ```json
 {
-  "properties": {},
+  "properties": {
+    "force": {
+      "description": "Undo the newest step even when another actor made it",
+      "type": "boolean"
+    }
+  },
   "type": "object"
 }
 ```

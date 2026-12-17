@@ -666,7 +666,18 @@ mod tests {
         )
         .await;
         assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
-        assert!(v["error"].as_str().unwrap().contains("bad.sf2"), "{v}");
+        assert_eq!(v["error"], "bad.sf2: not a SoundFont 2 file", "{v}");
+        // A missing path is refused with the file name once and no folder or OS wording.
+        let gone = dir.join("Gone.sf2");
+        let (s, v) = call(
+            &app,
+            "POST",
+            "/api/soundfonts/library",
+            Some(json!({ "device": device, "path": gone.to_string_lossy() })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+        assert_eq!(v["error"], "Gone.sf2: no such file", "{v}");
         let (_, p2) = call(&app, "GET", "/api/project", None).await;
         assert_eq!(data_of(&p2)["sf2"], second);
         let (_, after) = call(&app, "GET", "/api/soundbanks", None).await;

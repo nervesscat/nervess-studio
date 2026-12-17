@@ -55,14 +55,26 @@ export function Shell({ transport, browser, playlist, editors, log }: Props) {
   // and they open over the centre one at a time, so the other never covers the one just asked for.
   const wasNarrow = useRef(false);
   const shown = useRef({ browser: ui.browserOpen, log: ui.logOpen });
+  // What the wide window had open before a narrow one closed the panes, so widening gives it back
+  // instead of leaving the saved layout closed for good.
+  const wide = useRef({ browser: ui.browserOpen, log: ui.logOpen });
   useEffect(() => {
     if (narrow) {
-      if (!wasNarrow.current) setUi({ browserOpen: false, logOpen: false });
-      else if (ui.browserOpen && ui.logOpen) setUi(!shown.current.browser ? { logOpen: false } : { browserOpen: false });
+      if (!wasNarrow.current) {
+        wide.current = { browser: ui.browserOpen, log: ui.logOpen };
+        setUi({ browserOpen: false, logOpen: false });
+      } else if (ui.browserOpen && ui.logOpen) {
+        setUi(!shown.current.browser ? { logOpen: false } : { browserOpen: false });
+      }
+    } else if (wasNarrow.current) {
+      const back = { browserOpen: wide.current.browser || ui.browserOpen, logOpen: wide.current.log || ui.logOpen };
+      if (back.browserOpen !== ui.browserOpen || back.logOpen !== ui.logOpen) setUi(back);
     }
     wasNarrow.current = narrow;
     shown.current = { browser: ui.browserOpen, log: ui.logOpen };
   }, [narrow, ui.browserOpen, ui.logOpen, setUi]);
+  // The narrow drawer covering the centre (one pane at a time).
+  const drawer = narrow ? (ui.browserOpen ? "browser" : ui.logOpen ? "log" : null) : null;
 
   const resize = (key: keyof typeof LIMITS, sign: 1 | -1, room: () => number) => ({
     onStart: () => (start.current = ui[key]),
@@ -85,6 +97,8 @@ export function Shell({ transport, browser, playlist, editors, log }: Props) {
           label="Browser"
           keys="F8"
           scope="browser"
+          drawer={narrow}
+          covered={!!drawer && drawer !== "browser"}
           onToggle={() => setUi({ browserOpen: !ui.browserOpen })}
         >
           {browser}
@@ -97,7 +111,7 @@ export function Shell({ transport, browser, playlist, editors, log }: Props) {
             onDoubleClick={() => setUi({ browserOpen: false })}
           />
         )}
-        <div className="studio-centre" ref={centre}>
+        <div className="studio-centre" ref={centre} aria-hidden={!!drawer || undefined} inert={!!drawer || undefined}>
           <main className="area-playlist" data-scope="playlist" tabIndex={-1}>
             {playlist}
           </main>
@@ -128,6 +142,8 @@ export function Shell({ transport, browser, playlist, editors, log }: Props) {
           label="Action log"
           keys="F10"
           scope="log"
+          drawer={narrow}
+          covered={!!drawer && drawer !== "log"}
           onToggle={() => setUi({ logOpen: !ui.logOpen })}
         >
           {log}

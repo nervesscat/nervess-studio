@@ -110,6 +110,30 @@ fn data_path(ctx: &Ctx, value: &str) -> PathBuf {
     PathBuf::from(bankref::resolve(value))
 }
 
+/// One plain line for a SoundFont load error: the file is named once, without its folder and
+/// without the reader's raw OS wording.
+fn sf2_load_error(name: &str, path: &Path, reason: &str) -> String {
+    let shown = path.display().to_string();
+    let plain = |text: &str| -> String {
+        if text.starts_with("No such file") {
+            "no such file".into()
+        } else if text.starts_with("Permission denied") {
+            "permission denied".into()
+        } else if let Some((head, _)) = text.split_once(" (os error ") {
+            head.to_ascii_lowercase()
+        } else {
+            text.to_string()
+        }
+    };
+    if let Some(rest) = reason.strip_prefix(&format!("{shown}: ")) {
+        return format!("{name}: {}", plain(rest));
+    }
+    if let Some(rest) = reason.strip_prefix(&format!("{shown} is larger than ")) {
+        return format!("{name}: file is larger than {rest}");
+    }
+    format!("{name}: {reason}")
+}
+
 /// `<Bank> – <Preset>`, kept within the preset store's name limit: the bank part is shortened
 /// first so the SoundFont's preset name stays whole where it fits.
 fn preset_title(bank: &str, preset: &str, suffix: &str) -> String {
@@ -380,7 +404,21 @@ fn load_multisample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_else(|| shown.clone());
-                    sf2::load(&path, &preset).map_err(|e| format!("{name}: {e}"))?;
+                    // The reader names the path (and its raw OS error text): a missing or
+                    // unreadable file gets one plain reason, and any other read error drops
+                    // the folder so the dropped file is named once.
+                    if !path.is_file() {
+                        return Err(format!("{name}: no such file"));
+                    }
+                    if let Err(e) = std::fs::File::open(&path) {
+                        let reason = match e.kind() {
+                            std::io::ErrorKind::NotFound => "no such file",
+                            std::io::ErrorKind::PermissionDenied => "permission denied",
+                            _ => "cannot be read",
+                        };
+                        return Err(format!("{name}: {reason}"));
+                    }
+                    sf2::load(&path, &preset).map_err(|e| sf2_load_error(&name, &path, &e))?;
                     let imported = lib.import_sf2(&path)?;
                     let p = lib
                         .main_path(&imported.entry)
@@ -1421,11 +1459,22 @@ mod tests {
                 json!({ "device": "Lib", "path": "libs/bad.sf2" }),
             )
             .unwrap_err();
-        assert!(e.contains("bad.sf2"), "{e}");
-        assert!(e.contains("SoundFont"), "{e}");
+        assert_eq!(e, "bad.sf2: not a SoundFont 2 file");
         assert_eq!(Library::open(&s.data_dir).entries().len(), 0);
         assert!(!s.data_dir.join("soundbanks").join("banks").exists());
         assert_eq!(s.project(), &before);
+
+        // A missing path is refused the same way: one file name, one plain reason.
+        let missing = dir.join("Gone.sf2");
+        let e = s
+            .call(
+                "load_multisample",
+                json!({ "device": "Lib", "path": missing.to_string_lossy() }),
+            )
+            .unwrap_err();
+        assert_eq!(e, "Gone.sf2: no such file");
+        assert!(!e.contains(&dir.to_string_lossy().into_owned()), "{e}");
+        assert!(!e.contains("os error"), "{e}");
 
         // A valid import, then a missing copy is refused by listing and apply.
         let source = dir.join("Pokemon_DPP.sf2");

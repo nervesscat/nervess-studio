@@ -145,7 +145,7 @@ async function projectTrack(request: APIRequestContext, track: number): Promise<
   return (project.tracks as TrackInfo[]).find((t) => t.id === track);
 }
 
-test("SoundFont presets: copy on drop, play after deletion, list and apply in a new project, undo", async ({ studio: page, request }, testInfo) => {
+test("SoundFont presets: copy on drop, play after deletion, list and apply in a new project, undo", async ({ studio: page, request, context }, testInfo) => {
   test.setTimeout(90_000);
   const track = await makeMultisamplerTrack(request, "Lib");
 
@@ -195,6 +195,25 @@ test("SoundFont presets: copy on drop, play after deletion, list and apply in a 
   expect((await projectTrack(request, track))!.instrument!.data.sf2).toBe(reference);
   await badToast.click();
   await expect(badToast).toHaveCount(0);
+
+  // A drop of a path that does not exist names the file once with a plain reason, no folder
+  // or OS wording, and changes nothing on the device either.
+  const missingPath = join(tempDir, "missing.sf2");
+  const missingDt = await page.evaluateHandle((path) => {
+    const transfer = new DataTransfer();
+    transfer.setData("text/plain", path);
+    return transfer;
+  }, missingPath);
+  await card.dispatchEvent("drop", { dataTransfer: missingDt });
+  const missingToast = page.locator(".toast").filter({ hasText: "missing.sf2" });
+  await expect(missingToast).toBeVisible();
+  const missingText = ((await missingToast.locator(".toast-text").textContent()) ?? "").trim();
+  expect(missingText, "the missing drop names the file once with a plain reason").toBe("missing.sf2: no such file");
+  expect(missingText, "the missing drop does not show the folder").not.toContain(tempDir);
+  expect(missingText, "the missing drop does not show OS error wording").not.toContain("os error");
+  expect((await projectTrack(request, track))!.instrument!.data.sf2).toBe(reference);
+  await missingToast.click();
+  await expect(missingToast).toHaveCount(0);
 
   // The imported presets are registered as user presets for the Multisampler.
   await expect
@@ -477,18 +496,74 @@ test("SoundFont presets: copy on drop, play after deletion, list and apply in a 
   await checkLayout("1600 dark");
   await shot(page, testInfo, "presets-1600-dark-long");
 
+  // Both wide side panes are open on the desktop window; narrowing hides them transiently.
+  await expect(page.locator("aside.side-pane")).toHaveCount(2);
+
   // 390 dark: the Presets panel is full width and rows (the long one included) fit inside it.
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator("aside.side-pane")).toHaveCount(0);
+  await expect(page.locator("button.side-rail")).toHaveCount(2);
   await expect(page.locator(".panel.ps")).toBeVisible();
   await checkLayout("390 dark");
   await shot(page, testInfo, "presets-390-dark");
 
-  // At a phone width a side pane opens over the centre as a drawer (never display:none), and
-  // closing it gives the Presets panel its width back.
-  await page.locator(".ps-list").focus();
+  // At a phone width a side pane opens over the centre as a drawer (never display:none), takes
+  // focus, traps Tab inside, closes on Escape and returns focus to its rail; closing gives the
+  // Presets panel its width back.
+  const browserRail = page.locator('button.side-rail[title^="Show browser"]');
+  await list.focus();
+  await page.keyboard.press("ArrowDown");
+  const revisionBeforeDrawer = (await (await request.get("/api/project")).json()).revision as number;
   await page.keyboard.press("F8");
   const drawer = page.locator('.side-pane[data-scope="browser"]');
   await expect(drawer).toBeVisible();
+  const drawerClose = drawer.locator(".pane-close");
+  await expect(drawerClose, "390: opening the drawer focuses its close button").toBeFocused();
+  expect(
+    await drawer.evaluate((el) => el.contains(document.activeElement)),
+    "390: focus moves into the drawer",
+  ).toBe(true);
+  expect(
+    await page.locator(".studio-centre").evaluate((el) => (el as HTMLElement).inert),
+    "390: the covered centre is inert",
+  ).toBe(true);
+  expect(
+    await page.locator(".studio-centre").getAttribute("aria-hidden"),
+    "390: the covered centre is hidden from assistive tech",
+  ).toBe("true");
+  const closeRing = await drawerClose.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) };
+  });
+  expect(closeRing.style, "390: the focused close button shows a focus ring").not.toBe("none");
+  expect(closeRing.width, "390: the focus ring has width").toBeGreaterThan(0);
+  for (let i = 0; i < 10; i++) {
+    await page.keyboard.press("Tab");
+    expect(
+      await drawer.evaluate((el) => el.contains(document.activeElement)),
+      `390: Tab ${i + 1} stays inside the drawer`,
+    ).toBe(true);
+  }
+  await page.keyboard.press("Shift+Tab");
+  expect(
+    await drawer.evaluate((el) => el.contains(document.activeElement)),
+    "390: Shift+Tab stays inside the drawer",
+  ).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(drawer, "390: Escape closes the drawer from inside").toHaveCount(0);
+  await expect(browserRail, "390: closing returns focus to the browser rail").toBeFocused();
+  await page.keyboard.press("F8");
+  await expect(drawer, "390: F8 reopens the drawer from the rail").toBeVisible();
+  await expect(drawerClose, "390: reopening focuses the drawer again").toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(drawer, "390: Enter on the drawer close button closes it").toHaveCount(0);
+  expect(
+    (await (await request.get("/api/project")).json()).revision as number,
+    "390: Enter with the drawer open does not apply the covered preset",
+  ).toBe(revisionBeforeDrawer);
+  await browserRail.click();
+  await expect(drawer, "390: the rail reopens the drawer").toBeVisible();
+  await expect(drawerClose).toBeFocused();
   const drawerBox = await page.evaluate(() => {
     const pane = document.querySelector('.side-pane[data-scope="browser"]') as HTMLElement;
     const main = document.querySelector(".studio-main") as HTMLElement;
@@ -512,8 +587,9 @@ test("SoundFont presets: copy on drop, play after deletion, list and apply in a 
   expect(Math.abs(drawerBox.top - drawerBox.mainTop), "390: the drawer covers the area below the transport").toBeLessThanOrEqual(1);
   expect(Math.abs(drawerBox.bottom - drawerBox.mainBottom), "390: the drawer covers the area above the status line").toBeLessThanOrEqual(1);
   await shot(page, testInfo, "presets-390-browser-drawer");
-  await drawer.locator(".pane-close").click();
+  await drawerClose.click();
   await expect(drawer).toHaveCount(0);
+  await expect(browserRail, "390: the close button returns focus to the browser rail").toBeFocused();
   await expect(page.locator(".panel.ps")).toBeVisible();
   await checkLayout("390 after the drawer");
 
@@ -526,8 +602,10 @@ test("SoundFont presets: copy on drop, play after deletion, list and apply in a 
   await checkLayout("390 light");
   await shot(page, testInfo, "presets-390-light");
 
-  // Desktop light too, then back to graphite and the desktop viewport.
+  // Desktop light too, then back to graphite and the desktop viewport. Widening restores the
+  // side panes the wide window had open before it narrowed.
   await page.setViewportSize({ width: 1600, height: 1000 });
+  await expect(page.locator("aside.side-pane"), "1600: widening restores the saved side panes").toHaveCount(2);
   await expect(longRow).toBeVisible();
   await checkLayout("1600 light");
   await shot(page, testInfo, "presets-1600-light-long");
@@ -537,6 +615,8 @@ test("SoundFont presets: copy on drop, play after deletion, list and apply in a 
 
   // A narrow desktop window (700 px) keeps the side panes usable: they open and close, not hidden.
   await page.setViewportSize({ width: 700, height: 900 });
+  await expect(page.locator("aside.side-pane"), "700: narrowing closes both panes transiently").toHaveCount(0);
+  await expect(page.locator("button.side-rail")).toHaveCount(2);
   await checkLayout("700 narrow desktop");
   await page.locator(".ps-list").focus();
   await page.keyboard.press("F8");
@@ -547,6 +627,26 @@ test("SoundFont presets: copy on drop, play after deletion, list and apply in a 
   await expect(page.locator(".panel.ps")).toBeVisible();
   await shot(page, testInfo, "presets-700");
   await page.setViewportSize({ width: 1600, height: 1000 });
+  await expect(page.locator("aside.side-pane"), "1600: widening from 700 restores both panes").toHaveCount(2);
+  const savedWide = await page.evaluate(() => JSON.parse(localStorage.getItem("nervess.ui.v1") ?? "{}"));
+  expect(savedWide.browserOpen, "1600: the restored browser pane is saved").toBe(true);
+  expect(savedWide.logOpen, "1600: the restored log pane is saved").toBe(true);
+
+  // A page reloaded at 1600 keeps the saved wide layout.
+  const reloaded = await context.newPage();
+  await reloaded.goto("/");
+  await expect(reloaded.locator("aside.side-pane"), "reload keeps the wide panes open").toHaveCount(2);
+  await reloaded.close();
+
+  // A fresh page opening narrow with that saved wide layout keeps it for when it widens.
+  const narrowPage = await context.newPage();
+  await narrowPage.setViewportSize({ width: 390, height: 844 });
+  await narrowPage.goto("/");
+  await expect(narrowPage.locator("aside.side-pane"), "390 load: panes stay closed as drawers").toHaveCount(0);
+  await expect(narrowPage.locator("button.side-rail")).toHaveCount(2);
+  await narrowPage.setViewportSize({ width: 1600, height: 1000 });
+  await expect(narrowPage.locator("aside.side-pane"), "390 load then 1600: saved panes come back").toHaveCount(2);
+  await narrowPage.close();
 
   // Clean up the imported banks so other tests sharing the data dir start clean.
   await request.post("/api/soundbanks/remove_soundbank", { data: { id: "pokemon-dpp" } });

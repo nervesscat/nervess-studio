@@ -6,7 +6,7 @@ import { isThemeId, type ThemeId } from "./layout/theme";
 import { share } from "./lib/share";
 import { wakeFrames } from "./components/ticker";
 import { isWorkspaceId, loadWorkspaces, projectKey, type WorkspaceId } from "./layout/workspaces";
-import { drawerForPanes, isNarrowWindow, readPaneLayout, withWidePanes, type PaneLayout, type SidePaneId } from "./layout/panes";
+import { drawerForPanes, isNarrowWindow, readPaneLayout, readStoredLayout, withWidePanes, type PaneLayout, type SidePaneId } from "./layout/panes";
 
 export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "taste" | "input" | "controllers" | "midimon" | "routing";
 
@@ -105,7 +105,8 @@ function saveUi(ui: UiState, wideChanged: boolean, projectPath: string | null | 
       if (!stored) {
         const ws = loadWorkspaces(projectKey(projectPath));
         const layouts = ws?.layouts && typeof ws.layouts === "object" ? (ws.layouts as Record<string, unknown>) : null;
-        stored = readPaneLayout(layouts?.[ui.workspace]);
+        const layout = readStoredLayout(layouts?.[ui.workspace]);
+        if (layout) stored = { browserOpen: layout.browserOpen, logOpen: layout.logOpen };
       }
       if (stored) out = withWidePanes(ui, true, stored);
     }

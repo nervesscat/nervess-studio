@@ -3,8 +3,7 @@
 
 import { DEFAULT_UI, savedUi, useStudio } from "../store";
 import { focusArea } from "./focus";
-import { readPaneLayout, type PaneLayout } from "./panes";
-import { LIMITS } from "./sizes";
+import { readPaneLayout, readStoredLayout, type PaneLayout } from "./panes";
 import {
   isWorkspaceId,
   loadWorkspaces,
@@ -39,7 +38,8 @@ export function latestWidePanes(): PaneLayout | null {
   }
   const ws = loadWorkspaces(keyNow());
   const layouts = ws?.layouts && typeof ws.layouts === "object" ? (ws.layouts as Record<string, unknown>) : null;
-  return readPaneLayout(layouts?.[active]);
+  const layout = readStoredLayout(layouts?.[active]);
+  return layout ? { browserOpen: layout.browserOpen, logOpen: layout.logOpen } : null;
 }
 
 /** Shows workspace `id` (the one showing starts over), keeping the one left as it was. */
@@ -53,42 +53,6 @@ export function applyWorkspace(id: WorkspaceId) {
 }
 
 const sameLayout = (a: Layout, b: Layout) => LAYOUT_KEYS.every((k) => a[k] === b[k]);
-
-const BOTTOM_TABS: readonly Layout["bottomTab"][] = [
-  "pianoroll",
-  "mixer",
-  "rack",
-  "presets",
-  "taste",
-  "input",
-  "controllers",
-  "midimon",
-  "routing",
-];
-const isBottomTab = (v: unknown): v is Layout["bottomTab"] =>
-  typeof v === "string" && (BOTTOM_TABS as readonly string[]).includes(v);
-const isPaneSize = (key: keyof typeof LIMITS, v: unknown): v is number =>
-  typeof v === "number" && Number.isFinite(v) && v >= LIMITS[key].min && v <= LIMITS[key].max;
-
-/** A fully shaped stored layout: the seven layout fields each of its type; extras are ignored. */
-function readLayout(value: unknown): Layout | null {
-  if (!value || typeof value !== "object") return null;
-  const v = value as Record<string, unknown>;
-  const panes = readPaneLayout(v);
-  if (!panes || !LAYOUT_KEYS.every((k) => Object.prototype.hasOwnProperty.call(v, k))) return null;
-  const { bottomTab, bottomOpen, browserWidth, logWidth, bottomHeight } = v;
-  if (!isBottomTab(bottomTab) || typeof bottomOpen !== "boolean") return null;
-  if (!isPaneSize("browserWidth", browserWidth) || !isPaneSize("logWidth", logWidth) || !isPaneSize("bottomHeight", bottomHeight)) return null;
-  return {
-    bottomTab,
-    bottomOpen,
-    browserOpen: panes.browserOpen,
-    logOpen: panes.logOpen,
-    browserWidth,
-    logWidth,
-    bottomHeight,
-  };
-}
 
 /**
  * Keeps layout changes in the active workspace and, when another project file opens, shows
@@ -119,7 +83,7 @@ export function installWorkspaces(): () => void {
       }
       const layouts = ws.layouts && typeof ws.layouts === "object" ? (ws.layouts as Record<string, unknown>) : null;
       const stored = layouts?.[ws.active];
-      const layout = readLayout(stored);
+      const layout = readStoredLayout(stored);
       last = layout ?? pickLayout(s.ui);
       if (layout || ws.active !== s.ui.workspace) st().setUi({ ...last, workspace: ws.active });
       return;

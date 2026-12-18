@@ -299,6 +299,62 @@ describe("narrow window pane drawers and the wide layout", () => {
     expect(saved).toMatchObject({ browserOpen: true, logOpen: true, workspace: "arrange", theme: "daylight" });
   });
 
+  it("keeps current pane flags when the stored workspace layout is rejected for out-of-range sizes", async () => {
+    const stored = {
+      bottomTab: "pianoroll",
+      bottomOpen: false,
+      browserOpen: false,
+      logOpen: true,
+      browserWidth: 5000,
+      logWidth: 260,
+      bottomHeight: 300,
+    };
+    // This narrow page shows Arrange with browser open and log closed; another page saved the UI naming Mix.
+    const bad = memoryStorage();
+    bad.mem.set("nervess.ui.v1", JSON.stringify({ workspace: "arrange", browserOpen: true, logOpen: false }));
+    bad.mem.set(
+      "nervess.workspaces.v1",
+      JSON.stringify([{ key: "(unsaved)", ws: { active: "arrange", layouts: { arrange: stored } } }]),
+    );
+    const badStore = await loadStore(bad.storage, () => true);
+    bad.mem.set("nervess.ui.v1", JSON.stringify({ workspace: "mix", browserOpen: false, logOpen: false }));
+    badStore.getState().setUi({ theme: "daylight" });
+    let saved = JSON.parse(bad.mem.get("nervess.ui.v1")!) as Record<string, unknown>;
+    expect(saved).toMatchObject({ browserOpen: true, logOpen: false, workspace: "arrange", theme: "daylight" });
+
+    // A valid stored layout (boundary sizes, extra keys ignored) still supplies the wide flags.
+    const good = memoryStorage();
+    good.mem.set("nervess.ui.v1", JSON.stringify({ workspace: "arrange", browserOpen: true, logOpen: false }));
+    good.mem.set(
+      "nervess.workspaces.v1",
+      JSON.stringify([
+        {
+          key: "(unsaved)",
+          ws: {
+            active: "arrange",
+            layouts: {
+              arrange: {
+                bottomTab: "pianoroll",
+                bottomOpen: false,
+                browserOpen: false,
+                logOpen: true,
+                browserWidth: 480,
+                logWidth: 560,
+                bottomHeight: 900,
+                extra: true,
+              },
+            },
+          },
+        },
+      ]),
+    );
+    const goodStore = await loadStore(good.storage, () => true);
+    good.mem.set("nervess.ui.v1", JSON.stringify({ workspace: "mix", browserOpen: false, logOpen: false }));
+    goodStore.getState().setUi({ theme: "daylight" });
+    saved = JSON.parse(good.mem.get("nervess.ui.v1")!) as Record<string, unknown>;
+    expect(saved).toMatchObject({ browserOpen: false, logOpen: true, workspace: "arrange", theme: "daylight" });
+  });
+
   it("still saves a narrow setting when stored workspace layouts are malformed", async () => {
     const { mem, storage } = memoryStorage();
     mem.set("nervess.ui.v1", JSON.stringify({ browserOpen: true, logOpen: true, workspace: "arrange" }));

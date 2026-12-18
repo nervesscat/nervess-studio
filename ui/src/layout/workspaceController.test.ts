@@ -145,6 +145,33 @@ describe("workspaces in narrow windows", () => {
     expect(latestWidePanes()).toEqual({ browserOpen: true, logOpen: true });
   });
 
+  it("ignores a stored layout rejected for out-of-range sizes and still uses a valid one", async () => {
+    const bad = { ...PANE_LAYOUT, browserWidth: 5000, browserOpen: false, logOpen: false };
+    const rejected = await loadController({
+      ws: [{ key: "(unsaved)", ws: { active: "arrange", layouts: { arrange: bad } } }],
+    });
+    expect(rejected.latestWidePanes()).toBeNull();
+    // A valid same-workspace UI save still wins over the rejected stored layout.
+    rejected.mem.set("nervess.ui.v1", JSON.stringify({ workspace: "arrange", browserOpen: false, logOpen: true }));
+    expect(rejected.latestWidePanes()).toEqual({ browserOpen: false, logOpen: true });
+
+    // A valid stored layout at the size boundaries, with extra keys ignored, still supplies its flags.
+    const valid = await loadController({
+      ws: [
+        {
+          key: "(unsaved)",
+          ws: {
+            active: "arrange",
+            layouts: {
+              arrange: { ...PANE_LAYOUT, browserWidth: 480, logWidth: 560, bottomHeight: 900, extra: true },
+            },
+          },
+        },
+      ],
+    });
+    expect(valid.latestWidePanes()).toEqual({ browserOpen: true, logOpen: true });
+  });
+
   it("reads the latest wide layout another page saved for the same workspace", async () => {
     const { mem, store, latestWidePanes } = await loadController({
       ui: { browserOpen: true, logOpen: true, workspace: "arrange" },

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { drawerForPanes, isNarrowWindow, NARROW_QUERY, readPaneLayout, withWidePanes } from "./panes";
+import { drawerForPanes, isNarrowWindow, NARROW_QUERY, readPaneLayout, readStoredLayout, withWidePanes } from "./panes";
 
 describe("side pane layout persistence", () => {
   afterEach(() => {
@@ -19,6 +19,44 @@ describe("side pane layout persistence", () => {
     expect(readPaneLayout({ browserOpen: "yes", logOpen: true })).toBeNull();
     expect(readPaneLayout({ browserOpen: true })).toBeNull();
     expect(readPaneLayout(null)).toBeNull();
+  });
+
+  it("reads a stored workspace layout only when every field is valid and sizes are within LIMITS", () => {
+    const layout = {
+      bottomTab: "pianoroll",
+      bottomOpen: false,
+      browserOpen: false,
+      logOpen: true,
+      browserWidth: 230,
+      logWidth: 260,
+      bottomHeight: 300,
+    };
+    expect(readStoredLayout({ ...layout, extra: "ignored" })).toEqual(layout);
+    expect(readStoredLayout({ ...layout, browserWidth: 160, logWidth: 180, bottomHeight: 120 })).toEqual({
+      ...layout,
+      browserWidth: 160,
+      logWidth: 180,
+      bottomHeight: 120,
+    });
+    expect(readStoredLayout({ ...layout, browserWidth: 480, logWidth: 560, bottomHeight: 900 })).toEqual({
+      ...layout,
+      browserWidth: 480,
+      logWidth: 560,
+      bottomHeight: 900,
+    });
+    for (const bad of [
+      { ...layout, browserWidth: 5000 },
+      { ...layout, logWidth: 0.5 },
+      { ...layout, bottomHeight: 999999 },
+      { ...layout, bottomTab: "bogus" },
+      { ...layout, bottomOpen: "yes" },
+      { ...layout, browserWidth: "230" },
+      { ...layout, logWidth: null },
+    ]) {
+      expect(readStoredLayout(bad), JSON.stringify(bad)).toBeNull();
+    }
+    expect(readStoredLayout({ bottomTab: "pianoroll" })).toBeNull();
+    expect(readStoredLayout(null)).toBeNull();
   });
 
   it("detects a narrow window through matchMedia", () => {

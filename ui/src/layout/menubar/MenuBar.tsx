@@ -9,6 +9,7 @@ import { formatCombo, listShortcuts, onShortcutsChange, shortcutFor } from "../.
 import { useShallow } from "zustand/react/shallow";
 import { useStudio } from "../../store";
 import { focusArea } from "../focus";
+import { useNarrow } from "../useNarrow";
 import { buildMenus, menuForMnemonic, stepMenu, type MenuActions, type MenuShortcut, type TopMenu } from "./model";
 import { About, openAbout } from "./About";
 import "./menubar.css";
@@ -111,6 +112,7 @@ export function MenuBar() {
   const [, setVersion] = useState(0);
   const titles = useRef<Record<string, HTMLButtonElement | null>>({});
   const menuOpen = useContextMenu((s) => s.menu !== null);
+  const narrow = useNarrow();
 
   const state = useStudio(
     useShallow((s) => ({
@@ -120,6 +122,7 @@ export function MenuBar() {
     recording: s.io?.state === "recording" || s.io?.state === "count_in",
     browserOpen: s.ui.browserOpen,
     logOpen: s.ui.logOpen,
+    drawer: s.drawer,
     bottomOpen: s.ui.bottomOpen,
     bottomTab: s.ui.bottomTab,
     hasProject: !!s.project,
@@ -138,8 +141,11 @@ export function MenuBar() {
   useEffect(() => {
     api.files.recent().then(setRecent, () => setRecent([]));
   }, [file]);
-  const stateRef = useRef({ ...state, recent });
-  stateRef.current = { ...state, recent };
+  const { drawer, ...menuState } = state;
+  // In a narrow window the View menu's checks show the transient drawers, not the wide layout.
+  const shown = narrow ? { ...menuState, browserOpen: drawer === "browser", logOpen: drawer === "log" } : menuState;
+  const stateRef = useRef({ ...shown, recent });
+  stateRef.current = { ...shown, recent };
   const menus = (): TopMenu[] => buildMenus(currentShortcuts(), stateRef.current, actions, formatCombo);
 
   // A panel mounting or a rebinding changes what the menus offer.

@@ -550,6 +550,102 @@ pub mod tests_support {
         v
     }
 
+    /// A SoundFont with several presets for tests: `Piano` (bank 0 program 0),
+    /// `Ocarina` (0:1, an octave up), `Flute` (0:2, 12 dB down) and `Piano` (1:0, 6 dB down),
+    /// all on one looped sine sample. The duplicate `Piano` names and the different tuning and
+    /// attenuation give tests distinguishable presets with distinct sounds.
+    pub fn multi_preset_sf2() -> Vec<u8> {
+        let mut smpl = Vec::new();
+        for i in 0..1000 + 46 {
+            let x = if i < 1000 {
+                (i as f32 / 1000.0 * 10.0 * std::f32::consts::TAU).sin()
+            } else {
+                0.0
+            };
+            smpl.extend_from_slice(&((x * 16_000.0) as i16).to_le_bytes());
+        }
+        // (name, bank, program, coarse tune, attenuation centibels)
+        let presets = [
+            ("Piano", 0u16, 0u16, 0i16, 0i16),
+            ("Ocarina", 0, 1, 12, 0),
+            ("Flute", 0, 2, 0, 120),
+            ("Piano", 1, 0, 0, 60),
+        ];
+        let mut phdr = Vec::new();
+        let mut pbag = Vec::new();
+        let mut pgen = Vec::new();
+        let mut pbag_index = 0u16;
+        for (preset_name, bank, program, tune, att) in presets {
+            // `phdr.bagNdx` is the pbag record index; `pbag.genNdx` is the pgen record index.
+            phdr.extend(name(preset_name));
+            phdr.extend_from_slice(&program.to_le_bytes());
+            phdr.extend_from_slice(&bank.to_le_bytes());
+            phdr.extend_from_slice(&pbag_index.to_le_bytes());
+            phdr.extend_from_slice(&[0; 12]);
+            pbag.extend_from_slice(&((pgen.len() / 4) as u16).to_le_bytes());
+            pbag.extend_from_slice(&[0, 0]);
+            pgen.extend(gen(g::INSTRUMENT, 0));
+            if tune != 0 {
+                pgen.extend(gen(g::COARSE_TUNE, tune));
+            }
+            if att != 0 {
+                pgen.extend(gen(g::ATTENUATION, att));
+            }
+            pbag_index += 1;
+        }
+        let terminal_gen = (pgen.len() / 4) as u16;
+        pbag.extend_from_slice(&terminal_gen.to_le_bytes());
+        pbag.extend_from_slice(&[0, 0]);
+        pgen.extend(gen(0, 0));
+        let mut eop = name("EOP");
+        eop.extend_from_slice(&0u16.to_le_bytes());
+        eop.extend_from_slice(&0u16.to_le_bytes());
+        eop.extend_from_slice(&pbag_index.to_le_bytes());
+        eop.extend_from_slice(&[0; 12]);
+        phdr.extend(eop);
+
+        let mut inst = name("Inst");
+        inst.extend_from_slice(&0u16.to_le_bytes());
+        inst.extend(name("EOI"));
+        inst.extend_from_slice(&1u16.to_le_bytes());
+        // One instrument with one zone: looped, all keys, sample 0.
+        let ibag = [0u16, 0, 3, 0]
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect::<Vec<_>>();
+        let mut igen = gen(g::SAMPLE_MODES, 1);
+        igen.extend(range(g::KEY_RANGE, 0, 127));
+        igen.extend(gen(g::SAMPLE_ID, 0));
+        igen.extend(gen(0, 0));
+        let mut shdr = name("sine");
+        for v in [0u32, 1000, 100, 900, 44_100] {
+            shdr.extend_from_slice(&v.to_le_bytes());
+        }
+        shdr.extend_from_slice(&[69, 0]);
+        shdr.extend_from_slice(&0u16.to_le_bytes());
+        shdr.extend_from_slice(&1u16.to_le_bytes());
+        shdr.extend(name("EOS"));
+        shdr.extend_from_slice(&[0; 26]);
+        let mut body = b"sfbk".to_vec();
+        body.extend(list(b"INFO", &[chunk(b"ifil", &[2, 0, 1, 0])]));
+        body.extend(list(b"sdta", &[chunk(b"smpl", &smpl)]));
+        body.extend(list(
+            b"pdta",
+            &[
+                chunk(b"phdr", &phdr),
+                chunk(b"pbag", &pbag),
+                chunk(b"pmod", &[0; 10]),
+                chunk(b"pgen", &pgen),
+                chunk(b"inst", &inst),
+                chunk(b"ibag", &ibag),
+                chunk(b"imod", &[0; 10]),
+                chunk(b"igen", &igen),
+                chunk(b"shdr", &shdr),
+            ],
+        ));
+        chunk(b"RIFF", &body)
+    }
+
     /// A SoundFont with one 1000-frame sine sample at 44.1 kHz (root 69, looped 100..900) and
     /// one preset ("Test", bank 0 program 5) of one instrument with two zones: keys 0..63 and
     /// 64..127 (the upper one an octave up, 6 dB down, exclusive class 2).
@@ -671,6 +767,54 @@ pub(crate) mod tests {
         assert_eq!(b.volume, -6.0);
         assert_eq!((b.group, b.off_by), (1_002, Some(1_002)));
         assert!(Arc::ptr_eq(buf, buf_b), "the sample is decoded once");
+        std::fs::remove_file(p).ok();
+    }
+
+    #[test]
+    fn every_preset_of_the_multi_preset_fixture_loads_with_its_own_zones() {
+        let p = std::env::temp_dir().join(format!("sf2-multi-{}.sf2", std::process::id()));
+        std::fs::write(&p, tests_support::multi_preset_sf2()).unwrap();
+        let list = presets(&p).unwrap();
+        let got: Vec<(&str, u16, u16)> = list
+            .iter()
+            .map(|i| (i.name.as_str(), i.bank, i.program))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Piano", 0, 0),
+                ("Ocarina", 0, 1),
+                ("Flute", 0, 2),
+                ("Piano", 1, 0),
+            ]
+        );
+        // Every preset, including the duplicate-name second Piano (1:0), has its own zone.
+        for (sel, name, tune, volume) in [
+            ("0:0", "Piano", 0.0, 0.0),
+            ("0:1", "Ocarina", 12.0, 0.0),
+            ("0:2", "Flute", 0.0, -12.0),
+            ("1:0", "Piano", 0.0, -6.0),
+        ] {
+            let l = load(&p, sel).unwrap();
+            assert_eq!(l.preset.name, name, "{sel}");
+            assert_eq!(l.zones.len(), 1, "{sel} should have one playable zone");
+            let (r, _) = &l.zones[0];
+            assert_eq!((r.lokey, r.hikey), (0, 127), "{sel}");
+            assert_eq!(r.tune, tune, "{sel}");
+            assert_eq!(r.volume, volume, "{sel}");
+        }
+        // Piano (1:0) is 6 dB down relative to Piano (0:0).
+        let p00 = load(&p, "0:0").unwrap();
+        let p10 = load(&p, "1:0").unwrap();
+        assert!(
+            p10.zones[0].0.volume < p00.zones[0].0.volume,
+            "Piano (1:0) is attenuated relative to Piano (0:0)"
+        );
+        assert_eq!(
+            p10.zones[0].0.volume,
+            p00.zones[0].0.volume - 6.0,
+            "6 dB attenuation margin"
+        );
         std::fs::remove_file(p).ok();
     }
 

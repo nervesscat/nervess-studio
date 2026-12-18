@@ -27,6 +27,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use studio_core::{Actor, Command, Id, Source};
 use studio_files::presets::{self as store, FavKey, PresetStore, Template};
+use studio_soundbank::Library;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -103,11 +104,15 @@ struct KindQuery {
 
 async fn list_presets(State(st): State<AppState>, Query(q): Query<KindQuery>) -> Json<Value> {
     let s = presets(&st);
+    let data_dir = st.studio.lock().unwrap().data_dir.clone();
+    let lib = Library::open(&data_dir);
     let favs = s.favourites();
     let kind = q.kind.as_deref().map(str::trim).filter(|k| !k.is_empty());
     let list: Vec<Value> = s
         .list_devices(kind)
         .into_iter()
+        // A preset whose SoundFont copy or library entry is gone cannot load: leave it out.
+        .filter(|p| !studio_soundbank::data_bank_missing(&lib, &p.data))
         .map(|p| {
             let key = FavKey::Device {
                 kind: p.kind.clone(),
@@ -192,14 +197,11 @@ struct ApplyPresetBody {
 }
 
 async fn apply_preset(State(st): State<AppState>, Json(b): Json<ApplyPresetBody>) -> Response {
-    let device = st
-        .studio
-        .lock()
-        .unwrap()
-        .session
-        .project()
-        .device(b.device)
-        .cloned();
+    let (device, project, data_dir) = {
+        let s = st.studio.lock().unwrap();
+        let p = s.session.project();
+        (p.device(b.device).cloned(), p.clone(), s.data_dir.clone())
+    };
     let Some(device) = device else {
         return error(StatusCode::NOT_FOUND, format!("no device {}", b.device));
     };
@@ -210,10 +212,18 @@ async fn apply_preset(State(st): State<AppState>, Json(b): Json<ApplyPresetBody>
             format!("no {kind} preset {:?}", b.name.trim()),
         );
     };
-    let commands = match store::device_commands(&device, &preset) {
+    let mut commands = match store::device_commands(&device, &preset) {
         Ok(c) => c,
         Err(e) => return error(StatusCode::BAD_REQUEST, e),
     };
+    // A SoundFont preset must still have its library copy; link the bank in the same undo step
+    // when this project does not know it yet.
+    let lib = Library::open(&data_dir);
+    match studio_soundbank::preset_bank_command(&project, &lib, &preset.data, &preset.name) {
+        Ok(Some(link)) => commands.push(link),
+        Ok(None) => {}
+        Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, e),
+    }
     let detail =
         json!({ "device": device.id, "kind": preset.kind, "preset": preset.name, "user": true });
     run(&st, commands, "preset_load", detail)

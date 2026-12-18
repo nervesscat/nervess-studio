@@ -62,6 +62,197 @@ fn remote(lib: &Library, name: &str, licence: Licence) -> Entry {
 }
 
 #[test]
+fn importing_a_soundfont_copies_it_once_and_names_entries() {
+    let d = tmp("import-sf2");
+    let lib = Library::open(&d);
+    let sources = d.join("sources");
+    std::fs::create_dir_all(&sources).unwrap();
+    let bytes = studio_synths::sf2::tests_support::multi_preset_sf2();
+    let src = sources.join("Pokemon_DPP.sf2");
+    std::fs::write(&src, &bytes).unwrap();
+
+    let first = lib.import_sf2(&src).unwrap();
+    assert!(!first.reused);
+    let e = &first.entry;
+    assert_eq!(
+        (e.id.as_str(), e.name.as_str(), e.file.as_str()),
+        ("pokemon-dpp", "Pokemon DPP", "Pokemon_DPP.sf2")
+    );
+    assert_eq!(e.format, Format::Sf2);
+    assert_eq!(e.origin, Origin::Downloaded);
+    assert!(e.source.is_none());
+    assert_eq!(e.licence.id, "unknown");
+    assert_eq!(e.sha256, sha(&bytes));
+    assert_eq!(e.size_bytes, bytes.len() as u64);
+    let copy = d
+        .join("soundbanks")
+        .join("banks")
+        .join("pokemon-dpp")
+        .join("Pokemon_DPP.sf2");
+    assert_eq!(lib.main_path(e).unwrap(), copy);
+    assert_eq!(std::fs::read(&copy).unwrap(), bytes);
+    assert_eq!(
+        std::fs::read(&src).unwrap(),
+        bytes,
+        "the original is untouched"
+    );
+    let view = lib.view(e.clone());
+    assert_eq!((view.state, view.downloadable), (State::Downloaded, false));
+
+    // The same content at another path and under another filename reuses the entry and copy.
+    let again = sources.join("Other_Name.sf2");
+    std::fs::write(&again, &bytes).unwrap();
+    let reused = lib.import_sf2(&again).unwrap();
+    assert!(reused.reused);
+    assert_eq!(reused.entry.id, "pokemon-dpp");
+    assert_eq!(reused.entry.sha256, e.sha256);
+    assert_eq!(lib.entries().len(), 1);
+    assert_eq!(
+        std::fs::read_dir(d.join("soundbanks").join("banks"))
+            .unwrap()
+            .flatten()
+            .count(),
+        1
+    );
+
+    // A different file with the same name gets its own entry, folder and hash.
+    let mut different = bytes.clone();
+    different[200] ^= 0x01;
+    let other_dir = d.join("sources2");
+    std::fs::create_dir_all(&other_dir).unwrap();
+    let other = other_dir.join("Pokemon_DPP.sf2");
+    std::fs::write(&other, &different).unwrap();
+    let second = lib.import_sf2(&other).unwrap();
+    assert!(!second.reused);
+    assert_eq!(
+        (second.entry.id.as_str(), second.entry.name.as_str()),
+        ("pokemon-dpp-2", "Pokemon DPP 2")
+    );
+    assert_ne!(second.entry.sha256, e.sha256);
+    assert_eq!(lib.entries().len(), 2);
+    assert!(lib.path_of("pokemon-dpp", "").is_some());
+    assert!(lib.path_of("pokemon-dpp-2", "").is_some());
+    assert_eq!(
+        std::fs::read(lib.main_path(&second.entry).unwrap()).unwrap(),
+        different
+    );
+
+    // A file that is not a SoundFont leaves neither an entry nor a folder behind.
+    let bad = sources.join("bad.sf2");
+    std::fs::write(&bad, b"not a soundfont").unwrap();
+    let err = lib.import_sf2(&bad).unwrap_err();
+    assert!(err.contains("bad.sf2"), "{err}");
+    assert_eq!(lib.entries().len(), 2);
+    assert_eq!(
+        std::fs::read_dir(d.join("soundbanks").join("banks"))
+            .unwrap()
+            .flatten()
+            .count(),
+        2
+    );
+
+    // Removing the entry deletes its copy.
+    assert!(lib.remove("pokemon-dpp").unwrap());
+    assert!(!copy.exists());
+    assert!(lib.path_of("pokemon-dpp", "").is_none());
+    assert!(lib.path_of("pokemon-dpp-2", "").is_some());
+}
+
+#[test]
+fn a_file_name_with_a_backslash_is_refused_before_writing() {
+    let d = tmp("import-backslash");
+    let lib = Library::open(&d);
+    let sources = d.join("sources");
+    std::fs::create_dir_all(&sources).unwrap();
+    let src = sources.join("Foo\\Bar.sf2");
+    std::fs::write(&src, tiny_sf2()).unwrap();
+    for _ in 0..2 {
+        let err = lib.import_sf2(&src).unwrap_err();
+        assert!(err.contains("Foo\\Bar.sf2"), "{err}");
+        assert!(err.contains("backslash"), "{err}");
+        assert!(lib.entries().is_empty(), "{:?}", lib.entries());
+        assert!(!d.join("soundbanks").join("banks").exists());
+    }
+    // The original file is left untouched.
+    assert!(src.is_file());
+}
+
+#[test]
+fn an_import_does_not_reuse_a_linked_file() {
+    // A linked entry points at the user's file; only a library copy keeps playing when that
+    // file is deleted, so the same content gets its own copy.
+    let d = tmp("import-link");
+    let lib = Library::open(&d);
+    let src = d.join("x.sf2");
+    std::fs::write(&src, tiny_sf2()).unwrap();
+    let linked = lib.add_link(&src, LinkRequest::default()).unwrap();
+    assert!(matches!(linked.origin, Origin::Linked { .. }));
+    let imported = lib.import_sf2(&src).unwrap();
+    assert!(!imported.reused);
+    assert_eq!(imported.entry.origin, Origin::Downloaded);
+    assert_ne!(imported.entry.id, linked.id);
+    let copy = lib.main_path(&imported.entry).unwrap();
+    assert!(copy.starts_with(lib.banks_dir()));
+    assert_eq!(std::fs::read(&copy).unwrap(), tiny_sf2());
+    std::fs::remove_file(&src).unwrap();
+    assert!(lib.path_of(&imported.entry.id, "").is_some());
+}
+
+#[test]
+fn readable_names_come_from_file_stems() {
+    assert_eq!(readable_name("Pokemon_DPP.sf2"), "Pokemon DPP");
+    assert_eq!(readable_name("My-Bank__v2 .sf2"), "My Bank v2");
+    assert_eq!(readable_name("_.sf2"), "SoundFont");
+}
+
+#[test]
+fn a_very_long_bank_name_is_shortened_to_fit_its_link() {
+    let d = tmp("import-long-name");
+    let lib = Library::open(&d);
+    let sources = d.join("sources");
+    std::fs::create_dir_all(&sources).unwrap();
+
+    // A readable stem longer than the 200-byte link name limit still imports and links.
+    let mut bytes = tiny_sf2();
+    let long = format!("{}.sf2", "a".repeat(220));
+    let src = sources.join(&long);
+    std::fs::write(&src, &bytes).unwrap();
+    let imported = lib.import_sf2(&src).unwrap();
+    let link = link_for(&imported.entry);
+    assert!(link.name.len() <= 200, "{} bytes", link.name.len());
+    assert!(!link.name.is_empty());
+    assert!(studio_core::apply(
+        &mut studio_core::Project::default(),
+        &studio_core::Command::LinkSoundbank { link }
+    )
+    .is_ok());
+
+    // A multibyte stem that crosses the limit is shortened on a character boundary.
+    bytes[200] ^= 0x01;
+    let wide = format!("{}.sf2", "é".repeat(120)); // 240 UTF-8 bytes before ".sf2"
+    let src2 = sources.join(&wide);
+    std::fs::write(&src2, &bytes).unwrap();
+    let imported2 = lib.import_sf2(&src2).unwrap();
+    assert!(
+        imported2.entry.name.len() <= 190,
+        "{} bytes",
+        imported2.entry.name.len()
+    );
+    assert!(imported2
+        .entry
+        .name
+        .is_char_boundary(imported2.entry.name.len()));
+    assert!(imported2.entry.name.chars().all(|c| c == 'é'));
+    let link2 = link_for(&imported2.entry);
+    assert!(link2.name.len() <= 200, "{} bytes", link2.name.len());
+    assert!(studio_core::apply(
+        &mut studio_core::Project::default(),
+        &studio_core::Command::LinkSoundbank { link: link2 }
+    )
+    .is_ok());
+}
+
+#[test]
 fn linking_a_file_records_it_without_copying() {
     let d = tmp("link");
     let lib = Library::open(&d);

@@ -144,7 +144,7 @@ function Tour({ index, onStep }: { index: number; onStep: (i: number | null) => 
   const [box, setBox] = useState<Box | null>(null);
 
   useLayoutEffect(() => {
-    if (step.show) st().setUi(step.show);
+    if (step.show) st().setLayout(step.show);
     const measure = () => {
       const el = document.querySelector(step.target);
       const r = el?.getBoundingClientRect();

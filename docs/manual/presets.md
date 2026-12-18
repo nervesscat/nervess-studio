@@ -57,6 +57,16 @@ clips too.
 Save and rename dialogs: Enter submits, Esc or **Cancel** closes. The panel registers no keys
 of its own beyond these; Alt+4 is global (see [Keyboard shortcuts](shortcuts.md)).
 
+## Imported SoundFont presets
+
+Loading a SoundFont into a Multisampler copies it into the studio's soundbank library and adds
+each of its presets here as a user preset, named after the file and the preset, for example
+`Pokemon DPP – Ocarina` from `Pokemon_DPP.sf2`. They appear with the other user presets (the
+**user** badge) and apply like any device preset: the Multisampler gets that SoundFont and preset
+in one undo step. Loading the same file again reuses its copy and presets; removing the bank from the soundbank
+library removes its imported presets too. See
+[Soundbanks](../developer/soundbanks.md#imported-soundfonts).
+
 ## Commands, undo and the log
 
 - Applying a device preset or a chain is one undo step, and lands in the [action log](action-log.md)

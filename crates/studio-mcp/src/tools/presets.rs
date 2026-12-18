@@ -4,6 +4,7 @@
 //! one undo step like any other edit.
 
 use crate::plan::{self, reply};
+use crate::tools::soundbanks::library;
 use crate::{args, catalog, resolve, Ctx, Tool};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -240,9 +241,11 @@ fn list_user_presets(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         )
     };
     let mut kinds = BTreeSet::new();
+    let lib = library(ctx);
     let list: Vec<Value> = st
         .list_devices(kind.as_deref())
         .into_iter()
+        .filter(|p| !studio_soundbank::data_bank_missing(&lib, &p.data))
         .filter(|p| {
             let hay = format!("{} {} {}", p.name, p.tags.join(" "), p.category);
             matches(&hay, &p.tags, tag, &w) && (!favs_only || fav(&p.kind, &p.name))
@@ -314,7 +317,16 @@ fn apply_user_preset(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let id = resolve::device_arg(p, a, "device")?;
     let d = p.device(id).unwrap().clone();
     let preset = find_user(&store(ctx), &d.kind, args::str(a, "preset")?)?;
-    let cmds = store::device_commands(&d, &preset)?;
+    let mut cmds = store::device_commands(&d, &preset)?;
+    let lib = library(ctx);
+    if let Some(link) = studio_soundbank::preset_bank_command(
+        ctx.session.project(),
+        &lib,
+        &preset.data,
+        &preset.name,
+    )? {
+        cmds.push(link);
+    }
     plan::run(ctx, cmds)?;
     note(
         ctx,
@@ -624,6 +636,41 @@ mod tests {
                 json!({ "device": "Lead", "preset": "Huge" })
             )
             .is_err());
+    }
+
+    #[test]
+    fn applying_the_same_preset_again_adds_no_undo_step() {
+        let mut s = lead();
+        let d = s.ok("get_device", json!({ "device": "Lead" }));
+        let id = d["params"][0]["id"].as_str().unwrap().to_string();
+        s.ok(
+            "set_params",
+            json!({ "device": "Lead", "params": { &id: "100%" } }),
+        );
+        let want = s.project().tracks[0].instrument.as_ref().unwrap().params[&id];
+        s.ok("save_preset", json!({ "device": "Lead", "name": "Root" }));
+        s.ok(
+            "set_params",
+            json!({ "device": "Lead", "params": { &id: "0%" } }),
+        );
+
+        s.ok(
+            "apply_user_preset",
+            json!({ "device": "Lead", "preset": "Root" }),
+        );
+        let revision = s.session.revision();
+        let applied = s.project().clone();
+        // Applying it again changes nothing: no second undo step, same revision.
+        s.ok(
+            "apply_user_preset",
+            json!({ "device": "Lead", "preset": "Root" }),
+        );
+        assert_eq!(s.session.revision(), revision);
+        assert_eq!(s.project(), &applied);
+        // One undo takes the preset back to the value before the first apply.
+        s.ok("undo", json!({}));
+        let dev = s.project().tracks[0].instrument.as_ref().unwrap();
+        assert_ne!(dev.params[&id], want, "one undo restores the old value");
     }
 
     #[test]

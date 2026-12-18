@@ -5,7 +5,8 @@ import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
 import { share } from "./lib/share";
 import { wakeFrames } from "./components/ticker";
-import { isWorkspaceId, type WorkspaceId } from "./layout/workspaces";
+import { isWorkspaceId, loadWorkspaces, projectKey, type WorkspaceId } from "./layout/workspaces";
+import { drawerForPanes, isNarrowWindow, readPaneLayout, readStoredLayout, withWidePanes, type PaneLayout, type SidePaneId } from "./layout/panes";
 
 export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "taste" | "input" | "controllers" | "midimon" | "routing";
 
@@ -60,7 +61,8 @@ function loadUi(): UiState {
     if (raw) {
       const ui: UiState = { ...DEFAULT_UI, ...JSON.parse(raw), helpOpen: false };
       if (!isWorkspaceId(ui.workspace)) ui.workspace = DEFAULT_UI.workspace;
-      return isThemeId(ui.theme) ? ui : { ...ui, theme: DEFAULT_UI.theme };
+      if (!isThemeId(ui.theme)) ui.theme = DEFAULT_UI.theme;
+      return ui;
     }
   } catch {
     /* no storage (tests, private mode) */
@@ -68,9 +70,47 @@ function loadUi(): UiState {
   return { ...DEFAULT_UI };
 }
 
-function saveUi(ui: UiState) {
+/** The UI save as this or another page last wrote it, if readable. */
+export function savedUi(): Partial<UiState> | null {
   try {
-    globalThis.localStorage?.setItem(UI_KEY, JSON.stringify(ui));
+    const raw = globalThis.localStorage?.getItem(UI_KEY);
+    if (raw) {
+      const v: unknown = JSON.parse(raw);
+      if (v && typeof v === "object") return v as Partial<UiState>;
+    }
+  } catch {
+    /* unreadable: none */
+  }
+  return null;
+}
+
+/** The wide pane layout as this or another page last saved it, if readable. */
+export function savedWidePanes(): PaneLayout | null {
+  return readPaneLayout(savedUi());
+}
+
+/**
+ * Saves the UI. A narrow window's own pane flags are its wide layout too, but another page may
+ * have changed the wide layout more recently: when only other settings change, the stored wide
+ * pane flags are kept in the save, from the UI save or (if it names another workspace) from this
+ * workspace's stored layout. Explicit layout commands pass `wideChanged`.
+ */
+function saveUi(ui: UiState, wideChanged: boolean, projectPath: string | null | undefined) {
+  try {
+    let out = ui;
+    if (isNarrowWindow() && !wideChanged) {
+      const saved = savedUi();
+      const savedWs = saved && isWorkspaceId(saved.workspace) ? saved.workspace : DEFAULT_UI.workspace;
+      let stored = saved && savedWs === ui.workspace ? readPaneLayout(saved) : null;
+      if (!stored) {
+        const ws = loadWorkspaces(projectKey(projectPath));
+        const layouts = ws?.layouts && typeof ws.layouts === "object" ? (ws.layouts as Record<string, unknown>) : null;
+        const layout = readStoredLayout(layouts?.[ui.workspace]);
+        if (layout) stored = { browserOpen: layout.browserOpen, logOpen: layout.logOpen };
+      }
+      if (stored) out = withWidePanes(ui, true, stored);
+    }
+    globalThis.localStorage?.setItem(UI_KEY, JSON.stringify(out));
   } catch {
     /* ignore */
   }
@@ -128,6 +168,8 @@ export interface StudioState {
   /** The last loop region, so the loop button can switch it off and back on. */
   lastLoop: [Beats, Beats] | null;
   ui: UiState;
+  /** The narrow window's transient side-pane drawer (over the centre), never saved. */
+  drawer: SidePaneId | null;
   /** Live input and recording; null until known, or when the studio has no IO (older server). */
   io: IoStatus | null;
   /** Whether the studio has `/api/io`: null until asked. IO controls hide when false. */
@@ -178,6 +220,14 @@ export interface StudioState {
 
   // Layout
   setUi: (patch: Partial<UiState>) => void;
+  /** Applies a workspace/layout change: sets the wide pane flags and, narrow, its drawer. */
+  setLayout: (patch: Partial<UiState>) => void;
+  /** Sets the narrow transient drawer directly (Shell on resize, workspace loads). */
+  setDrawer: (drawer: SidePaneId | null) => void;
+  /** Toggles a side pane: its transient drawer narrow, its wide layout flag wide. */
+  togglePane: (pane: SidePaneId) => void;
+  /** Opens a side pane: its transient drawer narrow, its wide layout flag wide. */
+  showPane: (pane: SidePaneId) => void;
   /** Shows a bottom tab; asking for the tab already shown hides the bottom area (FL-style F-keys). */
   toggleBottom: (tab: BottomTab) => void;
   /** Selects a clip and opens it in the piano roll. */
@@ -229,6 +279,7 @@ export const useStudio = create<StudioState>((set, get) => {
     pianoKeys: { on: false, octave: 4, velocity: 0.8 },
     lastLoop: null,
     ui: loadUi(),
+    drawer: null,
     dialog: null,
 
     setProject: (project) => {
@@ -411,7 +462,37 @@ export const useStudio = create<StudioState>((set, get) => {
     setUi: (patch) => {
       const ui = { ...get().ui, ...patch };
       set({ ui });
-      saveUi(ui);
+      saveUi(ui, "browserOpen" in patch || "logOpen" in patch, get().project?.file?.path);
+    },
+    setLayout: (patch) => {
+      const wideChanged = "browserOpen" in patch || "logOpen" in patch;
+      const ui = { ...get().ui, ...patch };
+      set({ ui });
+      saveUi(ui, wideChanged, get().project?.file?.path);
+      if (wideChanged && isNarrowWindow()) {
+        const drawer = drawerForPanes(ui);
+        if (get().drawer !== drawer) set({ drawer });
+      }
+    },
+    setDrawer: (drawer) => {
+      if (get().drawer !== drawer) set({ drawer });
+    },
+    togglePane: (pane) => {
+      if (isNarrowWindow()) {
+        set({ drawer: get().drawer === pane ? null : pane });
+        return;
+      }
+      if (pane === "browser") get().setUi({ browserOpen: !get().ui.browserOpen });
+      else get().setUi({ logOpen: !get().ui.logOpen });
+    },
+    showPane: (pane) => {
+      if (isNarrowWindow()) {
+        if (get().drawer !== pane) set({ drawer: pane });
+        return;
+      }
+      if (pane === "browser") {
+        if (!get().ui.browserOpen) get().setUi({ browserOpen: true });
+      } else if (!get().ui.logOpen) get().setUi({ logOpen: true });
     },
     toggleBottom: (tab) => {
       const { ui, setUi } = get();

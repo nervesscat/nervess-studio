@@ -8,8 +8,8 @@ design of the soundbank **library** (`studio-soundbank`), how projects **link** 
 ## Library
 
 - **Where:** `<data>/soundbanks/library.json` (one file per user, not per project: banks are big
-  and shared) plus `<data>/soundbanks/banks/<id>/` for the banks the studio downloaded. Linked
-  banks stay where the user keeps them; only their path is recorded.
+  and shared) plus `<data>/soundbanks/banks/<id>/` for the banks the studio downloaded or copied
+  in. Linked banks stay where the user keeps them; only their path is recorded.
 - **Format:** `{ "version": 1, "entries": [Entry] }`, written atomically (temp file and rename).
   An `Entry` has: `id` (slug, unique), `name`, `family` (piano, mallets, organ, ...), `format`
   (`sf2` | `sfz` | `wav_folder`), `file` (the bank's main file or folder, relative to its folder),
@@ -42,9 +42,38 @@ design of the soundbank **library** (`studio-soundbank`), how projects **link** 
   *redistributable* only if its id is on a short allow-list (CC0-1.0, CC-BY-3.0/4.0, CC-BY-SA,
   MIT, public domain). An entry whose licence is not redistributable can be *linked* from disk but
   is never downloaded, and a catalog never lists one.
-- **Linking, not copying:** a project or track points at an entry by id. `soundbank:<id>[/<path>]`
-  is a path scheme the multisampler resolves through the library (`studio_synths::bankref`), so
-  the same bank is shared and moving the data dir does not break a project.
+- **Linking, not copying, for the user's own banks:** a project or track points at an entry by
+  id. `soundbank:<id>[/<path>]` is a path scheme the multisampler resolves through the library
+  (`studio_synths::bankref`), so the same bank is shared and moving the data dir does not break a
+  project. `add_soundbank path=` records a bank where the user keeps it; nothing is copied.
+
+## Imported SoundFonts
+
+Loading an `.sf2` into a multisampler (a drop or path in the device rack,
+`POST /api/soundfonts/library`, or the MCP `load_multisample`) copies it into the library:
+`<data>/soundbanks/banks/<id>/<file>`, an `Origin::Downloaded` entry with its file name, size and
+SHA-256. The copy lands through a staging folder; the file is parsed and its preset selector (when
+given) checked first, and a source file name with a backslash or null byte is refused before any
+write, so a failed import leaves neither an entry nor a partial folder. The original is never moved
+or changed; the device stores `soundbank:<id>/<file>`, so deleting or renaming the original does not
+stop playback.
+
+- **Once per content:** an import whose SHA-256 matches an on-disk SoundFont copy in the library
+  reuses that entry and its file. Filename alone never dedupes: a different file with the same
+  name gets a free id (`pokemon-dpp-2`) and a distinguishable display name (`Pokemon DPP 2`).
+- **Presets follow:** every preset of the SoundFont becomes a `synth.multisampler` user preset
+  (see [Presets](../manual/presets.md)), named `<Bank name> – <Preset>` with the bank name from
+  the file stem (`Pokemon_DPP.sf2` → `Pokemon DPP – Ocarina`). Repeated preset names in one file
+  carry their `bank:program`; a name an existing preset already uses gets a deterministic numeric
+  suffix. Re-importing the same content reuses the presets and never overwrites another one.
+- **Apply:** picking such a preset sets the device's `sf2` to the library reference and its
+  `sf2_preset` to the preset's `bank:program`, clearing the other format keys, and links the bank
+  to the project — one undo step. A preset whose entry or copy is gone is refused before the
+  project changes and left out of the preset lists.
+- **Removing:** `remove_soundbank` deletes the copy folder and the SoundFont's imported presets.
+  A later import of different content under the same file name can reuse the id, so it starts with
+  only its own presets (and updates a project link to the new copy); any project that linked the
+  removed bank reports it missing.
 
 ## Downloads
 

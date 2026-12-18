@@ -18,7 +18,7 @@ pub mod status;
 mod tests;
 
 pub use download::{Downloads, Fetch, HttpFetch, Progress};
-pub use library::{default_data_dir, Library, LinkRequest, Merge};
+pub use library::{default_data_dir, readable_name, Imported, Library, LinkRequest, Merge};
 pub use model::*;
 pub use scrape::{ScrapeProgress, Scrapes, SourceReport};
 pub use status::{credits, credits_text, status, Credit, LinkState, LinkStatus};
@@ -83,6 +83,48 @@ pub fn entry_for_link(link: &SoundbankLink) -> Option<Entry> {
         sha256: String::new(),
         discovery: None,
     })
+}
+
+/// True when a preset's data names a `soundbank:` SoundFont whose entry or copy is gone from
+/// this library: such a preset cannot load and is left out of the lists.
+pub fn data_bank_missing(lib: &Library, data: &std::collections::BTreeMap<String, String>) -> bool {
+    let Some((id, rel)) = data
+        .get("sf2")
+        .and_then(|v| studio_synths::bankref::parse(v))
+    else {
+        return false;
+    };
+    lib.path_of(id, rel).is_none()
+}
+
+/// The link command for a preset whose data names a `soundbank:` SoundFont, only when the
+/// project does not link that bank yet. A preset whose library entry or copy is gone is refused
+/// with the bank and preset named, so nothing loads a missing or silent path.
+pub fn preset_bank_command(
+    project: &studio_core::Project,
+    lib: &Library,
+    data: &std::collections::BTreeMap<String, String>,
+    preset: &str,
+) -> Result<Option<Command>, String> {
+    let Some((id, rel)) = data
+        .get("sf2")
+        .and_then(|v| studio_synths::bankref::parse(v))
+    else {
+        return Ok(None);
+    };
+    let entry = lib
+        .get(id)
+        .ok_or_else(|| format!("preset {preset:?}: soundbank `{id}` is not in the library"))?;
+    if lib.path_of(id, rel).is_none() {
+        return Err(format!(
+            "preset {preset:?}: the SoundFont `{}` is missing from the soundbank library",
+            entry.name
+        ));
+    }
+    let link = link_for(&entry);
+    // An absent link, or one from an older copy of the same id, is (re)written in the same step.
+    let current = project.soundbanks.iter().find(|l| l.id == id);
+    Ok((current != Some(&link)).then(|| Command::LinkSoundbank { link }))
 }
 
 /// The commands that point a multisampler (`device`) at a bank (and a preset of a SoundFont) and

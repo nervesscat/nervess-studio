@@ -71,6 +71,8 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
   const [dialog, setDialog] = useState<Omit<FormDialogProps, "onClose"> | null>(null);
   const [offline, setOffline] = useState<string | null>(null);
   const [audition, setAudition] = useState<{ name: string; analysis: Analysis | null; busy: boolean; revision?: number } | null>(null);
+  const [applying, setApplying] = useState(false);
+  const applyRunning = useRef(false);
 
   const reload = useCallback(async () => {
     const [p, c, t] = await Promise.allSettled([api.presets.list(), api.chains.list(), api.templates.list()]);
@@ -87,6 +89,19 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
 
   useEffect(() => {
     void reload();
+  }, [reload]);
+
+  // Presets are files under the data dir, not project state: coming back to the window (after an
+  // import from another tab, or after the studio wrote them) shows them without a reload.
+  useEffect(() => {
+    const again = () => void reload();
+    const visible = () => document.visibilityState === "visible" && again();
+    window.addEventListener("focus", again);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      window.removeEventListener("focus", again);
+      document.removeEventListener("visibilitychange", visible);
+    };
   }, [reload]);
 
   const target = useMemo(() => targetDevice(project, selectedTrack, selectedDevice), [project, selectedTrack, selectedDevice]);
@@ -147,20 +162,58 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
     }
   };
 
-  const canApply = (e: PresetEntry | null) => !!e && !!target && target.kind === e.kind;
+  const appliesTo = (e: PresetEntry | null) => !!e && !!target && target.kind === e.kind;
+  const canApply = (e: PresetEntry | null) => appliesTo(e) && !applying;
 
   const applyPreset = async (e: PresetEntry): Promise<boolean> => {
-    if (!target || target.kind !== e.kind) return false;
-    if (e.source === "factory") {
-      const params = presetParams(devices.find((d) => d.kind === e.kind), e.name);
-      if (!params) return false;
-      const done = await useStudio.getState().run({ type: "set_params", device: target.id, params });
-      if (!done.length) return false;
-    } else if (!(await act(() => api.presets.apply(target.id, e.name, e.kind)))) {
-      return false;
+    if (!target || target.kind !== e.kind || applyRunning.current) return false;
+    applyRunning.current = true;
+    setApplying(true);
+    try {
+      if (e.source === "factory") {
+        const params = presetParams(devices.find((d) => d.kind === e.kind), e.name);
+        if (!params) return false;
+        const done = await useStudio.getState().run({ type: "set_params", device: target.id, params });
+        if (!done.length) return false;
+      } else if (!(await act(() => api.presets.apply(target.id, e.name, e.kind)))) {
+        return false;
+      }
+      useStudio.getState().note("preset_load", { device: target.id, kind: e.kind, preset: e.name, source: e.source });
+      return true;
+    } finally {
+      applyRunning.current = false;
+      setApplying(false);
     }
-    useStudio.getState().note("preset_load", { device: target.id, kind: e.kind, preset: e.name, source: e.source });
-    return true;
+  };
+
+  /** Arrow keys move the row cursor while the list is focused; Enter applies that row. */
+  const onListKey = (e: React.KeyboardEvent) => {
+    // Keys on a row's own controls (favourite star, rename, delete) are theirs: only handle
+    // keys on the listbox itself, so Enter on a button there does not also apply the preset.
+    if (e.target !== e.currentTarget) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      patch({ query: "" });
+      return;
+    }
+    if (tab !== "devices" || !shownPresets.length) return;
+    if (e.key === "Enter") {
+      const p = shownPresets.find((x) => x.key === cursor);
+      if (p) {
+        e.preventDefault();
+        void applyPreset(p);
+      }
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const at = shownPresets.findIndex((p) => p.key === cursor);
+    let next = at;
+    if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = shownPresets.length - 1;
+    else if (e.key === "ArrowDown") next = at < 0 ? 0 : Math.min(shownPresets.length - 1, at + 1);
+    else next = at < 0 ? shownPresets.length - 1 : Math.max(0, at - 1);
+    setCursor(shownPresets[next].key);
   };
 
   /** Applies the preset (one undo step), plays a note through it and renders a few bars to show levels. */
@@ -366,9 +419,10 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
   const deviceRows = useMemo(() => {
     const { star, tags, userTools } = live.current;
     const h = () => live.current;
-    return shownPresets.map((e) => (
+    return shownPresets.map((e, i) => (
     <div
       key={`${e.source}:${e.key}`}
+      id={`ps-opt-${i}`}
       role="option"
       aria-selected={cursor === e.key}
       className={`ps-row${cursor === e.key ? " is-cursor" : ""}${targetKind === e.kind ? " applies" : ""}`}
@@ -487,6 +541,16 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
   // in the page. Chains and templates are short (and grouped), so they render whole.
   const list = useRef<HTMLDivElement>(null);
   const win = useVirtualRows(list, tab === "devices" ? rows.length : 0, ROW_H);
+  // Keep the keyboard-selected row in view as the cursor moves or the list is virtualised.
+  useEffect(() => {
+    if (tab !== "devices" || cursor === null) return;
+    const i = shownPresets.findIndex((e) => e.key === cursor);
+    const el = list.current;
+    if (i < 0 || !el) return;
+    const top = i * ROW_H;
+    if (top < el.scrollTop) el.scrollTop = top;
+    else if (top + ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW_H - el.clientHeight;
+  }, [cursor, tab, shownPresets]);
   const shownRows =
     tab === "devices" ? (
       <>
@@ -497,6 +561,11 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
     ) : (
       rows
     );
+  // The option the keyboard cursor names, while it is rendered (the list is virtualised), so
+  // the listbox announces it with focus still on itself.
+  const cursorIndex = tab === "devices" && cursor !== null ? shownPresets.findIndex((e) => e.key === cursor) : -1;
+  const activeOption =
+    tab === "devices" && cursorIndex >= win.start && cursorIndex < win.end ? `ps-opt-${cursorIndex}` : undefined;
 
   return (
     <div className="panel ps">
@@ -543,7 +612,15 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
 
       {offline && <div className="ps-offline">{offline}</div>}
 
-      <div className="ps-list" role="listbox" aria-label={TAB_LABELS[TABS.indexOf(tab)]} ref={list}>
+      <div
+        className="ps-list"
+        role="listbox"
+        aria-label={TAB_LABELS[TABS.indexOf(tab)]}
+        aria-activedescendant={activeOption}
+        tabIndex={0}
+        onKeyDown={onListKey}
+        ref={list}
+      >
         {rows.length ? (
           shownRows
         ) : !loaded && tab !== "devices" ? (
@@ -586,7 +663,7 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
               )}
             </span>
             <span className="ps-spacer" />
-            <button disabled={!canApply(preset)} title={preset && !canApply(preset) ? `Select a ${kindName(preset.kind)} to apply it` : "Apply to the selected device"} onClick={() => preset && void applyPreset(preset)}>
+            <button disabled={!canApply(preset)} aria-busy={applying} title={preset && !appliesTo(preset) ? `Select a ${kindName(preset.kind)} to apply it` : "Apply to the selected device"} onClick={() => preset && void applyPreset(preset)}>
               Apply
             </button>
             <button disabled={!canApply(preset)} title="Apply, play a note and render a few bars; Revert undoes it" onClick={() => preset && void auditionPreset(preset)}>

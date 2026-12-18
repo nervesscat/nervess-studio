@@ -2018,6 +2018,8 @@ export interface Soundbank {
   /** A redistributable licence and a source: `download_soundbank` may fetch it. */
   downloadable: boolean;
   size_bytes: number;
+  /** SHA-256 of the main file once the bank is on disk (empty for a catalog entry). */
+  sha256?: string;
   licence: { id: string; name: string; url: string; redistributable: boolean };
   attribution: string;
   source_url: string | null;

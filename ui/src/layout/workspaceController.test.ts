@@ -367,4 +367,60 @@ describe("restoring workspaces on project switch", () => {
       }
     }
   });
+
+  it("ignores stored layouts whose pane sizes are outside LIMITS and keeps the window layout", async () => {
+    const cases = [
+      ["browserWidth above max", { browserWidth: 5000 }],
+      ["browserWidth below min", { browserWidth: 159 }],
+      ["logWidth above max", { logWidth: 1e12 }],
+      ["logWidth below min", { logWidth: 0.5 }],
+      ["bottomHeight above max", { bottomHeight: 999999 }],
+      ["bottomHeight below min", { bottomHeight: 1 }],
+    ] as const;
+    for (const [label, bad] of cases) {
+      const path = `/tmp/fix_out_of_range_${label.replace(/ /g, "_")}.nsp`;
+      const storedLayout = { ...PANE_LAYOUT, ...bad, bottomTab: "mixer", bottomOpen: true, browserOpen: false, logOpen: false };
+      const { mem, store, installWorkspaces } = await loadController({
+        ui: { ...PANE_LAYOUT, workspace: "arrange" },
+        ws: [{ key: path, ws: { active: "arrange", layouts: { arrange: storedLayout } } }],
+      });
+      const uninstall = installWorkspaces();
+      try {
+        store.setState({ project: { file: { path } } as never });
+        expect(store.getState().ui, label).toMatchObject({ ...PANE_LAYOUT, workspace: "arrange" });
+        await wait(500);
+        const stored = JSON.parse(mem.get("nervess.workspaces.v1")!) as {
+          key: string;
+          ws: { layouts: Record<string, unknown> };
+        }[];
+        expect(stored.find((e) => e.key === path)?.ws.layouts, label).toEqual({ arrange: storedLayout });
+        const savedUi = JSON.parse(mem.get("nervess.ui.v1")!) as Record<string, unknown>;
+        expect(savedUi, label).toMatchObject({ browserWidth: 230, logWidth: 260, bottomHeight: 300 });
+      } finally {
+        uninstall();
+      }
+    }
+  });
+
+  it("accepts stored layouts at the pane size boundaries", async () => {
+    const cases = [
+      ["min", { browserWidth: 160, logWidth: 180, bottomHeight: 120 }],
+      ["max", { browserWidth: 480, logWidth: 560, bottomHeight: 900 }],
+    ] as const;
+    for (const [label, sizes] of cases) {
+      const path = `/tmp/fix_bounds_${label}.nsp`;
+      const storedLayout = { bottomTab: "mixer", bottomOpen: true, browserOpen: false, logOpen: true, ...sizes };
+      const { store, installWorkspaces } = await loadController({
+        ui: { ...PANE_LAYOUT, workspace: "arrange" },
+        ws: [{ key: path, ws: { active: "arrange", layouts: { arrange: storedLayout } } }],
+      });
+      const uninstall = installWorkspaces();
+      try {
+        store.setState({ project: { file: { path } } as never });
+        expect(store.getState().ui, label).toMatchObject({ ...storedLayout, workspace: "arrange" });
+      } finally {
+        uninstall();
+      }
+    }
+  });
 });

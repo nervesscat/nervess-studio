@@ -4,6 +4,7 @@
 import { DEFAULT_UI, savedUi, useStudio } from "../store";
 import { focusArea } from "./focus";
 import { readPaneLayout, type PaneLayout } from "./panes";
+import { LIMITS } from "./sizes";
 import {
   isWorkspaceId,
   loadWorkspaces,
@@ -66,7 +67,8 @@ const BOTTOM_TABS: readonly Layout["bottomTab"][] = [
 ];
 const isBottomTab = (v: unknown): v is Layout["bottomTab"] =>
   typeof v === "string" && (BOTTOM_TABS as readonly string[]).includes(v);
-const isPaneSize = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
+const isPaneSize = (key: keyof typeof LIMITS, v: unknown): v is number =>
+  typeof v === "number" && Number.isFinite(v) && v >= LIMITS[key].min && v <= LIMITS[key].max;
 
 /** A fully shaped stored layout: the seven layout fields each of its type; extras are ignored. */
 function readLayout(value: unknown): Layout | null {
@@ -76,7 +78,7 @@ function readLayout(value: unknown): Layout | null {
   if (!panes || !LAYOUT_KEYS.every((k) => Object.prototype.hasOwnProperty.call(v, k))) return null;
   const { bottomTab, bottomOpen, browserWidth, logWidth, bottomHeight } = v;
   if (!isBottomTab(bottomTab) || typeof bottomOpen !== "boolean") return null;
-  if (!isPaneSize(browserWidth) || !isPaneSize(logWidth) || !isPaneSize(bottomHeight)) return null;
+  if (!isPaneSize("browserWidth", browserWidth) || !isPaneSize("logWidth", logWidth) || !isPaneSize("bottomHeight", bottomHeight)) return null;
   return {
     bottomTab,
     bottomOpen,

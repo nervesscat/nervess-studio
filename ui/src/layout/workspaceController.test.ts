@@ -239,4 +239,132 @@ describe("restoring workspaces on project switch", () => {
       uninstall();
     }
   });
+
+  it("ignores a stored layout with wrong-typed fields and extra keys and keeps the window layout", async () => {
+    const path = "/tmp/fix_wrong_types.nsp";
+    const malformed = {
+      bottomTab: "bogus",
+      bottomOpen: "yes",
+      browserOpen: false,
+      logOpen: false,
+      browserWidth: "wide",
+      logWidth: null,
+      bottomHeight: -5,
+      theme: "not-a-theme",
+      agentOpen: false,
+      helpOpen: true,
+      snap: "bogus",
+      workspace: "mix",
+    };
+    const { mem, store, installWorkspaces } = await loadController({
+      ui: { ...PANE_LAYOUT, workspace: "arrange" },
+      ws: [{ key: path, ws: { active: "arrange", layouts: { arrange: malformed } } }],
+    });
+    const uninstall = installWorkspaces();
+    try {
+      store.setState({ project: { file: { path } } as never });
+      expect(store.getState().ui).toMatchObject({
+        ...PANE_LAYOUT,
+        workspace: "arrange",
+        theme: "graphite",
+        agentOpen: true,
+        helpOpen: false,
+        snap: "auto",
+      });
+      await wait(500);
+      const stored = JSON.parse(mem.get("nervess.workspaces.v1")!) as {
+        key: string;
+        ws: { layouts: Record<string, unknown> };
+      }[];
+      expect(stored.find((e) => e.key === path)?.ws.layouts).toEqual({ arrange: malformed });
+      const savedUi = JSON.parse(mem.get("nervess.ui.v1")!) as Record<string, unknown>;
+      expect(savedUi).not.toHaveProperty("theme", "not-a-theme");
+      expect(savedUi).not.toHaveProperty("snap", "bogus");
+    } finally {
+      uninstall();
+    }
+  });
+
+  it("drops extra keys and leaves global settings alone when a valid stored layout carries them", async () => {
+    const path = "/tmp/fix_extra_keys.nsp";
+    const storedLayout = {
+      bottomTab: "mixer",
+      bottomOpen: true,
+      browserOpen: false,
+      logOpen: true,
+      browserWidth: 250,
+      logWidth: 280,
+      bottomHeight: 320,
+      theme: "not-a-theme",
+      snap: "bogus",
+      agentOpen: false,
+      helpOpen: true,
+      workspace: "mix",
+      workspaceId: "mix",
+    };
+    const { mem, store, installWorkspaces } = await loadController({
+      ui: { ...PANE_LAYOUT, workspace: "arrange" },
+      ws: [{ key: path, ws: { active: "arrange", layouts: { arrange: storedLayout } } }],
+    });
+    const uninstall = installWorkspaces();
+    try {
+      store.setState({ project: { file: { path } } as never });
+      expect(store.getState().ui).toMatchObject({
+        bottomTab: "mixer",
+        bottomOpen: true,
+        browserOpen: false,
+        logOpen: true,
+        browserWidth: 250,
+        logWidth: 280,
+        bottomHeight: 320,
+        workspace: "arrange",
+        theme: "graphite",
+        snap: "auto",
+        agentOpen: true,
+        helpOpen: false,
+      });
+      const savedUi = JSON.parse(mem.get("nervess.ui.v1")!) as Record<string, unknown>;
+      expect(savedUi).toMatchObject({
+        bottomTab: "mixer",
+        bottomOpen: true,
+        browserOpen: false,
+        logOpen: true,
+        browserWidth: 250,
+        logWidth: 280,
+        bottomHeight: 320,
+        workspace: "arrange",
+        theme: "graphite",
+        snap: "auto",
+        agentOpen: true,
+        helpOpen: false,
+      });
+      expect(savedUi).not.toHaveProperty("workspaceId");
+    } finally {
+      uninstall();
+    }
+  });
+
+  it("ignores stored layouts whose sizes are zero or negative or whose tab is unknown", async () => {
+    const cases = [
+      ["unknown tab", { bottomTab: "bogus" }],
+      ["negative height", { bottomHeight: -5 }],
+      ["zero width", { browserWidth: 0 }],
+      ["zero log width", { logWidth: 0 }],
+    ] as const;
+    for (const [label, bad] of cases) {
+      const path = `/tmp/fix_bad_${label.replace(/ /g, "_")}.nsp`;
+      const storedLayout = { ...PANE_LAYOUT, ...bad, browserOpen: false, logOpen: false };
+      const { store, installWorkspaces } = await loadController({
+        ui: { ...PANE_LAYOUT, workspace: "arrange" },
+        ws: [{ key: path, ws: { active: "arrange", layouts: { arrange: storedLayout } } }],
+      });
+      const uninstall = installWorkspaces();
+      try {
+        store.setState({ project: { file: { path } } as never });
+        expect(store.getState().ui, label).toMatchObject({ ...PANE_LAYOUT, workspace: "arrange" });
+      } finally {
+        uninstall();
+      }
+    }
+  });
 });

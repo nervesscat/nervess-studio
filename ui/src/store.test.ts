@@ -344,4 +344,65 @@ describe("narrow window pane drawers and the wide layout", () => {
     expect(store.getState().drawer).toBe("log");
     expect(store.getState().ui).toMatchObject({ browserOpen: true, logOpen: false });
   });
+
+  it("keeps stored wide flags when a same-workspace UI save is partial or an array", async () => {
+    const arrangeLeft = {
+      bottomTab: "pianoroll",
+      bottomOpen: false,
+      browserOpen: false,
+      logOpen: true,
+      browserWidth: 230,
+      logWidth: 260,
+      bottomHeight: 300,
+    };
+    const seedWs = JSON.stringify([{ key: "(unsaved)", ws: { active: "arrange", layouts: { arrange: arrangeLeft } } }]);
+
+    // A partial object naming Arrange has no readable pane flags: fall back to Arrange's stored layout.
+    const partial = memoryStorage();
+    partial.mem.set("nervess.ui.v1", JSON.stringify({ workspace: "arrange", browserOpen: true }));
+    partial.mem.set("nervess.workspaces.v1", seedWs);
+    const partialStore = await loadStore(partial.storage, () => true);
+    partialStore.getState().setUi({ theme: "daylight" });
+    let saved = JSON.parse(partial.mem.get("nervess.ui.v1")!) as Record<string, unknown>;
+    expect(saved).toMatchObject({ browserOpen: false, logOpen: true, workspace: "arrange", theme: "daylight" });
+
+    // An array UI save is equally unreadable and falls back the same way.
+    const array = memoryStorage();
+    array.mem.set("nervess.ui.v1", JSON.stringify([]));
+    array.mem.set("nervess.workspaces.v1", seedWs);
+    const arrayStore = await loadStore(array.storage, () => true);
+    arrayStore.getState().setUi({ theme: "daylight" });
+    saved = JSON.parse(array.mem.get("nervess.ui.v1")!) as Record<string, unknown>;
+    expect(saved).toMatchObject({ browserOpen: false, logOpen: true, workspace: "arrange", theme: "daylight" });
+  });
+
+  it("prefers a valid same-workspace UI save and keeps explicit layout commands as given", async () => {
+    const arrangeLeft = {
+      bottomTab: "pianoroll",
+      bottomOpen: false,
+      browserOpen: false,
+      logOpen: true,
+      browserWidth: 230,
+      logWidth: 260,
+      bottomHeight: 300,
+    };
+    const { mem, storage } = memoryStorage();
+    mem.set("nervess.ui.v1", JSON.stringify({ workspace: "arrange", browserOpen: true, logOpen: true }));
+    mem.set(
+      "nervess.workspaces.v1",
+      JSON.stringify([{ key: "(unsaved)", ws: { active: "arrange", layouts: { arrange: arrangeLeft } } }]),
+    );
+    const store = await loadStore(storage, () => true);
+    // Another page saved a valid wide layout for Arrange while this narrow page stayed open.
+    mem.set("nervess.ui.v1", JSON.stringify({ workspace: "arrange", browserOpen: true, logOpen: false }));
+    store.getState().setUi({ theme: "daylight" });
+    let saved = JSON.parse(mem.get("nervess.ui.v1")!) as Record<string, unknown>;
+    expect(saved).toMatchObject({ browserOpen: true, logOpen: false, workspace: "arrange", theme: "daylight" });
+
+    // A layout command with pane flags keeps its own flags even when the saved UI is partial.
+    mem.set("nervess.ui.v1", JSON.stringify({ workspace: "arrange", browserOpen: true }));
+    store.getState().setLayout({ browserOpen: true, logOpen: true, workspace: "arrange" });
+    saved = JSON.parse(mem.get("nervess.ui.v1")!) as Record<string, unknown>;
+    expect(saved).toMatchObject({ browserOpen: true, logOpen: true, workspace: "arrange" });
+  });
 });

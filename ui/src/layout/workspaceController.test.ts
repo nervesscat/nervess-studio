@@ -162,3 +162,81 @@ describe("workspaces in narrow windows", () => {
     expect(store.getState().ui.workspace).toBe("arrange");
   });
 });
+
+describe("restoring workspaces on project switch", () => {
+  it("does not throw when stored layouts are null and keeps the current window layout", async () => {
+    const path = "/tmp/fix_null.nsp";
+    const { mem, store, installWorkspaces } = await loadController({
+      ui: { ...PANE_LAYOUT, workspace: "arrange" },
+      ws: [{ key: path, ws: { active: "arrange", layouts: null } }],
+    });
+    const uninstall = installWorkspaces();
+    try {
+      expect(() => store.setState({ project: { file: { path } } as never })).not.toThrow();
+      expect(store.getState().project?.file?.path).toBe(path);
+      expect(store.getState().ui).toMatchObject({
+        workspace: "arrange",
+        browserOpen: true,
+        logOpen: true,
+        bottomTab: "pianoroll",
+      });
+      await wait(500);
+      expect(store.getState().ui).toMatchObject({ workspace: "arrange", browserOpen: true, logOpen: true });
+      const stored = JSON.parse(mem.get("nervess.workspaces.v1")!) as { key: string; ws: { layouts: unknown } }[];
+      expect(stored.find((e) => e.key === path)?.ws.layouts).toBeNull();
+    } finally {
+      uninstall();
+    }
+  });
+
+  it("ignores a partial stored layout and leaves that stored layout untouched", async () => {
+    const path = "/tmp/fix_partial.nsp";
+    const partial = { bottomTab: "mixer" };
+    const { mem, store, installWorkspaces } = await loadController({
+      ui: { ...PANE_LAYOUT, workspace: "arrange" },
+      ws: [{ key: path, ws: { active: "arrange", layouts: { arrange: partial } } }],
+    });
+    const uninstall = installWorkspaces();
+    try {
+      store.setState({ project: { file: { path } } as never });
+      expect(store.getState().ui).toMatchObject({
+        workspace: "arrange",
+        browserOpen: true,
+        logOpen: true,
+        bottomTab: "pianoroll",
+      });
+      await wait(600);
+      const stored = JSON.parse(mem.get("nervess.workspaces.v1")!) as {
+        key: string;
+        ws: { layouts: Record<string, unknown> };
+      }[];
+      expect(stored.find((e) => e.key === path)?.ws.layouts).toEqual({ arrange: partial });
+    } finally {
+      uninstall();
+    }
+  });
+
+  it("restores every field of a valid stored layout", async () => {
+    const path = "/tmp/fix_valid.nsp";
+    const storedLayout = {
+      bottomTab: "mixer",
+      bottomOpen: true,
+      browserOpen: false,
+      logOpen: true,
+      browserWidth: 250,
+      logWidth: 280,
+      bottomHeight: 320,
+    };
+    const { store, installWorkspaces } = await loadController({
+      ui: { ...PANE_LAYOUT, workspace: "arrange" },
+      ws: [{ key: path, ws: { active: "arrange", layouts: { arrange: storedLayout } } }],
+    });
+    const uninstall = installWorkspaces();
+    try {
+      store.setState({ project: { file: { path } } as never });
+      expect(store.getState().ui).toMatchObject({ ...storedLayout, workspace: "arrange" });
+    } finally {
+      uninstall();
+    }
+  });
+});

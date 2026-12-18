@@ -101,15 +101,13 @@ function saveUi(ui: UiState, wideChanged: boolean, projectPath: string | null | 
     if (isNarrowWindow() && !wideChanged) {
       const saved = savedUi();
       const savedWs = saved && isWorkspaceId(saved.workspace) ? saved.workspace : DEFAULT_UI.workspace;
-      if (saved && savedWs === ui.workspace) {
-        const stored = readPaneLayout(saved);
-        if (stored) out = withWidePanes(ui, true, stored);
-      } else {
+      let stored = saved && savedWs === ui.workspace ? readPaneLayout(saved) : null;
+      if (!stored) {
         const ws = loadWorkspaces(projectKey(projectPath));
         const layouts = ws?.layouts && typeof ws.layouts === "object" ? (ws.layouts as Record<string, unknown>) : null;
-        const stored = readPaneLayout(layouts?.[ui.workspace]);
-        if (stored) out = withWidePanes(ui, true, stored);
+        stored = readPaneLayout(layouts?.[ui.workspace]);
       }
+      if (stored) out = withWidePanes(ui, true, stored);
     }
     globalThis.localStorage?.setItem(UI_KEY, JSON.stringify(out));
   } catch {

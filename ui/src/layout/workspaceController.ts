@@ -80,7 +80,9 @@ export function installWorkspaces(): () => void {
         saveWorkspaces(key, { active: s.ui.workspace, layouts: { [s.ui.workspace]: last } });
         return;
       }
-      const layout = ws.layouts[ws.active];
+      const layouts = ws.layouts && typeof ws.layouts === "object" ? (ws.layouts as Record<string, unknown>) : null;
+      const stored = layouts?.[ws.active];
+      const layout = readPaneLayout(stored) && LAYOUT_KEYS.every((k) => k in (stored as Record<string, unknown>)) ? (stored as Layout) : null;
       last = layout ?? pickLayout(s.ui);
       if (layout || ws.active !== s.ui.workspace) st().setUi({ ...last, workspace: ws.active });
       return;

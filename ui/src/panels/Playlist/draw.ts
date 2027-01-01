@@ -4,6 +4,7 @@ import type { AudioClipProps, Clip, Id, Marker, MeterChange, Note, SamplePeaks, 
 import { beatsPerBar, type TimeSig } from "../../lib/time";
 import { gridLines, meterRuns } from "../../lib/meter";
 import { beatToX, clipRect, gainY, gridStep, labelEvery, noteRange, rowTop, type Rect, type View } from "./geometry";
+import { compTake, laneTakes } from "./comp";
 import { flagWidth, MARKER_STRIP } from "./markers";
 import { peaksFor } from "../../lib/peaks";
 import { warpBadge, warpMap } from "../../lib/warp";
@@ -442,12 +443,15 @@ function drawWaveform(
   ctx.fill();
 }
 
-/** "2/3" for a clip playing its second of three takes; null with fewer than two. */
+/** "2/3" for a clip playing its second of three takes, "Comp" while it plays their comp; null with fewer than two. */
 export function takeBadge(clip: Pick<Clip, "takes" | "active_take">): string | null {
   const takes = clip.takes ?? [];
   if (takes.length < 2) return null;
-  const at = takes.findIndex((t) => t.id === clip.active_take);
-  return `${at < 0 ? "?" : at + 1}/${takes.length}`;
+  const comp = compTake(clip);
+  if (comp && comp.id === clip.active_take) return "Comp";
+  const lanes = laneTakes(clip);
+  const at = lanes.findIndex((t) => t.id === clip.active_take);
+  return `${at < 0 ? "?" : at + 1}/${lanes.length}`;
 }
 
 /**

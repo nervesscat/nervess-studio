@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Clip, CompSegment } from "../../api/types";
-import { currentComp, laneTakes, swipe, swipeCommand, swipeSpan } from "./comp";
+import { takeBadge } from "./draw";
+import { currentComp, laneTakes, playingComp, swipe, swipeCommand, swipeSpan } from "./comp";
 
 const content = { type: "midi" as const, notes: [] };
 const seg = (take: number, start: number, end: number): CompSegment => ({ take, start, end });
@@ -34,6 +35,17 @@ describe("comp", () => {
     });
     expect(currentComp(c)).toEqual([seg(1, 0, 4), seg(3, 4, 8)]);
     expect(laneTakes(c).map((t) => t.id)).toEqual([1, 2, 3]);
+  });
+
+  it("marks what plays: the comp, or the take picked after it, whole", () => {
+    const c = clip({
+      takes: [...clip().takes!, { id: 9, name: "Comp", content, comp: [seg(1, 0, 4), seg(3, 4, 8)] }],
+      active_take: 9,
+    });
+    expect(playingComp(c)).toEqual([seg(1, 0, 4), seg(3, 4, 8)]);
+    expect(playingComp({ ...c, active_take: 3 })).toEqual([seg(3, 0, 8)]);
+    expect(takeBadge(c)).toBe("Comp");
+    expect(takeBadge({ ...c, active_take: 3 })).toBe("3/3");
   });
 
   it("splits a segment when swiping into its middle", () => {

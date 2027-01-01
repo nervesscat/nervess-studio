@@ -3,7 +3,7 @@
 import { useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import type { Clip, Command, Id } from "../../api/types";
 import { useStudio } from "../../store";
-import { currentComp, laneTakes, swipe, swipeCommand, swipeSpan } from "./comp";
+import { currentComp, laneTakes, playingComp, swipe, swipeCommand, swipeSpan } from "./comp";
 import { beatToX, noteRange, xToBeat, type View } from "./geometry";
 
 /** Height of one take lane, px. */
@@ -95,7 +95,7 @@ export function TakeLanes({ clips, top, width, view, color, stepFor, onComp }: L
             const w = c.length * ppb;
             if (!take || x > width || x + w < 0) return null;
             const mine = drag?.clip.id === c.id ? drag : null;
-            const segs = mine?.span ? swipe(currentComp(c), mine.take, mine.span[0], mine.span[1], c.length) : currentComp(c);
+            const segs = mine?.span ? swipe(currentComp(c), mine.take, mine.span[0], mine.span[1], c.length) : playingComp(c);
             const notes = take.content.type === "midi" ? take.content.notes.filter((n) => n.start < c.length) : null;
             const [lo, hi] = noteRange(notes?.map((n) => n.pitch) ?? []);
             const playing = take.id === c.active_take;

@@ -65,6 +65,8 @@ Takes are the passes of a clip. In the playlist:
   the lanes of the selected clips.
 - **Swipe across the lanes** to comp: the clip plays the best parts of its takes as one
   performance. An audio comp fades out and in over 5 ms at each cut, so the cut does not click.
+  The coloured parts of the lanes are what plays. Click a take's name to hear it whole; the next
+  swipe goes on with the comp.
 - Agents can rename a take and flatten a clip's takes into what it plays (`rename_take` and
   `flatten_takes`). Both are undoable. Flattening keeps the comp or the chosen take as the
   clip's content and drops the other takes.

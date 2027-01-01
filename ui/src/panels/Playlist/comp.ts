@@ -25,6 +25,18 @@ export function currentComp(clip: Pick<Clip, "takes" | "active_take" | "length">
   return take ? [{ take: take.id, start: 0, end: clip.length }] : [];
 }
 
+/**
+ * What the clip plays now, for the lanes to mark: the comp while it plays, else the active take
+ * whole (a take picked after comping leaves the comp waiting; see `swipeCommand`).
+ */
+export function playingComp(clip: Pick<Clip, "takes" | "active_take" | "length">): CompSegment[] {
+  const comp = compTake(clip);
+  if (!comp || comp.id === clip.active_take) return currentComp(clip);
+  return laneTakes(clip)
+    .filter((t) => t.id === clip.active_take)
+    .map((t) => ({ take: t.id, start: 0, end: clip.length }));
+}
+
 /** Clamped to `0..length`, sorted, empties dropped and touching segments of one take merged. */
 export function normalize(segments: readonly CompSegment[], length: number): CompSegment[] {
   const sorted = segments

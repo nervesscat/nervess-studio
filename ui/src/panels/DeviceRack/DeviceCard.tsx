@@ -339,7 +339,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
                 set={(p, value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
                 setMany={moveTo}
                 usual={(p) => usual[p.id]}
-                control={(p, size) => <AutoParam key={p.id} device={device} info={info} param={p} size={size} usual={usual[p.id]} />}
+                control={(p, size, draw) => <AutoParam key={p.id} device={device} info={info} param={p} size={size} usual={usual[p.id]} draw={draw} />}
               />
             )}
             {info && !showFace && info.params.length > 0 && (

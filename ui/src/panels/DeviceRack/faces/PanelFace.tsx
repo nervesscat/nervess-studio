@@ -1,5 +1,5 @@
 import type { ParamInfo } from "../../../api/types";
-import { LearnParam, Segmented, Select, Slider, Toggle } from "../../../components";
+import { LearnParam, Segmented, Select, Slider, Toggle, type ParamControlProps } from "../../../components";
 import { groupParams } from "../helpers";
 import type { FaceHint } from "./detect";
 import { EnvelopeEditor } from "./EnvelopeEditor";
@@ -14,34 +14,35 @@ const SEGMENT_MAX = 4;
  * vertical sliders, switches as buttons, a drawn envelope over each ADSR section. The theme
  * only colours it after the hardware the device is styled on.
  */
-export function PanelFace({ info, value, set, setMany, usual, theme }: FaceProps & { theme?: FaceHint["theme"] }) {
-  const control = (p: ParamInfo) => (
-    <LearnParam key={p.id} param={p.id} altClick={p.unit !== "toggle" && p.unit !== "choice"}>
-      {widget(p)}
+export function PanelFace({ info, value, set, setMany, usual, control: rackControl, theme }: FaceProps & { theme?: FaceHint["theme"] }) {
+  const control = (p: ParamInfo) => rackControl?.(p, undefined, draw) ?? draw({ param: p, value: value(p), usual: usual?.(p), onCommit: (v) => set(p, v) });
+  const draw = (c: ParamControlProps) => (
+    <LearnParam key={c.param.id} param={c.param.id} altClick={c.param.unit !== "toggle" && c.param.unit !== "choice"}>
+      {widget(c)}
     </LearnParam>
   );
-  const widget = (p: ParamInfo) => {
-    const v = value(p);
+  const widget = ({ param: p, value: v, automated, title, usual: u, onChange, onCommit }: ParamControlProps) => {
+    const wrap = `w-seg-wrap${automated ? " is-automated" : ""}`;
     if (p.unit === "toggle") {
       return (
-        <div key={p.id} className="w-seg-wrap">
-          <Toggle on={v >= 0.5} label={v >= 0.5 ? "On" : "Off"} wide title={p.name} onChange={(on) => set(p, on ? 1 : 0)} />
+        <div key={p.id} className={wrap} title={title}>
+          <Toggle on={v >= 0.5} label={v >= 0.5 ? "On" : "Off"} wide title={title ?? p.name} onChange={(on) => onCommit(on ? 1 : 0)} />
           <div className="w-param-label">{p.name}</div>
         </div>
       );
     }
     if (p.unit === "choice") {
       if (p.choices.length <= SEGMENT_MAX && p.choices.every((c) => c.length <= 5)) {
-        return <Segmented key={p.id} value={v} options={p.choices} label={p.name} onChange={(i) => set(p, i)} />;
+        return <Segmented key={p.id} value={v} options={p.choices} label={p.name} automated={automated} title={title} onChange={onCommit} />;
       }
       return (
-        <div key={p.id} className="w-seg-wrap">
-          <Select value={Math.round(v)} options={p.choices.map((label, i) => ({ value: i, label }))} title={p.name} onChange={(i) => set(p, i)} />
+        <div key={p.id} className={wrap} title={title}>
+          <Select value={Math.round(v)} options={p.choices.map((label, i) => ({ value: i, label }))} title={title ?? p.name} onChange={onCommit} />
           <div className="w-param-label">{p.name}</div>
         </div>
       );
     }
-    return <Slider key={p.id} value={v} min={p.min} max={p.max} default={p.default} unit={p.unit} label={p.name} usual={usual?.(p)} onCommit={(x) => set(p, x)} />;
+    return <Slider key={p.id} value={v} min={p.min} max={p.max} default={p.default} unit={p.unit} label={p.name} usual={u} automated={automated} title={title} onChange={onChange} onCommit={onCommit} />;
   };
 
   return (

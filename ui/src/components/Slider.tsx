@@ -19,6 +19,9 @@ export interface SliderProps {
   onCommit: (value: number) => void;
   /** Where the human usually leaves it (a tick beside the track; U jumps there). */
   usual?: number;
+  /** Driven by an automation lane: marked, with `title` saying so. */
+  automated?: boolean;
+  title?: string;
 }
 
 const CAP = 8;
@@ -28,7 +31,7 @@ const CAP = 8;
  * double-click to default; Ctrl-click, Enter or a double-click on the readout to type a value.
  * Same scale as a knob for the same param.
  */
-export function Slider({ value, min, max, default: def, unit, label, height = 64, disabled, onChange, onCommit, usual }: SliderProps) {
+export function Slider({ value, min, max, default: def, unit, label, height = 64, disabled, onChange, onCommit, usual, automated, title: said }: SliderProps) {
   const p: ScaleParam = { min, max, default: def, unit };
   const { shown, active, bind } = useDragValue({
     value,
@@ -45,10 +48,10 @@ export function Slider({ value, min, max, default: def, unit, label, height = 64
   const n = toNorm(shown, p);
   const text = formatValue(shown, unit);
   const u = usual !== undefined && Number.isFinite(usual) ? Math.min(max, Math.max(min, usual)) : undefined;
-  const title = (label ? `${label}: ${text}` : text) + (u !== undefined ? ` (you usually: ${formatValue(u, unit)}; U to go there)` : "");
+  const title = (said ?? (label ? `${label}: ${text}` : text)) + (u !== undefined ? ` (you usually: ${formatValue(u, unit)}; U to go there)` : "");
   return (
     <div
-      className={`w-slider${active ? " is-active" : ""}${disabled ? " is-disabled" : ""}`}
+      className={`w-slider${active ? " is-active" : ""}${disabled ? " is-disabled" : ""}${automated ? " is-automated" : ""}`}
       title={title}
       data-hint={`${label ? `${label}: ` : ""}drag or wheel to change (Shift: fine) · double-click: default · Ctrl-click or Enter: type a value${u !== undefined ? " · U: where you usually leave it" : ""}`}
     >

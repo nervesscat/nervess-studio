@@ -114,8 +114,11 @@
 
 /* A control driven by an automation lane: a ring and a dot in the automation colour. */
 .w-knob.is-automated .w-knob-face { stroke: var(--marker); stroke-width: 1.5; }
+.w-slider.is-automated .w-slider-fill { background: var(--marker); }
 .w-knob.is-automated .w-knob-value { stroke: var(--marker); }
 .w-knob.is-automated .w-knob-label::before,
+.w-slider.is-automated .w-param-label::before,
+.w-seg-wrap.is-automated .w-param-label::before,
 .w-param.is-automated .w-param-label::before { content: ""; display: inline-block; width: 5px; height: 5px; margin-right: 3px; border-radius: 50%; background: var(--marker); vertical-align: 1px; }
 /* Icons (components/Icon.tsx) sit on the text baseline's centre inside any button. */
 .icon { display: inline-block; flex: none; vertical-align: middle; }

@@ -38,7 +38,7 @@ export function ZonesFace(props: FaceProps) {
   return <ZoneMap {...props} format={format} />;
 }
 
-function ZoneMap({ device, info, value, set, usual, format }: FaceProps & { format: ZoneFormat }) {
+function ZoneMap({ device, info, value, set, usual, control: rackControl, format }: FaceProps & { format: ZoneFormat }) {
   const run = useStudio((s) => s.run);
   const setError = useStudio((s) => s.setError);
   const data = useMemo(() => device.data ?? {}, [device.data]);
@@ -62,7 +62,7 @@ function ZoneMap({ device, info, value, set, usual, format }: FaceProps & { form
   const edit = (z: Zone, patch: Partial<Zone>) => void run(editZoneCommand(device.id, format, data[z.key] ?? "", { ...z, ...patch }));
   const editOp = (z: Zone, set: Record<string, string | undefined>) => void run(editOpcodeCommand(device.id, z.key, data[z.key] ?? "", set));
 
-  const control = (p: ParamInfo) => <ParamControl key={p.id} param={p} value={value(p)} size={24} usual={usual?.(p)} onCommit={(v) => set(p, v)} />;
+  const control = (p: ParamInfo) => rackControl?.(p, 24) ?? <ParamControl key={p.id} param={p} value={value(p)} size={24} usual={usual?.(p)} onCommit={(v) => set(p, v)} />;
 
   const field = (label: string, v: number, onCommit: (v: number) => void, opts: { min?: number; max?: number; step?: number; format?: (v: number) => string } = {}) => (
     <label className="fx-zone-field">

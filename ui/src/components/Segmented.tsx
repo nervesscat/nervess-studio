@@ -12,13 +12,16 @@ export interface SegmentedProps {
    * only names the group for screen readers. */
   showLabel?: boolean;
   disabled?: boolean;
+  /** Driven by an automation lane: marked, with `title` saying so. */
+  automated?: boolean;
+  title?: string;
 }
 
 /** A row of latching buttons for a short choice (range 16'/8'/4', chorus I/II): one is on. */
-export function Segmented({ value, options, onChange, label, hints, showLabel = true, disabled }: SegmentedProps) {
+export function Segmented({ value, options, onChange, label, hints, showLabel = true, disabled, automated, title }: SegmentedProps) {
   const at = Math.round(value);
   return (
-    <div className="w-seg-wrap">
+    <div className={`w-seg-wrap${automated ? " is-automated" : ""}`} title={title}>
       <div className="w-seg" role="radiogroup" aria-label={label}>
         {options.map((o, i) => (
           <button

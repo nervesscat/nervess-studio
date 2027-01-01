@@ -23,7 +23,7 @@ const views = new Map<Id, { tab: number; pad: number }>();
  * sequencer (synth.drummachine) also gets a "Pattern" tab for its built-in patterns.
  */
 export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer?: FaceHint["sequencer"] }) {
-  const { device, info, value, set, usual, pads: padNotes, sequencer } = props;
+  const { device, info, value, set, usual, control: rackControl, pads: padNotes, sequencer } = props;
   const run = useStudio((s) => s.run);
   const setError = useStudio((s) => s.setError);
   const track = useStudio((s) => s.project?.tracks.find((t) => t.instrument?.id === device.id) ?? null);
@@ -42,7 +42,7 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer
   const tabs = sequencer ? ["Pads", "Pattern", "Steps"] : ["Pads", "Steps"];
   const selected = pads.find((p) => p.n === view.pad) ?? pads[0];
 
-  const control = (p: ParamInfo) => <ParamControl key={p.id} param={p} value={value(p)} size={24} usual={usual?.(p)} onCommit={(v) => set(p, v)} />;
+  const control = (p: ParamInfo) => rackControl?.(p, 24) ?? <ParamControl key={p.id} param={p} value={value(p)} size={24} usual={usual?.(p)} onCommit={(v) => set(p, v)} />;
 
   const play = usePadPlay(track?.id);
 

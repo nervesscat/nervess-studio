@@ -757,8 +757,10 @@ export function Playlist() {
             ),
           ),
         );
-        if (ids.length) select({ selectedClips: ids, selectedClip: ids[0] });
+        if (ids.length) select({ selectedClips: ids, selectedClip: ids[0], selectedTrack: target(g.grabbed) });
       } else {
+        // The track the clip lands on is the one in use now.
+        if (p.dRows !== 0) select({ selectedTrack: target(g.grabbed) });
         void run(
           ...sel.map(
             (c): Command => ({

@@ -32,6 +32,8 @@ test("playlist: a Ctrl-drag copy onto another track is one undo step", async ({ 
   const copy = p.clips.find((c) => c.id !== original.id)!;
   expect(copy).toMatchObject({ track: b.id, start: 8, length: original.length });
   expect(p.clips.find((c) => c.id === original.id)).toMatchObject({ track: a.id, start: 0 });
+  // The track it landed on is the one in use now.
+  await expect(page.locator(".pl-track.is-selected")).toContainText(b.name);
 
   // One undo: only the original is left.
   await page.locator(".tp").getByRole("button", { name: "Undo", exact: true }).click();

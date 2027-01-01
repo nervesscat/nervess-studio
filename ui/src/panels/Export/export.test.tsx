@@ -253,6 +253,12 @@ describe("export report", () => {
     expect(html({ name: "Song" })).toContain(">Mix<");
   });
 
+  it("says which stem is silent", () => {
+    const quiet = exported({ track: 2, name: "Bass", path: "/s/02 Bass.wav" });
+    const html = renderToStaticMarkup(<ResultView files={[exported(), { ...quiet, loudness: { ...quiet.loudness, integrated_lufs: null, sample_peak_db: -200 } }]} />);
+    expect(html.match(/>Silent</g)).toHaveLength(1);
+  });
+
   it("done shows the loudness numbers, the sparkline and the platforms", () => {
     const html = renderToStaticMarkup(<ResultView files={[exported({ track: 2, name: "Bass", path: "/s/02 Bass.wav" }), exported()]} />);
     expect(html).toContain("Mix");

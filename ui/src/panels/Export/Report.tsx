@@ -103,6 +103,9 @@ const peakOver = (verdict: string): string => {
   return by ? `Peak ${by} over` : "Peak too high";
 };
 
+/** A file with nothing to hear in it: a stem whose track plays nothing in the range, or is muted. */
+export const isSilent = (r: LoudnessReport) => r.integrated_lufs === null && !(r.sample_peak_db > -60);
+
 /** One file's loudness: the numbers, the short-term curve and how each platform would play it. */
 export function LoudnessView({ report, target }: { report: LoudnessReport; target?: number | null }) {
   const stat = (label: string, value: string, hint: string, warn = false) => (
@@ -199,7 +202,13 @@ export function ResultView({ files, target }: { files: Exported[]; target?: numb
             <span className="exd-fpath">{f.path}</span>
             <span className="mono">{fmtTime(f.seconds)}</span>
             <span className="mono">{fmtBytes(f.bytes)}</span>
-            <span className="mono">{fmtLufs(f.loudness.integrated_lufs)}</span>
+            {isSilent(f.loudness) ? (
+              <span className="exd-silent" title="Nothing plays in this file: the track has no sound in the range, or is muted">
+                Silent
+              </span>
+            ) : (
+              <span className="mono">{fmtLufs(f.loudness.integrated_lufs)}</span>
+            )}
           </button>
         ))}
       </div>

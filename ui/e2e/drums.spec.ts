@@ -49,6 +49,15 @@ test("drum machine face: a step grid that writes the pattern clip", async ({ stu
   await expect(hat(9)).toHaveAttribute("aria-pressed", "false");
   await request.post("/api/undo");
   for (const n of [1, 4, 8]) await expect(hat(n)).toHaveAttribute("aria-pressed", "false");
+  // Escape before the button is let go draws nothing.
+  await hat(1).hover();
+  await page.mouse.down();
+  await hat(8).hover();
+  await expect(hat(4)).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(hat(4)).toHaveAttribute("aria-pressed", "false");
+  await page.mouse.up();
+  await expect(hat(1)).toHaveAttribute("aria-pressed", "false");
 
   // A sound's name plays it and leaves its steps alone; the ✕ beside it clears them.
   const kicksNow = async () => (await project(request)).clips.find((c) => c.id === clip.id)!.content as { notes: { pitch: number }[] };

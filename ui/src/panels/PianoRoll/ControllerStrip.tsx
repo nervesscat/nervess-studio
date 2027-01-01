@@ -427,14 +427,23 @@ function Strip({ clip, view, setView, grid, bar, color, clipLength, prefs, setPr
     const y0 = e.clientY;
     const h0 = height;
     const move = (ev: PointerEvent) => setLiveH(Math.round(Math.min(max, Math.max(MIN_H, h0 + y0 - ev.clientY))));
-    const up = (ev: PointerEvent) => {
+    const off = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+    };
+    const cancel = () => {
+      off();
+      setLiveH(null);
+    };
+    const up = (ev: PointerEvent) => {
+      off();
       setPrefs({ height: Math.round(Math.min(max, Math.max(MIN_H, h0 + y0 - ev.clientY))) });
       setLiveH(null);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
   };
 
   const tools: [LaneTool, string, string][] = [

@@ -94,15 +94,22 @@ export function SongOverview(props: Props) {
     const el = e.currentTarget;
     el.setPointerCapture(e.pointerId);
     const left = el.getBoundingClientRect().left;
+    const from = scrollX;
     const first = scrollForPress(e.clientX - left, box, scale, pxPerBeat);
     onScroll(first.scrollX);
     const move = (ev: PointerEvent) => onScroll(scrollForDrag(ev.clientX - left, first.grab, scale, pxPerBeat));
     const up = () => {
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", cancel);
+    };
+    const cancel = () => {
+      up();
+      onScroll(from);
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", cancel);
   };
 
   return (

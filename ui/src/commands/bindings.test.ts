@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { registerShortcuts, resolve, _registrations, listShortcuts } from "../shortcuts/registry";
 import {
   _useStore,
+  assignKeys,
   canonical,
   comboFromEvent,
   conflicts,
@@ -89,6 +90,23 @@ describe("bindings", () => {
     ];
     expect(conflicts(entries, "global", "Undo", "ctrl+y")).toEqual(["Redo"]);
     expect(conflicts(entries, "global", "Redo", "Ctrl+Y")).toEqual([]);
+  });
+
+  it("a key given to one action leaves the other that had it, and comes back with its reset", () => {
+    const entries = () =>
+      [
+        { scope: "global", label: "Undo", keys: ["Ctrl+Z"] },
+        { scope: "global", label: "Redo", keys: ["Ctrl+Shift+Z", "Ctrl+Y"] },
+        { scope: "playlist", label: "Zoom", keys: ["Ctrl+Y"] },
+      ].map(({ scope, label, keys }) => ({ scope, def: { label, keys: keysFor(scope, label, keys) } }));
+    expect(assignKeys(entries(), "global", "Undo", ["Ctrl+Y"])).toEqual(["Redo"]);
+    expect(keysFor("global", "Undo", "Ctrl+Z")).toEqual(["Ctrl+Y"]);
+    expect(keysFor("global", "Redo", ["Ctrl+Shift+Z", "Ctrl+Y"])).toEqual(["Ctrl+Shift+Z"]);
+    // Another panel's key is its own.
+    expect(keysFor("playlist", "Zoom", "Ctrl+Y")).toEqual(["Ctrl+Y"]);
+    expect(assignKeys(entries(), "global", "Redo", null, ["Ctrl+Shift+Z", "Ctrl+Y"])).toEqual(["Undo"]);
+    expect(keysFor("global", "Redo", ["Ctrl+Shift+Z", "Ctrl+Y"])).toEqual(["Ctrl+Shift+Z", "Ctrl+Y"]);
+    expect(keysFor("global", "Undo", "Ctrl+Z")).toEqual([]);
   });
 
   it("the registry follows a rebinding at once", () => {

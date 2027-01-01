@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  assignKeys,
   comboFromEvent,
-  conflicts,
   getOverrides,
   isOverridden,
   keysFor,
   resetAllBindings,
-  resetBinding,
   setBinding,
 } from "../commands/bindings";
 import { formatCombo, GLOBAL, listShortcuts, onShortcutsChange, scopesOf } from "../shortcuts";
@@ -15,6 +14,20 @@ import { KEYMAP } from "../shortcuts/keymap";
 import { buildKeymap, scopeLabel, withHiddenPanels } from "./keymap";
 import { Icon } from "../components/Icon";
 import { DialogClose } from "../components";
+
+/** Every shortcut with its keys in effect, those of panels not on screen too. */
+const allShortcuts = () => withHiddenPanels(listShortcuts(), KEYMAP, keysFor);
+
+/** An action's default keys, whatever it has now. */
+function defaultKeys(scope: string, label: string): string[] {
+  const shown = listShortcuts().find((s) => s.scope === scope && s.def.label === label);
+  const keys = shown?.defaults ?? KEYMAP.filter((t) => t.scope === scope).flatMap((t) => t.defs).find((d) => d.label === label)?.keys ?? [];
+  return typeof keys === "string" ? [keys] : [...keys];
+}
+
+/** What a rebinding did: the key's new action, and who lost it. */
+const told = (label: string, keys: string[], lost: string[]) =>
+  `${keys.map(formatCombo).join(" / ")} → ${label}${lost.length ? `, no longer ${lost.map((l) => `“${l}”`).join(", ")}` : ""}`;
 
 /**
  * The keyboard map (F1 / ?), generated from the registry: every binding by group, with the panel
@@ -45,13 +58,7 @@ export function HelpOverlay() {
       }
       const combo = comboFromEvent(e);
       if (!combo) return; // a lone modifier: wait for the key
-      const clash = conflicts(listShortcuts(), capture.scope, capture.label, combo);
-      setBinding(capture.scope, capture.label, [combo]);
-      setNotice(
-        clash.length
-          ? `${formatCombo(combo)} now runs “${capture.label}”; also bound to ${clash.map((c) => `“${c}”`).join(", ")} in ${scopeLabel(capture.scope)}`
-          : `${formatCombo(combo)} → ${capture.label}`,
-      );
+      setNotice(told(capture.label, [combo], assignKeys(allShortcuts(), capture.scope, capture.label, [combo])));
       setCapture(null);
     };
     window.addEventListener("keydown", onKey, true);
@@ -83,7 +90,7 @@ export function HelpOverlay() {
   const close = () => setUi({ helpOpen: false });
   const scopes = before.current.scopes;
   const focused = scopes.find((s) => s !== GLOBAL);
-  const groups = buildKeymap(withHiddenPanels(listShortcuts(), KEYMAP, keysFor), query, scopes);
+  const groups = buildKeymap(allShortcuts(), query, scopes);
   const count = groups.reduce((n, g) => n + g.rows.length, 0);
   const customised = Object.keys(getOverrides()).length;
 
@@ -170,7 +177,10 @@ export function HelpOverlay() {
                             )}
                           </button>
                           {custom && !capturing && (
-                            <button className="help-row-btn" title="Back to the default keys" onClick={() => resetBinding(r.scope, r.label)}>
+                            <button className="help-row-btn" title="Back to the default keys" onClick={() => {
+                              const keys = defaultKeys(r.scope, r.label);
+                              setNotice(told(r.label, keys, assignKeys(allShortcuts(), r.scope, r.label, null, keys)));
+                            }}>
                               ↺
                             </button>
                           )}

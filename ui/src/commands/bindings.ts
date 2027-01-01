@@ -158,6 +158,25 @@ export function conflicts(
   return [...out];
 }
 
+type Entry = { scope: string; def: { label: string; keys: string | string[] } };
+
+/**
+ * Gives an action these keys (null: its defaults again) and takes them from whatever else in its
+ * scope had them, so that a key runs one thing. Returns the actions that lost a key, as told.
+ * `entries`: every shortcut with its keys in effect.
+ */
+export function assignKeys(entries: readonly Entry[], scope: string, label: string, keys: string[] | null, defaults: string[] = []): string[] {
+  const want = (keys ?? defaults).map(canonical);
+  const lost = [...new Set(want.flatMap((k) => conflicts(entries, scope, label, k)))];
+  for (const other of lost) {
+    const left = entries.filter((e) => e.scope === scope && e.def.label === other).flatMap((e) => asList(e.def.keys));
+    setBinding(scope, other, left.filter((k) => !want.includes(canonical(k))));
+  }
+  if (keys) setBinding(scope, label, keys);
+  else resetBinding(scope, label);
+  return lost;
+}
+
 /** For tests: swap the storage and reload from it. */
 export function _useStore(s: KeyStore) {
   store = s;

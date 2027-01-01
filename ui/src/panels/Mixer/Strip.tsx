@@ -21,6 +21,7 @@ import { Mono } from "./Mono";
 import { Words } from "./Words";
 import { insertMenu } from "./insertMenu";
 import { openContextMenu } from "../../overlays/ContextMenu";
+import { openTrackMenu } from "../Playlist/openTrackMenu";
 
 export interface StripProps {
   /** Track id, or null for master. */
@@ -133,6 +134,10 @@ function StripView(p: StripProps) {
       data-testid="mixer-strip"
       data-track-id={key}
       onPointerDown={() => !isMaster && !p.selected && pick()}
+      onContextMenu={(e) => {
+        // An insert has its own menu.
+        if (!e.defaultPrevented && p.model) void openTrackMenu(e, p.model.track, { rename: () => setRenaming(p.name), across: true });
+      }}
       onDragOver={(e) => {
         if (isMaster || !e.dataTransfer.types.includes(STRIP_TYPE)) return;
         e.preventDefault();

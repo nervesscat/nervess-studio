@@ -21,7 +21,7 @@ F9 (or Alt+2) shows it in the editor area; Ctrl+Alt+3 gives it half the window.
 | Part | Use |
 | --- | --- |
 | Colour | Click to pick the track colour. |
-| Name | Double-click to rename. Drag the name onto another strip to reorder tracks (left or right half of the target). A letter badge shows its link group. |
+| Name | Double-click to rename. Drag the name onto another strip to reorder tracks (left or right half of the target). A letter badge shows its link group. Right-click the strip for the track's menu, the same as in the playlist. |
 | Trim · **Ø** · Width | Input trim (−24..+24 dB, before the inserts), polarity flip, and stereo width after the inserts (0% mono, 100% as is, 200% wide). |
 | Link · VCA | The fader link group (A–H): linked faders move by the same number of dB, and a plain click on mute or solo sets the whole group, each as one undo step. The VCA the track is on (shown once there is a VCA). |
 | Instrument slot | The track's instrument; click to open it in the [device rack](device-rack.md). |
@@ -38,7 +38,7 @@ F9 (or Alt+2) shows it in the editor area; Ctrl+Alt+3 gives it half the window.
 **VCA strips** sit after the returns: a VCA's fader adds its level to every track on it and
 its **M** mutes them, without moving their own faders, so their balance stays. Its list shows
 the tracks on it; *+* / *−* with the selected track's name puts it on or takes it off. Double-click
-its name to rename, right-click to remove (its tracks keep their faders). *Spill* shows only its tracks
+its name to rename, right-click for its menu (deleted, its tracks keep their faders). *Spill* shows only its tracks
 (with the groups they sit in and the returns) until clicked again (*all*).
 
 Strips of tracks that cannot be heard (muted, or silenced by another track's solo) are dimmed.

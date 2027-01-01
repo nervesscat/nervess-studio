@@ -13,6 +13,8 @@ export interface TrackMenuDeps {
   run: (...cmds: Command[]) => void;
   /** Starts the header's inline rename. */
   rename: () => void;
+  /** Tracks stand side by side (the mixer): they move left and right, not up and down. */
+  across?: boolean;
   /** Opens a device in the rack. */
   openDevice: (device: number) => void;
   confirm: (message: string, action: string) => boolean | Promise<boolean>;
@@ -64,8 +66,8 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
       items: (d.presets ?? []).map((name) => ({ label: name, run: () => d.addPreset!(name) })),
     },
     SEPARATOR,
-    { label: "Move up", disabled: index <= 0, run: () => d.run({ type: "move_track", track: id, index: index - 1 }) },
-    { label: "Move down", disabled: index >= count - 1, run: () => d.run({ type: "move_track", track: id, index: index + 1 }) },
+    { label: d.across ? "Move left" : "Move up", disabled: index <= 0, run: () => d.run({ type: "move_track", track: id, index: index - 1 }) },
+    { label: d.across ? "Move right" : "Move down", disabled: index >= count - 1, run: () => d.run({ type: "move_track", track: id, index: index + 1 }) },
     SEPARATOR,
     {
       label: "Delete track",

@@ -1,13 +1,10 @@
 import { useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import type { Track } from "../../api/types";
-import { api, meters } from "../../api/client";
+import { meters } from "../../api/client";
 import { Knob, Meter, PanKnob, Toggle, memoLatest } from "../../components";
 import { useStudio } from "../../store";
-import { colorByType } from "./colors";
-import { openContextMenu } from "../../overlays/ContextMenu";
-import { trackMenu } from "./menus";
+import { openTrackMenu } from "./openTrackMenu";
 import { clickMode, muteCommands, slotName, soloCommands } from "../Mixer/helpers";
-import { askConfirm, askText } from "../../overlays/questions";
 
 /** A meter frame older than this reads as silence. */
 const STALE_MS = 300;
@@ -84,37 +81,6 @@ function TrackHeaderView({
     select({ selectedTrack: track.id, selectedDevice: device });
     useStudio.getState().setUi({ bottomOpen: true, bottomTab: "rack" });
   };
-  const onMenu = async (e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest("input")) return;
-    e.preventDefault();
-    const { clientX, clientY } = e;
-    const count = useStudio.getState().project?.tracks.length ?? index + 1;
-    const presets = await api.trackPresets.list().then((l) => l.map((p) => p.name)).catch((): string[] => []);
-    const fail = (err: unknown) => useStudio.getState().setError(err instanceof Error ? err.message : String(err));
-    openContextMenu(
-      clientX,
-      clientY,
-      trackMenu(track, index, count, {
-        run: (...c) => void run(...c),
-        rename: () => setEditing(track.name),
-        openDevice,
-        confirm: (message, action) => askConfirm(message, action, { danger: true }),
-        freeze,
-        noteSolo: () => useStudio.getState().note("solo_listen", { track: track.id }),
-        colorAll: () => {
-          const cmds = colorByType(useStudio.getState().project?.tracks ?? []);
-          if (cmds.length) void run(...cmds);
-        },
-        savePreset: async (keepClips) => {
-          const name = (await askText(keepClips ? "Track template name" : "Track preset name", track.name, "Save"))?.trim();
-          if (name) void api.trackPresets.save({ track: track.id, name, keep_clips: keepClips }).catch(fail);
-        },
-        presets,
-        addPreset: (name) => void api.trackPresets.add(name, index + 1).catch(fail),
-      }),
-    );
-  };
-
   const rename = () => {
     const name = editing?.trim();
     setEditing(null);
@@ -130,7 +96,7 @@ function TrackHeaderView({
       data-track-id={track.id}
       data-hint="Click: select · Drag: reorder · Double-click the name: rename · Right-click: track menu (colour, move, delete…)"
       data-frozen={track.frozen ? "true" : undefined}
-      onContextMenu={(e) => void onMenu(e)}
+      onContextMenu={(e) => void openTrackMenu(e, track, { rename: () => setEditing(track.name), freeze })}
       onPointerDown={(e) => {
         select({ selectedTrack: track.id });
         const t = e.target as HTMLElement;

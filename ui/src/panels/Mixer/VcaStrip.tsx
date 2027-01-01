@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Project, Vca } from "../../api/types";
 import { Fader, Toggle } from "../../components";
+import { openContextMenu, SEPARATOR } from "../../overlays/ContextMenu";
 import { useStudio } from "../../store";
 import { vcaMembers } from "./console";
 
@@ -42,9 +43,14 @@ export function VcaStrip({ vca, project, faderHeight, first, spilled, onSpill }:
           }}
         />
       ) : (
-        <div className="mx-name" title={`${vca.name}: double-click to rename, right-click to remove`} onDoubleClick={() => setRenaming(vca.name)} onContextMenu={(e) => {
+        <div className="mx-name" title={`${vca.name}: double-click to rename, right-click for the menu`} onDoubleClick={() => setRenaming(vca.name)} onContextMenu={(e) => {
           e.preventDefault();
-          void run({ type: "remove_vca", vca: vca.id });
+          openContextMenu(e.clientX, e.clientY, [
+            { label: "Rename", keys: "dbl-click", run: () => setRenaming(vca.name) },
+            { label: "Mute", checked: vca.mute, run: () => void run({ type: "set_vca_mute", vca: vca.id, mute: !vca.mute }) },
+            SEPARATOR,
+            { label: "Delete VCA", danger: true, run: () => void run({ type: "remove_vca", vca: vca.id }) },
+          ]);
         }}>
           {vca.name}
         </div>

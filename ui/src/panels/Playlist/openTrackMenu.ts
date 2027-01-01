@@ -1,0 +1,57 @@
+// The track's context menu, the same wherever a track is right-clicked: the playlist's header and
+// the mixer's strip.
+
+import type { MouseEvent } from "react";
+import { api } from "../../api/client";
+import type { Track } from "../../api/types";
+import { openContextMenu } from "../../overlays/ContextMenu";
+import { askConfirm, askText } from "../../overlays/questions";
+import { useStudio } from "../../store";
+import { colorByType } from "./colors";
+import { trackMenu } from "./menus";
+
+export interface TrackMenuPlace {
+  /** Starts the inline rename. */
+  rename: () => void;
+  /** Freezes or unfreezes, showing that it works (default: just does it). */
+  freeze?: (on: boolean) => void;
+  /** Tracks stand side by side here (the mixer): moves are left and right. */
+  across?: boolean;
+}
+
+export async function openTrackMenu(e: MouseEvent, track: Track, place: TrackMenuPlace) {
+  if ((e.target as HTMLElement).closest("input")) return;
+  e.preventDefault();
+  const { clientX, clientY } = e;
+  const st = useStudio.getState;
+  const tracks = () => st().project?.tracks ?? [];
+  const index = tracks().findIndex((t) => t.id === track.id);
+  const fail = (err: unknown) => st().setError(err instanceof Error ? err.message : String(err));
+  const presets = await api.trackPresets.list().then((l) => l.map((p) => p.name)).catch((): string[] => []);
+  openContextMenu(
+    clientX,
+    clientY,
+    trackMenu(track, index, tracks().length, {
+      run: (...c) => void st().run(...c),
+      rename: place.rename,
+      across: place.across,
+      openDevice: (device) => {
+        st().select({ selectedTrack: track.id, selectedDevice: device });
+        st().setUi({ bottomOpen: true, bottomTab: "rack" });
+      },
+      confirm: (message, action) => askConfirm(message, action, { danger: true }),
+      freeze: place.freeze ?? ((on) => void st().freezeTrack(track.id, on)),
+      noteSolo: () => st().note("solo_listen", { track: track.id }),
+      colorAll: () => {
+        const cmds = colorByType(tracks());
+        if (cmds.length) void st().run(...cmds);
+      },
+      savePreset: async (keepClips) => {
+        const name = (await askText(keepClips ? "Track template name" : "Track preset name", track.name, "Save"))?.trim();
+        if (name) void api.trackPresets.save({ track: track.id, name, keep_clips: keepClips }).catch(fail);
+      },
+      presets,
+      addPreset: (name) => void api.trackPresets.add(name, index + 1).catch(fail),
+    }),
+  );
+}

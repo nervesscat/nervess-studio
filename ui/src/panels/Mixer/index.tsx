@@ -40,6 +40,10 @@ const CONSOLE_ROW = 40;
 /** The output selector under the fader, with its gap. */
 const OUTPUT_ROW = 20;
 const STRIP_CHROME = 252 + CONSOLE_ROW + OUTPUT_ROW;
+/** What stands over and under the fader in a short pane: colour, name, buttons, peak, readout. */
+const SHORT_CHROME = 98;
+/** The pan knob with its gap. */
+const PAN_H = 46;
 /** The sends box, when there are returns to send to. */
 const SENDS_H = 66;
 
@@ -99,7 +103,12 @@ export function Mixer() {
   // Sends go to returns and to groups (buses); shared so strips only re-render when they change.
   const anySendTarget = returnList.length > 0 || (project?.tracks ?? []).some((t) => t.kind === "group");
   const targets = useShared(Object.fromEntries((project?.tracks ?? []).map((t) => [t.id, sendTargets(project?.tracks ?? [], t.id)])));
-  const faderHeight = Math.max(80, Math.min(320, height - STRIP_CHROME - (anySendTarget ? SENDS_H : 0)));
+  const room = height - STRIP_CHROME - (anySendTarget ? SENDS_H : 0);
+  // A short pane (the usual size of the editor area) has no room for the whole strip: the faders
+  // stand right under the names, with the pan over them if it fits; the rest follows by scrolling.
+  const short = height > 0 && room < 80;
+  const shortPan = short && height - SHORT_CHROME - PAN_H >= 100;
+  const faderHeight = Math.max(80, Math.min(320, short ? height - SHORT_CHROME - (shortPan ? PAN_H : 0) : room));
 
   // A track selected from elsewhere (the playlist, just added, the arrow keys) brings its strip into view.
   const pressed = usePressed();
@@ -231,7 +240,7 @@ export function Mixer() {
           Reset peaks
         </button>
       </div>
-      <div className="mx-body" ref={body}>
+      <div className={`mx-body${short ? " is-short" : ""}${shortPan ? " has-pan" : ""}`} ref={body}>
         {!project ? (
           <Connecting />
         ) : (

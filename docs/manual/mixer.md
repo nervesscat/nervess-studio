@@ -18,6 +18,9 @@ F9 (or Alt+2) shows it in the editor area; Ctrl+Alt+3 gives it half the window.
 
 ## A strip, top to bottom
 
+In a short editor area the fader, its buttons and the pan come first, right under the name; scroll
+down for the rest, or make the area taller to have it all in this order.
+
 | Part | Use |
 | --- | --- |
 | Colour | Click to pick the track colour. |

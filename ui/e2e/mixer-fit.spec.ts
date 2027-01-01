@@ -28,10 +28,9 @@ for (const viewport of [
       const { client, scroll } = await box.evaluate((e) => ({ client: e.clientHeight, scroll: e.scrollHeight }));
       expect(client, `"${await box.innerText()}" is not squashed`).toBeGreaterThanOrEqual(scroll);
     }
-    // Every strip's fader can be reached (scrolled to when the panel is short).
-    const fader = page.locator(".mx-fader").first();
-    await fader.scrollIntoViewIfNeeded();
-    await expect(fader).toBeInViewport();
+    // Every strip's fader is there without scrolling, its handle and its value too.
+    for (const part of [".mx-fader .w-fader-thumb", ".mx-fader .w-fader-readout"])
+      for (const el of await page.locator(part).all()) await expect(el).toBeInViewport({ ratio: 0.9 });
     await shot(page, testInfo, "mixer");
   });
 }

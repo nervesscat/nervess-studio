@@ -16,6 +16,11 @@ describe("an open controller lane", () => {
     expect(172 - RULER_H - max).toBeGreaterThanOrEqual(96);
   });
 
+  it("gives way to the automation lane too", () => {
+    expect(laneRoom(122, DEFAULT_LANE_PREFS, true).velocity).toBe(false);
+    expect(laneRoom(300, DEFAULT_LANE_PREFS, true).velocity).toBe(true);
+  });
+
   it("never grows over the notes, nor shrinks to nothing", () => {
     const { max } = laneRoom(600, open);
     expect(600 - RULER_H - VEL_H - max).toBeGreaterThanOrEqual(96);

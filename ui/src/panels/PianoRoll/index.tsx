@@ -277,10 +277,11 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   };
 
   // ---- Size, first centring ----
-  // In a short roll an open controller lane takes the velocity lane's place, so the notes stay in
+  // In a short roll an open controller or automation lane takes the velocity lane's place, so the notes stay in
   // sight: the canvas is then taller than its box by the lane that is out of sight below.
   const [rollHeight, setRollHeight] = useState(0);
-  const room = laneRoom(rollHeight, prefs.lanes);
+  const [automation, setAutomation] = useState(false);
+  const room = laneRoom(rollHeight, prefs.lanes, automation);
   const velocityHidden = useRef(0);
   useLayoutEffect(() => {
     const el = wrap.current;
@@ -293,6 +294,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     const ro = new ResizeObserver(() => {
       const width = el.clientWidth;
       const height = el.clientHeight + velocityHidden.current;
+      setAutomation(!!el.parentElement?.querySelector(".pr-auto-lane"));
       setRollHeight(el.clientHeight + (el.parentElement?.querySelector(".pr-cc-wrap")?.clientHeight ?? 0));
       setView((v) => {
         let next = { ...v, width, height };
@@ -1251,7 +1253,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
             <div className="pr-playhead" ref={head} data-testid="pianoroll-playhead" />
           </div>
         )}
-        {prefs.lanes.lane === "velocity" && <LaneSelect clip={clip} lane="velocity" onPick={(lane) => setLanes({ lane })} />}
+        {prefs.lanes.lane === "velocity" && room.velocity && <LaneSelect clip={clip} lane="velocity" onPick={(lane) => setLanes({ lane })} />}
       </div>
       <ControllerStrip clip={clip} view={view} setView={setView} grid={grid} bar={bar} color={color} clipLength={clipLength} prefs={prefs.lanes} setPrefs={setLanes} max={room.max} />
       <AutomationLane clip={clip} track={track} view={view} grid={grid} />

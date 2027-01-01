@@ -36,11 +36,13 @@ const MIN_GRID = 96;
 
 /**
  * How an open lane shares `total` px (ruler, notes, velocity and the lane) with the roll: whether
- * the velocity lane still has room, and the tallest the controller lane may be.
+ * the velocity lane still has room, and the tallest the controller lane may be. `automation`: the
+ * automation lane is open too (its height is not in `total`).
  */
-export function laneRoom(total: number, prefs: LanePrefs): { velocity: boolean; max: number } {
-  if (!cl.parseControllerKey(prefs.lane) || total <= 0) return { velocity: true, max: MAX_H };
-  const velocity = total - prefs.height - g.RULER_H - g.VEL_H >= MIN_GRID;
+export function laneRoom(total: number, prefs: LanePrefs, automation = false): { velocity: boolean; max: number } {
+  const open = !!cl.parseControllerKey(prefs.lane);
+  if ((!open && !automation) || total <= 0) return { velocity: true, max: MAX_H };
+  const velocity = total - (open ? prefs.height : 0) - g.RULER_H - g.VEL_H >= MIN_GRID;
   const max = total - g.RULER_H - MIN_GRID - (velocity ? g.VEL_H : 0);
   return { velocity, max: Math.min(MAX_H, Math.max(MIN_H, max)) };
 }

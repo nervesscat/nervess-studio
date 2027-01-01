@@ -79,13 +79,13 @@ that delay from the start, so files start on the beat. Agents see each track's l
 
 ## Routing matrix
 
-The **Routing** editor tab (Alt+9) shows the whole routing at once: one row per channel,
+The **Routing** editor tab (Alt+0) shows the whole routing at once: one row per channel,
 indented inside its groups.
 
 | Column | Click |
 | --- | --- |
 | Output: Master and each group | Route the channel there (one dot per row). Groups it cannot go into are blank. |
-| Sends: each return | Add a send (−12 dB, post-fader) or remove the one there. Shift-click flips it pre / post-fader. The cell shows the level; *pre* marks a pre-fader send. |
+| Sends: each return | Add a send (−12 dB, post-fader). On a send: drag, wheel or the arrow keys set its level (Shift: fine), double-click resets it, Shift-click flips it pre / post-fader, Alt-click or Delete removes it, as in the mixer. The cell shows the level; *pre* marks a pre-fader send. |
 | Sidechain in | The keys into the channel's effects, as *Effect ← source*. |
 
 ## Agents

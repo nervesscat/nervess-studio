@@ -1,15 +1,86 @@
+import { useRef } from "react";
 import type { Id, Track } from "../../api/types";
 import { useStudio } from "../../store";
-import { canOutputTo, canSend, columns, keysInto, outputClick, outputOf, rows, sendClick } from "./matrix";
+import { fromNorm, toNorm } from "../../components/scale";
+import { useDragValue } from "../../components/useDragValue";
+import { SEND_DEFAULT_DB, SEND_MAX_DB, SEND_MIN_DB, sendCommand } from "../Mixer/helpers";
+import { type SendAsk, canOutputTo, canSend, columns, keysInto, outputClick, outputOf, rows, sendClick } from "./matrix";
 import "./routing.css";
 
 const db = (v: number) => (v <= -144 ? "-∞" : `${v > 0 ? "+" : ""}${v.toFixed(v === Math.round(v) ? 0 : 1)}`);
 
+const WHERE = { min: SEND_MIN_DB, max: SEND_MAX_DB, default: SEND_DEFAULT_DB, unit: "db" as const };
+
+/** One channel's send to one return: empty until clicked, then its level, set as on a mixer's send knob. */
+function SendCell({ track, ret }: { track: Track; ret: Track }) {
+  const run = useStudio((s) => s.run);
+  const send = track.sends?.find((x) => x.target === ret.id);
+  const pre = send?.pre_fader ?? false;
+  const ok = canSend(track);
+  const moved = useRef(false);
+  const { shown, bind } = useDragValue({
+    value: send?.level_db ?? SEND_MIN_DB,
+    toNorm: (v) => toNorm(v, WHERE),
+    fromNorm: (n) => fromNorm(n, WHERE),
+    defaultValue: SEND_DEFAULT_DB,
+    disabled: !send,
+    onChange: () => (moved.current = true),
+    onCommit: (db) => {
+      if (db !== send?.level_db) void run(sendCommand(track.id, ret.id, db, pre));
+    },
+  });
+  const ask = (what: SendAsk) => {
+    const cmd = sendClick(track, ret.id, what);
+    if (cmd) void run(cmd);
+  };
+  if (!ok) return <td className="rt-cell rt-send is-off" />;
+  return (
+    <td
+      {...bind}
+      className={`rt-cell rt-send${send ? " is-on" : ""}${pre ? " is-pre" : ""}`}
+      role={send ? "slider" : "button"}
+      tabIndex={0}
+      aria-label={`${track.name} send to ${ret.name}`}
+      aria-valuenow={send ? shown : undefined}
+      aria-valuetext={send ? `${db(shown)} dB, ${pre ? "pre" : "post"}-fader` : undefined}
+      title={
+        send
+          ? `${track.name} to ${ret.name}: ${db(shown)} dB, ${pre ? "pre" : "post"}-fader (drag, wheel or arrow keys: level, Shift-click: ${pre ? "post" : "pre"}-fader, Alt-click or Delete: remove)`
+          : `Add a send from ${track.name} to ${ret.name}`
+      }
+      onPointerDown={(e) => {
+        moved.current = false;
+        bind.onPointerDown(e);
+        e.currentTarget.focus();
+      }}
+      onClick={(e) => {
+        if (!moved.current) ask(e.altKey ? "remove" : e.shiftKey ? "flip" : "add");
+      }}
+      onKeyDown={(e) => {
+        const what = e.key === "Delete" || e.key === "Backspace" ? "remove" : e.key === "Enter" || e.key === " " ? (e.shiftKey ? "flip" : "add") : null;
+        if (!what) return send ? bind.onKeyDown(e) : undefined;
+        e.preventDefault();
+        e.stopPropagation();
+        ask(what);
+      }}
+    >
+      {send ? (
+        <>
+          {db(shown)}
+          {pre && <sup>pre</sup>}
+        </>
+      ) : (
+        "·"
+      )}
+    </td>
+  );
+}
+
 /**
  * The routing matrix: one row per channel (indented inside its groups), one column per place a
  * signal can go. Output columns (Master and every group) take one dot per row: click to route
- * the channel there. Send columns (every return) show the send level: click to add or remove a
- * send, Shift-click to switch it between pre- and post-fader. Feedback routes are rejected by
+ * the channel there. Send columns (every return) show the send level: click to add a send,
+ * drag to set it, Shift-click to switch it between pre- and post-fader, Alt-click to remove it. Feedback routes are rejected by
  * the studio and show as an error.
  */
 export function Routing() {
@@ -81,41 +152,23 @@ export function Routing() {
                       aria-label={`${t.name} output to ${g === null ? "master" : cols.groups.find((x) => x.id === g)?.name}`}
                       aria-pressed={on}
                       role="button"
+                      tabIndex={ok ? 0 : undefined}
+                      title={ok && !on ? `Route ${t.name} to ${g === null ? "the master" : cols.groups.find((x) => x.id === g)?.name}` : undefined}
                       onClick={() => ok && output(t, g)}
+                      onKeyDown={(e) => {
+                        if (!ok || (e.key !== "Enter" && e.key !== " ")) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        output(t, g);
+                      }}
                     >
                       {on ? "●" : ok ? "○" : ""}
                     </td>
                   );
                 })}
-                {cols.returns.map((r) => {
-                  const s = t.sends?.find((x) => x.target === r.id);
-                  const ok = canSend(t);
-                  return (
-                    <td
-                      key={r.id}
-                      className={`rt-cell rt-send${s ? " is-on" : ""}${s?.pre_fader ? " is-pre" : ""}${ok ? "" : " is-off"}`}
-                      role="button"
-                      aria-label={`${t.name} send to ${r.name}`}
-                      aria-pressed={!!s}
-                      title={s ? `${db(s.level_db)} dB ${s.pre_fader ? "pre" : "post"}-fader (click: remove, Shift-click: ${s.pre_fader ? "post" : "pre"}-fader)` : ok ? "Add a send" : ""}
-                      onClick={(e) => {
-                        const cmd = sendClick(t, r.id, e.shiftKey);
-                        if (cmd) void run(cmd);
-                      }}
-                    >
-                      {s ? (
-                        <>
-                          {db(s.level_db)}
-                          {s.pre_fader && <sup>pre</sup>}
-                        </>
-                      ) : ok ? (
-                        "·"
-                      ) : (
-                        ""
-                      )}
-                    </td>
-                  );
-                })}
+                {cols.returns.map((r) => (
+                  <SendCell key={r.id} track={t} ret={r} />
+                ))}
                 <td className="rt-keys" title={keys.join("\n")}>
                   {keys.join(", ")}
                 </td>

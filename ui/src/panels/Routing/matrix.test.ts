@@ -44,10 +44,11 @@ describe("routing matrix", () => {
   it("routes outputs and toggles sends", () => {
     expect(outputClick(p, kick, 1)).toEqual({ type: "set_track_group", track: 3, group: 1 });
     expect(outputClick(p, kick, 2)).toBeNull();
-    expect(sendClick(kick, 4, false)).toEqual({ type: "remove_send", track: 3, target: 4 });
-    expect(sendClick(kick, 4, true)).toEqual({ type: "set_send", track: 3, target: 4, level_db: -6, pre_fader: true });
-    expect(sendClick(inner, 4, false)).toMatchObject({ type: "set_send", track: 2, target: 4, pre_fader: false });
-    expect(sendClick(hall, 4, false)).toBeNull();
+    expect(sendClick(kick, 4, "add")).toBeNull();
+    expect(sendClick(kick, 4, "remove")).toEqual({ type: "remove_send", track: 3, target: 4 });
+    expect(sendClick(kick, 4, "flip")).toEqual({ type: "set_send", track: 3, target: 4, level_db: -6, pre_fader: true });
+    expect(sendClick(inner, 4, "add")).toMatchObject({ type: "set_send", track: 2, target: 4, pre_fader: false });
+    expect(sendClick(hall, 4, "add")).toBeNull();
   });
 
   it("names the keys into a chain", () => {

@@ -43,6 +43,7 @@ import { runAudioTool } from "../../lib/audioTools";
 import { fadeDrag, fadeOf, hitFadeHandle } from "./fades";
 import { fadeCommand, type FadeEdge } from "../AudioClip/geometry";
 import { openContextMenu, SEPARATOR } from "../../overlays/ContextMenu";
+import { notePlaylistScroll, playlistScrollIn } from "../../layout/songPlace";
 import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
 import { RecordingBlocks } from "./RecordingBlocks";
 import { SongOverview } from "./SongOverview";
@@ -338,6 +339,15 @@ export function Playlist() {
       return c.scrollX === v.scrollX && c.scrollY === v.scrollY ? v : c;
     });
   }, [clampView]);
+  // A page loaded again stands where it was left in the song.
+  const placed = useRef(false);
+  useEffect(() => {
+    if (placed.current) return notePlaylistScroll(baseView.scrollX, baseView.scrollY);
+    if (!project || !size.w) return;
+    placed.current = true;
+    const at = playlistScrollIn(project);
+    if (at) setView((v) => clampView({ ...v, ...at }));
+  }, [project, size.w, clampView, baseView.scrollX, baseView.scrollY]);
 
   // Size of the lanes area
   const ready = project !== null;

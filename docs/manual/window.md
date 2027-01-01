@@ -38,7 +38,8 @@ Errors appear as a toast at the bottom for five seconds (click to dismiss).
   keeps at least 360 × 140 px.
 
 Pane visibility, sizes, the editor tab and the snap setting are remembered per browser
-(`localStorage`). The playlist also remembers its zoom and lane height.
+(`localStorage`). The playlist also remembers its zoom and lane height. After a reload the selected
+track, the open clip and the place in the playlist are as you left them in that tab.
 
 ## Focus
 

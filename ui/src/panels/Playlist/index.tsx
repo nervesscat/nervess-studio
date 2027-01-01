@@ -43,6 +43,7 @@ import { fadeDrag, fadeOf, hitFadeHandle } from "./fades";
 import { fadeCommand, type FadeEdge } from "../AudioClip/geometry";
 import { openContextMenu, SEPARATOR } from "../../overlays/ContextMenu";
 import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
+import { RecordingBlocks } from "./RecordingBlocks";
 import { SongOverview } from "./SongOverview";
 import { ArrangerLane } from "./ArrangerLane";
 import { ARRANGER_H } from "./arranger";
@@ -1425,6 +1426,7 @@ export function Playlist() {
                 />
               );
             })}
+            <RecordingBlocks tracks={tracks} view={view} height={size.h} />
           </div>
           <SongOverview
             width={size.w}

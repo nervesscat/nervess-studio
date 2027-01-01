@@ -58,6 +58,9 @@
 .pl-tempo-flag.dragging { opacity: .7; z-index: 1; }
 .pl-lanes { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .pl-lanes canvas { display: block; position: absolute; inset: 0; }
+/* What is being recorded: grows with the playhead on every armed track. */
+.pl-recording { position: absolute; top: 0; bottom: 0; overflow: hidden; pointer-events: none; }
+.pl-rec-block { position: absolute; left: 0; right: 0; padding: 1px 4px; overflow: hidden; white-space: nowrap; font: 600 10px/13px var(--font); color: #fff; background: linear-gradient(var(--danger) 15px, color-mix(in srgb, var(--danger) 45%, transparent) 15px); border: 1px solid var(--danger); border-radius: 2px; }
 .pl-playhead { position: absolute; top: 0; bottom: 27px; left: 0; width: 1px; background: var(--accent); pointer-events: none; box-shadow: 0 0 4px rgba(224, 160, 48, .6); will-change: transform; }
 .pl-playhead::before { content: ""; position: absolute; top: 0; left: -5px; border: 5px solid transparent; border-top: 7px solid var(--accent); }
 .pl-drop-new { display: flex; align-items: center; justify-content: center; border: 1px dashed var(--accent); color: var(--accent); font-size: var(--fs-small); margin: 2px; }

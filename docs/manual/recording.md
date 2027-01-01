@@ -20,6 +20,7 @@ a clip; audio takes become WAV files in an audio clip.
 
 - **Shift+R** starts a recording after the count-in. Press it again to stop. A quick second
   press stops what the first one started, so a double press never leaves a recording running.
+  A red block on each armed track shows what is being recorded.
 - **Record mode** (in the transport bar):
   - **Overdub** adds to what is on the track.
   - **Replace** clears the recorded span first.

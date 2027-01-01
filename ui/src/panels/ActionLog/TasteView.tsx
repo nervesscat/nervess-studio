@@ -175,7 +175,7 @@ export function TasteView() {
           {topChain && (
             <>
               <dt>Chain</dt>
-              <dd title={`${topChain.count} tracks`}>{topChain.name.split(/\s*[>,→]\s*/).map((k) => kindName(k, names)).join(" → ")}</dd>
+              <dd title={`${topChain.count} ${topChain.count === 1 ? "track" : "tracks"}`}>{topChain.name.split(/\s*[>,→]\s*/).map((k) => kindName(k, names)).join(" → ")}</dd>
             </>
           )}
         </dl>

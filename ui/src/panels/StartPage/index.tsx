@@ -96,7 +96,7 @@ export function StartPage() {
                   <span className="sp-name">{r.name}</span>
                   <span className="sp-meta">
                     {r.summary
-                      ? `${Math.round(r.summary.tempo_bpm * 10) / 10} bpm · ${clock(r.summary.duration_secs)} · ${r.summary.tracks} tracks`
+                      ? `${Math.round(r.summary.tempo_bpm * 10) / 10} bpm · ${clock(r.summary.duration_secs)} · ${r.summary.tracks} ${r.summary.tracks === 1 ? "track" : "tracks"}`
                       : "cannot be read"}
                   </span>
                 </span>

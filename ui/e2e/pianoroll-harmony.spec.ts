@@ -27,7 +27,7 @@ test("piano roll: scale lock, scale chords, chord names and scale-step arrows", 
 
   // The arrow key moves it a scale step: C → D, not C#. The UI selects the new note once the
   // studio answers, which can be after the API already shows it: wait for the selection.
-  await expect(roll.locator(".pr-count")).toHaveText("1 / 1 notes");
+  await expect(roll.locator(".pr-count")).toHaveText("1 / 1 note");
   await page.keyboard.press("ArrowUp");
   p = await expectProject(request, (p) => notesOf(p)[0]?.pitch === 62, "a scale step up");
 

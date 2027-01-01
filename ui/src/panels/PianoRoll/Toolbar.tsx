@@ -164,7 +164,7 @@ function SubBar(p: ToolbarProps) {
       </div>
       <span className="pr-count">
         {p.selectedCount ? `${p.selectedCount} / ` : ""}
-        {p.noteCount} notes
+        {p.noteCount} {p.noteCount === 1 ? "note" : "notes"}
       </span>
     </div>
   );

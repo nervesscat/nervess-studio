@@ -279,7 +279,7 @@ export function Browser() {
               {shownInfo.plugin &&
                 `${formatLabel(shownInfo)}${shownInfo.plugin.vendor ? ` · ${shownInfo.plugin.vendor}` : ""}${shownInfo.plugin.version ? ` ${shownInfo.plugin.version}` : ""} · `}
               {shownInfo.kind} · {shownInfo.category} · {shownInfo.params.length} params
-              {shownInfo.presets?.length ? ` · ${shownInfo.presets.length} presets` : ""}
+              {shownInfo.presets?.length ? ` · ${shownInfo.presets.length} ${shownInfo.presets.length === 1 ? "preset" : "presets"}` : ""}
             </div>
             <div className="br-info-desc">{shownInfo.description}</div>
           </>

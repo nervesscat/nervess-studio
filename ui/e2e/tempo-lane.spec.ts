@@ -1,4 +1,4 @@
-import { expect, expectProject, shot, test } from "./fixtures";
+import { answerNext, expect, expectProject, shot, test } from "./fixtures";
 
 // The tempo lane under the arranger lane: tempo and time signature changes as flags.
 test("adds, moves, edits and removes tempo and meter changes", async ({ studio: page, request }, testInfo) => {
@@ -9,14 +9,14 @@ test("adds, moves, edits and removes tempo and meter changes", async ({ studio: 
   const at = (beat: number) => ({ x: box.x + beat * px + 2, y: box.y + box.height / 2 });
 
   // Double-click near bar 3 (beat 8 in 4/4): a 7/8 change on the bar line.
-  page.once("dialog", (d) => void d.accept("7/8"));
+  void answerNext(page, "7/8");
   await page.mouse.dblclick(at(8.6).x, at(8.6).y);
   await expectProject(request, (p) => p.meter_changes?.length === 1 && p.meter_changes[0].beat === 8 && p.meter_changes[0].numerator === 7);
 
   // The lane snaps through the meter the UI has: wait until the change has reached it.
   await expect(lane.locator('[data-flag="7/8"]')).toBeVisible();
   // Bars are 3.5 beats from there: near beat 11.5 is the start of bar 4. A tempo change there.
-  page.once("dialog", (d) => void d.accept("140"));
+  void answerNext(page, "140");
   await page.mouse.dblclick(at(11.8).x, at(11.8).y);
   await expectProject(request, (p) => p.tempo_changes?.length === 1 && p.tempo_changes[0].beat === 11.5 && p.tempo_changes[0].bpm === 140);
 
@@ -32,7 +32,7 @@ test("adds, moves, edits and removes tempo and meter changes", async ({ studio: 
   await expectProject(request, (p) => p.meter_changes?.length === 1 && p.meter_changes[0].beat === 4);
 
   // Double-click the start flag: a new starting tempo.
-  page.once("dialog", (d) => void d.accept("96"));
+  void answerNext(page, "96");
   await lane.locator('[data-flag="120 · 4/4"]').dblclick();
   await expectProject(request, (p) => p.tempo_bpm === 96);
 

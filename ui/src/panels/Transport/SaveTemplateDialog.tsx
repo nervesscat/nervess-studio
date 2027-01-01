@@ -4,6 +4,7 @@ import type { Template } from "../../api/types";
 import { useStudio } from "../../store";
 import { parseTags } from "../Presets/model";
 import { DialogClose } from "../../components";
+import { askConfirm } from "../../overlays/questions";
 
 /** File > Save as template: the open project becomes a template that new projects (and the
  * start page) start from. Without "keep the clips" only tracks, devices and the mix are kept. */
@@ -39,7 +40,7 @@ export function SaveTemplateDialog() {
   const save = async () => {
     if (!name.trim()) return;
     if (clash?.builtin) return setError(`"${clash.name}" is a built-in template: pick another name.`);
-    if (clash && !window.confirm(`Replace your template "${clash.name}"?`)) return;
+    if (clash && !(await askConfirm(`Replace your template "${clash.name}"?`, "Replace"))) return;
     setBusy(true);
     setError(null);
     try {

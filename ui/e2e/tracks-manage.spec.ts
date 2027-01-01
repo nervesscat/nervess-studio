@@ -3,7 +3,7 @@
 // from its menu, and a rename in the mixer showing in the header. Delete track and Rename…
 // used to throw "Illegal invocation" (window.confirm / prompt called unbound).
 
-import { addTrackFromUi, expect, expectProject, lanesAt, test } from "./fixtures";
+import { answerNext, addTrackFromUi, expect, expectProject, lanesAt, test } from "./fixtures";
 
 test("tracks: rename, context menu move / mute / delete with undo, mixer rename", async ({ studio: page, request }) => {
   const a = await addTrackFromUi(page, request);
@@ -31,7 +31,7 @@ test("tracks: rename, context menu move / mute / delete with undo, mixer rename"
   await expectProject(request, (p) => p.clips.length === 1 && p.clips[0].track === a.id, "a clip on Bass");
 
   // The clip's menu (Shift+right-click): Rename… asks for the name.
-  page.once("dialog", (d) => void d.accept("Hook"));
+  void answerNext(page, "Hook");
   await lanes.click({ position, button: "right", modifiers: ["Shift"] });
   await page.getByRole("menu").getByRole("menuitem", { name: /Rename/ }).click();
   await expectProject(request, (p) => p.clips[0].name === "Hook", "clip renamed from its menu");
@@ -53,15 +53,11 @@ test("tracks: rename, context menu move / mute / delete with undo, mixer rename"
   await expect(menu).toHaveCount(0);
 
   // Delete track asks first, then takes its clip with it; one undo brings both back.
-  let asked = "";
-  page.once("dialog", (d) => {
-    asked = d.message();
-    void d.accept();
-  });
+  const asked = answerNext(page, true);
   await header(a.id).click({ button: "right", position: { x: 30, y: 10 } });
   await menu.getByRole("menuitem", { name: /Delete track/ }).click();
   await expectProject(request, (p) => p.tracks.length === 1 && p.clips.length === 0, "deleted with its clip");
-  expect(asked).toContain("Bass");
+  expect(await asked).toContain("Bass");
   await page.locator(".tp").getByRole("button", { name: "Undo", exact: true }).click();
   const p = await expectProject(request, (p) => p.tracks.length === 2 && p.clips.length === 1, "undo restores track and clip");
   expect(p.tracks.map((t) => t.id)).toEqual([b.id, a.id]);

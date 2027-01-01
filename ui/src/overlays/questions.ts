@@ -1,0 +1,44 @@
+import { create } from "zustand";
+
+/** A question in the studio's own window: a text to type, or a yes or no. */
+export interface Question {
+  /** What is asked, as a whole sentence or a field's name. */
+  title: string;
+  /** The button that says yes: a verb ("Rename", "Remove"). */
+  action: string;
+  /** The text to start from; without it the question is a yes or no. */
+  value?: string;
+  /** One line under the title. */
+  hint?: string;
+  /** The answer cannot be undone, or takes something away. */
+  danger?: boolean;
+}
+
+interface AskState {
+  question: (Question & { answer: (text: string | null) => void }) | null;
+}
+
+export const useAsk = create<AskState>(() => ({ question: null }));
+
+function open(q: Question): Promise<string | null> {
+  return new Promise((resolve) => {
+    // A second question takes the place of the first, which counts as cancelled.
+    useAsk.getState().question?.answer(null);
+    useAsk.setState({
+      question: {
+        ...q,
+        answer: (text) => {
+          useAsk.setState({ question: null });
+          resolve(text);
+        },
+      },
+    });
+  });
+}
+
+/** Asks for a text; null when cancelled. The studio keeps running meanwhile: a browser prompt freezes the playhead and the meters. */
+export const askText = (title: string, value: string, action: string, hint?: string): Promise<string | null> => open({ title, value, action, hint });
+
+/** Asks for a yes or no. */
+export const askConfirm = async (title: string, action: string, opts: { hint?: string; danger?: boolean } = {}): Promise<boolean> =>
+  (await open({ title, action, ...opts })) !== null;

@@ -23,6 +23,7 @@ import { ControllersPanel } from "./panels/Controllers";
 import { MidiMonitor } from "./panels/MidiMonitor";
 import { UndoHistory } from "./overlays/UndoHistory";
 import { ContextMenuHost } from "./overlays/ContextMenu";
+import { Ask } from "./overlays/Ask";
 import { AskAgent } from "./overlays/AskAgent";
 import { ConnectAgent } from "./overlays/ConnectAgent";
 import { Preferences } from "./overlays/Preferences";
@@ -102,6 +103,7 @@ export function App() {
       <ContextMenuHost />
       <Toasts />
       <AskAgent />
+      <Ask />
       <ConnectAgent />
       <Welcome />
       <Preferences />

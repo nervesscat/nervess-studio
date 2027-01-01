@@ -19,6 +19,7 @@ import {
 } from "./arranger";
 import { beatToX, xToBeat, type View } from "./geometry";
 import { nextMarkerColor } from "./markers";
+import { askText } from "../../overlays/questions";
 
 interface Props {
   markers: readonly Marker[];
@@ -76,13 +77,13 @@ export function ArrangerLane({ markers, songEnd, bar, view, width, run }: Props)
     e.stopPropagation();
   };
 
-  const rename = (s: Section) => {
-    const name = prompt("Section name", s.marker.name)?.trim();
+  const rename = async (s: Section) => {
+    const name = (await askText("Section name", s.marker.name, "Rename"))?.trim();
     if (name && name !== s.marker.name) void run({ type: "rename_marker", marker: s.marker.id, name });
   };
 
-  const insert = (s: Section, where: "before" | "after") => {
-    const name = prompt("New section name", "Section")?.trim();
+  const insert = async (s: Section, where: "before" | "after") => {
+    const name = (await askText("New section name", "Section", "Insert"))?.trim();
     if (name) void run(...insertCommands(s, where, name));
   };
 

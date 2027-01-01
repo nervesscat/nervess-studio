@@ -20,6 +20,7 @@ import {
   type TasteBrief,
 } from "./model";
 import "./taste.css";
+import { askConfirm } from "../../overlays/questions";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -91,14 +92,15 @@ export function Taste() {
     setPinning(null);
   };
 
-  const reset = () => {
-    if (window.confirm("Start learning your taste afresh from now on? Pins stay; the log is kept.")) void run({ action: "reset" });
+  const reset = async () => {
+    if (await askConfirm("Start learning your taste afresh from now on?", "Reset", { hint: "Pins stay, and the log is kept." })) void run({ action: "reset" });
   };
 
   const wipe = async () => {
     try {
       const p = await deleteAll(false);
-      if (!window.confirm(`Delete everything learnt: the whole action log (${p.entries ?? 0} entries), your pins, forgets and genre tags? This cannot be undone.`)) return;
+      const sure = await askConfirm("Delete everything learnt?", "Delete", { hint: `The whole action log (${p.entries ?? 0} entries), your pins, forgets and genre tags. This cannot be undone.`, danger: true });
+      if (!sure) return;
       await deleteAll(true);
       load.current(scope);
     } catch (e) {

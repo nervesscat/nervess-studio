@@ -34,3 +34,11 @@
 .pf-theme.is-on .pf-theme-desc { color: var(--text); }
 .pf-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .pf-hint { padding: 0; font-size: var(--fs-tiny); }
+
+/* A question (questions.ts): over any other dialog */
+.ask-question { z-index: 90; }
+.ask-small { width: min(400px, 94vw); }
+.ask-body { display: flex; flex-direction: column; gap: 8px; padding: 12px; overflow-wrap: anywhere; }
+.ask-hint { color: var(--muted); font-size: var(--fs-small); }
+.ask-body .ask-title { font-size: var(--fs); line-height: 1.4; }
+button.is-danger { background: var(--danger); border-color: var(--danger); color: #fff; }

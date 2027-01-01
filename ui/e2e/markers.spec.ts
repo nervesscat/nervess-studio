@@ -1,4 +1,4 @@
-import { expect, expectProject, shot, test } from "./fixtures";
+import { answerNext, expect, expectProject, shot, test } from "./fixtures";
 
 // Layout of the ruler (src/panels/Playlist): bar numbers, then the marker strip at its bottom.
 const MARKER_STRIP = 15;
@@ -11,14 +11,14 @@ test("adds markers, jumps between them and loops a section", async ({ studio: pa
   const strip = (beat: number) => ({ x: box.x + beat * px + 1, y: box.y + box.height - MARKER_STRIP / 2 });
 
   // Double-click the strip: a named marker on the grid (the name comes from a prompt).
-  page.once("dialog", (d) => void d.accept("Verse"));
+  void answerNext(page, "Verse");
   await page.mouse.dblclick(strip(8).x, strip(8).y);
   await expectProject(request, (p) => p.markers.length === 1 && p.markers[0].name === "Verse" && p.markers[0].beat === 8);
 
   // Alt+T: a marker at the playhead.
   await request.post("/api/transport", { data: { action: "seek", beats: 16 } });
   await page.locator(".panel.pl").focus();
-  page.once("dialog", (d) => void d.accept("Chorus"));
+  void answerNext(page, "Chorus");
   await page.keyboard.press("Alt+t");
   await expectProject(request, (p) => p.markers.map((m) => m.name).join() === "Verse,Chorus");
 

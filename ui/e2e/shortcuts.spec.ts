@@ -4,7 +4,7 @@
 // (asking first when there are unsaved changes).
 
 import type { APIRequestContext } from "@playwright/test";
-import { expect, expectProject, test } from "./fixtures";
+import { answerNext, expect, expectProject, test } from "./fixtures";
 
 const position = async (request: APIRequestContext) => ((await (await request.get("/api/transport")).json()) as { position_beats: number }).position_beats;
 
@@ -60,17 +60,13 @@ test("global keys: F8, F10, Ctrl+F, End, Ctrl+R twice, Ctrl+Alt+N", async ({ stu
 
   // Ctrl+Alt+N with unsaved changes asks first: dismissing keeps the project, accepting
   // starts a new, empty one.
-  page.once("dialog", (d) => void d.dismiss());
+  const declined = answerNext(page, false);
   await page.keyboard.press("Control+Alt+n");
-  await page.waitForTimeout(300);
+  await declined;
   await expectProject(request, (p) => p.tracks.length === 1, "kept after dismissing");
-  let asked = "";
-  page.once("dialog", (d) => {
-    asked = d.message();
-    void d.accept();
-  });
+  const asked = answerNext(page, true);
   await page.keyboard.press("Control+Alt+n");
   await expectProject(request, (p) => p.tracks.length === 0 && p.clips.length === 0, "a new project");
   await expect(page.locator('[data-testid="track-header"]')).toHaveCount(0);
-  expect(asked).toContain("unsaved changes");
+  expect(await asked).toContain("unsaved changes");
 });

@@ -10,6 +10,7 @@ import type { TimeSig } from "../../lib/time";
 import { useStudio } from "../../store";
 import { beatToX, xToBeat, type View } from "./geometry";
 import { flags, label, moveCommands, parseEntry, removeCommand, setCommand, TEMPO_H, type Flag } from "./tempoLane";
+import { askText } from "../../overlays/questions";
 
 interface Props {
   bpm: number;
@@ -36,23 +37,23 @@ export function TempoLane({ bpm, sig, tempos, meters, view, width, run }: Props)
     return f.kind === "meter" ? snapToBar(runs, beat, true) : Math.max(0, Math.round(beat));
   };
 
-  const ask = (title: string, value: string) => {
-    const text = prompt(title, value);
+  const ask = async (title: string, value: string) => {
+    const text = await askText(title, value, "Set", "Beats per minute such as 92.5, or a time signature such as 7/8");
     if (text === null) return null;
     const entry = parseEntry(text);
     if (!entry) useStudio.getState().setError(`“${text}” is not a tempo (20..999) or a time signature like 7/8`);
     return entry;
   };
 
-  const add = (e: React.MouseEvent) => {
+  const add = async (e: React.MouseEvent) => {
     const beat = snapToBar(runs, beatOf(e), true);
-    const entry = ask(`Tempo (BPM) or time signature (7/8) from beat ${beat}`, String(bpm));
+    const entry = await ask("Tempo or time signature from this bar", String(bpm));
     if (entry) void run(setCommand(entry, beat));
   };
-  const edit = (f: Flag) => (e: React.MouseEvent) => {
+  const edit = (f: Flag) => async (e: React.MouseEvent) => {
     e.stopPropagation();
     const value = f.kind === "meter" ? `${f.sig[0]}/${f.sig[1]}` : String(f.bpm);
-    const entry = ask(f.kind === "start" ? "Tempo or time signature at the start" : "Tempo or time signature", value);
+    const entry = await ask(f.kind === "start" ? "Tempo or time signature at the start" : "Tempo or time signature", value);
     if (!entry) return;
     const cmds = [setCommand(entry, f.beat)];
     // Typing a meter on a tempo flag (or the other way round) changes what the flag is.

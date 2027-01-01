@@ -28,6 +28,7 @@ import "./presets.css";
 import { presetRowMenu } from "./menu";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { EmptyState } from "../../components/EmptyState";
+import { askConfirm } from "../../overlays/questions";
 
 export type PresetTab = "devices" | "chains" | "templates";
 const TABS: PresetTab[] = ["devices", "chains", "templates"];
@@ -286,14 +287,14 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
       },
     });
 
-  const remove = (what: string, name: string, del: () => Promise<unknown>) => {
-    if (!confirm(`Delete the ${what} "${name}"? This cannot be undone.`)) return;
+  const remove = async (what: string, name: string, del: () => Promise<unknown>) => {
+    if (!(await askConfirm(`Delete the ${what} "${name}"?`, "Delete", { hint: "This cannot be undone.", danger: true }))) return;
     setCursor(null);
     void act(del);
   };
 
-  const newFromTemplate = (t: Template) => {
-    if (!confirm(`Start a new project from "${t.name}"? It replaces the open project; unsaved changes are lost.`)) return;
+  const newFromTemplate = async (t: Template) => {
+    if (!(await askConfirm(`Start a new project from "${t.name}"?`, "Start", { hint: "It replaces the open project; unsaved changes are lost." }))) return;
     void act(async () => {
       await api.templates.new(t.name);
       useStudio.getState().note("template_new", { template: t.name });

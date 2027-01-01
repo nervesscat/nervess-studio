@@ -60,6 +60,7 @@ import "./playlist.css";
 import { tip, useShortcutTips } from "../../shortcuts/tip";
 import { Icon } from "../../components/Icon";
 import { Connecting, EmptyState } from "../../components/EmptyState";
+import { askConfirm, askText } from "../../overlays/questions";
 
 const RULER_H = 28 + MARKER_STRIP;
 const HEADER_W = 268;
@@ -736,7 +737,7 @@ export function Playlist() {
       const deps = {
         run: (...c: Command[]) => void run(...c),
         open: useStudio.getState().openClip,
-        ask: (label: string, value: string) => window.prompt(label, value),
+        ask: askText,
         split: () => void split(targets),
         copy: () => copySelected(targets),
         cut: () => cutSelected(targets),
@@ -875,12 +876,12 @@ export function Playlist() {
   };
 
   // ---- Markers ----
-  const addMarker = (beat: number) => {
-    const name = prompt("Marker name", `Marker ${markers.length + 1}`)?.trim();
+  const addMarker = async (beat: number) => {
+    const name = (await askText("Marker name", `Marker ${markers.length + 1}`, "Add marker"))?.trim();
     if (name) void run({ type: "add_marker", beat, name, color: null });
   };
-  const renameMarker = (m: Marker) => {
-    const name = prompt("Marker name", m.name)?.trim();
+  const renameMarker = async (m: Marker) => {
+    const name = (await askText("Marker name", m.name, "Rename"))?.trim();
     if (name && name !== m.name) void run({ type: "rename_marker", marker: m.id, name });
   };
   const loopSection = (beat: number) => {
@@ -1055,10 +1056,10 @@ export function Playlist() {
     }
     await runThenSelect(sel.map((c) => splitCommand(c, at)), firstIds);
   };
-  const renameClip = () => {
+  const renameClip = async () => {
     const c = clips.find((x) => x.id === useStudio.getState().selectedClip);
     if (!c) return;
-    const name = prompt("Clip name", c.name)?.trim();
+    const name = (await askText("Clip name", c.name, "Rename"))?.trim();
     if (name && name !== c.name) void run({ type: "rename_clip", clip: c.id, name });
   };
   const stepTrack = (dir: 1 | -1) => {
@@ -1196,11 +1197,11 @@ export function Playlist() {
     const id = (await run({ type: "duplicate_track", track: selectedTrack, name: null }))[0]?.[0];
     if (id !== undefined) select({ selectedTrack: id, selectedClips: [], selectedClip: null });
   };
-  const removeTrack = () => {
+  const removeTrack = async () => {
     const t = tracks.find((x) => x.id === selectedTrack);
     if (!t) return;
     const ask = t.kind === "group" ? `Remove group "${t.name}"? Its tracks stay.` : `Remove track "${t.name}" and its clips?`;
-    if (confirm(ask)) void run({ type: "remove_track", track: t.id });
+    if (await askConfirm(ask, "Remove", { danger: true })) void run({ type: "remove_track", track: t.id });
   };
 
   if (!project) {

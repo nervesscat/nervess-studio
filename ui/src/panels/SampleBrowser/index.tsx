@@ -10,6 +10,7 @@ import { Thumb } from "./Thumb";
 import { KIT_KINDS, folderPath, loadIntoSelected, loadKit, loadMultisample, selectedSampler } from "./actions";
 import { openContextMenu } from "../../overlays/ContextMenu/menu";
 import "./sampleBrowser.css";
+import { askConfirm, askText } from "../../overlays/questions";
 
 const SETTINGS = "nervess.sampleBrowser";
 
@@ -188,7 +189,7 @@ export function SampleBrowser() {
   };
 
   const editTags = async (e: BrowserEntry) => {
-    const text = window.prompt(`Tags for “${e.name}” (comma-separated):`, (e.user_tags ?? []).join(", "));
+    const text = await askText(`Tags for “${e.name}”`, (e.user_tags ?? []).join(", "), "Save", "Separated by commas");
     if (text === null) return;
     try {
       const r = await browserApi.setUserTags(e.path, splitTags(text));
@@ -238,7 +239,7 @@ export function SampleBrowser() {
   };
 
   const addPlace = async () => {
-    const path = window.prompt("Add a folder to the browser (its full path):", "~/Music");
+    const path = await askText("Add a folder of samples", "~/Music", "Add", "Its full path");
     if (!path) return;
     try {
       const p = await browserApi.addPlace(path);
@@ -250,7 +251,7 @@ export function SampleBrowser() {
   };
 
   const removePlace = async (name: string) => {
-    if (!window.confirm(`Remove “${name}” from the browser? (Its files stay on disk.)`)) return;
+    if (!(await askConfirm(`Remove “${name}” from the browser?`, "Remove", { hint: "Its files stay on disk." }))) return;
     await browserApi.removePlace(name).catch(() => {});
     setPlaces((ps) => ps.filter((p) => p.name !== name));
     setView({ kind: "place", place: "Library" });

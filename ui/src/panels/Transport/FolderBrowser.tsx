@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { FolderListing } from "../../api/types";
+import { askText } from "../../overlays/questions";
 
 /** A folder on the studio's disk: places on the left, subfolders and projects on the right.
  * Works the same in a browser and the desktop shell (the studio lists the folder). */
@@ -40,7 +41,7 @@ export function FolderBrowser({
   }, [dir, onDir]);
 
   const newFolder = async () => {
-    const name = window.prompt("New folder name");
+    const name = await askText("New folder name", "", "Create");
     if (!name?.trim() || !listing) return;
     try {
       const l = await api.files.makeFolder(`${listing.dir}/${name.trim()}`);

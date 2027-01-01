@@ -12,6 +12,7 @@ import { focusArea } from "../focus";
 import { buildMenus, menuForMnemonic, stepMenu, type MenuActions, type MenuShortcut, type TopMenu } from "./model";
 import { About, openAbout } from "./About";
 import "./menubar.css";
+import { askConfirm, askText } from "../../overlays/questions";
 
 const DOCS = "https://github.com/nervesscat/nervess-studio#readme";
 
@@ -42,10 +43,10 @@ const actions: MenuActions = {
       focusArea("playlist");
     }
   },
-  deleteTrack: () => {
+  deleteTrack: async () => {
     const s = st();
     const track = s.project?.tracks.find((t) => t.id === s.selectedTrack);
-    if (track && window.confirm(`Remove track "${track.name}" and its clips?`)) void s.run({ type: "remove_track", track: track.id });
+    if (track && (await askConfirm(`Remove track "${track.name}" and its clips?`, "Remove", { danger: true }))) void s.run({ type: "remove_track", track: track.id });
   },
   openDocs: () => void window.open(DOCS, "_blank", "noopener"),
   openUrl: (url) => void window.open(url, "_blank", "noopener"),
@@ -58,7 +59,7 @@ const actions: MenuActions = {
   startPage: () => st().setDialog("start"),
   projectInfo: () => st().setDialog("info"),
   saveCopy: async () => {
-    const name = window.prompt("Save a copy as (a name goes in the projects folder, or a full path)", `${st().project?.name ?? "Untitled"} copy`);
+    const name = await askText("Save a copy as", `${st().project?.name ?? "Untitled"} copy`, "Save", "A name goes in the projects folder; a full path goes where it says");
     if (!name?.trim()) return;
     try {
       const { path } = await api.files.saveCopy(name.trim());
@@ -71,7 +72,7 @@ const actions: MenuActions = {
   revert: async () => {
     const p = st().project;
     if (!p?.file?.path) return fail(new Error("The project has no saved file to go back to."));
-    if (p.file.dirty && !window.confirm(`Drop the changes since "${p.name}" was last saved? (They are autosaved first.)`)) return;
+    if (p.file.dirty && !(await askConfirm(`Drop the changes since "${p.name}" was last saved?`, "Revert", { hint: "They are autosaved first.", danger: true }))) return;
     await api.files.revert().catch(fail);
   },
   showWelcome,

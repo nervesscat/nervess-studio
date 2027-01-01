@@ -7,6 +7,7 @@ import { colorByType } from "./colors";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { trackMenu } from "./menus";
 import { clickMode, muteCommands, slotName, soloCommands } from "../Mixer/helpers";
+import { askConfirm, askText } from "../../overlays/questions";
 
 /** A meter frame older than this reads as silence. */
 const STALE_MS = 300;
@@ -97,16 +98,15 @@ function TrackHeaderView({
         run: (...c) => void run(...c),
         rename: () => setEditing(track.name),
         openDevice,
-        // Bound to window: a bare `confirm` called as `d.confirm(…)` throws "Illegal invocation".
-        confirm: (message) => window.confirm(message),
+        confirm: (message, action) => askConfirm(message, action, { danger: true }),
         freeze,
         noteSolo: () => useStudio.getState().note("solo_listen", { track: track.id }),
         colorAll: () => {
           const cmds = colorByType(useStudio.getState().project?.tracks ?? []);
           if (cmds.length) void run(...cmds);
         },
-        savePreset: (keepClips) => {
-          const name = window.prompt(keepClips ? "Track template name" : "Track preset name", track.name)?.trim();
+        savePreset: async (keepClips) => {
+          const name = (await askText(keepClips ? "Track template name" : "Track preset name", track.name, "Save"))?.trim();
           if (name) void api.trackPresets.save({ track: track.id, name, keep_clips: keepClips }).catch(fail);
         },
         presets,

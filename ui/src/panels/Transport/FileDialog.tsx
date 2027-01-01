@@ -6,6 +6,7 @@ import { DemoList } from "./DemoList";
 import { FolderBrowser } from "./FolderBrowser";
 import { inFolder, replaces } from "./saveTarget";
 import { DialogClose } from "../../components";
+import { askConfirm } from "../../overlays/questions";
 
 const when = (at: number) => new Date(at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -48,7 +49,7 @@ export function FileDialog() {
         useStudio.getState().note("project_open", { path: target });
       } else {
         const other = replaces(recent, dir, target, useStudio.getState().project?.file?.path ?? null);
-        if (other && !window.confirm(`"${other.name}" is already saved at ${other.path}. Replace it?`)) return;
+        if (other && !(await askConfirm(`Replace "${other.name}"?`, "Replace", { hint: `It is already saved at ${other.path}.`, danger: true }))) return;
         await api.files.saveAs(target);
       }
       close();

@@ -2,7 +2,7 @@
 // split at the playhead (greyed when the playhead is outside), copy and paste at the
 // playhead, cut, delete a multi-selection, and rename with F2.
 
-import { addTrackFromUi, expect, expectProject, lanesAt, test } from "./fixtures";
+import { answerNext, addTrackFromUi, expect, expectProject, lanesAt, test } from "./fixtures";
 
 test("clip menu: open, duplicate, split, copy/paste, cut, delete several, F2 rename", async ({ studio: page, request }) => {
   await addTrackFromUi(page, request);
@@ -87,7 +87,7 @@ test("clip menu: open, duplicate, split, copy/paste, cut, delete several, F2 ren
     const a = await lanesAt(page, 1, 0);
     await a.lanes.click({ position: a.position });
   }
-  page.once("dialog", (d) => void d.accept("Intro"));
+  void answerNext(page, "Intro");
   await page.keyboard.press("F2");
   await expectProject(request, (p) => p.clips[0].name === "Intro", "renamed with F2");
 });

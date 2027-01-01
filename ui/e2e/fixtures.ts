@@ -96,4 +96,17 @@ export const test = base.extend<{ studio: Page }>({
   },
 });
 
+/**
+ * Answers the next question the studio asks (overlays/Ask): a text to type, true for yes, false
+ * to cancel. Call it before what raises the question; it resolves to the question's words.
+ */
+export async function answerNext(page: Page, answer: string | boolean): Promise<string> {
+  const ask = page.getByTestId("ask");
+  await ask.waitFor();
+  const words = await ask.locator(".ask-body").innerText();
+  if (typeof answer === "string") await ask.getByRole("textbox").fill(answer);
+  await ask.locator(answer === false ? "button[type=button]" : "button[type=submit]").click();
+  return words;
+}
+
 export { expect };

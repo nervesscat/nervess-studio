@@ -1,7 +1,7 @@
 // Context menus for the playlist's track headers and clips. Pure: every edit is a command
 // handed to `run`; anything that is not an edit goes through the other callbacks.
 
-import { linkItems } from "./linkMenu";
+import { linkItems, type Ask } from "./linkMenu";
 import type { Clip, Command, Track } from "../../api/types";
 import { SEPARATOR, tidyEntries, type MenuEntry } from "../../overlays/ContextMenu/menu";
 import { roundBeats, snapTo } from "../../lib/time";
@@ -15,7 +15,7 @@ export interface TrackMenuDeps {
   rename: () => void;
   /** Opens a device in the rack. */
   openDevice: (device: number) => void;
-  confirm: (message: string) => boolean;
+  confirm: (message: string, action: string) => boolean | Promise<boolean>;
   /** Logs a solo, as the S button does. */
   noteSolo: () => void;
   /** Colours every track by its type, in one undo step. */
@@ -70,7 +70,9 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
     {
       label: "Delete track",
       danger: true,
-      run: () => d.confirm(`Remove track "${track.name}" and its clips?`) && d.run({ type: "remove_track", track: id }),
+      run: async () => {
+        if (await d.confirm(`Remove track "${track.name}" and its clips?`, "Remove")) d.run({ type: "remove_track", track: id });
+      },
     },
   ]);
 }
@@ -132,7 +134,7 @@ export interface ClipMenuDeps {
   run: (...cmds: Command[]) => void;
   /** Opens a MIDI clip in the piano roll. */
   open: (clip: number) => void;
-  ask: (label: string, value: string) => string | null;
+  ask: Ask;
   /** Splits the selection at the playhead (the playlist's Ctrl+E). */
   split: () => void;
   /** Copies the menu's clips to the playlist's clipboard. */
@@ -193,8 +195,8 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
       label: "Rename…",
       keys: "F2",
       disabled: many,
-      run: () => {
-        const name = d.ask("Clip name", clip.name)?.trim();
+      run: async () => {
+        const name = (await d.ask("Clip name", clip.name, "Rename"))?.trim();
         if (name && name !== clip.name) d.run({ type: "rename_clip", clip: clip.id, name });
       },
     },
@@ -210,8 +212,8 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
     trimToPlayhead(targets, playhead, d.run),
     {
       label: "Duplicate N times…",
-      run: () => {
-        const n = Number(d.ask("How many copies?", "4"));
+      run: async () => {
+        const n = Number(await d.ask("How many copies?", "4", "Duplicate"));
         if (!Number.isInteger(n) || n < 1 || n > MAX_COPIES) return;
         const copies = Array.from({ length: n }, (_, i) =>
           targets.map((c): Command => ({ type: "duplicate_clip", clip: c.id, start: c.start + span * (i + 1) })),

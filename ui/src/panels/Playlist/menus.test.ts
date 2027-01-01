@@ -31,16 +31,16 @@ describe("trackMenu", () => {
     expect(item(menu, "Solo").checked).toBe(true);
     expect(d.noteSolo).not.toHaveBeenCalled();
   });
-  it("moves within the list and deletes only once confirmed", () => {
+  it("moves within the list and deletes only once confirmed", async () => {
     const d = deps();
     const menu = trackMenu(track, 0, 2, d);
     expect(item(menu, "Move up").disabled).toBe(true);
     item(menu, "Move down").run!();
     expect(d.run).toHaveBeenLastCalledWith({ type: "move_track", track: 3, index: 1 });
     d.confirm.mockReturnValueOnce(false);
-    item(menu, "Delete").run!();
+    await item(menu, "Delete").run!();
     expect(d.run).toHaveBeenCalledTimes(1);
-    item(menu, "Delete").run!();
+    await item(menu, "Delete").run!();
     expect(d.run).toHaveBeenLastCalledWith({ type: "remove_track", track: 3 });
   });
   it("freezes and unfreezes through the studio, for tracks that make sound", () => {
@@ -79,11 +79,11 @@ describe("clipMenu", () => {
     expect(item(menu, "Rename").disabled).toBe(true);
     expect(item(menu, "Split").disabled).toBe(true);
   });
-  it("renames one clip and splits when the playhead is inside it", () => {
+  it("renames one clip and splits when the playhead is inside it", async () => {
     const d = deps();
     const a = clip(1, 0, 4);
     const menu = clipMenu(a, [a], 2, 4, d);
-    item(menu, "Rename").run!();
+    await item(menu, "Rename").run!();
     expect(d.run).toHaveBeenLastCalledWith({ type: "rename_clip", clip: 1, name: "New" });
     expect(item(menu, "Split").disabled).toBe(false);
     item(menu, "Open in piano roll").run!();
@@ -117,12 +117,12 @@ describe("clipMenu", () => {
     expect(d.cut).toHaveBeenCalledTimes(1);
     expect(d.copy).toHaveBeenCalledTimes(1);
   });
-  it("duplicates N times and joins clips on one track", () => {
+  it("duplicates N times and joins clips on one track", async () => {
     const d = { ...deps(), ask: vi.fn(() => "2") };
     const a = clip(1, 0, 4);
     const b = clip(2, 4, 4);
     const menu = clipMenu(a, [a, b], 0, 4, d);
-    item(menu, "Duplicate N times").run!();
+    await item(menu, "Duplicate N times").run!();
     expect(d.run).toHaveBeenLastCalledWith(
       { type: "duplicate_clip", clip: 1, start: 8 },
       { type: "duplicate_clip", clip: 2, start: 12 },

@@ -189,8 +189,8 @@ export function problem(o: ExportOptions, project: Project | null, formats: read
   if (!project) return "No project is open.";
   if (!formatById(formats, o.format)) return "The studio offers no format to export to.";
   if (o.range === "loop" && !project.loop_region) return "No loop region is set.";
-  if (o.range === "selection" && !(o.toBeats > o.fromBeats)) return "The selection must end after it starts.";
-  if (o.range === "selection" && o.fromBeats < 0) return "The selection cannot start before beat 0.";
+  if (o.range === "selection" && !(o.toBeats > o.fromBeats)) return "The range must end after it starts.";
+  if (o.range === "selection" && o.fromBeats < 0) return "The range cannot start before the song.";
   if (o.what !== "mix" && o.tracks && o.tracks.length === 0) return "Pick at least one track to export as a stem.";
   if (!isrcOk(o.meta.isrc)) return "ISRC should look like CC-XXX-YY-NNNNN (12 letters and digits).";
   if (o.meta.track_number.trim() && !/^\d+$/.test(o.meta.track_number.trim())) return "Track number must be a whole number.";

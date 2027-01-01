@@ -106,7 +106,7 @@ describe("Controllers velocity and scripts", () => {
     await api.io.setVelocity("midi:KeyLab", { fixed: 100 });
     await api.io.setVelocity("midi:KeyLab", null);
     await api.io.script("user/odd id");
-    await expect(api.io.saveScript({ id: "", name: "x" })).rejects.toThrow("script id must not be empty");
+    await expect(api.io.saveScript({ id: "", name: "x" })).rejects.toThrow("Script id must not be empty");
     const calls = fetchMock.mock.calls.map(([url, init]) => [url, init?.body ? JSON.parse(String(init.body)) : undefined]);
     expect(calls).toEqual([
       ["/api/io/controllers/velocity", { port: "midi:KeyLab", curve: { fixed: 100 } }],

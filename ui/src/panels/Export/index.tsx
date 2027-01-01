@@ -24,7 +24,7 @@ import {
 import { ProgressView, ResultView } from "./Report";
 import "./export.css";
 import { DialogClose } from "../../components";
-import { formatPositionIn, meterRuns } from "../../lib/meter";
+import { formatPositionIn, meterRuns, parsePositionIn } from "../../lib/meter";
 
 const DEPTH_LABEL: Record<ExportBitDepth, string> = { "16": "16-bit", "24": "24-bit", "32f": "32-bit float" };
 
@@ -223,11 +223,12 @@ export function ExportDialogBody() {
             <div className="ex-row">
               {radio("range", "song", o.range, (range) => set({ range }), "Song")}
               {radio("range", "loop", o.range, (range) => set({ range }), loop ? `Loop (bar ${at(loop[0])} to ${at(loop[1])})` : "Loop (none set)", !loop)}
-              {radio("range", "selection", o.range, (range) => set({ range }), "Selection")}
+              {radio("range", "selection", o.range, (range) => set({ range }), "Bars")}
               {o.range === "selection" && (
                 <span className="ex-inline">
-                  beats {numIn(o.fromBeats, (fromBeats) => set({ fromBeats }), { min: 0, step: 1, label: "From beat", width: 60 })}–
-                  {numIn(o.toBeats, (toBeats) => set({ toBeats }), { min: 0, step: 1, label: "To beat", width: 60 })}
+                  <BarInput beat={o.fromBeats} show={at} read={(s) => parsePositionIn(runs, s)} onBeat={(fromBeats) => set({ fromBeats })} label="From bar" />
+                  to
+                  <BarInput beat={o.toBeats} show={at} read={(s) => parsePositionIn(runs, s)} onBeat={(toBeats) => set({ toBeats })} label="To bar" />
                 </span>
               )}
               <label className="ex-inline">
@@ -427,5 +428,25 @@ export function ExportDialogBody() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** A place in the song typed as the ruler shows it: a bar, or a bar and beat ("5", "5:3"). */
+function BarInput({ beat, show, read, onBeat, label }: { beat: number; show: (beat: number) => string; read: (text: string) => number | null; onBeat: (beat: number) => void; label: string }) {
+  const [text, setText] = useState<string | null>(null);
+  return (
+    <input
+      className="exd-place"
+      aria-label={label}
+      title={`${label}, as on the ruler: 5, or 5:3 for its third beat`}
+      value={text ?? show(beat)}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => {
+        setText(e.target.value);
+        const b = read(e.target.value);
+        if (b !== null) onBeat(b);
+      }}
+      onBlur={() => setText(null)}
+    />
   );
 }

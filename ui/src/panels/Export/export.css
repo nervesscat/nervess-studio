@@ -7,7 +7,7 @@
 .ex-radio, .ex-inline { display: inline-flex; align-items: center; gap: 4px; }
 .ex-radio.disabled { opacity: .45; }
 .ex-radio input, .ex-inline input[type="checkbox"], .exd-track input { height: auto; margin: 0; }
-.ex-inline input[type="number"], .ex-row > input[type="number"] { width: 56px; }
+.ex-inline input[type="number"], .ex-row > input[type="number"], .ex-inline .exd-place { width: 56px; }
 .ex-path { flex: 1; }
 
 .exd-seg { display: inline-flex; gap: 8px; padding-left: 8px; border-left: 1px solid var(--line); }

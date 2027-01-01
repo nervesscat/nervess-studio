@@ -131,7 +131,7 @@ describe("export request", () => {
     expect(isrcOk("US-AB-26-0001")).toBe(false);
     const p = project();
     expect(problem({ ...DEFAULT_OPTIONS, range: "loop" }, p, FORMATS)).toMatch(/loop/i);
-    expect(problem({ ...DEFAULT_OPTIONS, range: "selection", fromBeats: 4, toBeats: 4 }, p, FORMATS)).toMatch(/selection/i);
+    expect(problem({ ...DEFAULT_OPTIONS, range: "selection", fromBeats: 4, toBeats: 4 }, p, FORMATS)).toMatch(/must end after/);
     expect(problem({ ...DEFAULT_OPTIONS, meta: { ...DEFAULT_OPTIONS.meta, isrc: "nope" } }, p, FORMATS)).toMatch(/ISRC/);
     expect(problem(DEFAULT_OPTIONS, p, FORMATS)).toBeNull();
   });
@@ -209,7 +209,7 @@ describe("export job", () => {
   it("an error reply shows inline", async () => {
     fetchMock.mockResolvedValueOnce(reply(400, { error: "cover: not a PNG or JPEG" }));
     await useExportJob.getState().start(buildRequest(DEFAULT_OPTIONS, FORMATS));
-    expect(useExportJob.getState()).toMatchObject({ phase: "failed", error: "cover: not a PNG or JPEG" });
+    expect(useExportJob.getState()).toMatchObject({ phase: "failed", error: "Cover: not a PNG or JPEG" });
   });
 
   it("cancel posts to the job, and the cancelled message ends it", async () => {

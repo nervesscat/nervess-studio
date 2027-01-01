@@ -96,7 +96,8 @@ const deviceAsOf = (id: unknown, ctx: Context) => asOf(id, findDevice(id, ctx.pr
 
 const deviceName = (id: unknown, ctx: Context): string => {
   const d = deviceAsOf(id, ctx);
-  return d?.name ?? (d?.kind ? kindName(d.kind, ctx) : "a device");
+  // One added without a name carries its kind as its name ("fx.ms20"): that reads as the device it is.
+  return d && (d.name || d.kind) ? kindName(d.name || d.kind, ctx) : "a device";
 };
 
 /** "Cutoff → 2.4 kHz", from the device's own param description when it is known. */

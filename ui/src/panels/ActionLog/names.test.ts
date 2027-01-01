@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ActionEntry, Command, Project } from "../../api/types";
+import type { ActionEntry, Command, DeviceInfo, Project } from "../../api/types";
 import { rows, type Filter } from "./describe";
 import { namesIn } from "./names";
 
@@ -44,5 +44,12 @@ describe("names in the log", () => {
     const entries = [did(1, { type: "add_midi_clip", track: 1, start: 0, length: 4, name: "Pattern" }, [3]), did(2, { type: "set_notes", clip: 3, notes: [] })];
     expect(lines(entries, song([], [{ id: 3, track: 1, name: "Intro", start: 0, length: 4 }]))[1]).toContain("“Intro”");
     expect(lines([did(1, { type: "set_bypass", device: 9, bypass: true })], song([]))[0]).toBe("Bypassed a device");
+  });
+
+  it("a removed effect that carried its kind as its name reads as the device it is", () => {
+    const entries = [did(1, { type: "add_effect", track: 1, kind: "fx.ms20", name: null }, [9]), did(2, { type: "remove_device", device: 9 }, [], "fx.ms20")];
+    const devices = [{ kind: "fx.ms20", name: "MS-20 Filter", params: [] } as unknown as DeviceInfo];
+    const said = rows(entries, { project: song([]), devices, names: namesIn(entries) }, all).map((r) => r.line);
+    expect(said[0]).toBe("Removed MS-20 Filter");
   });
 });

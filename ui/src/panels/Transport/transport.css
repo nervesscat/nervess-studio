@@ -46,6 +46,8 @@
 .fd-when { color: var(--dim); font-size: var(--fs-tiny); }
 .fd-path-row { display: flex; align-items: center; gap: 8px; }
 .fd-path-row input { flex: 1; }
+.fd-path-row > span:first-child { min-width: 38px; }
+.fd-check { display: flex; align-items: center; gap: 6px; }
 .fd-dir { color: var(--dim); font-size: var(--fs-tiny); }
 .fd-error { color: var(--danger); }
 .fd-foot { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--line); }
@@ -73,6 +75,7 @@
 .rd-item { grid-template-columns: 1fr 2fr auto auto; height: 28px; align-items: center; }
 .rd-actions { display: flex; gap: 4px; }
 .rd-settings { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); }
+.rd-settings label { display: inline-flex; align-items: center; gap: 5px; }
 .rd-settings input[type="number"] { width: 56px; }
 
 /* Recording */

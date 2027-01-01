@@ -93,7 +93,7 @@ export function SaveTemplateDialog() {
             <span>About</span>
             <input value={description} placeholder="What it is for" onChange={(e) => setDescription(e.target.value)} />
           </label>
-          <label className="fd-path-row">
+          <label className="fd-check">
             <input type="checkbox" checked={keepClips} onChange={(e) => setKeepClips(e.target.checked)} />
             <span>Keep the clips (otherwise tracks, devices and the mix only)</span>
           </label>

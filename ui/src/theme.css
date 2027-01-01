@@ -153,6 +153,8 @@ button:active { background: var(--panel-3); }
 button:disabled { opacity: .4; cursor: default; }
 button.on, button[aria-pressed="true"] { background: var(--accent-dim); border-color: var(--accent); color: var(--text-bright); }
 input, select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); height: var(--control-h); padding: 0 6px; }
+/* A tick box is as tall as it is, not as tall as a text field. */
+input[type="checkbox"], input[type="radio"] { height: auto; margin: 0; }
 input:focus, select:focus { border-color: var(--accent-2); }
 .icon-btn { background: transparent; border-color: transparent; padding: 0 5px; color: var(--muted); }
 .icon-btn:hover { color: var(--text-bright); background: var(--hover); }

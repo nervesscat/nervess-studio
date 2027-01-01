@@ -20,6 +20,7 @@ import {
   type TasteBrief,
 } from "./model";
 import "./taste.css";
+import { dropKeptTaste, keepTaste, keptTaste } from "../ActionLog/keptTaste";
 import { askConfirm } from "../../overlays/questions";
 import { stamp } from "../../lib/when";
 
@@ -39,7 +40,10 @@ export function Taste() {
   const [choice, setScope] = useState<ScopeChoice>({ kind: "all" });
   // "This project" follows the open project.
   const scope = useMemo<ScopeChoice>(() => (choice.kind === "project" ? { kind: "project", project: projectName } : choice), [choice, projectName]);
-  const [data, setData] = useState<TasteBrief | null>(null);
+  // Per scope: another choice never shows the facts of the one before.
+  const scopeKey = JSON.stringify(scope);
+  const [read, setRead] = useState<{ key: string; data: TasteBrief | null }>({ key: "", data: null });
+  const data = read.key === scopeKey ? read.data : keptTaste<TasteBrief>(scopeKey);
   const [error, setError] = useState<string | null>(null);
   // Read again when the studio is back after it was away.
   const connected = useStudio((s) => s.connected);
@@ -54,16 +58,20 @@ export function Taste() {
     fetchBrief(s)
       .then((d) => {
         if (n !== seq.current) return;
-        setData(d);
+        keepTaste(JSON.stringify(s), d);
+        setRead({ key: JSON.stringify(s), data: d });
         setError(null);
       })
       .catch((e) => n === seq.current && setError(message(e)));
   };
   // The profile replays the log: refresh a while after edits settle, and when the scope changes.
+  const first = useRef("");
   useEffect(() => {
-    const t = setTimeout(() => load.current(scope), 600);
+    const now = first.current !== scopeKey;
+    first.current = scopeKey;
+    const t = setTimeout(() => load.current(scope), now ? 0 : 600);
     return () => clearTimeout(t);
-  }, [revision, scope, connected]);
+  }, [revision, scope, scopeKey, connected]);
 
   const tagged = (data?.genres ?? data?.corrections.genres)?.[projectName] ?? "";
   useEffect(() => setGenreText(tagged), [tagged]);
@@ -105,6 +113,8 @@ export function Taste() {
       const sure = await askConfirm("Delete everything learnt?", "Delete", { hint: `The whole action log (${p.entries ?? 0} entries), your pins, forgets and genre tags. This cannot be undone.`, danger: true });
       if (!sure) return;
       await deleteAll(true);
+      dropKeptTaste();
+      setRead({ key: "", data: null });
       load.current(scope);
     } catch (e) {
       setError(message(e));

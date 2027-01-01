@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { noteEvent } from "../../components";
 import { useStudio } from "../../store";
+import { keepTaste, keptTaste } from "./keptTaste";
 import { FATES, editLine, fetchTaste, kindName, lately, percent, segments, topDevices, type Taste } from "./taste";
 
 const DEVICE_FATES = ["kept", "removed", "undone"] as const;
@@ -33,7 +34,7 @@ export function TasteView({ line }: { line: (seq: number, commands: number) => s
   const revision = useStudio((s) => s.project?.revision);
   const devices = useStudio((s) => s.devices);
   const projectTracks = useStudio((s) => s.project?.tracks);
-  const [taste, setTaste] = useState<Taste | null>(null);
+  const [taste, setTaste] = useState<Taste | null>(() => keptTaste<Taste>("view"));
   const [failed, setFailed] = useState(false);
   const [text, setText] = useState("");
   const [sentiment, setSentiment] = useState<string | null>(null);
@@ -47,6 +48,7 @@ export function TasteView({ line }: { line: (seq: number, commands: number) => s
     busy.current = true;
     fetchTaste()
       .then((t) => {
+        keepTaste("view", t);
         setTaste(t);
         setFailed(false);
       })

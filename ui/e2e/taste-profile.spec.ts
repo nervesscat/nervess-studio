@@ -37,4 +37,12 @@ test("profile panel: the human pins a fact, sees why, and forgets one", async ({
   await forgotten.getByRole("button", { name: "Restore" }).click();
   await expect(forgotten).toHaveCount(0);
   await expect(tempo).toContainText("bpm");
+
+  // Opened again, it shows what it read before while the studio reads the log anew.
+  await page.route("**/api/taste?**", () => {});
+  await page.getByRole("tab", { name: /Mixer/ }).click();
+  await page.getByRole("tab", { name: /Taste profile/ }).click();
+  await expect(tempo).toContainText("bpm");
+  await panel.getByRole("combobox").first().selectOption("project");
+  await expect(panel).toContainText("Reading the log…");
 });

@@ -6,6 +6,7 @@ import { useVirtualRows } from "../../components/useVirtualRows";
 import { useStudio } from "../../store";
 import { TasteView } from "./TasteView";
 import { agentNames, describe, describeStep, rows, stats, targetOf, toJsonl, type Context, type Filter, type Kind, type Row } from "./describe";
+import { dropKeptTaste } from "./keptTaste";
 import { elsewhere, namesIn } from "./names";
 import { moveCursor, relTime, undoIndex, undosBefore } from "./nav";
 import { shownEntries, toJson } from "./search";
@@ -233,6 +234,7 @@ export function ActionLog() {
     api.log
       .forget(f.range)
       .then(() => {
+        dropKeptTaste();
         setForgetting(null);
         setMarks(new Map());
       })

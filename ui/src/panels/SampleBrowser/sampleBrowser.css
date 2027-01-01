@@ -10,7 +10,7 @@
 .sb-tag { font-size: var(--fs-tiny); border-color: var(--line); flex: none; }
 .sb-tag.on { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 .sb-filters select { height: 18px; font-size: var(--fs-tiny); max-width: 80px; }
-.sb-toggle { display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-tiny); color: var(--muted); }
+.sb-toggle { display: inline-flex; align-items: center; gap: 3px; margin-right: 5px; font-size: var(--fs-tiny); color: var(--muted); }
 .sb-volume { width: 52px; height: 12px; }
 .sb-folders { flex: none; padding: 2px 4px; border-bottom: 1px solid var(--line); font-size: var(--fs-small); color: var(--dim); max-height: 96px; overflow: auto; }
 .sb-crumb { padding: 0 2px; }
@@ -42,8 +42,9 @@
 .sb-empty { color: var(--dim); font-size: var(--fs-small); padding: 8px; white-space: normal; }
 .sb-status { flex: none; border-top: 1px solid var(--line); padding: 3px 8px; font: var(--fs-tiny) var(--mono); color: var(--muted); background: var(--panel-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @container (max-width: 300px) {
-  .sb-head, .sb-row { grid-template-columns: 12px 12px minmax(40px, 1fr) 28px 24px 24px 32px; gap: 2px; }
-  .sb-thumb { width: 28px; }
+  /* The name comes first: the waveform of the one picked is drawn under the list. */
+  .sb-head, .sb-row { grid-template-columns: 12px 12px minmax(40px, 1fr) 22px 20px 30px; gap: 3px; }
+  .sb-thumb { display: none; }
   .sb-volume { display: none; }
 }
 .sb-utag { margin-left: 4px; padding: 0 3px; border-radius: 2px; font-size: var(--fs-tiny); color: var(--accent-2); border: 1px solid var(--line); }

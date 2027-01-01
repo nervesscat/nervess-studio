@@ -16,6 +16,8 @@ insert in the playlist or mixer opens that device here.
 - Effects follow in signal order. **+ Effect** (a searchable list) appends one.
 - Drag an effect card by its header onto the left or right half of another card to reorder;
   or use the ‹ › move buttons.
+- A chain longer than the rack shows its devices by name over the cards: click one to go there. The
+  wheel runs along the chain too.
 - Delete / Backspace (rack focused) removes the selected device.
 
 ## A device card

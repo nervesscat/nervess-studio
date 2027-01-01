@@ -5,6 +5,14 @@
 .rack-target { text-transform: none; letter-spacing: 0; min-width: 120px; }
 .rack-chip { width: 10px; height: 10px; border-radius: 2px; }
 .rack-chain { flex: 1; display: flex; align-items: stretch; gap: 6px; padding: 6px; overflow-x: auto; overflow-y: hidden; min-height: 0; }
+/* A chain longer than the rack: its devices by name, those in sight underlined. */
+.rack-map { flex: none; display: flex; align-items: center; gap: 0; padding: 3px 6px 0; overflow: hidden; }
+.rack-map-item { flex: 0 1 auto; min-width: 24px; height: 18px; padding: 0 8px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); font-size: var(--fs-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.rack-map-item + .rack-map-item { border-left: 1px solid var(--line); }
+.rack-map-item:hover, .rack-map-item.is-seen { color: var(--text); }
+.rack-map-item.is-seen { border-bottom-color: var(--accent-2); }
+.rack-map-item.is-selected { color: var(--text-bright); font-weight: 600; }
+.rack-map-item.is-bypassed { text-decoration: line-through; }
 
 .rack-card { position: relative; flex: none; display: flex; flex-direction: column; background: var(--panel-2); border: 1px solid var(--line); border-radius: 3px; min-width: 150px; max-height: 100%; max-width: 100%; }
 .rack-card.is-selected { border-color: var(--accent-2); }

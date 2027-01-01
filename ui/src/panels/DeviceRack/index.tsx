@@ -1,14 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DeviceInfo, Id } from "../../api/types";
 import { DevicePicker, noteEvent, Toggle } from "../../components";
 import { useShortcuts } from "../../shortcuts";
 import { bindKeys, RACK_KEYS } from "../../shortcuts/keymap";
 import { useAutomationWrite } from "../../automation/live";
 import { useStudio } from "../../store";
+import { ChainMap } from "./ChainMap";
 import { ChainMacros } from "./ChainMacros";
 import { DeviceCard } from "./DeviceCard";
 import { chainOf, ownerOf } from "./helpers";
-import { bypassCommand, moveCommand, neighbour, presetStep, selectedIn } from "./keys";
+import { bypassCommand, moveCommand, neighbour, presetStep, rackOrder, selectedIn } from "./keys";
 import "./rack.css";
 import { Connecting, EmptyState } from "../../components/EmptyState";
 
@@ -22,6 +23,7 @@ export function DeviceRack() {
   const select = useStudio((s) => s.select);
   const run = useStudio((s) => s.run);
   const [master, setMaster] = useState(false);
+  const cards = useRef<HTMLDivElement>(null);
 
   // A device selected elsewhere (the mixer's inserts) brings its chain into the rack.
   useEffect(() => {
@@ -132,7 +134,9 @@ export function DeviceRack() {
       {!chain ? (
         <EmptyState glyph="⧉" title="No track selected" hint="Select a track (or Master) to see its instrument and effects." />
       ) : (
-        <div className="rack-chain">
+        <>
+        <ChainMap devices={rackOrder(chain)} chain={cards} />
+        <div className="rack-chain" ref={cards}>
           {chain.canHoldInstrument &&
             (chain.instrument ? (
               <DeviceCard
@@ -175,6 +179,7 @@ export function DeviceRack() {
             </div>
           )}
         </div>
+        </>
       )}
     </div>
   );

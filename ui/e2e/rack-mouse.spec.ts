@@ -117,3 +117,26 @@ test("the track you picked stays picked when an edit comes in, and the rack show
   await header(two).click({ position: { x: 30, y: 10 } });
   await expect(shown).toHaveValue(String(two));
 });
+
+test("a chain longer than the rack: its devices by name, and the wheel runs along it", async ({ studio: page, request }) => {
+  const r = await request.post("/api/commands", { data: { commands: [{ type: "add_track", name: "Lead", kind: "instrument" }] } });
+  const track = (await r.json()).outcomes[0].created[0] as number;
+  const effect = (kind: string) => ({ type: "add_effect", track, kind, name: null, index: null });
+  await request.post("/api/commands", { data: { commands: [effect("fx.utility")] } });
+  await page.locator(`[data-testid="track-header"][data-track-id="${track}"]`).click({ position: { x: 30, y: 10 } });
+  await page.getByRole("tab", { name: /Device rack/ }).click();
+  const map = page.getByRole("navigation", { name: "Devices in the chain" });
+  const cards = page.locator(".rack-card");
+  await expect(cards).toHaveCount(1);
+  await expect(map).toHaveCount(0);
+
+  await request.post("/api/commands", { data: { commands: ["fx.eq", "fx.compressor", "fx.tape", "fx.delay", "fx.hall"].map(effect) } });
+  await expect(map.getByRole("button")).toHaveCount(6);
+  await map.getByRole("button").last().click();
+  await expect(cards.last()).toBeInViewport({ ratio: 0.9 });
+  await expect(cards.last()).toHaveClass(/is-selected/);
+  await expect(cards.first()).not.toBeInViewport();
+  await cards.last().locator(".rack-card-head").hover();
+  for (let i = 0; i < 40; i++) await page.mouse.wheel(0, -200);
+  await expect(cards.first()).toBeInViewport({ ratio: 0.9 });
+});

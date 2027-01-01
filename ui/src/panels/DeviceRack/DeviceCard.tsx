@@ -70,7 +70,7 @@ let copied: { kind: string; params: Record<string, number> } | null = null;
 export const DeviceCard = memoLatest(DeviceCardView, "DeviceCard");
 
 /** Scrolls the rack sideways until the card shows: all of it, or its start when it is wider than the rack. */
-function reveal(card: HTMLElement) {
+export function reveal(card: HTMLElement) {
   const rack = card.parentElement;
   if (!rack) return;
   const r = rack.getBoundingClientRect();
@@ -147,6 +147,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
   return (
     <div
       ref={card}
+      data-device={device.id}
       className={`rack-card${selected ? " is-selected" : ""}${device.bypass ? " is-bypassed" : ""}${dropSide ? ` drop-${dropSide}` : ""}`}
       onPointerDown={() => {
         if (selected) return;

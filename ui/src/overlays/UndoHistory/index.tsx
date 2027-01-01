@@ -11,11 +11,18 @@ import { DialogClose } from "../../components";
 import { clock } from "../../lib/when";
 
 
-function stepText(step: Step, ctx: Context): string {
-  if (step.named || step.entries.length === 0) return step.label ?? "";
-  const first = describe(step.entries[0], ctx);
+function StepText({ step, ctx }: { step: Step; ctx: Context }) {
   const count = step.count ?? step.entries.length;
-  return count > 1 ? `${first} + ${count - 1} more` : first;
+  const first = step.entries[0] && describe(step.entries[0], ctx);
+  const what = first && count > 1 ? `${first} + ${count - 1} more` : first;
+  if (!step.named) return <>{what ?? step.label ?? ""}</>;
+  // A named step says what it did too: "Create track" alone does not tell two of them apart.
+  return (
+    <>
+      {step.label}
+      {what && <span className="uh-what"> · {what}</span>}
+    </>
+  );
 }
 
 /**
@@ -127,7 +134,7 @@ export function UndoHistory() {
                   onClick={() => void jump(r)}
                 >
                   <span className="uh-mark">{r.state === "current" ? "▶" : ""}</span>
-                  <span className="uh-text">{base ? (stack.fromLoad ? "Original project" : "Earlier history (past the undo limit)") : stepText(r.step!, ctx)}</span>
+                  <span className="uh-text">{base ? (stack.fromLoad ? "Original project" : "Earlier history (past the undo limit)") : <StepText step={r.step!} ctx={ctx} />}</span>
                   {e && <span className={`uh-actor is-${e.actor.kind}`}>{e.actor.kind === "human" ? "you" : e.actor.name}</span>}
                   {e && <span className="uh-time">{clock(e.at_ms, true)}</span>}
                 </div>

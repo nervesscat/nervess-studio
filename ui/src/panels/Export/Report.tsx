@@ -155,13 +155,15 @@ export function ResultView({ files, target }: { files: Exported[]; target?: numb
   const first = Math.max(0, files.findIndex((f) => f.track === null));
   const [pick, setPick] = useState(first);
   const file = files[pick] ?? files[0];
+  // One file of the whole song is the mix; one for each section goes by the section's name.
+  const sections = files.filter((f) => f.track === null).length > 1;
   if (!file) return <div className="exd-none">Nothing was written.</div>;
   return (
     <div className="exd-result">
       <div className="exd-files">
         {files.map((f, i) => (
           <button key={f.path} className={`exd-filerow${f === file ? " is-on" : ""}`} title={f.path} onClick={() => setPick(i)}>
-            <span className="exd-fname">{f.track === null ? "Mix" : f.name}</span>
+            <span className="exd-fname">{f.track === null && !sections ? "Mix" : f.name}</span>
             <span className="exd-fpath">{f.path}</span>
             <span className="mono">{fmtTime(f.seconds)}</span>
             <span className="mono">{fmtBytes(f.bytes)}</span>

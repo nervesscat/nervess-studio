@@ -247,6 +247,12 @@ describe("export job", () => {
 });
 
 describe("export report", () => {
+  it("names each section of a sections export, and the one file of a whole song the mix", () => {
+    const html = (...files: Parameters<typeof exported>[0][]) => renderToStaticMarkup(<ResultView files={files.map((f) => exported(f))} />);
+    expect(html({ name: "Intro", path: "/s/01 Intro.wav" }, { name: "Verse", path: "/s/02 Verse.wav" })).toMatch(/>Intro<.*>Verse</);
+    expect(html({ name: "Song" })).toContain(">Mix<");
+  });
+
   it("done shows the loudness numbers, the sparkline and the platforms", () => {
     const html = renderToStaticMarkup(<ResultView files={[exported({ track: 2, name: "Bass", path: "/s/02 Bass.wav" }), exported()]} />);
     expect(html).toContain("Mix");

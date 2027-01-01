@@ -515,6 +515,8 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
     case "device_browse":
       return `Previewed ${kindName(d.kind, ctx)}`;
     case "render": {
+      const exported = ({ export_mix: "the mix", export_stems: "the stems", export_sections: "the sections" } as Record<string, string>)[str(d.kind) ?? ""];
+      if (exported) return `Exported ${exported}${str(d.path) ? ` to ${quote(basename(str(d.path)!))}` : ""}`;
       const secs = num(d.seconds);
       return secs !== undefined ? `Rendered ${trimNum(Math.round(secs * 10) / 10)} s of the mix` : "Rendered the mix";
     }

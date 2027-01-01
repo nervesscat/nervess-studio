@@ -103,6 +103,13 @@ suite("action log descriptions", () => {
     );
   });
 
+  it("says what an export wrote", () => {
+    const line = (detail: object) => describe(entry(1, { action: "event", what: "render", detail: detail as never }), ctx);
+    expect(line({ kind: "export_sections", path: "/b/Neon Drive sections" })).toBe("Exported the sections to “Neon Drive sections”");
+    expect(line({ kind: "export_mix", path: "/b/Neon Drive.wav" })).toBe("Exported the mix to “Neon Drive.wav”");
+    expect(line({ seconds: 4 })).toBe("Rendered 4 s of the mix");
+  });
+
   it("one step on many notes, clips or tracks is one row", () => {
     const step = (from: number, ...commands: object[]) => commands.map((command, j) => entry(from + j, { command: command as never, joins: j > 0 }));
     const up = (from: number) => step(from, ...[60, 62, 64].map((pitch, n) => ({ type: "update_note", clip: 3, note: n, pitch })));

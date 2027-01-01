@@ -97,10 +97,16 @@ export function fileFacts(f: Pick<Exported, "format" | "bit_depth" | "bitrate_kb
   return [f.format.toUpperCase(), depth, `${f.sample_rate / 1000} kHz`, channels].filter(Boolean).join(" · ");
 }
 
+/** "Peak 0.1 dB over", from a verdict's "...; true peak 0.1 dB over -1 dBTP". */
+const peakOver = (verdict: string): string => {
+  const by = /true peak ([\d.]+ dB) over/.exec(verdict)?.[1];
+  return by ? `Peak ${by} over` : "Peak too high";
+};
+
 /** One file's loudness: the numbers, the short-term curve and how each platform would play it. */
 export function LoudnessView({ report, target }: { report: LoudnessReport; target?: number | null }) {
-  const stat = (label: string, value: string, warn = false) => (
-    <div className={`exd-stat${warn ? " warn" : ""}`}>
+  const stat = (label: string, value: string, hint: string, warn = false) => (
+    <div className={`exd-stat${warn ? " warn" : ""}`} title={hint}>
       <span className="exd-stat-label">{label}</span>
       <span className="exd-stat-value mono">{value}</span>
     </div>
@@ -109,13 +115,13 @@ export function LoudnessView({ report, target }: { report: LoudnessReport; targe
     <div className="exd-loud">
       <div className="exd-loud-top">
         <div className="exd-stats">
-          {stat("Integrated", fmtLufs(report.integrated_lufs))}
-          {stat("Short-term max", fmtLufs(report.short_term_max_lufs))}
-          {stat("Momentary max", fmtLufs(report.momentary_max_lufs))}
-          {stat("LRA", num(report.lra, "LU"))}
-          {stat("True peak", num(report.true_peak_db, "dBTP"), report.true_peak_db > -1)}
-          {stat("Sample peak", fmtDb(report.sample_peak_db), report.sample_peak_db >= 0)}
-          {stat("PLR", num(report.plr_db, "dB"))}
+          {stat("Integrated", fmtLufs(report.integrated_lufs), "How loud the whole song is (integrated loudness). Streaming services bring songs to about -14 LUFS")}
+          {stat("Short-term max", fmtLufs(report.short_term_max_lufs), "The loudest three seconds (short-term loudness)")}
+          {stat("Momentary max", fmtLufs(report.momentary_max_lufs), "The loudest 0.4 seconds (momentary loudness)")}
+          {stat("Loudness range", num(report.lra, "LU"), "From the quiet parts to the loud ones (LRA). Small: even all through")}
+          {stat("True peak", num(report.true_peak_db, "dBTP"), "The highest point of the sound as it is played back. Most services ask for -1 or lower", report.true_peak_db > -1)}
+          {stat("Sample peak", fmtDb(report.sample_peak_db), "The highest value in the file. At 0 dB it clips", report.sample_peak_db >= 0)}
+          {stat("Peak to loudness", num(report.plr_db, "dB"), "From the loudness to the highest peak (PLR). Small: squeezed by a limiter")}
         </div>
         <Sparkline values={report.short_term_lufs} target={target ?? report.integrated_lufs} />
       </div>
@@ -124,10 +130,10 @@ export function LoudnessView({ report, target }: { report: LoudnessReport; targe
           <thead>
             <tr>
               <th>Platform</th>
-              <th>Target</th>
-              <th>Max TP</th>
-              <th>Gain</th>
-              <th>Verdict</th>
+              <th title="The loudness the platform brings songs to">Target</th>
+              <th title="The highest true peak the platform asks for">Max peak</th>
+              <th title="How much the platform turns the song up or down">Gain</th>
+              <th>How it will play</th>
             </tr>
           </thead>
           <tbody>
@@ -138,8 +144,12 @@ export function LoudnessView({ report, target }: { report: LoudnessReport; targe
                 <td className="mono">{p.max_true_peak_db.toFixed(1)} dBTP</td>
                 <td className="mono">{fmtSigned(p.gain_db)}</td>
                 <td>
-                  {p.true_peak_over && <span className="exd-flag" title="Its true peak would go over this platform's ceiling">TP over</span>}
-                  {p.verdict}
+                  {p.true_peak_over && (
+                    <span className="exd-flag" title={`Its true peak is above the ${p.max_true_peak_db.toFixed(1)} dBTP this platform asks for. Lower it with Normalise, under Change options`}>
+                      {peakOver(p.verdict)}
+                    </span>
+                  )}
+                  {p.verdict.split("; true peak ")[0]}
                 </td>
               </tr>
             ))}

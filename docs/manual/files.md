@@ -80,8 +80,8 @@ UI: File → **Export audio…** (Ctrl+Shift+E).
 The export runs as a job on the studio: the dialog shows its stage, which file of how many,
 and a progress bar with **Cancel**. Closing the dialog leaves it running; reopening finds it.
 When it is done the dialog shows each file and, for the one picked (the mix first), its
-loudness: integrated, short-term and momentary max, LRA, true and sample peak, PLR, a
-short-term loudness curve, and how each streaming platform would turn it up or down (flagged
+loudness: integrated, short-term and momentary max, loudness range, true and sample peak, peak to
+loudness (rest on a figure to see what it says), **Copy path** for the file, a short-term loudness curve, and how each streaming platform would turn it up or down (flagged
 when its true peak would go over the platform's ceiling). The last options are remembered.
 
 Audio clips render with their offset, gain and fades, resampled to the render's rate.

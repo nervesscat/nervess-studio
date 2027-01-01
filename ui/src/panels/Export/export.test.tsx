@@ -266,7 +266,7 @@ describe("export report", () => {
     expect((html.match(/d="([^"]*)"/)?.[1].match(/M/g) ?? []).length).toBe(2);
     expect(html).toContain("Apple Music");
     expect(html).toContain("turned down 2.0 dB");
-    expect(html).toContain("TP over");
+    expect(html).toMatch(/Peak (too high|[\d.]+ dB over)/);
     expect(html).toContain("-2.0 dB");
   });
 });

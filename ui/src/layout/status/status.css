@@ -19,6 +19,8 @@ button.status-seg:hover { background: var(--hover); color: var(--text); }
 .status-bar > .tabbar-fill { flex: 1 1 0; }
 /* A small window keeps what changes or needs you, and the workspace buttons. The save button's
    tooltip still says when it autosaved, and a low disk always shows. */
-@media (max-width: 1440px) { .status-seg.is-disk-ok, .status-save > .status-dim { display: none; } }
+/* What is fine goes before the name of the track you work on is cut to two letters. */
+@media (max-width: 1800px) { .status-seg.is-disk-ok { display: none; } }
+@media (max-width: 1440px) { .status-save > .status-dim { display: none; } }
 @media (max-width: 1150px) { .status-fixed, .status-audio { display: none; } }
 @media (max-width: 900px) { .status-profile { display: none; } }

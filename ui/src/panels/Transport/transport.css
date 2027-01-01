@@ -110,7 +110,8 @@
 .pi-row { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 8px; }
 .pi-notes { display: flex; flex-direction: column; gap: 4px; }
 .pi-notes textarea { width: 100%; resize: vertical; font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px; box-sizing: border-box; }
-.pi-meta { font-size: var(--fs-tiny); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pi-meta { display: flex; gap: .4em; font-size: var(--fs-tiny); white-space: nowrap; }
+.pi-meta > :first-child { flex: none; }
 /* Folder browser (Open and Save) */
 .fb { display: grid; grid-template-columns: 120px 1fr; gap: 8px; }
 .fb-places { display: flex; flex-direction: column; gap: 2px; }

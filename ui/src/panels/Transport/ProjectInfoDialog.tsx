@@ -85,8 +85,16 @@ export function ProjectInfoDialog() {
             <input value={tags} placeholder="comma, separated" onChange={(e) => setTags(e.target.value)} />
           </label>
           <div className="pi-meta muted">
-            {Math.round(project.tempo_bpm * 100) / 100} bpm · {project.time_signature[0]}/{project.time_signature[1]} · {project.tracks.length} tracks
-            {project.file?.path ? ` · ${project.file.path}` : " · not saved yet"}
+            <span>
+              {Math.round(project.tempo_bpm * 100) / 100} bpm · {project.time_signature[0]}/{project.time_signature[1]} · {project.tracks.length} track{project.tracks.length === 1 ? "" : "s"} ·
+            </span>
+            {project.file?.path ? (
+              <span className="fd-path" title={project.file.path}>
+                {project.file.path}
+              </span>
+            ) : (
+              <span>not saved yet</span>
+            )}
           </div>
           <label className="pi-notes">
             <span>Notes</span>

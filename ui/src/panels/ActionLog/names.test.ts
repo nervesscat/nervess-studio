@@ -52,4 +52,15 @@ describe("names in the log", () => {
     const said = rows(entries, { project: song([]), devices, names: namesIn(entries) }, all).map((r) => r.line);
     expect(said[0]).toBe("Removed MS-20 Filter");
   });
+
+  it("a line keeps its name when a recording got the id later", () => {
+    const entries = [
+      did(1, { type: "add_midi_clip", track: 1, start: 0, length: 4, name: "Hook" }, [5]),
+      did(2, { type: "duplicate_clip", clip: 5, start: 4 }, [6]),
+      // Both undone; then a recording is given the same id.
+      did(5, { type: "record_take" } as unknown as Command, [5]),
+    ];
+    const said = lines(entries, song([], [{ id: 5, name: "Recording", track: 1, start: 0, length: 4 }]));
+    expect(said[1]).toContain("“Hook”");
+  });
 });

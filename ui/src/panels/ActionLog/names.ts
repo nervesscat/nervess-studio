@@ -36,7 +36,8 @@ export function namesIn(entries: readonly ActionEntry[]): Names {
   const add = (id: Id | undefined, thing: Thing) => {
     if (id === undefined) return;
     const list = things.get(id);
-    if (list) list.push(thing);
+    if (list?.at(-1)?.from === thing.from) list[list.length - 1] = thing;
+    else if (list) list.push(thing);
     else things.set(id, [thing]);
   };
   for (const e of [...entries].sort((a, b) => a.seq - b.seq)) {
@@ -44,6 +45,9 @@ export function namesIn(entries: readonly ActionEntry[]): Names {
     const c = e.command as Record<string, unknown> | undefined;
     if (e.action !== "command" || !c) continue;
     const made = e.outcome?.created?.[0];
+    // An id the log knew, handed out again after an undo (to a recording, a note): what it was called
+    // before stays with the lines before.
+    for (const id of e.outcome?.created ?? []) if (things.has(id)) add(id, { from: e.seq });
     switch (c.type) {
       case "add_track":
       case "add_midi_clip":

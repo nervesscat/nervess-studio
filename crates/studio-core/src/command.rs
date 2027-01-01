@@ -3467,12 +3467,15 @@ fn check_span(start: Beats, length: Beats) -> Result<(), CommandError> {
 /// A clip may only go on a track of its kind: MIDI on instrument tracks, audio on audio tracks.
 fn check_fits(p: &mut Project, clip: &Clip, track: Id) -> Result<(), CommandError> {
     let kind = track_mut(p, track)?.kind;
-    let clip_kind = match clip.content {
-        ClipContent::Midi { .. } => TrackKind::Instrument,
-        ClipContent::Audio { .. } => TrackKind::Audio,
+    let (clip_kind, why) = match clip.content {
+        ClipContent::Midi { .. } => (
+            TrackKind::Instrument,
+            "a clip with notes goes on an instrument track",
+        ),
+        ClipContent::Audio { .. } => (TrackKind::Audio, "an audio clip goes on an audio track"),
     };
     if kind != clip_kind {
-        return Err(CommandError::Invalid("clip does not fit that track".into()));
+        return Err(CommandError::Invalid(why.into()));
     }
     Ok(())
 }

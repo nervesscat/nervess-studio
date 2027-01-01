@@ -1,6 +1,6 @@
 // Playlist geometry: beats and tracks ↔ pixels, hit-testing, gesture maths. Pure, no DOM.
 
-import type { Clip, Id } from "../../api/types";
+import type { Clip, Id, Track } from "../../api/types";
 import { roundBeats, snapTo } from "../../lib/time";
 
 export interface View {
@@ -160,6 +160,19 @@ export interface MoveResult {
   dBeats: number;
   /** Rows every selected clip moves by. */
   dRows: number;
+}
+
+/** Whether a clip can be on a track: notes on an instrument's, audio on an audio track. */
+export const canHold = (track: Pick<Track, "kind"> | undefined, clip: Pick<Clip, "content">): boolean => track?.kind === (clip.content.type === "midi" ? "instrument" : "audio");
+
+/**
+ * The rows `clips` can move by, as near to `want` as their kind allows: notes stay on instrument
+ * tracks and audio on audio tracks, so a move over any other goes no further than the last that fits.
+ */
+export function rowsThatFit(want: number, clips: readonly Pick<Clip, "content" | "track">[], rowOf: (track: Id) => number, tracks: readonly Pick<Track, "kind">[]): number {
+  const towards = Math.sign(want);
+  for (let d = want; d !== 0; d -= towards) if (clips.every((c) => canHold(tracks[rowOf(c.track) + d], c))) return d;
+  return 0;
 }
 
 /**

@@ -21,6 +21,7 @@ import {
   hitClip,
   loopFrom,
   moveDelta,
+  rowsThatFit,
   resizeLength,
   trimStart,
   yToGain,
@@ -692,7 +693,7 @@ export function Playlist() {
         tracks.length,
         snapAt,
       );
-      setPreview({ kind: "move", ...d, copy: g.copy });
+      setPreview({ kind: "move", ...d, dRows: rowsThatFit(d.dRows, selectedList(), rowOf, tracks), copy: g.copy });
       e.currentTarget.style.cursor = g.copy ? "copy" : "grabbing";
     } else if (g.kind === "resize") {
       g.step = stepFor(e.altKey);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Clip } from "../../api/types";
-import { beatToX, clipRect, clipsInRect, gainY, gridStep, hitClip, loopFrom, moveDelta, resizeLength, rowTop, trimStart, xToBeat, yToGain, yToRow, zoomAt, type View } from "./geometry";
+import { beatToX, clipRect, clipsInRect, gainY, gridStep, hitClip, loopFrom, moveDelta, rowsThatFit, resizeLength, rowTop, trimStart, xToBeat, yToGain, yToRow, zoomAt, type View } from "./geometry";
 
 const v: View = { pxPerBeat: 20, scrollX: 40, scrollY: 0, trackH: 50 };
 const clip = (id: number, track: number, start: number, length: number): Clip => ({
@@ -36,6 +36,16 @@ describe("playlist geometry", () => {
     expect(moveDelta(g, [g, { start: 1, row: 1 }], -6, 3, 1, 2)).toEqual({ dBeats: -1, dRows: 0 });
     expect(moveDelta(g, [g], 0.3, 1, 0, 2)).toEqual({ dBeats: 0.3, dRows: 1 });
   });
+  it("keeps clips on tracks that can hold them", () => {
+    const tracks = [{ kind: "instrument" }, { kind: "audio" }, { kind: "instrument" }, { kind: "return" }] as const;
+    const notes = { track: 0, content: { type: "midi", notes: [] } } as never;
+    const row = (track: number) => track;
+    expect(rowsThatFit(2, [notes], row, tracks)).toBe(2);
+    // Over the return track it stays on the last that fits; over the audio track, on its own.
+    expect(rowsThatFit(3, [notes], row, tracks)).toBe(2);
+    expect(rowsThatFit(1, [notes], row, tracks)).toBe(0);
+  });
+
   it("resizes on the grid with a minimum length", () => {
     expect(resizeLength(4, 4, 1.4, 1)).toBe(5);
     expect(resizeLength(4, 4, -10, 1)).toBe(1);

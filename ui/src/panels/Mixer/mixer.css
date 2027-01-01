@@ -101,7 +101,7 @@
 .mx-output option { background: var(--panel); color: var(--text); }
 
 /* ---- Master section (beside the master strip) ---- */
-.mx-master-section { flex: none; width: 92px; display: flex; flex-direction: column; gap: 3px; padding: 6px 4px; background: var(--panel); border-left: 1px solid var(--line); overflow: hidden; }
+.mx-master-section { flex: none; width: 112px; display: flex; flex-direction: column; gap: 3px; padding: 6px 4px; background: var(--panel); border-left: 1px solid var(--line); overflow: hidden; }
 .mx-ms-head { display: flex; justify-content: space-between; align-items: center; font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .mx-ms-reset { height: 14px; padding: 0 3px; font-size: 8.5px; line-height: 12px; text-transform: none; letter-spacing: 0; }
 .mx-ms-loud { display: grid; grid-template-columns: auto 1fr; gap: 1px 3px; padding: 2px 3px; background: var(--lcd-bg); border: 1px solid var(--line); border-radius: 2px; margin-bottom: 4px; }

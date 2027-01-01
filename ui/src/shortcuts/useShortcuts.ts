@@ -1,3 +1,4 @@
+import { whenSettled } from "../lib/settled";
 import { useEffect, useRef } from "react";
 import { registerShortcuts, type Shortcut } from "./registry";
 
@@ -12,7 +13,7 @@ export function useShortcuts(scope: string, defs: Shortcut[]) {
   useEffect(() => {
     const stable = latest.current.map((d, i) => ({
       ...d,
-      run: (e: KeyboardEvent) => latest.current[i]?.run(e),
+      run: (e: KeyboardEvent) => whenSettled(() => latest.current[i]?.run(e), e.repeat),
     }));
     return registerShortcuts(scope, stable);
   }, [scope, shape]);

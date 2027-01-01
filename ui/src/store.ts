@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { track } from "./lib/settled";
 import { api } from "./api/client";
 import type { Beats, Command, DeviceInfoWithPresets, Id, IoStatus, Metronome, Project, TransportState } from "./api/types";
 import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
@@ -206,7 +207,7 @@ export function withDeviceNames(commands: Command[], devices: readonly { kind: s
   );
 }
 
-export const useStudio = create<StudioState>((set, get) => {
+export const useStudio = create<StudioState>((set, get, store) => {
   const fail = (e: unknown) => set({ error: e instanceof Error ? e.message : String(e) });
   const transportCall = async (action: "play" | "stop" | "seek" | "toggle", beats?: number) => {
     try {
@@ -222,7 +223,12 @@ export const useStudio = create<StudioState>((set, get) => {
   const execute = async (commands: Command[], gesture?: string) => {
     if (commands.length === 0) return [];
     try {
-      const r = await api.execute(withDeviceNames(commands, get().devices), gesture);
+      const before = get().project?.revision;
+      const r = await track(
+        () => api.execute(withDeviceNames(commands, get().devices), gesture),
+        () => get().project?.revision !== before,
+        (check) => store.subscribe(check),
+      );
       set({ error: null });
       return r.outcomes.map((o) => o.created);
     } catch (e) {

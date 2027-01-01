@@ -33,9 +33,26 @@ export function NumberDrag(props: NumberDragProps) {
   const cb = useRef(props);
   cb.current = props;
 
+  // What the last key or wheel step sent: the next one starts there, not at the value before it.
+  const sent = useRef<{ value: number; at: number } | null>(null);
   useEffect(() => {
     if (!drag.current) setLocal(null);
+    if (sent.current && Math.abs(sent.current.value - value) < 1e-9) sent.current = null;
   }, [value]);
+  const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(hold.current), []);
+  const stepBy = (by: number) => {
+    const s = sent.current;
+    const from = s && performance.now() - s.at < 600 ? s.value : cb.current.value;
+    const v = fit(from + by);
+    if (v === from) return;
+    sent.current = { value: v, at: performance.now() };
+    setLocal(v);
+    // A step the studio refuses leaves the value as it was: show that again.
+    clearTimeout(hold.current);
+    hold.current = setTimeout(() => !drag.current && setLocal(null), 1500);
+    cb.current.onCommit(v);
+  };
 
   // Wheel: one step per notch, committed straight away (it is discrete already).
   useEffect(() => {
@@ -45,8 +62,7 @@ export function NumberDrag(props: NumberDragProps) {
       if (cb.current.disabled || e.ctrlKey) return;
       e.preventDefault();
       const s = cb.current.step ?? 1;
-      const v = fit(cb.current.value + (e.deltaY < 0 ? s : -s) * (e.shiftKey ? 10 : 1));
-      if (v !== cb.current.value) cb.current.onCommit(v);
+      stepBy((e.deltaY < 0 ? s : -s) * (e.shiftKey ? 10 : 1));
     };
     node.addEventListener("wheel", onWheel, { passive: false });
     return () => node.removeEventListener("wheel", onWheel);
@@ -121,7 +137,7 @@ export function NumberDrag(props: NumberDragProps) {
         if (dir) {
           e.preventDefault();
           e.stopPropagation();
-          props.onCommit(fit(value + dir * step * (e.shiftKey ? 10 : 1)));
+          stepBy(dir * step * (e.shiftKey ? 10 : 1));
         }
       }}
     >

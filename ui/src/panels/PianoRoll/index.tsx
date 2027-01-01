@@ -35,7 +35,7 @@ import { HumanizeDialog, QuantizeDialog, type NoteDialogKind } from "./NoteDialo
 import { actsOnNotes, cursorOf } from "./toolset";
 import { extendStroke, paintedNotes, paintSpacing, startStroke, type Stroke } from "./paint";
 import { cutCommands, muteCommands, nextTouching, notesAlong, sliceAlong, sliceNote, toggleMuted, yToQ, type Cut } from "./cutting";
-import { ControllerStrip, DEFAULT_LANE_PREFS, LaneSelect, type LanePrefs } from "./ControllerStrip";
+import { ControllerStrip, DEFAULT_LANE_PREFS, laneRoom, LaneSelect, type LanePrefs } from "./ControllerStrip";
 import { StepInput } from "./StepInput";
 import { keyHold } from "./keyHold";
 import "./pianoroll.css";
@@ -277,12 +277,23 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   };
 
   // ---- Size, first centring ----
+  // In a short roll an open controller lane takes the velocity lane's place, so the notes stay in
+  // sight: the canvas is then taller than its box by the lane that is out of sight below.
+  const [rollHeight, setRollHeight] = useState(0);
+  const room = laneRoom(rollHeight, prefs.lanes);
+  const velocityHidden = useRef(0);
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    velocityHidden.current = room.velocity ? 0 : g.VEL_H;
+    if (el?.clientHeight) setView((v) => g.clampView({ ...v, height: el.clientHeight + velocityHidden.current }));
+  }, [room.velocity]);
   useLayoutEffect(() => {
     const el = wrap.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
       const width = el.clientWidth;
-      const height = el.clientHeight;
+      const height = el.clientHeight + velocityHidden.current;
+      setRollHeight(el.clientHeight + (el.parentElement?.querySelector(".pr-cc-wrap")?.clientHeight ?? 0));
       setView((v) => {
         let next = { ...v, width, height };
         if (!centred.current && width > 0 && height > 0) {
@@ -323,6 +334,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         selected,
         color,
         clipLength,
+        velocityLabel: prefs.lanes.lane !== "velocity",
         grid,
         bar,
         scaleRoot: prefs.root,
@@ -1239,9 +1251,9 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
             <div className="pr-playhead" ref={head} data-testid="pianoroll-playhead" />
           </div>
         )}
-        <LaneSelect clip={clip} lane={prefs.lanes.lane} onPick={(lane) => setLanes({ lane })} />
+        {prefs.lanes.lane === "velocity" && <LaneSelect clip={clip} lane="velocity" onPick={(lane) => setLanes({ lane })} />}
       </div>
-      <ControllerStrip clip={clip} view={view} setView={setView} grid={grid} bar={bar} color={color} clipLength={clipLength} prefs={prefs.lanes} setPrefs={setLanes} />
+      <ControllerStrip clip={clip} view={view} setView={setView} grid={grid} bar={bar} color={color} clipLength={clipLength} prefs={prefs.lanes} setPrefs={setLanes} max={room.max} />
       <AutomationLane clip={clip} track={track} view={view} grid={grid} />
       {dialogProps && dialog.kind === "quantize" && (
         <QuantizeDialog

@@ -52,6 +52,7 @@ switch clips, and is the pencil again when the page reloads.
 | Ruler | Click / drag | Set the cursor (where Ctrl+V pastes). |
 | Ruler, orange marker | Drag | Change the clip length. |
 | Velocity lane | Drag a bar up / down | Change velocity (of the whole selection if the note is selected). |
+| **Velocity ▾**, left of the lane | Pick a controller | Open a lane for pitch bend, mod wheel or any CC, to draw its curve. In a short editor it takes the velocity lane's place until you close it (×). |
 | Keyboard | Press / drag | Play the key on the clip's instrument while held (a drag across keys moves the note; logged as a taste event). |
 | Anywhere | Middle-drag | Pan. |
 

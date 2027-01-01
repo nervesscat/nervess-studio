@@ -46,6 +46,8 @@ export interface Scene {
   /** Track colour for the notes. */
   color: string;
   clipLength: number;
+  /** Name the velocity lane (the lane picker stands there otherwise). */
+  velocityLabel?: boolean;
   /** Snap step in beats (0 = off) and beats per bar. */
   grid: number;
   bar: number;
@@ -270,7 +272,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
   ctx.fillStyle = pal.muted;
   ctx.font = "9px sans-serif";
   ctx.textBaseline = "top";
-  ctx.fillText("VEL", 6, gb + 6);
+  if (s.velocityLabel) ctx.fillText("VEL", 6, gb + 6);
   const lane = { x: KEYS_W, y: gb + 1, w: W - KEYS_W, h: VEL_H - 1 };
   tiled(ctx, velocityTiles, [still.notes, s.selected, s.color, v.beatPx], lane, dx, gb, (c, x0, _y0, x1, _y1, ox) =>
     paintVelocities(c, still, x0, x1, ox),

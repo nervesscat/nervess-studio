@@ -1089,6 +1089,8 @@ export interface SampleInfo {
   sample_rate: number;
   channels: number;
   bits_per_sample: number;
+  /** When it was also placed: what each command made (the new track, if one was asked for, then the clip). */
+  outcomes?: { created: Id[] }[];
 }
 
 /**

@@ -1,5 +1,6 @@
 /* Device views: curves and graphs above a device's controls. */
-.dv-strip { display: flex; gap: 8px; padding: 2px 0 6px; overflow-x: auto; }
+/* Keeps its width: beside more controls than fit, it shrank to a sliver, or to nothing. */
+.dv-strip { flex: none; display: flex; gap: 8px; padding: 2px 0 6px; }
 .dv-row { display: flex; gap: 8px; align-items: stretch; }
 .dv-graph { display: block; flex: none; overflow: visible; touch-action: none; user-select: none; }
 .dv-bg { fill: var(--bg); stroke: var(--line); }

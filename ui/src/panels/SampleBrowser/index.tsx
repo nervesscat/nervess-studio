@@ -10,6 +10,7 @@ import { Thumb } from "./Thumb";
 import { KIT_KINDS, folderPath, loadIntoSelected, loadKit, loadMultisample, selectedSampler } from "./actions";
 import { openContextMenu } from "../../overlays/ContextMenu/menu";
 import "./sampleBrowser.css";
+import { copyText } from "../../overlays/copy";
 import { askConfirm, askText } from "../../overlays/questions";
 
 const SETTINGS = "nervess.sampleBrowser";
@@ -269,7 +270,7 @@ export function SampleBrowser() {
         label: selKind === "synth.sampler" ? `Load “${name}” into the selected sampler (note-named zones)` : `New sampler with “${name}” as note-named zones`,
         run: () => void loadMultisample(folderPath(p, rel), name),
       },
-      { label: "Copy folder path", run: () => void navigator.clipboard?.writeText(folderPath(p, rel)) },
+      { label: "Copy folder path", run: () => copyText(folderPath(p, rel), "Folder path") },
     ]);
   };
 
@@ -289,7 +290,7 @@ export function SampleBrowser() {
       { label: e.favourite ? "Remove from favourites" : "Add to favourites", keys: "F", run: () => toggleFav(e) },
       { label: "Edit tags…", keys: "T", run: () => void editTags(e) },
       { label: "Find similar sounds", keys: "S", disabled: e.kind !== "audio", run: () => setView({ kind: "similar", path: e.path, name: e.name }) },
-      { label: "Copy path", run: () => void navigator.clipboard?.writeText(e.path) },
+      { label: "Copy path", run: () => copyText(e.path, "Path") },
     ]);
   };
   const generating = status && status.library_total > 0;

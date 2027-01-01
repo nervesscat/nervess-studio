@@ -24,6 +24,7 @@ import {
 import { ProgressView, ResultView } from "./Report";
 import "./export.css";
 import { DialogClose } from "../../components";
+import { formatPositionIn, meterRuns } from "../../lib/meter";
 
 const DEPTH_LABEL: Record<ExportBitDepth, string> = { "16": "16-bit", "24": "24-bit", "32f": "32-bit float" };
 
@@ -76,6 +77,9 @@ export function ExportDialogBody() {
   const setMeta = (patch: Partial<MetaFields>) => setO((cur) => ({ ...cur, meta: { ...cur.meta, ...patch } }));
   const fmt = formatById(formats, o.format);
   const loop = project?.loop_region ?? null;
+  // Positions as the ruler writes them: "5", or "5:3" inside a bar.
+  const runs = meterRuns(project?.time_signature ?? [4, 4], project?.meter_changes);
+  const at = (beat: number) => formatPositionIn(runs, beat).replace(/:000$/, "").replace(/:1$/, "");
   const rows = useMemo(() => stemRows(project?.tracks ?? []), [project?.tracks]);
   const chosen = new Set(o.tracks ?? defaultStems(project?.tracks ?? []));
   const blocked = problem(o, project, formats);
@@ -218,7 +222,7 @@ export function ExportDialogBody() {
             <span className="ex-label">Range</span>
             <div className="ex-row">
               {radio("range", "song", o.range, (range) => set({ range }), "Song")}
-              {radio("range", "loop", o.range, (range) => set({ range }), loop ? `Loop (${loop[0]}–${loop[1]})` : "Loop (none set)", !loop)}
+              {radio("range", "loop", o.range, (range) => set({ range }), loop ? `Loop (bar ${at(loop[0])} to ${at(loop[1])})` : "Loop (none set)", !loop)}
               {radio("range", "selection", o.range, (range) => set({ range }), "Selection")}
               {o.range === "selection" && (
                 <span className="ex-inline">

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Soundbank } from "../../api/types";
-import { discoveredAction, discoveryText, familiesOf, filterBanks, fmtBytes, groupBySource, licenceTone, percent, progressText, safeHref } from "./model";
+import { discoveredAction, discoveryText, familiesOf, filterBanks, fmtBytes, groupBySource, licenceTone, percent, plainName, progressText, safeHref } from "./model";
 
 const bank = (o: Partial<Soundbank>): Soundbank => ({
   id: "x",
@@ -100,5 +100,13 @@ describe("soundbank list", () => {
     expect(discoveryText({ state: "failed", error: "no" })).toBe("Discovery failed: no");
     const r = (o: object) => ({ source: "s", name: "S", status: "ok" as const, pages: 1, from_cache: 0, found: 10, added: 4, updated: 0, unchanged: 6, removed: 0, skipped: 0, open: 5, restricted: 3, unclear: 2, downloadable: 2, errors: [], at: 1, ...o });
     expect(discoveryText({ state: "done", reports: [r({}), r({ status: "partial", added: 1 })] })).toBe("Found 20 (5 new), 1 source had trouble");
+  });
+});
+
+describe("bank names", () => {
+  it("leave out the format, which is shown beside them", () => {
+    expect(plainName("Xylophone (medium mallets), SF2")).toBe("Xylophone (medium mallets)");
+    expect(plainName("Salamander Grand Piano V3, SFZ+FLAC")).toBe("Salamander Grand Piano V3");
+    expect(plainName("Double bass (Rubner 1958), arco")).toBe("Double bass (Rubner 1958), arco");
   });
 });

@@ -1,4 +1,4 @@
-import type { DiscoveryProgress, DiscoverySource, LicenceClass, Soundbank, SoundbankProgress, SoundbankState } from "../../api/types";
+import type { DiscoveryProgress, DiscoverySource, LicenceClass, Soundbank, SoundbankFormat, SoundbankProgress, SoundbankState } from "../../api/types";
 
 /** "2.4 MB", "1.2 GB": decimal units, one decimal above 10 kB. */
 export function fmtBytes(n: number): string {
@@ -118,3 +118,9 @@ export function progressText(p: SoundbankProgress | undefined): string {
   const pc = percent(p);
   return pc === null ? p.stage : `${p.stage} ${pc}%`;
 }
+
+/** A bank's format as it is called: SF2, SFZ or WAV. */
+export const formatName = (format: SoundbankFormat): string => (format === "wav_folder" ? "WAV" : format.toUpperCase());
+
+/** A bank's name without the format some end in ("Kalimba, SFZ"): the format has its own place. */
+export const plainName = (name: string): string => name.replace(/,\s*(SFZ|SF2|WAV)(\+FLAC)?$/i, "");

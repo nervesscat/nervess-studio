@@ -62,7 +62,9 @@
 .sbk-status { flex: none; border-top: 1px solid var(--line); padding: 3px 8px; font: var(--fs-tiny) var(--mono); color: var(--muted); background: var(--panel-2); }
 /* Narrow (the browser's default width): name and action only; format, size and licence are in
    the detail pane. */
+.sbk-more { display: none; }
 @container (max-width: 380px) {
+  .sbk-more { display: inline; }
   .sbk-head, .sbk-row { grid-template-columns: minmax(40px, 1fr) auto; }
   .sbk-head span:nth-child(2), .sbk-head span:nth-child(3), .sbk-head span:nth-child(4),
   .sbk-row > span:nth-child(2), .sbk-row > span:nth-child(3), .sbk-row > span:nth-child(4) { display: none; }

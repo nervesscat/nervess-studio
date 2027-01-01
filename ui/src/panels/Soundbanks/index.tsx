@@ -5,7 +5,7 @@ import { Segmented } from "../../components/Segmented";
 import { Select } from "../../components/Select";
 import { OFFLINE } from "../../lib/errors";
 import { useStudio } from "../../store";
-import { CLASS_LABEL, discoveryText, familiesOf, filterBanks, fmtBytes, groupBySource, isFound, licenceTone, percent, progressText, safeHref, STATE_LABEL, type Scope } from "./model";
+import { CLASS_LABEL, discoveryText, familiesOf, filterBanks, fmtBytes, formatName, plainName, groupBySource, isFound, licenceTone, percent, progressText, safeHref, STATE_LABEL, type Scope } from "./model";
 import "./soundbanks.css";
 
 const SCOPES: Scope[] = ["all", "mine", "available", "found"];
@@ -146,10 +146,14 @@ export function Soundbanks() {
         title={b.notes || b.name}
       >
         <span className="sbk-name">
-          {b.name}
-          <small>{b.family}</small>
+          {plainName(b.name)}
+          <small>
+            {b.family}
+            {/* In a narrow pane the format and the size have no column: they stand here. */}
+            <span className="sbk-more"> · {formatName(b.format)}{b.size_bytes ? ` · ${fmtBytes(b.size_bytes)}` : ""}</span>
+          </small>
         </span>
-        <span className="sbk-fmt">{b.format === "wav_folder" ? "WAV" : b.format.toUpperCase()}</span>
+        <span className="sbk-fmt">{formatName(b.format)}</span>
         <span className="sbk-r sbk-dim">{fmtBytes(b.size_bytes)}</span>
         <span className={`sbk-lic ${licenceTone(b)}`} title={b.discovery ? `${CLASS_LABEL[b.discovery.class]}: ${b.attribution || b.licence.name || b.licence.id}` : b.attribution || b.licence.name || b.licence.id}>
           {b.licence.id}

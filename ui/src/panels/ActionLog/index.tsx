@@ -5,7 +5,7 @@ import { Select } from "../../components";
 import { useVirtualRows } from "../../components/useVirtualRows";
 import { useStudio } from "../../store";
 import { TasteView } from "./TasteView";
-import { agentNames, rows, stats, targetOf, toJsonl, type Filter, type Kind, type Row } from "./describe";
+import { agentNames, describe, rows, stats, targetOf, toJsonl, type Filter, type Kind, type Row } from "./describe";
 import { namesIn } from "./names";
 import { moveCursor, relTime, undoIndex, undosBefore } from "./nav";
 import { shownEntries, toJson } from "./search";
@@ -247,6 +247,11 @@ export function ActionLog() {
   const query = useDeferredValue(text);
   const filter: Filter = { actor, kinds, text: query };
   const names = useMemo(() => namesIn(entries), [entries]);
+  /** An entry of the log in words, as the log itself puts it; null when it is not read in. */
+  const lineOf = (seq: number) => {
+    const e = entries.find((x) => x.seq === seq);
+    return e ? describe(e, { project, devices, names }) : null;
+  };
   const list = useMemo(() => rows(entries, { project, devices, names }, filter), [names, entries, project, devices, actor, kinds, query]);
   const exportShown = (lines: boolean) => {
     const shown = shownEntries(list);
@@ -407,7 +412,7 @@ export function ActionLog() {
         </span>
       </div>
       {view === "taste" ? (
-        <TasteView />
+        <TasteView line={lineOf} />
       ) : (
         <>
           {forgetting && (

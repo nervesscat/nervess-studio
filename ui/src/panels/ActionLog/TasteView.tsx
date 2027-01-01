@@ -29,7 +29,7 @@ function Bar({ counts, order, label }: { counts: Partial<Record<string, number>>
  * adjusted, reverted, undone), which devices stay in their projects and which get thrown out,
  * their habits (tempo, key, levels), and what they said, with a box to say more.
  */
-export function TasteView() {
+export function TasteView({ line }: { line: (seq: number) => string | null }) {
   const revision = useStudio((s) => s.project?.revision);
   const devices = useStudio((s) => s.devices);
   const projectTracks = useStudio((s) => s.project?.tracks);
@@ -112,7 +112,7 @@ export function TasteView() {
             {recent.map((e) => (
               <li key={e.seq} className={`taste-edit is-${e.fate}`} title={`#${e.seq} by ${e.agent}${e.decided_by ? `, decided by #${e.decided_by}` : ""}`}>
                 <span className={`taste-fate is-${e.fate}`}>{e.fate}</span>
-                <span className="taste-edit-line">{editLine(e, names, tracks)}</span>
+                <span className="taste-edit-line" title={editLine(e, names, tracks, line(e.seq))}>{editLine(e, names, tracks, line(e.seq))}</span>
               </li>
             ))}
           </ul>
@@ -125,7 +125,7 @@ export function TasteView() {
         {devs.map((d) => {
           const preset = [...d.presets].sort((a, b) => b.kept - a.kept || b.loaded - a.loaded)[0];
           return (
-            <div key={d.kind} className="taste-row" title={`${d.kind}: added ${d.added} (you ${d.added_by_human}, agents ${d.added_by_agent})${preset ? `\nPreset: ${preset.name}, kept ${preset.kept}` : ""}`}>
+            <div key={d.kind} className="taste-row" title={`${kindName(d.kind, names)}: added ${d.added} (you ${d.added_by_human}, agents ${d.added_by_agent})${preset ? `\nPreset: ${preset.name}, kept ${preset.kept}` : ""}`}>
               <span className="taste-name">{kindName(d.kind, names)}</span>
               <Bar counts={d as unknown as Record<string, number>} order={DEVICE_FATES} label={kindName(d.kind, names)} />
               <span className="taste-num" title={d.recent_kept_ratio !== undefined ? `${percent(d.recent_kept_ratio)} kept lately` : undefined}>

@@ -1,6 +1,7 @@
 // GET /api/taste: the taste profile agents read (studio_log::taste::TasteProfile, the fields
 // this view shows) and the fate of each recent agent edit (EditFate). Mirrors the Rust types.
 import { request as fetch } from "../../lib/errors";
+import { humanise } from "./describe";
 
 export interface Count {
   name: string;
@@ -153,9 +154,13 @@ export function topDevices(devices: readonly DeviceTaste[], n = 12): DeviceTaste
   return devices.filter((d) => d.added > 0).slice(0, n);
 }
 
-/** Readable edit: "set_param" on "fx.delay" → "set param · Delay", "track 3" → its name. */
-export function editLine(e: EditFate, names: ReadonlyMap<string, string>, tracks: ReadonlyMap<number, string> = new Map()): string {
-  const what = e.command_type.replace(/_/g, " ");
+/**
+ * Readable edit: the log's own line for it (`line`), else what its command says: "set_param" on
+ * "fx.delay" → "Set param · Delay", "track 3" → its name.
+ */
+export function editLine(e: EditFate, names: ReadonlyMap<string, string>, tracks: ReadonlyMap<number, string> = new Map(), line: string | null = null): string {
+  if (line) return e.commands > 1 ? `${line} + ${e.commands - 1} more` : line;
+  const what = humanise(e.command_type);
   const track = /^track (\d+)$/.exec(e.about);
   const subject = track ? tracks.get(Number(track[1])) ?? e.about : names.get(e.about) ?? e.about;
   const about = e.about ? ` · ${subject}` : "";

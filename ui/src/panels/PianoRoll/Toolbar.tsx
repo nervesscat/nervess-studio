@@ -98,7 +98,7 @@ function SubBar(p: ToolbarProps) {
     <div className="pr-toolbar pr-subbar">
       <label className="pr-field" title="What the draw and paint tools stamp">
         Chord
-        <Select value={p.chord} options={CHORD_NAMES.map((c) => ({ value: c, label: c }))} onChange={p.setChord} />
+        <Select value={p.chord} options={CHORD_NAMES.map((c) => ({ value: c, label: c }))} onChange={p.setChord} width={72} />
       </label>
       <select
         className="w-select pr-functions"
@@ -118,7 +118,7 @@ function SubBar(p: ToolbarProps) {
       {p.strum}
       <Toggle on={p.ghosts} onChange={p.setGhosts} label="Ghosts" wide title="Show other clips' notes behind" />
       {p.ghostSources && p.setGhostSource && (
-        <Select value={p.ghostSource ?? "track"} options={p.ghostSources} onChange={p.setGhostSource} title="Ghost notes from" />
+        <Select value={p.ghostSource ?? "track"} options={p.ghostSources} onChange={p.setGhostSource} title="Ghost notes from" width={82} />
       )}
       <Toggle on={p.fold || p.drums} onChange={p.setFold} label="Fold" wide disabled={p.drums} title="Show only the rows of the pitches the clip uses" />
       <Toggle on={p.drums} onChange={p.setDrums} label="Drums" wide title="Drum map: General MIDI drum names, the kit's rows, notes as hits" />
@@ -162,6 +162,10 @@ function SubBar(p: ToolbarProps) {
           />
         </label>
       </div>
+      <span className="pr-count">
+        {p.selectedCount ? `${p.selectedCount} / ` : ""}
+        {p.noteCount} notes
+      </span>
     </div>
   );
 }
@@ -197,7 +201,7 @@ function MainBar(p: ToolbarProps) {
       <label className="pr-field" title="Scale highlight">
         Scale
         <Select value={p.root} options={NOTE_NAMES.map((n, i) => ({ value: i, label: n }))} onChange={p.setRoot} width={46} />
-        <Select value={p.scale} options={Object.keys(SCALES).map((s) => ({ value: s, label: s }))} onChange={p.setScale} width={108} />
+        <Select value={p.scale} options={Object.keys(SCALES).map((s) => ({ value: s, label: s }))} onChange={p.setScale} width={98} />
       </label>
       {p.onDetectKey && (
         <button className="pr-btn" title="Detect the key and scale from the clip's notes" onClick={p.onDetectKey}>
@@ -231,10 +235,6 @@ function MainBar(p: ToolbarProps) {
         <NumberDrag value={Math.round(p.qSwing * 100)} min={0} max={75} step={1} pixelsPerStep={2} format={pct} parse={(t) => parseFloat(t)} width={40} onCommit={(v) => p.setQSwing(v / 100)} />
       </label>
       <div className="pr-view">
-        <span className="pr-count">
-          {p.selectedCount ? `${p.selectedCount} / ` : ""}
-          {p.noteCount} notes
-        </span>
         {p.onFit && (
           <button className="pr-btn" title="Zoom to fit the selection, or the notes (F)" onClick={p.onFit}>
             Fit

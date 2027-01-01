@@ -43,7 +43,8 @@ export function PianoKeys() {
       </button>
       {on && (
         <span className="tp-piano" title="Octave of A (Z/X) · velocity (C/V)">
-          {noteName(base)} · v{Math.round(velocity * 127)}
+          <span>{noteName(base)}</span>
+          <span>v{Math.round(velocity * 127)}</span>
         </span>
       )}
     </>

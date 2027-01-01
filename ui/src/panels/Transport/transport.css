@@ -14,7 +14,7 @@
 .tp-unit { font-size: var(--fs-micro); font-weight: 700; letter-spacing: .06em; color: var(--muted); }
 .tp-name { max-width: 200px; min-width: 60px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--text-bright); padding: 0 6px; cursor: text; }
 .tp-name-input { width: 180px; }
-.tp-dirty { color: var(--accent); }
+.tp-dirty { flex: none; width: 10px; margin-left: -6px; color: var(--accent); }
 .tp-help { font-weight: 700; }
 .tp-master { gap: 6px; }
 
@@ -82,12 +82,13 @@
 .tp-rec.is-count { background: #5a4419; border-color: var(--warn); color: var(--warn); animation: blink .5s infinite; }
 .tp-small { font-size: var(--fs-micro); font-weight: 700; letter-spacing: .04em; min-width: 0; padding: 0 4px; }
 .tp-drop { min-width: 12px; padding: 0 2px; font-size: var(--fs-micro); margin-left: -2px; }
-.tp-piano { font: var(--fs-tiny) var(--mono); color: var(--accent); min-width: 54px; }
+/* Two short lines: on one, switching the keys on pushed the whole bar and cut the song's name. */
+.tp-piano { display: flex; flex-direction: column; font: var(--fs-micro)/1.25 var(--mono); color: var(--accent); min-width: 27px; padding-left: 2px; }
 
 /* Laptop widths (1366, 1280): the transport is wider than the window, so the master knob, its
    meter and the help button fell off the right edge. The snap select goes first (the playlist
    and piano roll have their own), then the CPU bar and the small labels. */
-@media (max-width: 1480px) {
+@media (max-width: 1590px) {
   .tp-snap { display: none; }
 }
 @media (max-width: 1340px) {

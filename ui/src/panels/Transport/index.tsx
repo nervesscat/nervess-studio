@@ -100,14 +100,12 @@ export function TransportBar() {
             onDoubleClick={() => project && setRenaming(project.name)}
           >
             {project?.name ?? "—"}
-            {project?.file?.dirty && (
-              <span className="tp-dirty" title="Unsaved changes">
-                {" "}
-                ●
-              </span>
-            )}
           </span>
         )}
+        {/* Its room is always kept, and it stands outside the name, which may be cut. */}
+        <span className="tp-dirty" title={project?.file?.dirty ? "Unsaved changes" : undefined}>
+          {project?.file?.dirty ? "●" : ""}
+        </span>
       </div>
 
       <div className="tp-group">

@@ -5,7 +5,7 @@
 .inbox-title:focus-visible { outline: 1px solid var(--accent-2); outline-offset: -1px; }
 .inbox-caret { width: 8px; color: var(--dim); }
 .inbox.is-closed { border-bottom: 0; }
-.inbox-count { margin-left: auto; font: var(--fs-tiny) var(--mono); color: var(--muted); letter-spacing: 0; }
+.inbox-count { margin-left: auto; margin-right: 18px; font: var(--fs-tiny) var(--mono); color: var(--muted); letter-spacing: 0; }
 .inbox-count.is-open { color: var(--accent-2); }
 .inbox-form { display: flex; gap: 4px; padding: 4px 6px; }
 .inbox-form .w-select { flex: 0 1 auto; max-width: 35%; }

@@ -74,3 +74,23 @@ test("Ctrl+I imports a MIDI file as a clip with its notes", async ({ studio: pag
   ]);
   expect((await project(request)).tracks.length).toBeGreaterThan(0);
 });
+
+test("a click beside a form keeps what was typed in it", async ({ studio: page }) => {
+  const open = async () => {
+    await page.getByRole("menuitem", { name: "File", exact: true }).click();
+    await page.locator(".cm-label", { hasText: "Project info and notes…" }).click();
+  };
+  const form = page.getByRole("dialog", { name: "Project info" });
+  // Nothing typed: the click closes it.
+  await open();
+  await expect(form).toBeVisible();
+  await page.mouse.click(20, 600);
+  await expect(form).toHaveCount(0);
+
+  await open();
+  await form.getByRole("textbox", { name: "Notes" }).fill("A better bass in the chorus");
+  await page.mouse.click(20, 600);
+  await expect(form.getByRole("textbox", { name: "Notes" })).toHaveValue("A better bass in the chorus");
+  await page.keyboard.press("Escape");
+  await expect(form).toHaveCount(0);
+});

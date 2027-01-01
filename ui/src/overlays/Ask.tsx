@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { FormOverlay } from "../components";
 import { useAsk } from "./questions";
 import "./overlays.css";
 
-/** Shows the question `askText` or `askConfirm` put: Enter says yes, Escape or a click outside no. */
+/** Shows the question `askText` or `askConfirm` put: Enter says yes, Escape no, as does a click outside before anything is typed. */
 export function Ask() {
   const q = useAsk((s) => s.question);
   return q && <AskSheet key={q.title} q={q} />;
@@ -42,7 +43,7 @@ function AskSheet({ q }: { q: NonNullable<ReturnType<typeof useAsk.getState>["qu
   };
 
   return (
-    <div className="overlay ask-overlay ask-question" onPointerDown={() => q.answer(null)}>
+    <FormOverlay className="overlay ask-overlay ask-question" onClose={() => q.answer(null)}>
       <form
         className="ask-sheet ask-small"
         role="dialog"
@@ -90,6 +91,6 @@ function AskSheet({ q }: { q: NonNullable<ReturnType<typeof useAsk.getState>["qu
           </button>
         </div>
       </form>
-    </div>
+    </FormOverlay>
   );
 }

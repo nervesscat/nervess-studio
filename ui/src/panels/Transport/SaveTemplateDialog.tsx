@@ -3,7 +3,7 @@ import { api } from "../../api/client";
 import type { Template } from "../../api/types";
 import { useStudio } from "../../store";
 import { parseTags } from "../Presets/model";
-import { DialogClose } from "../../components";
+import { DialogClose, FormOverlay } from "../../components";
 import { askConfirm } from "../../overlays/questions";
 
 /** File > Save as template: the open project becomes a template that new projects (and the
@@ -62,7 +62,7 @@ export function SaveTemplateDialog() {
   };
 
   return (
-    <div className="overlay" onPointerDown={close}>
+    <FormOverlay onClose={close}>
       <div
         className="fd"
         role="dialog"
@@ -107,6 +107,6 @@ export function SaveTemplateDialog() {
           </button>
         </div>
       </div>
-    </div>
+    </FormOverlay>
   );
 }

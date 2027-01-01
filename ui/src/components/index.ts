@@ -19,3 +19,4 @@ export { Learnable, LearnDevice, LearnParam, type LearnableProps } from "./Learn
 export { CpuShare } from "./CpuShare";
 export { cpuShareBand, cpuShareText, liveCpu, type CpuScope } from "./cpuShare";
 export { DialogClose, type DialogCloseProps } from "./DialogClose";
+export { FormOverlay } from "./FormOverlay";

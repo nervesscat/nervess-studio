@@ -3,7 +3,7 @@ import { api } from "../../api/client";
 import type { Command, ProjectInfo } from "../../api/types";
 import { useStudio } from "../../store";
 import { EMPTY_INFO, infoCommand, parseTags } from "./projectInfo";
-import { DialogClose } from "../../components";
+import { DialogClose, FormOverlay } from "../../components";
 
 /** File > Project info and notes: the song's name, artist, genre, key, tags and free notes.
  * Applying sends one undo step (`set_project_name` and `set_project_info`, only what changed). */
@@ -57,7 +57,7 @@ export function ProjectInfoDialog() {
   );
 
   return (
-    <div className="overlay" onPointerDown={close}>
+    <FormOverlay onClose={close}>
       <div
         className="fd"
         role="dialog"
@@ -106,6 +106,6 @@ export function ProjectInfoDialog() {
           </button>
         </div>
       </div>
-    </div>
+    </FormOverlay>
   );
 }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { FormOverlay } from "../../components";
 
 export interface Field {
   id: string;
@@ -44,7 +45,7 @@ export function FormDialog({ title, fields, submit, onSubmit, onClose }: FormDia
   const set = (id: string, v: string | boolean) => setValues((s) => ({ ...s, [id]: v }));
 
   return (
-    <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+    <FormOverlay onClose={onClose}>
       <form
         className="ps-dialog"
         role="dialog"
@@ -85,6 +86,6 @@ export function FormDialog({ title, fields, submit, onSubmit, onClose }: FormDia
           </button>
         </div>
       </form>
-    </div>
+    </FormOverlay>
   );
 }

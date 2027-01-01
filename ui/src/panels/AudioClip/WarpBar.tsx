@@ -25,7 +25,9 @@ export interface WarpBarProps {
   onFit: (() => void) | null;
   /** Set the project's tempo to the clip's original tempo. */
   onSongTempo: (bpm: number) => void;
-  /** Estimate the original tempo from the audio (on the server, which reads the sample). */
+  /** The tempo the sample's file name states, if any: what Warp starts from. */
+  named?: number;
+  /** Find the original tempo, from that name or the audio (on the server, which reads the sample). */
   onDetect: () => void;
   /** Pin the clip's transients to the grid with warp markers. */
   onQuantize: () => void;
@@ -34,10 +36,10 @@ export interface WarpBarProps {
 
 export function WarpBar(p: WarpBarProps) {
   const w = p.warp;
-  const orig = w.original_bpm ?? p.bpm;
+  const orig = w.original_bpm ?? p.named ?? p.bpm;
   return (
     <div className="pr-toolbar ac-toolbar ac-warp">
-      <Toggle on={w.enabled} onChange={(on) => p.onWarp({ enabled: on })} label="Warp" wide title="Follow the project's tempo (stretch the sample to it)" />
+      <Toggle on={w.enabled} onChange={(on) => (on && w.original_bpm === undefined && p.named ? p.onDetect() : p.onWarp({ enabled: on }))} label="Warp" wide title="Follow the project's tempo (stretch the sample to it)" />
       <Segmented label="Stretch mode" showLabel={false} value={WARP_MODES.indexOf(w.mode)} options={MODE_LABELS} hints={MODE_HINTS} onChange={(i) => p.onWarp({ mode: WARP_MODES[i] })} />
       <label className="pr-field" title="The tempo the sample was played at">
         Orig
@@ -61,7 +63,7 @@ export function WarpBar(p: WarpBarProps) {
       >
         → Song
       </button>
-      <button type="button" className="pr-btn" onClick={p.onDetect} title="Find the original tempo from the audio, and follow the project's tempo">
+      <button type="button" className="pr-btn" onClick={p.onDetect} title="Find the original tempo from the file's name or the audio, and follow the project's tempo">
         Detect
       </button>
       <button type="button" className="pr-btn" onClick={p.onQuantize} title="Pin each hit to the nearest sixteenth with a warp marker (replaces the markers)">

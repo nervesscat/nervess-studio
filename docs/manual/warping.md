@@ -22,14 +22,15 @@ editor's toolbar is a warp row:
 | **÷2 / ×2** | Halve or double the original tempo: a detected tempo is often half or double time. |
 | **Fit** | Resize the clip so it ends where its sample ends, at the warped speed (a 2-bar loop then spans 2 bars). |
 | **→ Song** | The other way round: set the project's tempo to the clip's original tempo. |
-| **Detect** | Find the original tempo from the audio itself, and turn warp on. |
+| **Detect** | Find the original tempo from the file's name, or else from the audio itself, and turn warp on. |
 | **Quantise** | Pin each hit to the nearest sixteenth with a warp marker (see below). |
 | **Pitch / Fine** | Transpose in semitones (−48..48) and cents (−100..100), without changing speed. |
 | **Formants** | Keep a voice's character when transposing (it does not turn into a chipmunk or a giant). |
 | **Clear (n)** | Remove every warp marker (n of them). |
 
-Turning warp on without an original tempo takes the project's tempo at the clip, so nothing
-moves until the tempo changes. Set the real one (or let an agent detect it, below) and the
+A sample whose file name states its tempo ("Break 120 BPM") is warped from that tempo, and a clip that
+played it whole still does. Without one, turning warp on takes the project's tempo at the clip, so
+nothing moves until the tempo changes. Set the real one (or let an agent detect it, below) and the
 clip snaps into time.
 
 ### Stretch modes

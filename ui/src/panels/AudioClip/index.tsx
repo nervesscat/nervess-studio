@@ -23,7 +23,7 @@ import { runAudioTool } from "../../lib/audioTools";
 import { DEFAULT_LEVEL_DB, levelRequest, tidyLevel } from "./level";
 import { DEFAULT_THRESHOLD_DB, stripRequest, tidyThreshold } from "./silence";
 import { clipPeak, clipRms, normalizeGainFor } from "./wave";
-import { fitLength, warpedSecondsAt } from "./warp";
+import { bpmInName, fitLength, playsToEnd, warpedSecondsAt } from "./warp";
 import { WarpBar } from "./WarpBar";
 import { WarpStrip } from "./WarpStrip";
 import "../PianoRoll/pianoroll.css";
@@ -254,6 +254,8 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   /** Resizes a warped clip to end where its sample ends (the sample's length from its peaks). */
   const sampleSeconds = coarse && coarse !== "failed" ? coarse.seconds : null;
   const fitLen = warp?.enabled && sampleSeconds !== null ? fitLength(clip, bpm, sampleSeconds) : null;
+  // A clip that held its whole sample still does once it follows the tempo.
+  const wholeSample = !warp?.enabled && sampleSeconds !== null && playsToEnd(clip, offset, bpm, sampleSeconds);
   const fitToSample = fitLen !== null ? () => void run({ type: "resize_clip", clip: clip.id, length: fitLen }) : null;
   const zoom = (f: number) => setView((v) => g.zoomAt(v, f, v.width / 2, clip.length));
 
@@ -457,9 +459,10 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
           markers={markers.length}
           onWarp={(change) => void run({ type: "set_audio_warp", clip: clip.id, ...change })}
           onPitch={(change) => void run({ type: "set_audio_pitch", clip: clip.id, ...change })}
+          named={bpmInName(a.source)}
           onFit={fitToSample}
           onSongTempo={(v) => void run({ type: "set_tempo", bpm: v })}
-          onDetect={() => void runAudioTool("warp_clip", { clip: clip.id, warp: true, detect: true }, { select: false })}
+          onDetect={() => void runAudioTool("warp_clip", { clip: clip.id, warp: true, detect: true, ...(wholeSample ? { fit: true } : {}) }, { select: false })}
           onQuantize={() => void runAudioTool("quantize_audio", { clip: clip.id, grid: 0.25 }, { select: false })}
           onClearMarkers={() => void run(...markers.map((m) => ({ type: "remove_warp_marker", clip: clip.id, marker: m.id })))}
         />

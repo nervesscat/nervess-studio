@@ -90,7 +90,8 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     },
     "joins": false,
     "outcome": {
-      "created": []
+      "created": [],
+      "removed": "BBD Chorus"
     },
     "project": "Night Drive",
     "seq": 62,
@@ -112,7 +113,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "project": "Night Drive",
     "seq": 63,
     "source": "mcp",
-    "tempo_bpm": 112.0,
-… (3 more lines)
+… (4 more lines)
 ```
 

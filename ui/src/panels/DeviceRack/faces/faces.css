@@ -47,6 +47,14 @@
 .fx-panel-controls { display: flex; gap: 4px; align-items: flex-end; }
 .fx-panel .w-param-label { color: var(--fx-panel-text, var(--muted)); opacity: .8; }
 
+/* The hardware-coloured panels are dark in the light theme too: what stands on them keeps the dark
+   theme's colours, or their labels would be dark on dark. */
+:root[data-theme="daylight"] .fx-panel[class*="theme-"] {
+  --bg: #121417; --panel: #1b1e22; --panel-2: #23272d; --panel-3: #2c3139; --hover: #333943; --line: #2e333b; --line-2: #3b414b;
+  --text: #d8dce2; --text-bright: #f1f3f6; --muted: #9aa1ab; --dim: #6c7480; --accent: #e0a030; --accent-dim: #8a6420; --accent-2: #4ea1d3;
+  color-scheme: dark;
+}
+
 /* Juno: charcoal, section labels on a stripe that shifts red → orange → yellow along the panel. */
 .fx-panel.theme-juno { --fx-panel-bg: #26282b; --fx-panel-line: #3a3d42; --fx-name-text: #f4efe6; --w-slider-cap: #e9e4da; --w-slider: #d9573b; --w-seg-on: #b8442c; --fx-env: #e9a03b; }
 .fx-panel.theme-juno .fx-panel-name { background: hsl(calc(4deg + var(--section) * 9deg) 62% 42%); }

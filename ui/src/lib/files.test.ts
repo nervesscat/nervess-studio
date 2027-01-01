@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dawProjectSummary, fileSafe, isAudioFile, isDawProjectFile, isMidiFile, isOtherProjectFile } from "./files";
+import { dawProjectSummary, fileSafe, midiSummary, isAudioFile, isDawProjectFile, isMidiFile, isOtherProjectFile } from "./files";
 
 describe("files", () => {
   it("recognises MIDI files", () => {
@@ -24,6 +24,13 @@ describe("files", () => {
       "song.dawproject from Bitwig Studio 5.0: 1 track, 3 clips. Not brought over: 2 automation lane(s) are not imported",
     );
     expect(dawProjectSummary("a.dawproject", { ...r, warnings: [], application: null, tracks: 2, clips: 1 })).toBe("a.dawproject: 2 tracks, 1 clip.");
+  });
+  it("sums up a MIDI import, with its tempo when the song has another", () => {
+    const r = { tracks: 3, notes: 1, tempo_bpm: null, file_tempo_bpm: 92.0001 };
+    const song = (tempo_bpm: number, tracks: number) => ({ tempo_bpm, tracks: Array(tracks).fill({}) });
+    expect(midiSummary("a.mid", r, song(100, 2))).toBe("a.mid: 3 tracks, 1 note. Written at 92 BPM, it plays at the song's 100.");
+    expect(midiSummary("a.mid", r, song(92, 2))).toBe("a.mid: 3 tracks, 1 note.");
+    expect(midiSummary("a.mid", r, song(120, 0))).toBe("a.mid: 3 tracks, 1 note.");
   });
   it("makes file names safe", () => {
     expect(fileSafe('My: "song"?')).toBe("My song");

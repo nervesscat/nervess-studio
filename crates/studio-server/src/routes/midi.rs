@@ -2,7 +2,7 @@
 //! - `POST /api/import/midi`: the file as the raw body (`?at=&instrument=&drum_instrument=&set_tempo=`),
 //!   or JSON `{path, at?, instrument?, drum_instrument?, set_tempo?}`. Adds the file's tracks,
 //!   clips and notes as one batch of commands (one undo step) → `{outcomes, tracks, notes,
-//!   tempo_bpm, length_beats, path}`.
+//!   tempo_bpm (taken from the file, or null), file_tempo_bpm, length_beats, path}`.
 //! - `POST /api/export/midi {path?, tracks?}`: writes the file (→ `{path}`), or answers with the
 //!   file itself (`audio/midi`) when no path is given.
 
@@ -68,6 +68,7 @@ async fn post_import(
             "tracks": imported.tracks,
             "notes": imported.notes,
             "tempo_bpm": imported.tempo_bpm,
+            "file_tempo_bpm": imported.file_tempo_bpm,
             "length_beats": imported.length_beats,
             "path": path,
         });

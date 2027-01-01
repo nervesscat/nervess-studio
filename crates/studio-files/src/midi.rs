@@ -41,7 +41,10 @@ pub struct Import {
     pub notes: usize,
     /// Controller messages (CC, pitch bend, channel aftertouch) brought in as clip lanes.
     pub controller_events: usize,
+    /// The tempo taken from the file, when it was.
     pub tempo_bpm: Option<f64>,
+    /// The tempo the file was written at, taken or not.
+    pub file_tempo_bpm: Option<f64>,
     pub length_beats: Beats,
     /// Marker meta events brought in as markers (with the tempo, into an empty project).
     pub markers: usize,
@@ -370,6 +373,7 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
         notes: notes_total,
         controller_events: controller_total,
         tempo_bpm,
+        file_tempo_bpm: file_bpm,
         length_beats,
         markers: markers_added,
     })
@@ -886,6 +890,7 @@ mod tests {
         let imp = import(&base, &bytes, &opts).unwrap();
         // The tempo is left alone when importing into a project that has clips.
         assert!(imp.tempo_bpm.is_none());
+        assert_eq!(imp.file_tempo_bpm, Some(100.0));
         let mut p = base.clone();
         for c in &imp.commands {
             apply(&mut p, c).unwrap();

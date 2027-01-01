@@ -1018,7 +1018,10 @@ export interface MidiImportResult {
   notes: number;
   /** Controller messages (CC, pitch bend, channel aftertouch) brought in as clip lanes. */
   controller_events?: number;
-  tempo_bpm?: number;
+  /** The tempo taken from the file; null when the song kept its own. */
+  tempo_bpm?: number | null;
+  /** The tempo the file was written at, taken or not. */
+  file_tempo_bpm?: number | null;
   length_beats?: number;
 }
 

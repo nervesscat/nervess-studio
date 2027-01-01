@@ -45,3 +45,18 @@ test("adds markers, jumps between them and loops a section", async ({ studio: pa
   await expectProject(request, (p) => p.loop_region?.[0] === 8 && p.loop_region?.[1] === 16, "the verse loops");
   await shot(page, testInfo, "markers");
 });
+
+test("a marker dragged by its name moves as far as the pointer does", async ({ studio: page, request }) => {
+  await request.post("/api/commands", { data: { commands: [{ type: "add_marker", beat: 8, name: "A long chorus", color: null }] } });
+  await expect(page.locator(".pl-section").first()).toBeVisible();
+  const box = (await page.locator("canvas.pl-ruler").boundingBox())!;
+  const px = Number(await page.getByTestId("playlist-lanes").getAttribute("data-px-per-beat"));
+  const y = box.y + box.height - MARKER_STRIP / 2;
+  // Held by the far end of its name, two beats right of its line.
+  const x = box.x + 8 * px + 2 * px;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(x + (4 * px * i) / 8, y);
+  await page.mouse.up();
+  await expectProject(request, (p) => p.markers[0].beat === 12, "a bar later, not a bar and two beats");
+});

@@ -900,7 +900,9 @@ export function Playlist() {
     if (g?.kind === "marker") {
       if (!g.moved && Math.abs(x - g.x0) < 4) return;
       g.moved = true;
-      const to = Math.max(0, step > 0 ? snapAt(beat, step) : beat);
+      // It keeps its place under the pointer: the distance dragged counts, not where it was grabbed.
+      const at = g.marker.beat + beat - xToBeat(g.x0, view);
+      const to = Math.max(0, step > 0 ? snapAt(at, step) : at);
       setPreview({ kind: "marker", id: g.marker.id, beat: to });
       e.currentTarget.style.cursor = "grabbing";
       return;
@@ -1491,7 +1493,7 @@ export function Playlist() {
               "double-click add / rename, drag move, click jump, Ctrl-click loop the section, Shift-click colour, right-click delete"
             }
           />
-          <ArrangerLane markers={markers} songEnd={songEnd(clips, null)} bar={bar} view={view} width={size.w} run={run} show={showBeat} />
+          <ArrangerLane markers={shownMarkers} songEnd={songEnd(clips, null)} bar={bar} view={view} width={size.w} run={run} show={showBeat} />
           <TempoLane
             bpm={bpm}
             sig={sig}

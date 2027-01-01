@@ -140,7 +140,7 @@ export function Knob(props: KnobProps) {
           label={props.ariaLabel ?? label}
           text={text}
           onDone={(typed) => {
-            const v = typed === null ? null : props.parse ? props.parse(typed) : parseValue(typed, p);
+            const v = typed === null ? null : props.parse ? props.parse(typed) : parseValue(typed, p, shown);
             if (v !== null && Number.isFinite(v)) props.onCommit(Math.min(max, Math.max(min, v)));
             setTyping(false);
           }}

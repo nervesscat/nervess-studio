@@ -98,7 +98,7 @@ export function Slider({ value, min, max, default: def, unit, label, height = 64
             label={label}
             text={text}
             onDone={(typed) => {
-              const v = typed === null ? null : parseValue(typed, p);
+              const v = typed === null ? null : parseValue(typed, p, shown);
               if (v !== null) onCommit(v);
               setTyping(false);
             }}

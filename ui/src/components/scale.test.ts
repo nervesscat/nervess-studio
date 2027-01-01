@@ -95,6 +95,17 @@ describe("typed dB", () => {
 });
 
 describe("typed values", () => {
+  it("reads a bare number in the unit its readout shows", () => {
+    const decay = { min: 0, max: 5, default: 0.3, unit: "seconds" as const };
+    expect(parseValue("250", decay, 0.3)).toBe(0.25);
+    expect(parseValue("2", decay, 1.2)).toBe(2);
+    expect(parseValue("250", decay, 1.2)).toBe(0.25);
+    expect(parseValue("2 s", decay, 0.3)).toBe(2);
+    expect(parseValue("2", cutoff, 1500)).toBe(2000);
+    expect(parseValue("800", cutoff, 1500)).toBe(800);
+    expect(parseValue("800", cutoff, 440)).toBe(800);
+    expect(parseValue("2", { min: 1, max: 4000, default: 375, unit: "ms" }, 1500)).toBe(2000);
+  });
   it("reads values in each unit and clamps them", () => {
     expect(parseValue("2.4k", cutoff)).toBe(2400);
     expect(parseValue("440 Hz", cutoff)).toBe(440);
@@ -106,6 +117,7 @@ describe("typed values", () => {
     expect(parseValue("1.5 s", { min: 1, max: 5000, default: 10, unit: "ms" })).toBe(1500);
     expect(parseValue("-6", { min: -60, max: 6, default: 0, unit: "db" })).toBe(-6);
     expect(parseValue("loud", linear)).toBeNull();
+    expect(parseValue("1", linear)).toBe(0.01);
     expect(parsePan("L 32")).toBe(-0.32);
     expect(parsePan("r100")).toBe(1);
     expect(parsePan("C")).toBe(0);

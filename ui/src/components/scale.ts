@@ -88,6 +88,13 @@ export function formatValue(value: number, unit: Unit, choices: readonly string[
   }
 }
 
+/** A readout's two units in the param's own (kHz and Hz: 1000 and 1), the one it shows at `value` first. */
+function readoutScales(value: number, unit: Unit): number[] {
+  if (unit === "hz" || unit === "ms") return value >= 1000 ? [1000, 1] : [1, 1000];
+  if (unit === "seconds") return value < 1 ? [0.001, 1] : [1, 0.001];
+  return [1];
+}
+
 /** "-3,5" → "-3.5": a decimal comma (as typed in much of Europe) between digits, when there is no point. */
 export const decimalPoint = (text: string): string => (text.includes(".") ? text : text.replace(/(\d),(\d)/, "$1.$2"));
 
@@ -102,9 +109,10 @@ export function parseDb(text: string): number | null {
 /**
  * Typed text → a value in the param's unit, clamped to its range: "2.4k" / "2400 Hz" for Hz,
  * "50%" for normal, "250ms" or "1.5 s", a choice by its label or number, "on"/"off".
- * Null when unreadable.
+ * A bare number is in the unit the readout has at the value `shown` ("250" over "300 ms" is
+ * 250 ms, over "1.20 s" too, as 250 s would be out of range). Null when unreadable.
  */
-export function parseValue(text: string, p: ScaleParam): number | null {
+export function parseValue(text: string, p: ScaleParam, shown?: number): number | null {
   const t = decimalPoint(text.trim().toLowerCase());
   if (!t) return null;
   const fit = (v: number) => (Number.isFinite(v) ? clamp(isStepped(p) ? Math.round(v) : v, p.min, p.max) : null);
@@ -124,9 +132,12 @@ export function parseValue(text: string, p: ScaleParam): number | null {
   let v = parseFloat(m[1]);
   const suffix = m[2];
   if (p.unit === "hz" && (suffix.startsWith("k") || suffix === "khz")) v *= 1000;
-  if (p.unit === "normal" && (suffix === "%" || (!suffix && Math.abs(v) > 1))) v /= 100;
+  if (p.unit === "normal" && (suffix === "%" || (!suffix && Math.abs(v) >= 1))) v /= 100;
   if (p.unit === "ms" && suffix === "s") v *= 1000;
   if (p.unit === "seconds" && suffix === "ms") v /= 1000;
+  if (!suffix && shown !== undefined) {
+    v = readoutScales(shown, p.unit).map((s) => v * s).find((x) => x >= p.min && x <= p.max) ?? v;
+  }
   return fit(v);
 }
 

@@ -51,4 +51,7 @@ The same gestures everywhere (transport, mixer, rack, track headers):
 | Ctrl-click or Enter | type a value, as in a number field | Enter: type a value |
 | Double-click the readout (fader, slider) | type a value | — |
 
+A typed number takes the unit you see: `250` on a decay that reads `300 ms` is 250 ms. Write another
+unit to use it (`2 s`, `2.4k`).
+
 One gesture is one command (one undo step), sent when you let go or when the wheel/keys settle.

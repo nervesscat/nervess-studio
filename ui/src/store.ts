@@ -210,7 +210,11 @@ export function withDeviceNames(commands: Command[], devices: readonly { kind: s
   );
 }
 
+/** The selection as it was before an edit took part of it away, until something else is selected. */
+type Withdrawn = Pick<StudioState, "selectedClip" | "selectedClips" | "selectedTrack">;
+
 export const useStudio = create<StudioState>((set, get, store) => {
+  let withdrawn: Withdrawn | null = null;
   const fail = (e: unknown) => set({ error: e instanceof Error ? e.message : String(e) });
   const transportCall = async (action: "play" | "stop" | "seek" | "toggle", beats?: number) => {
     try {
@@ -265,19 +269,23 @@ export const useStudio = create<StudioState>((set, get, store) => {
       const trackIds = new Set(project.tracks.map((t) => t.id));
       // Unchanged tracks, clips and devices keep their objects: memoized rows skip their render.
       project = share(s.project, nameDevices(project, s.devices));
-      set({
-        project,
-        lastLoop: project.loop_region ?? s.lastLoop,
-        selectedClip: s.selectedClip !== null && clipIds.has(s.selectedClip) ? s.selectedClip : null,
-        selectedClips: s.selectedClips.filter((id) => clipIds.has(id)),
-        selectedTrack: s.selectedTrack !== null && trackIds.has(s.selectedTrack) ? s.selectedTrack : null,
-      });
+      // What an edit took away is selected again when an undo brings it back.
+      const was = withdrawn ?? { selectedClip: s.selectedClip, selectedClips: s.selectedClips, selectedTrack: s.selectedTrack };
+      const kept = {
+        selectedClip: was.selectedClip !== null && clipIds.has(was.selectedClip) ? was.selectedClip : null,
+        selectedClips: was.selectedClips.filter((id) => clipIds.has(id)),
+        selectedTrack: was.selectedTrack !== null && trackIds.has(was.selectedTrack) ? was.selectedTrack : null,
+      };
+      const whole = kept.selectedClip === was.selectedClip && kept.selectedTrack === was.selectedTrack && kept.selectedClips.length === was.selectedClips.length;
+      withdrawn = whole ? null : was;
+      set({ project, lastLoop: project.loop_region ?? s.lastLoop, ...kept });
     },
     setDevices: (devices) => set((s) => ({ devices, project: s.project && nameDevices(s.project, devices) })),
     setConnected: (connected) => set({ connected }),
     setError: (error) => set({ error }),
     select: (s) => {
       const before = get();
+      withdrawn = null;
       // Another track is picked: a device of the one before is not selected any more, or the rack
       // would bring its track back with the next edit.
       const left = s.selectedTrack !== undefined && s.selectedDevice === undefined && before.project && before.selectedDevice !== null && ownerOf(before.project, before.selectedDevice) !== s.selectedTrack;
@@ -456,6 +464,7 @@ export const useStudio = create<StudioState>((set, get, store) => {
     },
     openClip: (clip) => {
       const c = get().project?.clips.find((x) => x.id === clip);
+      withdrawn = null;
       set({ selectedClip: clip, selectedClips: [clip], selectedTrack: c?.track ?? get().selectedTrack });
       get().setUi({ bottomOpen: true, bottomTab: "pianoroll" });
     },

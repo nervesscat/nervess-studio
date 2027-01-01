@@ -1,12 +1,41 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, dispatchMessage, midiIn } from "./api/client";
-import type { IoStatus, Metronome } from "./api/types";
+import type { IoStatus, Metronome, Project } from "./api/types";
 import { SEEK_LOG_MS, useStudio, withDeviceNames } from "./store";
 
 describe("store", () => {
   it("keeps the selection", () => {
     useStudio.getState().select({ selectedTrack: 3 });
     expect(useStudio.getState().selectedTrack).toBe(3);
+  });
+});
+
+describe("selection through undo", () => {
+  const song = (clips: number[], tracks: number[]) =>
+    ({
+      name: "s",
+      tracks: tracks.map((id) => ({ id, name: `T${id}`, kind: "instrument", instrument: null, bus: { effects: [] } })),
+      clips: clips.map((id) => ({ id, track: 1, name: "", start: 0, length: 4, content: { type: "midi", notes: [] } })),
+      master: { effects: [] },
+    }) as unknown as Project;
+  const sel = () => (({ selectedTrack, selectedClip, selectedClips }) => ({ selectedTrack, selectedClip, selectedClips }))(useStudio.getState());
+
+  it("a deleted clip or track is selected again when it comes back, unless something else was picked", () => {
+    const s = useStudio.getState();
+    s.setProject(song([5, 6], [1, 2]));
+    s.select({ selectedTrack: 1, selectedClip: 5, selectedClips: [5, 6] });
+    s.setProject(song([6], [1, 2]));
+    expect(sel()).toEqual({ selectedTrack: 1, selectedClip: null, selectedClips: [6] });
+    s.setProject(song([], [2]));
+    expect(sel()).toEqual({ selectedTrack: null, selectedClip: null, selectedClips: [] });
+    s.setProject(song([5, 6], [1, 2]));
+    expect(sel()).toEqual({ selectedTrack: 1, selectedClip: 5, selectedClips: [5, 6] });
+
+    s.setProject(song([], [1, 2]));
+    s.select({ selectedTrack: 2 });
+    s.setProject(song([5, 6], [1, 2]));
+    expect(sel()).toEqual({ selectedTrack: 2, selectedClip: null, selectedClips: [] });
+    useStudio.setState({ project: null, selectedTrack: null, selectedClip: null, selectedClips: [] });
   });
 });
 

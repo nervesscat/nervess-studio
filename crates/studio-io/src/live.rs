@@ -1200,7 +1200,7 @@ impl Live {
         };
         if tracks.is_empty() {
             return Err(IoError::Invalid(
-                "arm an instrument track (or name one) to capture onto".into(),
+                "play something on an instrument track first, then capture it".into(),
             ));
         }
         let now = i.clock.now();
@@ -1641,6 +1641,8 @@ impl Inner {
             None => {
                 let at = self.clock.seconds();
                 self.heard.note_on(pitch, velocity, at, transport_beat(now));
+                // The count of notes to capture changed.
+                let _ = self.tx.send(LiveEvent::Status);
             }
         }
     }

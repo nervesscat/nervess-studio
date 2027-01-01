@@ -30,7 +30,7 @@ export interface AutomationLanesProps {
 
 /**
  * The automation lanes of the selected track (or the master) under the playlist, in its time:
- * every lane the track has, plus any target picked from "+ Lane". A lane starts with its first
+ * every lane the track has, plus any target picked from "+ Automate…". A lane starts with its first
  * point; until then it shows the target's own value as a dashed line.
  */
 export function AutomationLanes({ headerW, width, pxPerBeat, scrollX, step }: AutomationLanesProps) {
@@ -84,7 +84,7 @@ export function AutomationLanes({ headerW, width, pxPerBeat, scrollX, step }: Au
           <Select<string>
             value=""
             label="Add an automation lane"
-            options={[{ value: "", label: "+ Lane…" }, ...free.map((t) => ({ value: t.key, label: t.label }))]}
+            options={[{ value: "", label: "+ Automate…" }, ...free.map((t) => ({ value: t.key, label: t.short, group: t.group }))]}
             onChange={(k) => k && addPending(k)}
           />
         )}
@@ -94,7 +94,7 @@ export function AutomationLanes({ headerW, width, pxPerBeat, scrollX, step }: Au
       </div>
       {open && (
         <div className="auto-rows" style={{ maxHeight: LANE_H * 4 + 2 }}>
-          {shown.length === 0 && <div className="auto-empty">No automation on {onMaster ? "the master" : track!.name}. Pick a target from “+ Lane”.</div>}
+          {shown.length === 0 && <div className="auto-empty">No automation on {onMaster ? "the master" : track!.name}. Pick what to automate above.</div>}
           {shown.map((t) => {
             const lane = laneOf(project, t.target);
             return (

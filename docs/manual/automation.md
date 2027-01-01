@@ -16,7 +16,7 @@ records knob moves are not there yet (see the [roadmap](../ROADMAP.md)).
 Under the tracks, the **automation lanes** (fold them open with their fold button) line up with
 the playlist's zoom and scroll. They show the lanes of the selected track, or of the master
 with **Master** on: one row per automated target, with its value at the playhead, **On / Off**
-and remove. **+ Lane…** adds a lane for any target that has none.
+and remove. **+ Automate…** adds a lane for any target that has none.
 
 | Gesture | Does |
 | --- | --- |

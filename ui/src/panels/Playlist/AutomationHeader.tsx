@@ -1,4 +1,5 @@
 import type { AutomationLane, Track } from "../../api/types";
+import { Select } from "../../components";
 import { useStudio } from "../../store";
 import { describeTarget, laneTargets, targetKey, valueAt } from "./automation";
 
@@ -84,22 +85,20 @@ export function AutomationAddHeader({ track, depth, height }: AddProps) {
   return (
     <div className="pl-track pl-auto pl-auto-add" style={{ height, paddingLeft: depth * INDENT + 14 }} data-testid="automation-add" data-hint={LANE_HINT}>
       <span className="pl-auto-bar" style={{ background: track.color }} />
-      <select
-        aria-label={`Automate on ${track.name}`}
+      <Select<string>
+        label={`Automate on ${track.name}`}
         value=""
         disabled={!options.length}
-        onChange={(e) => {
-          const t = options.find((o) => targetKey(o.target) === e.target.value);
+        width={150}
+        options={[
+          { value: "", label: options.length ? "+ Automate…" : "Everything is automated" },
+          ...options.map((o) => ({ value: targetKey(o.target), label: o.short, group: o.group })),
+        ]}
+        onChange={(key) => {
+          const t = options.find((o) => targetKey(o.target) === key);
           if (t) void run({ type: "add_automation_lane", target: t.target, points: [] });
         }}
-      >
-        <option value="">{options.length ? "+ Automate…" : "Everything is automated"}</option>
-        {options.map((o) => (
-          <option key={targetKey(o.target)} value={targetKey(o.target)}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+      />
     </div>
   );
 }

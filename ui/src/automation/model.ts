@@ -10,6 +10,9 @@ export interface LaneTarget {
   /** Stable key for the target picker. */
   key: string;
   label: string;
+  /** In a list: the heading it stands under (the track's own controls, or its device) and its name there. */
+  group: string;
+  short: string;
   target: AutomationTarget;
   /** Value ↔ 0..1 height, and its readout. */
   toNorm: (v: number) => number;
@@ -42,13 +45,13 @@ export function laneTargets(track: Track, infos: readonly DeviceInfo[], tracks: 
   const vol: AutomationTarget = { type: "track_volume", track: track.id };
   const pan: AutomationTarget = { type: "track_pan", track: track.id };
   const out: LaneTarget[] = [
-    { key: targetKey(vol), label: "Volume", target: vol, ...volumeScale, current: track.bus.volume_db },
-    { key: targetKey(pan), label: "Pan", target: pan, toNorm: (v) => (v + 1) / 2, fromNorm: (n) => n * 2 - 1, format: formatPan, current: track.bus.pan },
+    { key: targetKey(vol), label: "Volume", group: "Track", short: "Volume", target: vol, ...volumeScale, current: track.bus.volume_db },
+    { key: targetKey(pan), label: "Pan", group: "Track", short: "Pan", target: pan, toNorm: (v) => (v + 1) / 2, fromNorm: (n) => n * 2 - 1, format: formatPan, current: track.bus.pan },
   ];
   for (const send of track.sends ?? []) {
     const target: AutomationTarget = { type: "send_level", track: track.id, target: send.target };
     const name = tracks.find((t) => t.id === send.target)?.name ?? `track ${send.target}`;
-    out.push({ key: targetKey(target), label: `Send → ${name}`, target, ...volumeScale, current: send.level_db });
+    out.push({ key: targetKey(target), label: `Send → ${name}`, group: "Track", short: `Send → ${name}`, target, ...volumeScale, current: send.level_db });
   }
   const devices = [...(track.instrument ? [track.instrument] : []), ...track.bus.effects];
   out.push(...deviceTargets(devices, infos));
@@ -58,21 +61,28 @@ export function laneTargets(track: Track, infos: readonly DeviceInfo[], tracks: 
 /** The master's volume, then the params of its effects. */
 export function masterTargets(master: Bus, infos: readonly DeviceInfo[]): LaneTarget[] {
   const vol: AutomationTarget = { type: "master_volume" };
-  return [{ key: targetKey(vol), label: "Volume", target: vol, ...volumeScale, current: master.volume_db }, ...deviceTargets(master.effects, infos)];
+  return [{ key: targetKey(vol), label: "Volume", group: "Master", short: "Volume", target: vol, ...volumeScale, current: master.volume_db }, ...deviceTargets(master.effects, infos)];
 }
 
 function deviceTargets(devices: Track["bus"]["effects"], infos: readonly DeviceInfo[]): LaneTarget[] {
   const out: LaneTarget[] = [];
+  const names = new Map<string, number>();
   for (const d of devices) {
     const info = infos.find((i) => i.kind === d.kind);
     if (!info) continue;
-    const device = info.name === d.name || !d.name || d.name === d.kind ? info.name : d.name;
+    const name = info.name === d.name || !d.name || d.name === d.kind ? info.name : d.name;
+    // A second one of the same name is told apart by its number.
+    const same = (names.get(name) ?? 0) + 1;
+    names.set(name, same);
+    const device = same > 1 ? `${name} ${same}` : name;
     for (const p of info.params) {
       const target: AutomationTarget = { type: "device_param", device: d.id, param: p.id };
       const scale: ScaleParam = p;
       out.push({
         key: targetKey(target),
         label: `${device}: ${p.group ? `${p.group} ` : ""}${p.name}`,
+        group: device,
+        short: `${p.group ? `${p.group} ` : ""}${p.name}`,
         target,
         toNorm: (v) => toNorm(v, scale),
         fromNorm: (n) => fromNorm(n, scale),

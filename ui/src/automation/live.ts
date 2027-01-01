@@ -51,6 +51,8 @@ export function paramLaneTarget(device: Device, info: DeviceInfo, p: ParamInfo):
   return {
     key: targetKey(target),
     label: `${device.name || info.name}: ${p.group ? `${p.group} ` : ""}${p.name}`,
+    group: device.name || info.name,
+    short: `${p.group ? `${p.group} ` : ""}${p.name}`,
     target,
     toNorm: (v) => toNorm(v, p),
     fromNorm: (n) => fromNorm(n, p),

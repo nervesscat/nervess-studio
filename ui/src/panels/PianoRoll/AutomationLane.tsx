@@ -73,7 +73,7 @@ export function AutomationLane({ clip, track, view, grid }: Props) {
             title="Automated parameter"
             options={[...targets]
               .sort((a, b) => Number(automated.has(b.key)) - Number(automated.has(a.key)))
-              .map((t) => ({ value: t.key, label: `${automated.has(t.key) ? "● " : ""}${t.label}` }))}
+              .map((t) => (automated.has(t.key) ? { value: t.key, label: `● ${t.label}`, group: "Automated" } : { value: t.key, label: t.label, group: t.group }))}
             onChange={setPicked}
           />
           {lane && (

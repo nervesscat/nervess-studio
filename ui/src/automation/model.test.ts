@@ -29,6 +29,12 @@ describe("shared automation model", () => {
     expect(describeLane(p, [info], { ...vol, target: { type: "device_param", device: 99, param: "x" } })).toBeNull();
   });
 
+  it("lists a device's params under its name, and tells two of one name apart", () => {
+    const fx = { id: 7, kind: "synth.x", name: "X", params: {}, data: {}, bypass: false };
+    const t = { ...track, bus: { volume_db: 0, pan: 0, effects: [fx] } } as unknown as Track;
+    expect(laneTargets(t, [info]).map((x) => `${x.group}/${x.short}`)).toEqual(["Track/Volume", "Track/Pan", "X/Filter Cutoff", "X 2/Filter Cutoff"]);
+  });
+
   it("offers one send lane per send, named by its return and in dB", () => {
     const verb = { ...track, id: 2, name: "Verb", kind: "return", instrument: null, sends: undefined } as unknown as Track;
     const lead = { ...track, sends: [{ target: 2, level_db: -12, pre_fader: false }] } as Track;

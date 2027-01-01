@@ -27,6 +27,7 @@ import { Ask } from "./overlays/Ask";
 import { AskAgent } from "./overlays/AskAgent";
 import { ConnectAgent } from "./overlays/ConnectAgent";
 import { keepFocus } from "./layout/focus";
+import { installSongView } from "./layout/songView";
 import { Preferences } from "./overlays/Preferences";
 import { Toasts } from "./overlays/Toasts";
 import { toast } from "./overlays/toasts";
@@ -65,6 +66,7 @@ export function App() {
     });
     const uninstall = installShortcuts();
     const unkeep = keepFocus();
+    const unview = installSongView();
     const unregister = registerShortcuts("global", globalShortcuts());
     // Every registered shortcut, the panels' too, so the native Track and Insert menus reach them.
     const uninstallMenu = installDesktopMenu(() => listShortcuts().map((s) => s.def));
@@ -78,6 +80,7 @@ export function App() {
       unsubscribe();
       uninstall();
       unkeep();
+      unview();
       unregister();
     };
   }, []);

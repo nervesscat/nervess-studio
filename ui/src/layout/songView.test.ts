@@ -1,0 +1,45 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Project } from "../api/types";
+import { useStudio } from "../store";
+import { installSongView } from "./songView";
+
+const song = (path: string | null, revision = 0, name = path ?? "new") =>
+  ({ tracks: [{ id: 1, name, bus: { effects: [] } }], clips: [], master: { effects: [] }, revision, file: { path, dirty: false } }) as unknown as Project;
+const open = (p: Project) => useStudio.getState().setProject(p);
+const ui = () => useStudio.getState().ui;
+
+describe("what is open in a song stays with the song", () => {
+  let off = () => {};
+  beforeEach(() => {
+    const data = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k) });
+    useStudio.setState({ project: null });
+    useStudio.getState().setUi({ automationOpen: [], collapsedGroups: [] });
+    off = installSongView();
+  });
+  afterEach(() => {
+    off();
+    vi.unstubAllGlobals();
+  });
+
+  it("does not turn up in another song, and is back with its own", () => {
+    open(song("/a.nervess"));
+    useStudio.getState().setUi({ automationOpen: [1], collapsedGroups: [7] });
+    useStudio.getState().select({ selectedTrack: 1 });
+    open(song("/b.nervess"));
+    expect(useStudio.getState().selectedTrack).toBeNull();
+    expect(ui()).toMatchObject({ automationOpen: [], collapsedGroups: [] });
+    open(song("/a.nervess"));
+    expect(ui()).toMatchObject({ automationOpen: [1], collapsedGroups: [7] });
+  });
+
+  it("stays through a save under a name, and is gone in a new song", () => {
+    const p = song(null, 5);
+    open(p);
+    useStudio.getState().setUi({ automationOpen: [1] });
+    open({ ...p, file: { path: "/c.nervess", dirty: false } } as Project);
+    expect(ui().automationOpen).toEqual([1]);
+    open(song(null, 0, "other"));
+    expect(ui().automationOpen).toEqual([]);
+  });
+});

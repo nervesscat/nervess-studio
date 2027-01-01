@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import type { AutomationLane, AutomationPoint, Clip, Command, Id, Marker } from "../../api/types";
 import { onFrame, wakeFrames } from "../../components";
 import { glideX } from "../../lib/frameWrite";
@@ -1306,7 +1307,18 @@ export function Playlist() {
               ✕
             </button>
           </div>
-          <div className="pl-header-list">
+          <div
+            className="pl-header-list"
+            // Tab onto a track below the edge makes the browser scroll this box by itself: the lanes go along.
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              const by = el.scrollTop;
+              if (by === 0) return;
+              // Both in one step: a second Tab must not find the box back at its start with the rows unmoved.
+              flushSync(() => setView((v) => clampView({ ...v, scrollY: v.scrollY + by })));
+              el.scrollTop = 0;
+            }}
+          >
             <div style={{ transform: `translateY(${-view.scrollY}px)` }}>
               {display.map((r, i) => {
                 const t = r.track;

@@ -14,7 +14,7 @@
 .pl-headers { flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line-2); background: var(--panel); min-height: 0; }
 .pl-corner { flex: none; display: flex; align-items: center; gap: 3px; padding: 0 4px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
 .pl-corner button { height: 18px; font-size: var(--fs-tiny); padding: 0 6px; }
-.pl-header-list { flex: 1; overflow: hidden; position: relative; min-height: 0; }
+.pl-header-list { flex: 1; overflow: hidden; position: relative; overflow-anchor: none; min-height: 0; }
 
 .pl-track { display: flex; align-items: center; gap: 5px; padding: 0 5px 0 0; border-bottom: 1px solid var(--line); background: var(--panel); cursor: grab; overflow: hidden; }
 .pl-track:nth-child(even) { background: var(--panel-2); }

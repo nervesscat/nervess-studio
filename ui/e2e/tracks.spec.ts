@@ -29,3 +29,19 @@ test("drags a synth from the browser onto the playlist", async ({ studio: page, 
   await page.locator(".br-row.br-device", { hasText: "Organ" }).dragTo(page.getByTestId("playlist-lanes"));
   await expectProject(request, (p) => p.tracks.length === 1 && p.tracks[0].instrument?.kind === "synth.organ");
 });
+
+test("Tab onto a track below the edge scrolls its lane along", async ({ studio: page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const commands = Array.from({ length: 8 }, (_, i) => ({ type: "add_track", name: `T${i + 1}`, kind: "instrument" }));
+  await request.post("/api/commands", { data: { commands } });
+  const headers = page.locator('[data-testid="track-header"]');
+  await expect(headers).toHaveCount(8);
+  await headers.nth(7).getByRole("button", { name: "M", exact: true }).focus();
+  const lanes = page.getByTestId("playlist-lanes");
+  await expect.poll(async () => Number(await lanes.getAttribute("data-scroll-y"))).toBeGreaterThan(0);
+  // The header sits on its own row: eight rows down, less what is scrolled.
+  const scrolled = Number(await lanes.getAttribute("data-scroll-y"));
+  const rowH = Number(await lanes.getAttribute("data-track-h"));
+  const top = (await headers.nth(7).boundingBox())!.y - (await lanes.boundingBox())!.y;
+  expect(Math.abs(top - (7 * rowH - scrolled))).toBeLessThan(3);
+});

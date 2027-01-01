@@ -129,3 +129,11 @@ export function installShortcuts(): () => void {
 export function _registrations(): readonly Registration[] {
   return registrations;
 }
+
+/** Runs the action registered under `label`, as its key would; false when nothing answers to it. */
+export function runShortcut(label: string): boolean {
+  const s = listShortcuts().find((x) => x.def.label === label);
+  if (!s) return false;
+  s.def.run(new KeyboardEvent("keydown"));
+  return true;
+}

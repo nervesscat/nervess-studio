@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import type { ActionEntry } from "../../api/types";
 import { useStudio } from "../../store";
 import { toast } from "../../overlays/toasts";
+import { runShortcut } from "../../shortcuts";
 import { relTime } from "../ActionLog/nav";
 import { pendingTurn, plural, review, turns, verdictDetail, type Review, type Turn } from "./turns";
 import "./agent.css";
@@ -174,7 +175,14 @@ export function AgentPanel() {
           )}
           <div className="agent-feed" role="log" aria-live="polite" aria-label="What the agent did, newest first">
             {failed && entries.length === 0 && <div className="muted">The action log is not reachable.</div>}
-            {!failed && list.length === 0 && <div className="muted">No agent has acted yet. Connect one over MCP (nervess mcp-config).</div>}
+            {!failed && list.length === 0 && (
+              <div className="muted">
+                No agent has acted yet.
+                <button type="button" className="agent-connect" title="How to connect Claude Code or another agent to this project (Ctrl+Alt+A)" onClick={() => void runShortcut("Connect an agent…")}>
+                  Connect an agent…
+                </button>
+              </div>
+            )}
             {list.slice(0, TURNS_SHOWN).map((t) => {
               const r = reviews.get(t.id)!;
               const all = expanded.has(t.id);

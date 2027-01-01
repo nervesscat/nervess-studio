@@ -46,3 +46,4 @@
 .agent-tool { font: var(--fs-micro) var(--mono); color: var(--muted); max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-more { margin: 0 6px 0 21px; padding: 0; font-size: var(--fs-tiny); color: var(--muted); background: none; border: 0; cursor: pointer; }
 .agent-more:hover { color: var(--text); }
+.agent-connect { display: block; margin-top: 6px; }

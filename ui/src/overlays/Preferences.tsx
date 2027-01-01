@@ -1,19 +1,11 @@
 import { useState } from "react";
 import { layoutPatch } from "../layout/presets";
 import { THEMES } from "../layout/theme";
-import { formatCombo, GLOBAL, listShortcuts, useShortcuts } from "../shortcuts";
+import { formatCombo, GLOBAL, listShortcuts, runShortcut, useShortcuts } from "../shortcuts";
 import { bindKeys, PREFERENCES_KEYS } from "../shortcuts/keymap";
 import { useStudio } from "../store";
 import "./overlays.css";
 import { DialogClose } from "../components";
-
-/** Runs a registered shortcut by label, if one is there (a sheet owned by another panel). */
-function runShortcut(label: string): boolean {
-  const s = listShortcuts().find((x) => x.def.label === label);
-  if (!s) return false;
-  s.def.run(new KeyboardEvent("keydown"));
-  return true;
-}
 
 /**
  * File → Preferences (Ctrl+,): the studio's settings in one sheet: the colour theme, the

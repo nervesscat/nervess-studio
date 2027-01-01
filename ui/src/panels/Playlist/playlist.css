@@ -105,4 +105,3 @@
 .pl-auto-meta { font-size: var(--fs-tiny); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-auto-btn { height: 18px; padding: 0 5px; font-size: var(--fs-tiny); }
 .pl-auto-add select { height: 20px; max-width: 150px; font-size: var(--fs-small); }
-.pl-auto-add .pl-auto-meta { flex: 1; min-width: 0; }

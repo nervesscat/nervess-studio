@@ -3,6 +3,8 @@ import { useStudio } from "../../store";
 import { describeTarget, formatValue, laneTargets, targetKey, valueAt } from "./automation";
 
 const INDENT = 12;
+/** What the pointer does on a lane, for the status bar while it is over the lane's header. */
+const LANE_HINT = "In the lane: click to add a point · Drag: move (Shift: value only) · Alt-drag a segment: bend · Right-click: delete";
 
 interface LaneProps {
   track: Track;
@@ -26,6 +28,7 @@ export function AutomationLaneHeader({ track, lane, depth, height, beat }: LaneP
       className={`pl-track pl-auto${lane.enabled ? "" : " is-off"}`}
       style={{ height, paddingLeft: depth * INDENT + 14 }}
       data-testid="automation-header"
+      data-hint={LANE_HINT}
       data-lane-id={lane.id}
     >
       <span className="pl-auto-bar" style={{ background: track.color }} />
@@ -79,7 +82,7 @@ export function AutomationAddHeader({ track, depth, height }: AddProps) {
   const used = new Set((project.automation ?? []).map((l) => targetKey(l.target)));
   const options = laneTargets(track, devices).filter((t) => !used.has(targetKey(t.target)));
   return (
-    <div className="pl-track pl-auto pl-auto-add" style={{ height, paddingLeft: depth * INDENT + 14 }} data-testid="automation-add">
+    <div className="pl-track pl-auto pl-auto-add" style={{ height, paddingLeft: depth * INDENT + 14 }} data-testid="automation-add" data-hint={LANE_HINT}>
       <span className="pl-auto-bar" style={{ background: track.color }} />
       <select
         aria-label={`Automate on ${track.name}`}
@@ -97,7 +100,6 @@ export function AutomationAddHeader({ track, depth, height }: AddProps) {
           </option>
         ))}
       </select>
-      <span className="pl-auto-meta">click: add a point · drag: move (Shift: value only) · Alt-drag a segment: bend · right-click: delete</span>
     </div>
   );
 }

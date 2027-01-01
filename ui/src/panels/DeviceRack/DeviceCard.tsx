@@ -215,7 +215,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
               onChange={(e) => applyPreset(e.target.value)}
               onKeyDown={(e) => e.stopPropagation()}
             >
-              <option value="">{current ? "Init" : "— edited —"}</option>
+              <option value="">{current || !info?.params.some((p) => isChanged(device, p)) ? "Init" : "— edited —"}</option>
               {presets.map((p) => (
                 <option key={p.name} value={p.name}>
                   {p.name}

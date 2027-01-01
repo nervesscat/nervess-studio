@@ -94,6 +94,7 @@ export function Toolbar(p: ToolbarProps) {
 function SubBar(p: ToolbarProps) {
   const n = p.inspected;
   const off = !n;
+  const digits = String(p.noteCount).length;
   return (
     <div className="pr-toolbar pr-subbar">
       <label className="pr-field" title="What the draw and paint tools stamp">
@@ -130,9 +131,6 @@ function SubBar(p: ToolbarProps) {
       {p.setChords && !p.drums && <Toggle on={!!p.chords} onChange={p.setChords} label="Chords" wide title="Name the chords along the top of the grid" />}
       <Toggle on={p.follow} onChange={p.setFollow} label="Follow" wide title="Scroll with the playhead" />
       {p.extra}
-      <span className="pr-chord" title="The chord the selection spells" aria-live="polite">
-        {p.chordName ?? ""}
-      </span>
       <div className={`pr-inspector${off ? " is-off" : ""}`} title={off ? "Select notes to edit them here" : "Selected notes"}>
         <label className="pr-field">
           Pitch
@@ -162,9 +160,16 @@ function SubBar(p: ToolbarProps) {
           />
         </label>
       </div>
-      <span className="pr-count">
-        {p.selectedCount ? `${p.selectedCount} / ` : ""}
-        {p.noteCount} {p.noteCount === 1 ? "note" : "notes"}
+      <span className="pr-chord" title={p.chordName ? `The selection spells ${p.chordName}` : undefined} aria-live="polite">
+        {p.chordName ?? ""}
+      </span>
+      {/* As wide with a selection as without: a wider count would break the line and push the notes down mid-click. */}
+      <span
+        className="pr-count"
+        style={{ minWidth: `${Math.max(2 * digits + 3, digits + 6)}ch` }}
+        title={p.selectedCount ? `${p.selectedCount} of ${p.noteCount} notes selected` : undefined}
+      >
+        {p.selectedCount ? `${p.selectedCount} / ${p.noteCount}` : `${p.noteCount} ${p.noteCount === 1 ? "note" : "notes"}`}
       </span>
     </div>
   );

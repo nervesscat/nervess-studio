@@ -43,6 +43,7 @@ export function AgentPanel() {
   const open = useStudio((s) => s.ui.agentOpen);
   const setUi = useStudio((s) => s.setUi);
   const [entries, setEntries] = useState<ActionEntry[]>([]);
+  const [read, setRead] = useState(false);
   const [failed, setFailed] = useState(false);
   const [reviewed, setReviewedState] = useState(savedReviewed);
   const [busy, setBusy] = useState(false);
@@ -67,6 +68,7 @@ export function AgentPanel() {
       .actions(LIMIT)
       .then((e) => {
         setEntries(Array.isArray(e) ? e : []);
+        setRead(true);
         setFailed(false);
       })
       .catch(() => setFailed(true))
@@ -179,7 +181,8 @@ export function AgentPanel() {
           )}
           <div className="agent-feed" role="log" aria-live="polite" aria-label="What the agent did, newest first">
             {failed && entries.length === 0 && <div className="muted">The action log is not reachable.</div>}
-            {!failed && list.length === 0 && (
+            {!failed && !read && <div className="muted">Reading the log…</div>}
+            {!failed && read && list.length === 0 && (
               <div className="muted">
                 No agent has acted yet.
                 <button type="button" className="agent-connect" title="How to connect Claude Code or another agent to this project (Ctrl+Alt+A)" onClick={() => void runShortcut("Connect an agent…")}>

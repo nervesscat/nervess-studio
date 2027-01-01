@@ -107,6 +107,8 @@ export function ActionLog() {
   const undo = useStudio((s) => s.undo);
   const redo = useStudio((s) => s.redo);
   const [entries, setEntries] = useState<ActionEntry[]>([]);
+  /** The studio has answered once: an empty list is empty, not on its way. */
+  const [read, setRead] = useState(false);
   const [failed, setFailed] = useState(false);
   const [actor, setActor] = useState("all");
   const [kinds, setKinds] = useState<Set<Kind>>(() => new Set(["edit", "history", "event", "rejected"]));
@@ -166,6 +168,7 @@ export function ActionLog() {
           lastKey.current = key;
           setEntries(next);
         }
+        setRead(true);
         setFailed(false);
       })
       .catch(() => setFailed(true))
@@ -506,7 +509,7 @@ export function ActionLog() {
             onKeyDown={onListKey}
           >
             {failed && entries.length === 0 && <div className="muted">The action log is not reachable.</div>}
-            {!failed && list.length === 0 && <div className="muted">{entries.length ? "Nothing matches the filter." : "No actions yet."}</div>}
+            {!failed && list.length === 0 && <div className="muted">{entries.length ? "Nothing matches the filter." : read ? "No actions yet." : "Reading the log…"}</div>}
             <AlogWindow box={listRef} count={list.length}>
               {(start, end) =>
                 list.slice(start, end).map((r, j) => {

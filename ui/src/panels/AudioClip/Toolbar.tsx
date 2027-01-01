@@ -1,3 +1,4 @@
+import { soundName } from "../../lib/soundName";
 import type { FadeCurve, NormalizeMode } from "../../api/types";
 import { NumberDrag, Select, Toggle } from "../../components";
 import { formatDb, parseDb } from "../../components/scale";
@@ -53,8 +54,6 @@ export interface ToolbarProps {
 }
 
 const fmtBeats = (b: number) => (b > 0 ? `${Math.round(b * 100) / 100}b` : "off");
-const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
-
 /** Clip gain, fades and their curves, reverse / normalize / DC, envelope, split, zoom. */
 export function Toolbar(p: ToolbarProps) {
   const loudness = p.normalizeMode !== "peak";
@@ -72,7 +71,7 @@ export function Toolbar(p: ToolbarProps) {
         {p.clipName}
       </span>
       <span className="ac-source" title={p.source}>
-        {baseName(p.source)}
+        {soundName(p.source) !== p.clipName && soundName(p.source)}
       </span>
       <span className="pr-sep" />
       <label className="pr-field" title="Clip gain (or drag the gain line up and down)">

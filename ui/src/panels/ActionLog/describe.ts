@@ -4,6 +4,7 @@
 import type { ActionEntry, Command, Device, DeviceInfo, Id, Project } from "../../api/types";
 import { formatDb, formatPan, formatValue } from "../../components/scale";
 import { haystack, matchesQuery } from "./search";
+import { soundName } from "../../lib/soundName";
 import { sameStep } from "../../overlays/UndoHistory/history";
 import { thingAt, type Names } from "./names";
 
@@ -263,7 +264,7 @@ export function describeCommand(c: Command, ctx: Context): string {
     case "add_midi_clip":
       return `Added a MIDI clip on ${track()} at ${where(num(f.start) ?? 0, ctx)} (${span(num(f.length) ?? 0, ctx)})`;
     case "add_audio_clip":
-      return `Added audio ${quote(basename(str(f.source) ?? ""))} on ${track()} at ${where(num(f.start) ?? 0, ctx)}`;
+      return `Added audio ${quote(str(f.name) || soundName(str(f.source) ?? ""))} on ${track()} at ${where(num(f.start) ?? 0, ctx)}`;
     case "move_clip":
       return `Moved ${clip()} to ${where(num(f.start) ?? 0, ctx)}${f.track != null ? ` on ${track()}` : ""}`;
     case "resize_clip":

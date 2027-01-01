@@ -30,7 +30,7 @@ Second row:
 | **Functions…** | Applies to the selection (or every note): Legato (each note runs to the next start), Reverse (mirror in time), Fold to scale, Humanise (small random timing and velocity changes), Velocity +10 % / −10 %, Octave up / down. |
 | **Ghosts** | Show the track's other overlapping clips' notes dimmed behind (on by default). |
 | **Chords** | Name the chords along the top of the grid (on by default; not there for drums). |
-| **Follow** | Scroll with the playhead while playing. |
+| **Follow** | Scroll with the playhead while it plays the clip. |
 | Inspector: Pitch, Start, Len, Vel | Edit the selection. The fields show its first note; Pitch and Start move every selected note by the difference, Len and Vel set them all. |
 
 The tool, snap, scale, chord, ghosts and follow settings stay when you switch clips (until the

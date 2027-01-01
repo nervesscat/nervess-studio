@@ -359,9 +359,11 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   // Page along with the playhead while playing.
   const follow = () => {
     if (!prefs.follow || view.width === 0) return;
-    const x = g.beatToX(currentBeat() - clip.start, view);
+    const beat = currentBeat() - clip.start;
+    // Past the clip there is nothing to follow to: its notes stay in sight.
+    if (beat < 0 || beat > clipLength) return;
+    const x = g.beatToX(beat, view);
     if (x > view.width - 24 || x < g.KEYS_W) {
-      const beat = currentBeat() - clip.start;
       setView((v) => g.clampView({ ...v, scrollBeat: beat - 16 / v.beatPx }));
     }
   };

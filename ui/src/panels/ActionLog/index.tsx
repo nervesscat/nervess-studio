@@ -528,7 +528,7 @@ export function ActionLog() {
                   </span>
                   <span className={`alog-actor is-${r.entry.actor.kind}`}>{r.entry.actor.kind === "human" ? "you" : r.entry.actor.name}</span>
                   <span className="alog-line">
-                    {r.line}
+                    <span className="alog-words">{r.line}</span>
                     {r.count > 1 && <span className="alog-repeat">×{r.count}</span>}
                   </span>
                   {undoable && (

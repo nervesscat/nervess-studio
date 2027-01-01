@@ -8,15 +8,17 @@ Lanes are part of the project: the engine plays them in live playback and in eve
 bounce, they are saved with the project, and every change to them is an undoable command in the
 [action log](action-log.md). You draw them in the playlist's automation lanes or the
 [piano roll](piano-roll.md)'s automation lane, and agents and scripts write them with
-commands (below). Knobs that follow their automation while playing and a write mode that
-records knob moves are not there yet (see the [roadmap](../ROADMAP.md)).
+commands (below). With **Write** on in the [device rack](device-rack.md), a knob you move while
+the song plays is recorded into its lane.
 
 ## In the playlist
 
 Under the tracks, the **automation lanes** (fold them open with their fold button) line up with
 the playlist's zoom and scroll. They show the lanes of the selected track, or of the master
 with **Master** on: one row per automated target, with its value at the playhead, **On / Off**
-and remove. **+ Automate…** adds a lane for any target that has none.
+and remove. **+ Automate…** adds a lane for any target that has none. Right-clicking a knob or fader
+in the [device rack](device-rack.md) or the [mixer](mixer.md) offers **Automate**, which opens its
+lane here.
 
 | Gesture | Does |
 | --- | --- |

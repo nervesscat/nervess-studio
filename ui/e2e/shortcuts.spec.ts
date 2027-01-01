@@ -93,3 +93,19 @@ test("a panel keeps its keys after the palette, a menu and a dialog close", asyn
     await expectProject(request, (p) => p.clips.length === 2 ** (i + 1), "the playlist's keys work");
   }
 });
+
+test("a dropdown gives the keys back once something was picked with the mouse", async ({ studio: page, request }) => {
+  const playing = async () => ((await (await request.get("/api/transport")).json()) as { playing: boolean }).playing;
+  const mode = page.locator("select").filter({ has: page.locator("option", { hasText: "Takes" }) }).first();
+  await mode.click();
+  await mode.selectOption({ label: "Takes" });
+  await expect(mode).not.toBeFocused();
+  await page.keyboard.press("Space");
+  await expect.poll(playing).toBe(true);
+  await page.keyboard.press("Space");
+  await expect.poll(playing).toBe(false);
+  // Reached with the keyboard it keeps the focus, for the next arrow.
+  await mode.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(mode).toBeFocused();
+});

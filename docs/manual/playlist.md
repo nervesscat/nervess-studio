@@ -146,6 +146,7 @@ pointer position and the transport's position follow the meter changes.
 | --- | --- |
 | Wheel | Scroll vertically (and horizontally with a trackpad). |
 | Shift + wheel | Scroll horizontally. |
+| Middle-drag | Pan. |
 | Ctrl + wheel | Zoom at the pointer. |
 | Alt + wheel | Lane height. |
 | Scrollbar under the lanes | Drag to scroll. |

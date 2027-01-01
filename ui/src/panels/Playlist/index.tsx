@@ -87,6 +87,7 @@ type Gesture =
   | { kind: "fade"; grabbed: Clip; edge: FadeEdge }
   | { kind: "marquee"; x0: number; y0: number; additive: Id[] }
   | { kind: "seek" }
+  | { kind: "pan"; x: number; y: number; scrollX: number; scrollY: number }
   | { kind: "loop"; anchor: number }
   | { kind: "loop-move"; b0: number; region: [number, number] }
   | { kind: "loop-edge"; edge: 0 | 1; region: [number, number] }
@@ -544,7 +545,7 @@ export function Playlist() {
   const trackDrag = useEdgeScroll({
     drag: () => {
       const g = gesture.current;
-      if (!g || g.kind === "reorder" || g.kind === "seek") return null;
+      if (!g || g.kind === "reorder" || g.kind === "seek" || g.kind === "pan") return null;
       const across = g.kind !== "gain" && g.kind !== "auto-curve";
       return { key: g, x: across, y: g.kind === "move" || g.kind === "marquee" };
     },
@@ -567,6 +568,14 @@ export function Playlist() {
     if (g?.kind === "marquee") select({ selectedClips: g.additive, selectedClip: g.additive[0] ?? null });
   };
   const onLanesDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (project && e.button === 1) {
+      // The middle button takes hold of the song itself, as in the piano roll.
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      e.currentTarget.style.cursor = "grabbing";
+      gesture.current = { kind: "pan", x: e.clientX, y: e.clientY, scrollX: view.scrollX, scrollY: view.scrollY };
+      return;
+    }
     if (!project || e.button !== 0) return;
     const { x, y } = local(e, e.currentTarget);
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -641,6 +650,7 @@ export function Playlist() {
     const { x, y } = local(e, e.currentTarget);
     setHoverBeat(xToBeat(x, view));
     const g = gesture.current;
+    if (g?.kind === "pan") return setView((v) => clampView({ ...v, scrollX: g.scrollX - (e.clientX - g.x), scrollY: g.scrollY - (e.clientY - g.y) }));
     if (!g && laneAt(y)) {
       const al = laneAt(y)!;
       e.currentTarget.style.cursor = hitPoint(al.lane.points, x, y, (b) => beatToX(b, view), al.toY) >= 0 ? "move" : "crosshair";

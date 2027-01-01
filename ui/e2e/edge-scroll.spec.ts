@@ -27,3 +27,14 @@ test("a clip or a note held at the edge scrolls the view on, and lands at the po
   await expectProject(request, (p) => Math.abs(p.clips[0].start - at) <= 1, "the clip is at the pointer");
   expect(await scroll()).toBe(stood);
 });
+
+test("the middle button pans the playlist", async ({ studio: page, request }) => {
+  await request.post("/api/commands", { data: { commands: [{ type: "add_track", name: "Keys", kind: "instrument", color: null, index: null }] } });
+  const lanes = page.getByTestId("playlist-lanes");
+  const box = (await lanes.boundingBox())!;
+  await page.mouse.move(box.x + 500, box.y + 30);
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(box.x + 200, box.y + 30, { steps: 4 });
+  await page.mouse.up({ button: "middle" });
+  await expect(lanes).toHaveAttribute("data-scroll-x", "300");
+});

@@ -86,7 +86,8 @@ type Gesture =
   | { kind: "gain"; grabbed: Clip; row: number }
   | { kind: "fade"; grabbed: Clip; edge: FadeEdge }
   | { kind: "marquee"; x0: number; y0: number; additive: Id[] }
-  | { kind: "seek" }
+  /** `to`: the beat last sent. */
+  | { kind: "seek"; to: number }
   | { kind: "pan"; x: number; y: number; scrollX: number; scrollY: number }
   | { kind: "loop"; anchor: number }
   | { kind: "loop-move"; b0: number; region: [number, number] }
@@ -545,7 +546,7 @@ export function Playlist() {
   const trackDrag = useEdgeScroll({
     drag: () => {
       const g = gesture.current;
-      if (!g || g.kind === "reorder" || g.kind === "seek" || g.kind === "pan") return null;
+      if (!g || g.kind === "reorder" || g.kind === "pan") return null;
       const across = g.kind !== "gain" && g.kind !== "auto-curve";
       return { key: g, x: across, y: g.kind === "move" || g.kind === "marquee" };
     },
@@ -948,8 +949,8 @@ export function Playlist() {
       if (!gesture.current) gesture.current = { kind: "loop", anchor: step > 0 ? snapAt(beat, step) : beat };
       return;
     }
-    gesture.current = { kind: "seek" };
     const to = step > 0 ? snapAt(beat, step, "floor") : beat;
+    gesture.current = { kind: "seek", to };
     void useStudio.getState().seek(to);
   };
 
@@ -981,7 +982,11 @@ export function Playlist() {
       e.currentTarget.style.cursor = cursor;
       return;
     }
-    if (g.kind === "loop") setPreview({ kind: "loop", region: loopFrom(g.anchor, beat, step, snapAt) });
+    if (g.kind === "seek") {
+      // The playhead goes along with the pointer, from one line of the grid to the next.
+      const to = step > 0 ? snapAt(beat, step, "floor") : Math.round(beat * 100) / 100;
+      if (to !== g.to) void useStudio.getState().seek((g.to = to));
+    } else if (g.kind === "loop") setPreview({ kind: "loop", region: loopFrom(g.anchor, beat, step, snapAt) });
     else if (g.kind === "loop-move") {
       let d = beat - g.b0;
       if (step > 0) d = snapAt(g.region[0] + d, step) - g.region[0];
@@ -1575,7 +1580,7 @@ export function Playlist() {
             onDoubleClick={onRulerDouble}
             onContextMenu={onRulerContext}
             title={
-              "Click: seek · top strip: drag a loop region, double-click: loop off · bottom strip (markers): " +
+              "Click or drag: move the playhead · top strip: drag a loop region, double-click: loop off · bottom strip (markers): " +
               "double-click add / rename, drag move, click jump, Ctrl-click loop the section, Shift-click colour, right-click delete"
             }
           />

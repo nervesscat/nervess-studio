@@ -73,3 +73,15 @@ test("a tempo change dragged by its number moves as far as the pointer does", as
   await page.mouse.up();
   await expectProject(request, (p) => p.tempo_changes?.[0]?.beat === 12, "a bar later");
 });
+
+test("the playhead goes along when the ruler is dragged", async ({ studio: page, request }) => {
+  const box = (await page.locator("canvas.pl-ruler").boundingBox())!;
+  const px = Number(await page.getByTestId("playlist-lanes").getAttribute("data-px-per-beat"));
+  const at = (beat: number) => box.x + beat * px + 2;
+  const y = box.y + 20;
+  await page.mouse.move(at(2), y);
+  await page.mouse.down();
+  await page.mouse.move(at(12), y, { steps: 6 });
+  await expect.poll(async () => (await (await request.get("/api/transport")).json()).position_beats as number).toBe(12);
+  await page.mouse.up();
+});

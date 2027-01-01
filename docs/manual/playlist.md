@@ -100,7 +100,7 @@ The ruler has three strips:
 | Top (loop) | Drag | Draw a loop region. |
 | | Drag inside the region / its edges | Move it / resize it. |
 | | Double-click | Loop off. |
-| Middle | Click | Move the playhead (snapped). |
+| Middle | Click / drag | Move the playhead (snapped; Alt: freely). |
 | Bottom (markers) | Double-click empty space / a marker | Add a marker (asks for a name) / rename it. |
 | | Click a marker | Jump to it. |
 | | Drag a marker | Move it. |

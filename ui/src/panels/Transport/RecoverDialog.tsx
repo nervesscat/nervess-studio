@@ -91,9 +91,11 @@ export function RecoverDialog() {
             <div className="fd-list">
               {items.map((i) => (
                 <div key={i.autosave} className="fd-item rd-item" title={i.source ?? i.autosave}>
-                  <span className="fd-name">{i.name}</span>
-                  <span className="fd-path">
-                    {contents(i)} · {newerBy(i)}
+                  <span className="rd-what">
+                    <span className="fd-name">{i.name}</span>
+                    <span className="rd-detail">
+                      {contents(i)} · {newerBy(i)}
+                    </span>
                   </span>
                   <span className="fd-when">{when(i.at * 1000)}</span>
                   <span className="rd-actions">
@@ -122,52 +124,59 @@ export function RecoverDialog() {
             </div>
           )}
           {settings && (
-            <div className="rd-settings">
-              <label>
-                <input type="checkbox" checked={settings.enabled} onChange={(e) => change({ enabled: e.target.checked })} />
-                Autosave every
-              </label>
-              <input
-                type="number"
-                min={0.1}
-                max={60}
-                step={0.5}
-                value={toMinutes(settings.interval_secs)}
-                disabled={!settings.enabled}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v > 0) change({ interval_secs: fromMinutes(v) });
-                }}
-              />
-              <span>min, and</span>
-              <input
-                type="number"
-                min={0}
-                max={600}
-                step={1}
-                value={settings.idle_secs}
-                disabled={!settings.enabled}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v >= 0) change({ idle_secs: Math.round(v) });
-                }}
-              />
-              <span>s after the last edit (0: off).</span>
-              <span>Keep</span>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                step={1}
-                value={settings.backups_keep}
-                title="Previous versions each save keeps in Backup/ next to the project"
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v >= 0) change({ backups_keep: Math.min(100, Math.round(v)) });
-                }}
-              />
-              <span>previous versions of each project (0: none)</span>
-            </div>
+            <>
+              <div className="rd-settings">
+                <label>
+                  <input type="checkbox" checked={settings.enabled} onChange={(e) => change({ enabled: e.target.checked })} />
+                  Autosave every
+                </label>
+                <input
+                  type="number"
+                  aria-label="Minutes between autosaves"
+                  min={0.1}
+                  max={60}
+                  step={0.5}
+                  value={toMinutes(settings.interval_secs)}
+                  disabled={!settings.enabled}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (Number.isFinite(v) && v > 0) change({ interval_secs: fromMinutes(v) });
+                  }}
+                />
+                <span>min, and</span>
+                <input
+                  type="number"
+                  aria-label="Seconds after the last edit"
+                  min={0}
+                  max={600}
+                  step={1}
+                  value={settings.idle_secs}
+                  disabled={!settings.enabled}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (Number.isFinite(v) && v >= 0) change({ idle_secs: Math.round(v) });
+                  }}
+                />
+                <span>s after the last edit (0: off)</span>
+              </div>
+              <div className="rd-settings">
+                <span>Keep</span>
+                <input
+                  type="number"
+                  aria-label="Previous versions to keep"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={settings.backups_keep}
+                  title="Previous versions each save keeps in Backup/ next to the project"
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (Number.isFinite(v) && v >= 0) change({ backups_keep: Math.min(100, Math.round(v)) });
+                  }}
+                />
+                <span>previous versions of each project (0: none)</span>
+              </div>
+            </>
           )}
           {error && <div className="fd-error">{error}</div>}
         </div>

@@ -1,6 +1,6 @@
 .mx-body { flex: 1; display: flex; min-height: 0; overflow: hidden; }
 .mx-tracks { flex: 1; display: flex; align-items: flex-start; gap: 1px; overflow-x: auto; overflow-y: auto; background: var(--line); min-width: 0; }
-.mx-tracks > .muted { background: var(--panel); flex: 1; align-self: stretch; }
+.mx-tracks > .empty-state { background: var(--panel); flex: 1; align-self: stretch; }
 /* A short panel scrolls the strips instead of squashing their names and boxes to nothing. */
 .mx-strip > * { flex-shrink: 0; }
 .mx-strip { min-height: 100%; }

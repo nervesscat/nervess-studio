@@ -233,7 +233,7 @@ export function describeCommand(c: Command, ctx: Context): string {
     case "set_track_link":
       return typeof f.link === "number" ? `Linked ${track()} to group ${String.fromCharCode(65 + f.link)}` : `Unlinked ${track()}`;
     case "add_vca":
-      return `Added ${quote(str(f.name) ?? "a VCA")}`;
+      return str(f.name) ? `Added ${quote(str(f.name)!)}` : "Added a VCA";
     case "remove_vca":
       return `Removed a VCA`;
     case "rename_vca":

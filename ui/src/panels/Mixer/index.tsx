@@ -29,7 +29,7 @@ import { memberCount, visibleStrips } from "./fold";
 import { VcaStrip } from "./VcaStrip";
 import { hiddenCount, loadView, saveView, viewTracks, type MixerView } from "./views";
 import "./mixer.css";
-import { Connecting } from "../../components/EmptyState";
+import { Connecting, EmptyState } from "../../components/EmptyState";
 import { usePressed } from "../../lib/usePressed";
 
 /** Space the strip uses above and below the fader (colour, name, inserts, pan, strip stages, buttons, peak, the
@@ -246,7 +246,7 @@ export function Mixer() {
         ) : (
           <>
             <div className="mx-tracks">
-              {project.tracks.length === 0 && <div className="muted">No tracks yet.</div>}
+              {project.tracks.length === 0 && <EmptyState glyph="▤" title="No tracks yet" hint="Add one with the buttons above, or double-click an instrument in the browser: its fader comes here." />}
               {[...split.tracks, ...split.returns].map((t, i) => (
                 <Strip
                   key={t.id}

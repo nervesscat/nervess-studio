@@ -203,8 +203,6 @@ function Mappings() {
       <div className="io-head">
         <span>MIDI mappings</span>
         <span className="io-dim">{mappings.length || ""}</span>
-        <span className="tabbar-fill" />
-        <span className="io-dim" title="Right-click (or Alt-click) a knob or fader → MIDI learn">Right-click (or Alt-click) a knob or fader → MIDI learn</span>
       </div>
       {learn && (
         <div className="io-learning" data-testid="learning">
@@ -215,7 +213,7 @@ function Mappings() {
         </div>
       )}
       <div className="io-list">
-        {mappings.length === 0 && <div className="io-empty">No mappings yet.</div>}
+        {mappings.length === 0 && <div className="io-empty">No mappings yet. Right-click (or Alt-click) a knob or fader, then MIDI learn.</div>}
         {mappings.map((m) => (
           <div key={m.id} className="io-row" data-testid="midi-mapping">
             <span className="io-cc">{describeCc(m)}</span>

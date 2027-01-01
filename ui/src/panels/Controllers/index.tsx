@@ -140,7 +140,7 @@ export function Ports({ io, status }: { io: IoStatus; status: ControllersStatus 
   return (
     <section className="io-col">
       <div className="io-head">
-        <span>MIDI ports</span>
+        <span>MIDI inputs</span>
         <span className="tabbar-fill" />
         <button className="io-btn" title="List the MIDI ports again" onClick={() => call(api.io.rescanMidi)}>
           Rescan

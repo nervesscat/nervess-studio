@@ -12,7 +12,7 @@ import { toast } from "./overlays/toasts";
 import { wakeFrames } from "./components/ticker";
 import { isWorkspaceId, type WorkspaceId } from "./layout/workspaces";
 
-export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "taste" | "input" | "controllers" | "midimon" | "routing";
+export type BottomTab = "pianoroll" | "mixer" | "meters" | "rack" | "presets" | "taste" | "input" | "controllers" | "midimon" | "routing";
 
 /** Layout and editing preferences; kept in localStorage per browser. */
 export interface UiState {

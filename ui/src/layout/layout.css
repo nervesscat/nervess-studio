@@ -42,8 +42,12 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
    under it: there are more, a turn of the wheel away. */
 .tabbar .icon-btn { flex: none; position: sticky; right: 0; background: var(--panel-2); }
 .tabbar.is-cut .icon-btn { box-shadow: -14px 0 12px var(--panel-2); }
-@media (max-width: 1340px) {
+.tabbar { container-type: inline-size; }
+@container (max-width: 1210px) {
   .tab kbd { display: none; }
+}
+@container (max-width: 840px) {
+  .tab { padding: 0 8px; }
 }
 .tab-body { flex: 1; min-height: 0; overflow: hidden; }
 .tab-body > * { height: 100%; }

@@ -96,6 +96,7 @@ export const GLOBAL_KEYS = {
     { keys: "Alt+0", label: "Routing", group: "View", doc: "(again: hide the editor area)" },
     { keys: ["F8", "Ctrl+B"], label: "Browser", group: "View", doc: "on / off" },
     { keys: ["F9", "Alt+2"], label: "Mixer", group: "View", doc: "(again: hide the editor area)" },
+    { keys: "Alt+M", label: "Meters", group: "View", doc: "(again: hide the editor area)" },
     { keys: ["F10", "Ctrl+Shift+L"], label: "Action log", group: "View", doc: "on / off" },
     { keys: "Alt+5", label: "Agent panel", group: "View", doc: "(again: fold it)" },
     { keys: "Alt+6", label: "Input (MIDI, audio, mappings)", group: "View", doc: "(again: hide the editor area)" },

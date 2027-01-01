@@ -5,9 +5,7 @@ correlation, balance and width, and a third-octave spectrum. It reads the studio
 stream, so it moves while the transport plays or notes sound, and falls back to `—` (no data)
 a moment after the sound stops or the connection drops.
 
-> The panel is built (`ui/src/panels/Meters`) but not yet placed in the window: there is no
-> tab, pane or key for it yet. Until it is, the [mixer](mixer.md)'s master strip shows the
-> master level and peak.
+Open it with the **Meters** tab of the editor area, or Alt+M (again: hide the editor area).
 
 ## Header
 
@@ -28,7 +26,7 @@ a moment after the sound stops or the connection drops.
 
 | Part | Use |
 | --- | --- |
-| **Loudness** | **M** momentary (400 ms), **S** short-term (3 s), **I** integrated since reset, in LUFS; **TP** true peak in dBTP. The live meter stream does not carry loudness yet, so these read `—`; for loudness, bounce or render (below). |
+| **Loudness** | **Momentary** (400 ms), **Short-term** (3 s) and **Integrated** since reset, in LUFS; **True peak** in dBTP. **Reset** starts the integrated loudness and the true peak afresh. |
 | **Correlation** | −1 (out of phase) to +1 (mono); 0 is unrelated, wide stereo. The bar runs from the centre; red left of centre, green well right of it. The figure is shown next to the title. |
 | **Balance** | `C`, or `L 12` / `R 40`: how far the master leans to one side. |
 | **Width** | 0–100 %. |

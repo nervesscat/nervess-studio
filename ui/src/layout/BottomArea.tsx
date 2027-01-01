@@ -7,6 +7,7 @@ import { captureScrolls, restoreScrolls, type ScrollMemo } from "./tabMemory";
 export const TABS: { id: BottomTab; label: string; shortcut?: string }[] = [
   { id: "pianoroll", label: "Piano roll" },
   { id: "mixer", label: "Mixer" },
+  { id: "meters", label: "Meters" },
   { id: "rack", label: "Device rack" },
   { id: "presets", label: "Presets" },
   { id: "taste", label: "Taste profile" },

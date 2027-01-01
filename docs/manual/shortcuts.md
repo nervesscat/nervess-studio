@@ -74,6 +74,7 @@ How keys resolve:
 | Alt+0 | Routing (again: hide the editor area) |
 | F8, Ctrl+B | Browser on / off |
 | F9, Alt+2 | Mixer (again: hide the editor area) |
+| Alt+M | Meters (again: hide the editor area) |
 | F10, Ctrl+Shift+L | Action log on / off |
 | Alt+5 | Agent panel (again: fold it) |
 | Alt+6 | Input (MIDI, audio, mappings) (again: hide the editor area) |

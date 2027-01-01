@@ -63,10 +63,10 @@ export const fmtLufs = (v: number | null | undefined): string => fmtDb(v);
 
 /** The loudness slots, in display order. */
 export const LOUDNESS_SLOTS: readonly { key: keyof LoudnessReadout; label: string; unit: string; title: string }[] = [
-  { key: "momentary", label: "M", unit: "LUFS", title: "Momentary loudness (400 ms)" },
-  { key: "short_term", label: "S", unit: "LUFS", title: "Short-term loudness (3 s)" },
-  { key: "integrated", label: "I", unit: "LUFS", title: "Integrated loudness since reset" },
-  { key: "true_peak", label: "TP", unit: "dBTP", title: "True peak (oversampled)" },
+  { key: "momentary", label: "Momentary", unit: "LUFS", title: "Momentary loudness (400 ms)" },
+  { key: "short_term", label: "Short-term", unit: "LUFS", title: "Short-term loudness (3 s)" },
+  { key: "integrated", label: "Integrated", unit: "LUFS", title: "Integrated loudness since reset" },
+  { key: "true_peak", label: "True peak", unit: "dBTP", title: "True peak (oversampled)" },
 ];
 
 /** Correlation -1..+1 → 0..1 across the meter (0.5 = unrelated); 0.5 when unknown. */

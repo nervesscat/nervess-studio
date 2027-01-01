@@ -14,6 +14,7 @@ import { Browser } from "./panels/Browser";
 import { Playlist } from "./panels/Playlist";
 import { PianoRoll } from "./panels/PianoRoll";
 import { Mixer } from "./panels/Mixer";
+import { Meters } from "./panels/Meters";
 import { DeviceRack } from "./panels/DeviceRack";
 import { ActionLog } from "./panels/ActionLog";
 import { Inbox } from "./panels/Inbox";
@@ -101,7 +102,7 @@ export function App() {
         transport={<TransportBar />}
         browser={<Browser />}
         playlist={<Playlist />}
-        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack />, presets: <Presets />, taste: <Taste />, input: <InputPanel />, controllers: <ControllersPanel />, midimon: <MidiMonitor />, routing: <Routing /> }}
+        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, meters: <Meters />, rack: <DeviceRack />, presets: <Presets />, taste: <Taste />, input: <InputPanel />, controllers: <ControllersPanel />, midimon: <MidiMonitor />, routing: <Routing /> }}
         log={
           <div className="side-stack">
             <Inbox />

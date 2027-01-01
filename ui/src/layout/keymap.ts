@@ -10,6 +10,7 @@ export const SCOPE_LABELS: Record<string, string> = {
   playlist: "Playlist",
   pianoroll: "Piano roll",
   mixer: "Mixer",
+  meters: "Meters",
   rack: "Device rack",
   presets: "Presets",
   input: "Input",

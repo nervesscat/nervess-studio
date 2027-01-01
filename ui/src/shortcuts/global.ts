@@ -68,6 +68,7 @@ export function globalShortcuts(): Shortcut[] {
     Presets: () => showTab("presets"),
     "Taste profile": () => showTab("taste"),
     Routing: () => showTab("routing"),
+    Meters: () => showTab("meters"),
     Browser: () => st().setUi({ browserOpen: !st().ui.browserOpen }),
     Mixer: () => showTab("mixer"),
     "Action log": () => st().setUi({ logOpen: !st().ui.logOpen }),

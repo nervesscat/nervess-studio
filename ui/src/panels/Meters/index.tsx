@@ -341,7 +341,7 @@ export function Meters() {
                 title="Start the integrated loudness, range and true peak afresh"
                 onClick={() => void api.resetLoudness().catch(() => undefined)}
               >
-                reset
+                Reset
               </button>
             </div>
             <div className="mt-loud">

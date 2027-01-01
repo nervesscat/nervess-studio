@@ -1,5 +1,8 @@
 .pl { outline: none; }
 .pl-toolbar { gap: 6px; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--text); }
+.panel-title.pl-toolbar { flex-wrap: wrap; row-gap: 2px; height: auto; min-height: var(--tab-h); padding: 2px 8px; }
+.pl-toolbar > * { flex: none; }
+.pl-toolbar > .tabbar-fill { flex: 1; }
 .pl-toolbar > span:first-child { text-transform: uppercase; letter-spacing: .06em; font-weight: 600; color: var(--muted); }
 .pl-toolbar button { height: 18px; font-size: var(--fs-tiny); }
 .pl-toolbar select { height: 20px; font-size: var(--fs-small); font-weight: 400; }

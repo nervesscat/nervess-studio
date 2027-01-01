@@ -6,6 +6,7 @@ import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
 import { nameDevices } from "./lib/deviceNames";
 import { share } from "./lib/share";
+import { ownerOf } from "./panels/DeviceRack/helpers";
 import { recordHelp } from "./lib/recordHelp";
 import { toast } from "./overlays/toasts";
 import { wakeFrames } from "./components/ticker";
@@ -123,6 +124,8 @@ export interface StudioState {
   connected: boolean;
   /** Selection, shared by the panels. */
   selectedTrack: Id | null;
+  /** Counts up each time a track is picked, the one already selected too. */
+  trackPicks: number;
   selectedClip: Id | null;
   selectedDevice: Id | null;
   /** Clips selected in the playlist (selectedClip is the primary one). */
@@ -242,6 +245,7 @@ export const useStudio = create<StudioState>((set, get, store) => {
     devices: [],
     connected: false,
     selectedTrack: null,
+    trackPicks: 0,
     selectedClip: null,
     selectedDevice: null,
     selectedClips: [],
@@ -274,7 +278,10 @@ export const useStudio = create<StudioState>((set, get, store) => {
     setError: (error) => set({ error }),
     select: (s) => {
       const before = get();
-      set(s);
+      // Another track is picked: a device of the one before is not selected any more, or the rack
+      // would bring its track back with the next edit.
+      const left = s.selectedTrack !== undefined && s.selectedDevice === undefined && before.project && before.selectedDevice !== null && ownerOf(before.project, before.selectedDevice) !== s.selectedTrack;
+      set({ ...s, ...(left ? { selectedDevice: null } : {}), ...(s.selectedTrack !== undefined ? { trackPicks: before.trackPicks + 1 } : {}) });
       // Hardware controller knobs follow the selected device (and a track alone, its first one).
       const { selectedTrack: track, selectedDevice: device, ioAvailable } = get();
       if (ioAvailable && (device !== before.selectedDevice || (s.selectedTrack !== undefined && track !== before.selectedTrack)))

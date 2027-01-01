@@ -17,6 +17,7 @@ export function DeviceRack() {
   const project = useStudio((s) => s.project);
   const devices = useStudio((s) => s.devices);
   const selectedTrack = useStudio((s) => s.selectedTrack);
+  const trackPicks = useStudio((s) => s.trackPicks);
   const selectedDevice = useStudio((s) => s.selectedDevice);
   const select = useStudio((s) => s.select);
   const run = useStudio((s) => s.run);
@@ -35,7 +36,7 @@ export function DeviceRack() {
   // Picking a track elsewhere (playlist, mixer) leaves the master view.
   useEffect(() => {
     if (selectedTrack !== null) setMaster(false);
-  }, [selectedTrack]);
+  }, [selectedTrack, trackPicks]);
 
   const chainNow = project ? chainOf(project, master ? null : selectedTrack) : null;
   const current = chainNow ? selectedIn(chainNow, selectedDevice) : null;
@@ -106,8 +107,10 @@ export function DeviceRack() {
           aria-label="Show the devices of"
           value={master || selectedTrack === null ? "master" : selectedTrack}
           onChange={(e) => {
-            if (e.target.value === "master") setMaster(true);
-            else {
+            if (e.target.value === "master") {
+              setMaster(true);
+              select({ selectedDevice: null });
+            } else {
               setMaster(false);
               select({ selectedTrack: Number(e.target.value) });
             }

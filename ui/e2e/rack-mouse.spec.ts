@@ -88,3 +88,32 @@ test("device rack by mouse: add, knob drag, preset, bypass, reorder, remove", as
   await expect(cards).toHaveCount(2);
   expect((await project(request)).tracks[0].instrument?.kind).toBe("synth.poly");
 });
+
+test("the track you picked stays picked when an edit comes in, and the rack shows it", async ({ studio: page, request }) => {
+  const made = await request.post("/api/commands", { data: { commands: [{ type: "add_track", name: "One", kind: "instrument" }, { type: "add_track", name: "Two", kind: "instrument" }] } });
+  const [one, two] = (await made.json()).outcomes.map((o: { created: number[] }) => o.created[0]) as number[];
+  const send = (...commands: object[]) => request.post("/api/commands", { data: { commands } });
+  await send({ type: "set_instrument", track: one, kind: "synth.poly" }, { type: "set_instrument", track: two, kind: "synth.fm4" });
+  const header = (id: number) => page.locator(`[data-testid="track-header"][data-track-id="${id}"]`);
+  const shown = page.getByLabel("Show the devices of");
+
+  // A device of the first track is selected, then the second track, then something else is edited.
+  await header(one).click({ position: { x: 30, y: 10 } });
+  await page.getByRole("tab", { name: /Device rack/ }).click();
+  await page.locator(".rack-card").first().click({ position: { x: 90, y: 8 } });
+  await header(two).click({ position: { x: 30, y: 10 } });
+  await expect(shown).toHaveValue(String(two));
+  await send({ type: "set_track_mute", track: one, mute: true });
+  await expect(header(one).getByRole("button", { name: "M", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(shown).toHaveValue(String(two));
+  await expect(page.locator(".rack-card").first()).toContainText("FM4");
+
+  // The same with the master: it stays through an edit, and a click on the track leaves it.
+  await page.locator(".rack-card").first().click({ position: { x: 90, y: 8 } });
+  await shown.selectOption("master");
+  await send({ type: "set_track_mute", track: one, mute: false });
+  await expect(header(one).getByRole("button", { name: "M", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await expect(shown).toHaveValue("master");
+  await header(two).click({ position: { x: 30, y: 10 } });
+  await expect(shown).toHaveValue(String(two));
+});

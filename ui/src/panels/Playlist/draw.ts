@@ -276,18 +276,21 @@ function drawClip(
   ctx.rect(r.x, r.y, r.w, r.h);
   ctx.clip();
   if (r.w > 18 && head >= 9) {
-    ctx.fillStyle = selected ? "#fff" : "rgba(255,255,255,.88)";
+    const dark = darkInkOn(color);
+    ctx.fillStyle = dark ? "#101216" : selected ? "#fff" : "rgba(255,255,255,.88)";
     // A linked clip (one pattern shared by its copies) wears a link mark before its name.
     const name = d.clip.name || (d.clip.content.type === "audio" ? "Audio" : "Pattern");
     const label = d.clip.link !== undefined ? `∞ ${name}` : name;
-    ctx.fillText(label, r.x + 4, r.y + 2);
+    // An audio clip's first corner is its fade handle's.
+    const inset = d.clip.content.type === "audio" && showsHandles(r) ? HANDLE_PX + 3 : 4;
+    ctx.fillText(label, r.x + inset, r.y + 2);
     // A warped or transposed audio clip says so at the strip's right end, room permitting.
     const badge = d.clip.content.type === "audio" ? warpBadge(d.clip.content.warp) : "";
     if (badge) {
       const bw = ctx.measureText(badge).width;
-      if (r.w > ctx.measureText(label).width + bw + 16) {
-        ctx.fillStyle = "rgba(255,255,255,.6)";
-        ctx.fillText(badge, r.x + r.w - bw - 4, r.y + 2);
+      if (r.w > ctx.measureText(label).width + bw + 2 * inset + 8) {
+        ctx.fillStyle = dark ? "rgba(16,18,22,.75)" : "rgba(255,255,255,.6)";
+        ctx.fillText(badge, r.x + r.w - bw - inset, r.y + 2);
       }
     }
   }
@@ -699,6 +702,22 @@ function cellsFor(n: number): Uint8Array {
 
 /** `shade` results: a frame shades every clip's colour four times, and there are few colours. */
 const shades = new Map<string, string>();
+
+const inks = new Map<string, boolean>();
+
+/** Whether a name on `hex` reads better dark than white: on a yellow or a light green, white is lost. */
+export function darkInkOn(hex: string): boolean {
+  const known = inks.get(hex);
+  if (known !== undefined) return known;
+  const [r, g, b] = (shade(hex, 0).match(/\d+/g) ?? ["0", "0", "0"]).map((v) => {
+    const c = Number(v) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const dark = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.38;
+  if (inks.size >= 512) inks.clear();
+  inks.set(hex, dark);
+  return dark;
+}
 
 /** Lightens (amt > 0) or darkens (amt < 0) a #rgb / #rrggbb colour. */
 export function shade(hex: string, amt: number): string {

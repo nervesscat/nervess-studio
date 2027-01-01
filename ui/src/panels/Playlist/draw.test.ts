@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Clip, Note, Track } from "../../api/types";
-import { drawLanes, shade, type LanesScene } from "./draw";
+import { darkInkOn, drawLanes, shade, type LanesScene } from "./draw";
 
 beforeAll(() => {
   // draw.ts reads its palette from the document's CSS tokens.
@@ -99,6 +99,8 @@ describe("playlist clip previews", () => {
 
   it("shade is stable across calls", () => {
     expect(shade("#4ea1d3", 0.45)).toBe(shade("#4ea1d3", 0.45));
+    expect(["#d0c97a", "#e0a030", "#7bc47f"].map(darkInkOn)).toEqual([true, true, true]);
+    expect(["#d0563b", "#4ea1d3", "#b07cd8"].map(darkInkOn)).toEqual([false, false, false]);
     expect(shade("#fff", -0.5)).toBe("rgb(128, 128, 128)");
     expect(shade("nope", 0.2)).toBe("nope");
   });

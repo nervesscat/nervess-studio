@@ -19,7 +19,7 @@
 .alog-time { font: var(--fs-micro) var(--mono); color: var(--muted); }
 .alog-actor { font-size: var(--fs-micro); padding: 0 4px; border-radius: 6px; background: var(--panel-2); color: var(--muted); max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .alog-actor.is-agent { background: color-mix(in srgb, var(--accent-2) 25%, transparent); color: var(--text); }
-.alog-line { min-width: 0; overflow-wrap: anywhere; }
+.alog-line { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .alog-repeat { margin-left: 5px; font: var(--fs-micro) var(--mono); color: var(--muted); }
 .alog-tools { display: inline-flex; align-items: center; gap: 2px; letter-spacing: 0; }
 .alog-btn { height: 16px; min-width: 18px; padding: 0 3px; font-size: var(--fs-small); line-height: 14px; color: var(--muted); background: none; border: 1px solid transparent; }

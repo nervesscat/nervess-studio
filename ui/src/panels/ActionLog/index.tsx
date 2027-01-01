@@ -456,7 +456,7 @@ export function ActionLog() {
             <input
               className="alog-search"
               type="search"
-              placeholder="Filter… (words, command type)"
+              placeholder="Filter…"
               aria-label="Filter actions by text or command type"
               value={text}
               onChange={(e) => setText(e.target.value)}
@@ -507,7 +507,7 @@ export function ActionLog() {
                   id={`alog-row-${r.entry.seq}`}
                   data-seq={r.entry.seq}
                   className={`alog-row is-${r.entry.action} is-${r.entry.actor.kind}${r.entry.what === "session_start" ? " is-session" : ""}${i === cursor ? " is-cursor" : ""}${marks.has(r.entry.seq) ? " is-marked" : ""}`}
-                  title={`#${r.entry.seq} · ${r.entry.actor.name} via ${r.entry.source}${r.entry.error ? `\n${r.entry.error}` : ""}\nCtrl/Shift-click: mark as an end of a span to forget`}
+                  title={`${r.line}\n#${r.entry.seq} · ${r.entry.actor.name} via ${r.entry.source}${r.entry.error ? `\n${r.entry.error}` : ""}\nCtrl/Shift-click: mark as an end of a span to forget`}
                   onClick={(e) => {
                     setCursorSeq(r.entry.seq);
                     if (e.ctrlKey || e.metaKey || e.shiftKey) toggleMark(r);

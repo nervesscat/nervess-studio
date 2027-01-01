@@ -5,7 +5,7 @@
 .rack-macro:disabled { opacity: .3; cursor: default; }
 .rack-macro-status { flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-micro); color: var(--muted); }
 .rack-chain-macros { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.rack-title > .rack-chain-macros { flex: 1 1 0; }
+.rack-title > .rack-chain-macros { flex: 1000 1 0; }
 @container (max-width: 800px) {
   .rack-title > .rack-chain-macros { order: 1; flex: 1 1 100%; }
 }

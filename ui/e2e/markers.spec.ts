@@ -60,3 +60,16 @@ test("a marker dragged by its name moves as far as the pointer does", async ({ s
   await page.mouse.up();
   await expectProject(request, (p) => p.markers[0].beat === 12, "a bar later, not a bar and two beats");
 });
+
+test("a tempo change dragged by its number moves as far as the pointer does", async ({ studio: page, request }) => {
+  await request.post("/api/commands", { data: { commands: [{ type: "add_tempo_change", beat: 8, bpm: 131.25 }] } });
+  const flag = page.getByTestId("tempo-lane").getByText("131.25");
+  const box = (await flag.boundingBox())!;
+  const px = Number(await page.getByTestId("playlist-lanes").getAttribute("data-px-per-beat"));
+  const [x, y] = [box.x + box.width - 4, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(x + (4 * px * i) / 8, y);
+  await page.mouse.up();
+  await expectProject(request, (p) => p.tempo_changes?.[0]?.beat === 12, "a bar later");
+});

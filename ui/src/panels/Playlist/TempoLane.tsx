@@ -74,7 +74,9 @@ export function TempoLane({ bpm, sig, tempos, meters, view, width, run }: Props)
     if (!d || d.flag.kind === "start") return;
     if (!d.moved && Math.abs(e.clientX - d.x0) < 4) return;
     d.moved = true;
-    setPreview({ flag: d.flag, beat: snapped(d.flag, beatOf(e), e.altKey) });
+    // As far as the pointer went, wherever on its label the flag is held.
+    const to = xToBeat(beatToX(d.flag.beat, view) + e.clientX - d.x0, view);
+    setPreview({ flag: d.flag, beat: snapped(d.flag, to, e.altKey) });
   };
   const onUp = () => {
     const d = drag.current;

@@ -191,6 +191,7 @@ export function Playlist() {
 
   const allTracks = useMemo(() => project?.tracks ?? [], [project?.tracks]);
   const collapsedGroups = useStudio((s) => s.ui.collapsedGroups);
+  const recording = useStudio((s) => (s.io?.state ?? "idle") !== "idle");
   const devices = useStudio((s) => s.devices);
   const collapsed = useMemo(() => new Set(collapsedGroups), [collapsedGroups]);
   // The rows shown: groups with their tracks under them, minus those of folded groups.
@@ -1434,6 +1435,19 @@ export function Playlist() {
                 />
               );
             })}
+            {allTracks.length > 0 && clips.length === 0 && !recording && (
+              <div className="pl-no-clips">
+                <EmptyState
+                  glyph="♪"
+                  title="No clips yet"
+                  hint={
+                    allTracks.some((x) => x.kind === "instrument")
+                      ? "Double-click beside an instrument to make a clip and write its notes. Or drag a sample in."
+                      : "Drag a sample in from the browser, or arm a track (●) and record."
+                  }
+                />
+              </div>
+            )}
             <RecordingBlocks tracks={tracks} view={view} height={size.h} />
           </div>
           <SongOverview

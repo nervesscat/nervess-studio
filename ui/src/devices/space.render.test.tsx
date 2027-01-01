@@ -52,7 +52,7 @@ describe("delay and reverb views", () => {
     const hall = render(HALL);
     expect(hall.match(/class="dv-handle/g)).toHaveLength(2);
     expect(hall).toContain("is-early");
-    expect(hall).toContain("RT60 2.50 s");
+    expect(hall).toContain("Decay 2.50 s</text>");
     const spring = render(SPRING);
     expect(spring.match(/class="dv-handle/g)).toHaveLength(1);
     expect(spring).not.toContain("is-early");

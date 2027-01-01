@@ -101,7 +101,7 @@ export function DelayView({ info, value, setMany }: DeviceViewProps) {
         <circle r={5} />
         <title>{describe}</title>
       </g>
-      <text className="dv-axis" x={PAD + 2} y={9}>{timeText}</text>
+      <text className="dv-readout" x={W - PAD - (mode === "mono" ? 26 : 12)} y={10}>{timeText}</text>
     </svg>
   );
 }

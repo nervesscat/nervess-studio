@@ -56,8 +56,8 @@ describe("welcome seen flag", () => {
 });
 
 describe("tour", () => {
-  it("visits transport, playlist, piano roll, mixer and browser by data-scope", () => {
-    expect(TOUR_STEPS.map((s) => s.id)).toEqual(["transport", "playlist", "pianoroll", "mixer", "browser"]);
+  it("visits transport, playlist, piano roll, mixer, browser and log by data-scope", () => {
+    expect(TOUR_STEPS.map((s) => s.id)).toEqual(["transport", "playlist", "pianoroll", "mixer", "browser", "log"]);
     for (const s of TOUR_STEPS) expect(s.target).toBe(`[data-scope="${s.id}"]`);
   });
 

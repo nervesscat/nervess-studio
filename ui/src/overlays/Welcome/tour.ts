@@ -1,4 +1,4 @@
-// The welcome tour: five stops around the window, each a panel found by its `data-scope`
+// The welcome tour: the stops around the window, each a panel found by its `data-scope`
 // attribute (set by the layout), with the layout change that brings it into view. Pure.
 
 import type { UiState } from "../../store";
@@ -46,6 +46,13 @@ export const TOUR_STEPS: readonly TourStep[] = [
     body: "Instruments, effects, presets and samples: drag one onto a track, or double-click. F8 shows or hides it.",
     target: '[data-scope="browser"]',
     show: { browserOpen: true },
+  },
+  {
+    id: "log",
+    title: "Agents and the action log",
+    body: "Ask a connected AI agent for something at the top. All that you and it do is listed below, and each edit can be undone. F10 shows or hides it.",
+    target: '[data-scope="log"]',
+    show: { logOpen: true },
   },
 ];
 

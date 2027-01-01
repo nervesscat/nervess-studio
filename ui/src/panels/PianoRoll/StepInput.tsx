@@ -1,11 +1,12 @@
-// The piano roll's step input: with it on, notes played on a MIDI keyboard (WS `midi_in`) land
-// at the cursor one step long, keys held together as a chord, and the cursor moves on. Each step
+// The piano roll's step input: with it on, notes played on a MIDI keyboard (WS `midi_in`) or the
+// computer keys land at the cursor one step long, keys held together as a chord, and the cursor moves on. Each step
 // is one command (one undo step); a step past the clip's end grows the clip to whole bars.
 
 import { useEffect, useRef, useState } from "react";
 import { onMidiIn } from "../../api/client";
 import type { Clip, Command, MidiInEvent, NoteSpec } from "../../api/types";
 import { Select, Toggle } from "../../components";
+import { onPlayedKey } from "../../lib/keyboardPiano";
 import { SNAPS } from "./geometry";
 import { grownLength, stepBack, stepKeyDown, stepKeyUp, stepRest, stepStart, type StepResult, type StepState } from "./stepInput";
 
@@ -60,19 +61,23 @@ export function StepInput(p: StepInputProps) {
   useEffect(() => {
     if (!on) return;
     state.current = stepStart(latest.current.cursor);
-    return onMidiIn((e: MidiInEvent) => {
+    const key = (pitch: number, velocity: number) => {
       const { length, gate } = latest.current;
-      if (e.kind === "note_on" && e.value > 0) {
-        state.current = stepKeyDown(state.current, e.number, e.value / 127, length, gate).state;
-      } else if (e.kind === "note_on" || e.kind === "note_off") {
-        commit(stepKeyUp(state.current, e.number, length));
-      }
-    });
+      if (velocity > 0) state.current = stepKeyDown(state.current, pitch, velocity, length, gate).state;
+      else commit(stepKeyUp(state.current, pitch, length));
+    };
+    const offs = [
+      onMidiIn((e: MidiInEvent) => {
+        if (e.kind === "note_on" || e.kind === "note_off") key(e.number, e.kind === "note_on" ? e.value / 127 : 0);
+      }),
+      onPlayedKey((k) => key(k.pitch, k.on ? k.velocity : 0)),
+    ];
+    return () => offs.forEach((off) => off());
   }, [on]);
 
   return (
     <span className="pr-step" data-testid="pianoroll-step" data-on={on}>
-      <Toggle on={on} onChange={setOn} label="Step" wide title="Step input: notes from a MIDI keyboard go in at the cursor, one step each" />
+      <Toggle on={on} onChange={setOn} label="Step" wide title="Step input: notes from a MIDI keyboard, or the computer keys (⌨ in the transport bar), go in at the cursor, one step each" />
       {on && (
         <>
           <Select

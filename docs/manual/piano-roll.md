@@ -36,6 +36,10 @@ Second row:
 The snap, scale, chord, quantise and view settings are kept in this browser. The tool stays when you
 switch clips, and is the pencil again when the page reloads.
 
+**Step** writes notes without playing in time: each key you play lands at the cursor, one step long,
+and the cursor moves on; keys held together make a chord. Play a MIDI keyboard, or the computer keys
+with **⌨** on in the transport bar. **Rest** skips a step, **Back** goes back one.
+
 ## Mouse
 
 | Where | Gesture | Effect |

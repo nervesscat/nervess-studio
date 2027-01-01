@@ -367,8 +367,24 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       setView((v) => g.clampView({ ...v, scrollBeat: beat - 16 / v.beatPx }));
     }
   };
-  // What was just recorded comes into view when it landed out of sight (played higher than the rows
-  // showing, say).
+  // What was just played in, recorded or stepped, comes into view when it landed out of sight
+  // (higher than the rows showing, say).
+  const bringIntoView = (played: readonly Note[], frame: (v: g.View) => g.View) => {
+    const seen = (n: Note) => {
+      const y = g.pitchToY(n.pitch, view);
+      const x = g.beatToX(n.start, view);
+      return y >= g.RULER_H + strip && y + view.keyH <= g.gridBottom(view) && x >= g.KEYS_W && x < view.width;
+    };
+    if (!played.every(seen)) setView((v) => g.clampView(frame(v)));
+  };
+  const stepped = useRef<readonly Id[]>([]);
+  useEffect(() => {
+    const fresh = notes.filter((n) => stepped.current.includes(n.id));
+    if (!fresh.length) return;
+    stepped.current = [];
+    // The whole clip stays across: closer in, the next steps would run off the edge.
+    bringIntoView(fresh, (v) => firstView(v, notes, clipLength, strip));
+  }, [notes, selected]);
   const recording = useStudio((s) => s.io?.state === "recording");
   const beforeTake = useRef<Set<Id> | null>(null);
   useEffect(() => {
@@ -380,12 +396,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     const fresh = before ? notes.filter((n) => !before.has(n.id)) : [];
     if (!fresh.length) return;
     beforeTake.current = null;
-    const seen = (n: Note) => {
-      const y = g.pitchToY(n.pitch, view);
-      const x = g.beatToX(n.start, view);
-      return y >= g.RULER_H + strip && y + view.keyH <= g.gridBottom(view) && x >= g.KEYS_W && x < view.width;
-    };
-    if (!fresh.every(seen)) setView((v) => g.clampView(fitView(v, notes, clipLength, grid || 0.25, strip)));
+    bringIntoView(fresh, (v) => fitView(v, notes, clipLength, grid || 0.25, strip));
   }, [recording, notes]);
   const followRef = useRef(follow);
   followRef.current = follow;
@@ -1215,7 +1226,10 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
             cursor={cursor}
             setCursor={setCursor}
             run={run}
-            onAdded={(ids) => setSelected(new Set(ids))}
+            onAdded={(ids) => {
+              stepped.current = ids;
+              setSelected(new Set(ids));
+            }}
           />
         }
       />

@@ -12,3 +12,5 @@
 .sp-auto { display: flex; align-items: center; gap: 6px; margin-right: auto; color: var(--muted); }
 .sp-error { padding: 0 12px 6px; }
 @media (max-width: 720px) { .sp-body { grid-template-columns: 1fr; } }
+/* What a template holds is the reason to pick it: whole, on two lines if need be. */
+.sp-new .sp-meta { white-space: normal; line-height: 1.35; }

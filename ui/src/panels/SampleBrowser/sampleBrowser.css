@@ -21,14 +21,14 @@
 .sb-head { flex: none; height: 18px; border-bottom: 1px solid var(--line); }
 .sb-head .sb-fav { grid-column: 1 / span 2; }
 .sb-col { all: unset; cursor: pointer; text-align: left; padding: 0; font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .05em; color: var(--dim); }
-.sb-col.sorted { color: var(--accent); }
+.sb-col.sorted { color: var(--accent-text); }
 .sb-col.sb-bpm, .sb-col.sb-len { text-align: right; }
 .sb-list { flex: 1; min-height: 0; overflow: auto; outline: none; }
 .sb-row { height: 20px; cursor: grab; font-size: var(--fs-small); color: var(--text); white-space: nowrap; }
 .sb-row:hover { background: var(--hover); }
 .sb-row.is-cursor { background: var(--sel); }
 .sb-list:focus .sb-row.is-cursor { box-shadow: inset 2px 0 0 var(--accent-2); }
-.sb-row.playing .sb-name { color: var(--accent); }
+.sb-row.playing .sb-name { color: var(--accent-text); }
 .sb-fav { background: none; border: none; padding: 0; height: 18px; color: var(--dim); cursor: pointer; font-size: 11px; line-height: 1; }
 /* The shared look of a lit button would box it, taller than the row. */
 .sb-fav.on { background: none; color: var(--accent); }

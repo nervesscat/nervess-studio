@@ -6,7 +6,7 @@
 .cm-item.is-danger { color: var(--danger); }
 .cm-item.is-danger.is-active { background: var(--danger); color: #fff; }
 .cm-item.is-disabled { color: var(--dim); }
-.cm-check { color: var(--accent); font-size: var(--fs-small); text-align: center; }
+.cm-check { color: var(--accent-text); font-size: var(--fs-small); text-align: center; }
 .cm-item.is-active .cm-check { color: #fff; }
 .cm-label { overflow: hidden; text-overflow: ellipsis; }
 .cm-keys { color: var(--muted); font: var(--fs-tiny) var(--mono); padding-left: 16px; }

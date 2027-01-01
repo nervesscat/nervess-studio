@@ -26,7 +26,7 @@
 .pr-inspector { display: inline-flex; align-items: center; gap: 8px; }
 .pr-inspector.is-off { opacity: .45; }
 /* The chord a selection spells takes the room that is left, so it never pushes a control to another line. */
-.pr-toolbar > .pr-chord, .pr-bars > .pr-toolbar > .pr-chord { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; font: 600 var(--fs-small) var(--mono); color: var(--accent); white-space: nowrap; }
+.pr-toolbar > .pr-chord, .pr-bars > .pr-toolbar > .pr-chord { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; font: 600 var(--fs-small) var(--mono); color: var(--accent-text); white-space: nowrap; }
 .pr-rowname { min-width: 96px; font: var(--fs-small) var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- Automation lane ---- */

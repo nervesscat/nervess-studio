@@ -17,7 +17,7 @@
 /* Connect an agent */
 .ca-sheet { width: min(620px, 94vw); }
 .ca-body { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
-.ca-label { font-size: var(--fs-tiny); color: var(--accent); text-transform: uppercase; letter-spacing: .06em; font-weight: 700; margin-bottom: 4px; }
+.ca-label { font-size: var(--fs-tiny); color: var(--accent-text); text-transform: uppercase; letter-spacing: .06em; font-weight: 700; margin-bottom: 4px; }
 .ca-value { display: flex; align-items: flex-start; gap: 6px; }
 .ca-code { flex: 1; min-width: 0; margin: 0; padding: 4px 6px; font: var(--fs-small) var(--mono); color: var(--text-bright); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); white-space: pre; overflow-x: auto; user-select: text; }
 .ca-copy { flex: none; }
@@ -27,7 +27,7 @@
 .pf-sheet { width: min(600px, 94vw); }
 .pf-body { display: flex; flex-direction: column; gap: 14px; padding: 12px; }
 .pf-section { display: flex; flex-direction: column; gap: 6px; }
-.pf-label { font-size: var(--fs-tiny); color: var(--accent); text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
+.pf-label { font-size: var(--fs-tiny); color: var(--accent-text); text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
 .pf-themes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
 .pf-theme { height: auto; padding: 6px 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
 .pf-theme.is-on { border-color: var(--accent); background: var(--accent-dim); }

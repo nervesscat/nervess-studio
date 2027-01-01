@@ -22,7 +22,7 @@
 .mx-insert { position: relative; flex: none; display: flex; align-items: center; gap: 3px; height: 15px; padding: 0 3px; font-size: var(--fs-tiny); background: var(--panel-2); border-radius: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .mx-insert:hover { color: var(--text); background: var(--line); }
 .mx-insert.is-selected { outline: 1px solid var(--accent-2); }
-.mx-insert.is-instrument { color: var(--accent); }
+.mx-insert.is-instrument { color: var(--accent-text); }
 .mx-insert.is-bypassed { color: var(--muted); text-decoration: line-through; }
 .mx-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
 .mx-insert.is-bypassed .mx-dot { background: var(--line); }
@@ -158,7 +158,7 @@
 .mx-automode.is-off { color: var(--dim); }
 .mx-automode.is-touch, .mx-automode.is-latch { color: var(--accent-2); border-color: var(--accent-2); }
 .mx-automode.is-write { color: var(--danger); border-color: var(--danger); }
-.mx-automode.is-trim { color: var(--accent); border-color: var(--accent); }
+.mx-automode.is-trim { color: var(--accent-text); border-color: var(--accent); }
 
 /* ---- A short pane: the faders first ---- */
 .mx-body.is-short .mx-strip > * { order: 2; }

@@ -69,7 +69,7 @@
 .w-picker-cat { padding: 4px 8px 2px; font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .w-picker-item { display: flex; gap: 6px; align-items: baseline; padding: 2px 8px 2px 12px; font-size: var(--fs-small); cursor: pointer; white-space: nowrap; overflow: hidden; }
 .w-picker-item.is-active { background: var(--panel-2); }
-.w-picker-item.is-current span:first-child { color: var(--accent); }
+.w-picker-item.is-current span:first-child { color: var(--accent-text); }
 .w-picker-desc { color: var(--muted); font-size: var(--fs-tiny); overflow: hidden; text-overflow: ellipsis; }
 .w-picker-empty { padding: 6px 8px; color: var(--muted); }
 
@@ -98,7 +98,7 @@
 
 /* ---- Popover (a small settings panel under a button) ---- */
 .w-pop { position: fixed; z-index: 65; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 3px; box-shadow: 0 8px 28px rgba(0,0,0,.5); display: grid; grid-template-columns: auto auto; gap: 6px 10px; align-items: center; font-size: var(--fs-small); }
-.w-pop-title { grid-column: 1 / -1; font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); font-weight: 600; }
+.w-pop-title { grid-column: 1 / -1; font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .06em; color: var(--accent-text); font-weight: 600; }
 .w-pop-label { color: var(--muted); font-size: var(--fs-tiny); }
 .w-pop-row { display: flex; align-items: center; gap: 4px; }
 .w-pop input[type="checkbox"] { height: auto; margin: 0; }
@@ -109,7 +109,7 @@
 @keyframes w-learn-pulse { 50% { outline-color: transparent; } }
 .w-learn-dot { position: absolute; top: -1px; right: -1px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent-2); box-shadow: 0 0 0 1px var(--panel); pointer-events: none; }
 .w-cpu { font: 9px/12px var(--mono); font-variant-numeric: tabular-nums; color: var(--dim); white-space: nowrap; }
-.w-cpu[data-band="warn"] { color: var(--warn); }
+.w-cpu[data-band="warn"] { color: var(--warn-text); }
 .w-cpu[data-band="hot"] { color: var(--danger); }
 
 /* A control driven by an automation lane: a ring and a dot in the automation colour. */

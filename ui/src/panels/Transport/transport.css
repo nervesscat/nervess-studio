@@ -14,7 +14,7 @@
 .tp-unit { font-size: var(--fs-micro); font-weight: 700; letter-spacing: .06em; color: var(--muted); }
 .tp-name { max-width: 200px; min-width: 60px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--text-bright); padding: 0 6px; cursor: text; }
 .tp-name-input { width: 180px; }
-.tp-dirty { flex: none; width: 10px; margin-left: -6px; color: var(--accent); }
+.tp-dirty { flex: none; width: 10px; margin-left: -6px; color: var(--accent-text); }
 .tp-help { font-weight: 700; }
 .tp-master { gap: 6px; }
 
@@ -34,7 +34,7 @@
 /* File dialog */
 .fd { background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; width: min(620px, 92vw); max-height: 80vh; display: flex; flex-direction: column; box-shadow: 0 12px 40px var(--shadow); }
 .fd-body { padding: 10px 12px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
-.fd-body h4 { margin: 0 0 4px; font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
+.fd-body h4 { margin: 0 0 4px; font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; color: var(--accent-text); }
 .fd-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); max-height: 200px; overflow: auto; }
 .fd-item { display: grid; grid-template-columns: 1fr 2fr auto; gap: 10px; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; height: 24px; }
 .fd-item.is-selected { background: var(--sel); }
@@ -140,7 +140,7 @@
 .md-fix select, .md-fix input { flex: 1; min-width: 0; }
 .md-folders { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: var(--fs-tiny); }
 .md-folders textarea { font: inherit; font-size: var(--fs-small, 12px); background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px; }
-.md-pool h4 { margin: 0 0 4px; font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
+.md-pool h4 { margin: 0 0 4px; font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; color: var(--accent-text); }
 .md-actions { display: flex; gap: 6px; }
 .md-plan { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .md-plan span { flex: 1; }

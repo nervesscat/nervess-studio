@@ -7,7 +7,7 @@ button.status-seg:hover { background: var(--hover); color: var(--text); }
 .status-save.is-unsaved .status-led { background: var(--warn); }
 .status-save.is-never .status-led { background: var(--dim); }
 .status-seg.is-disk-low, .status-seg.is-disk-low b { color: var(--danger); }
-.status-seg.is-cpu-warn b { color: var(--warn); }
+.status-seg.is-cpu-warn b { color: var(--warn-text); }
 .status-seg.is-cpu-hot b, .status-seg.is-xruns b { color: var(--danger); }
 .status-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .status-midi-led { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); }

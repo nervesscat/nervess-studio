@@ -18,6 +18,10 @@
   --accent: #e0a030;
   --accent-dim: #8a6420;
   --accent-2: #4ea1d3;
+  /* The same colours as words: a light theme needs them darker to be read. */
+  --accent-text: var(--accent);
+  --warn-text: var(--warn);
+  --ok-text: var(--ok);
   --sel: rgba(78, 161, 211, 0.28);
   /* The frame of the panel with keyboard focus (layout/focus.css). */
   --focus-area: color-mix(in srgb, var(--accent-2) 60%, transparent);
@@ -122,16 +126,19 @@
   --text: #2b3038;
   --text-bright: #11151a;
   --muted: #515863;
-  --dim: #697079;
+  --dim: #626972;
   --accent: #c7801a;
   --accent-dim: #f0cf98;
-  --accent-2: #2b7fb8;
+  --accent-2: #236e9f;
+  --accent-text: #8d5508;
+  --warn-text: #7d5c06;
+  --ok-text: #2b7433;
   --sel: rgba(43, 127, 184, 0.22);
   --danger: #c2462c;
   --warn: #b98a12;
   --ok: #3f9a48;
   --mute: #c7801a;
-  --solo: #2b7fb8;
+  --solo: #236e9f;
   --arm: #c2462c;
   --marker: #8a7e12;
   --loop-tint: rgba(43, 127, 184, 0.10);

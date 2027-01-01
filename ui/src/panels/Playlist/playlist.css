@@ -66,7 +66,7 @@
 .pl-rec-block { position: absolute; left: 0; right: 0; padding: 1px 4px; overflow: hidden; white-space: nowrap; font: 600 10px/13px var(--font); color: #fff; background: linear-gradient(var(--danger) 15px, color-mix(in srgb, var(--danger) 45%, transparent) 15px); border: 1px solid var(--danger); border-radius: 2px; }
 .pl-playhead { position: absolute; top: 0; bottom: 27px; left: 0; width: 1px; background: var(--accent); pointer-events: none; box-shadow: 0 0 4px rgba(224, 160, 48, .6); will-change: transform; }
 .pl-playhead::before { content: ""; position: absolute; top: 0; left: -5px; border: 5px solid transparent; border-top: 7px solid var(--accent); }
-.pl-drop-new { display: flex; align-items: center; justify-content: center; border: 1px dashed var(--accent); color: var(--accent); font-size: var(--fs-small); margin: 2px; }
+.pl-drop-new { display: flex; align-items: center; justify-content: center; border: 1px dashed var(--accent); color: var(--accent-text); font-size: var(--fs-small); margin: 2px; }
 .pl-pos { min-width: 64px; color: var(--muted); font-size: var(--fs-tiny); }
 .pl-track-dev.has-device { cursor: pointer; }
 .pl-track-dev.has-device:hover { color: var(--accent-2); text-decoration: underline; }
@@ -96,7 +96,7 @@
 .pl-take-name-row { flex: none; display: flex; align-items: center; border-bottom: 1px solid var(--line); padding-left: 24px; }
 .pl-take-name { flex: 1; min-width: 0; height: 100%; padding: 0 4px; border: 0; background: none; text-align: left; font-size: var(--fs-tiny); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .pl-take-name:hover { color: var(--text-bright); }
-.pl-take-name.is-playing { color: var(--accent); }
+.pl-take-name.is-playing { color: var(--accent-text); }
 .pl-take-name.is-playing::before { content: "▸ "; }
 .pl-take-close { flex: none; height: 100%; padding: 0 5px; border: 0; background: none; font-size: var(--fs-tiny); color: var(--dim); cursor: pointer; }
 .pl-take-close:hover { color: var(--text-bright); }

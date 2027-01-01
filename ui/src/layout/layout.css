@@ -78,7 +78,7 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
 /* The columns are as long as they need to be and the sheet scrolls down, not sideways. */
 .help-flow { columns: 4 250px; column-gap: 18px; column-rule: 1px solid var(--line); }
 .help-group { break-inside: avoid; margin-bottom: 10px; }
-.help-group h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
+.help-group h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; color: var(--accent-text); }
 .help-group.is-active h4 { color: var(--accent-2); }
 .help-row { display: flex; align-items: center; gap: 6px; min-height: 19px; padding: 1px 4px; margin: 0 -4px; border-bottom: 1px solid var(--line); font-size: var(--fs-small); }
 .help-row.is-active { background: var(--sel); color: var(--text-bright); }
@@ -88,7 +88,7 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
 .help-keys:hover { border-color: var(--line-2); }
 .help-keys.is-capturing { border-color: var(--accent); }
 .help-keys.is-custom kbd { color: var(--accent-2); }
-.help-sheet kbd.is-capturing { color: var(--accent); }
+.help-sheet kbd.is-capturing { color: var(--accent-text); }
 .help-sheet kbd.is-unbound { color: var(--dim); font-style: italic; }
 .help-row-btn { flex: none; width: 15px; height: 15px; padding: 0; line-height: 13px; background: none; border: 1px solid transparent; border-radius: 2px; color: var(--dim); cursor: pointer; visibility: hidden; }
 .help-row:hover .help-row-btn { visibility: visible; }
@@ -102,7 +102,7 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
 .help-foot > span { display: inline-flex; align-items: center; gap: 4px; }
 
 /* Status line hints */
-.status-export { color: var(--accent); background: none; border: 0; height: auto; padding: 0; font-size: inherit; font-variant-numeric: tabular-nums; }
+.status-export { color: var(--accent-text); background: none; border: 0; height: auto; padding: 0; font-size: inherit; font-variant-numeric: tabular-nums; }
 .status-hint { color: var(--dim); background: none; border: 0; height: auto; padding: 0; font-size: inherit; display: inline-flex; align-items: center; gap: 4px; }
 .status-hint:hover { color: var(--text); background: none; }
 .status-hint kbd { font-size: var(--fs-micro); padding: 0 2px; line-height: 12px; }

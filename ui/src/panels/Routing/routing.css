@@ -10,7 +10,7 @@
 .rt-swatch { display: inline-block; width: 6px; height: 10px; margin-right: 4px; border-radius: 1px; vertical-align: -1px; }
 .rt-cell { text-align: center; cursor: pointer; color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .rt-cell:hover { background: var(--hover, rgba(127, 127, 127, .12)); }
-.rt-cell.is-on { color: var(--accent); font-weight: 600; }
+.rt-cell.is-on { color: var(--accent-text); font-weight: 600; }
 .rt-send.is-pre { color: var(--accent-2); }
 .rt-send sup { font-size: 8px; margin-left: 1px; }
 .rt-cell.is-off { cursor: default; background: transparent; }

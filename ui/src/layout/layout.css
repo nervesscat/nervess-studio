@@ -48,6 +48,7 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
 /* Status line */
 .status-bar { flex: none; height: var(--status-h); display: flex; align-items: center; gap: 12px; padding: 0 8px; background: var(--panel-2); border-top: 1px solid var(--line); font-size: var(--fs-tiny); color: var(--muted); }
 .status-dim { color: var(--dim); }
+.status-offline { align-self: stretch; display: flex; align-items: center; flex: none; margin-left: -8px; padding: 0 10px; background: var(--danger); color: #fff; font-weight: 600; white-space: nowrap; }
 .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: -6px; }
 .dot.ok { background: var(--ok); }
 .dot.off { background: var(--danger); animation: blink 1s infinite; }

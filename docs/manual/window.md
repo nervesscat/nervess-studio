@@ -62,7 +62,7 @@ The same entries are in the transport bar's **View** menu, with every panel togg
 
 ## Status bar
 
-Left to right: connection dot and **Connected** / **Offline: reconnecting…**; track and clip
+Left to right: connection dot and **Connected** / **Offline: reconnecting…** (in red while a song is open: changes are not kept until the studio is back); track and clip
 counts; the selected track's name; how many clips are selected. On the right, **F1 shortcuts**
 opens the keyboard map and **Ctrl+K palette** the command palette.
 

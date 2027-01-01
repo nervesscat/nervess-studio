@@ -34,8 +34,17 @@ export function StatusBar() {
   const hint = useHoverHint();
   return (
     <footer className="status-bar">
-      <span className={`dot ${connected ? "ok" : "off"}`} />
-      <span>{connected ? "Connected" : "Offline: reconnecting…"}</span>
+      {connected || !project ? (
+        <>
+          <span className={`dot ${connected ? "ok" : "off"}`} />
+          <span>{connected ? "Connected" : "Offline: reconnecting…"}</span>
+        </>
+      ) : (
+        // The song still shows, and looks as if it could be worked on: say that it cannot.
+        <span className="status-offline" role="alert">
+          Offline: reconnecting… Changes are not kept until then.
+        </span>
+      )}
       {hint ? (
         // What the thing under the pointer does, in place of the counts while it is there.
         <span className="status-info" aria-live="off">

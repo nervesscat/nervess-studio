@@ -83,6 +83,10 @@ import type {
   RecordStopResult, MidiOutputs, InputRoute, PerformanceProfile, ProfileStatus } from "./types";
 import { decodePeaks } from "./peaksBinary";
 import { wakeFrames } from "../components/ticker";
+import { plainError, request } from "../lib/errors";
+
+// Every request here says it in words when it never reaches the studio.
+const fetch = request;
 
 /** A reply's JSON body; a failed one throws its `{error}` (or status) as an Error. */
 export async function json<T>(res: Response): Promise<T> {
@@ -96,7 +100,7 @@ export async function json<T>(res: Response): Promise<T> {
   }
   if (!res.ok) {
     const msg = (body as { error?: string } | null)?.error ?? (typeof body === "string" && body) ?? res.statusText;
-    throw new Error(msg || `HTTP ${res.status}`);
+    throw new Error(msg ? plainError(msg) : `HTTP ${res.status}`);
   }
   return body as T;
 }

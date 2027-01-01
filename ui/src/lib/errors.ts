@@ -1,0 +1,36 @@
+// What went wrong, in words: the studio's messages carry the system's ("No such file or directory
+// (os error 2)") and the browser's ("Failed to fetch"), which say nothing to a musician.
+
+/** What to say when a request never reached the studio. */
+export const OFFLINE = "The studio is not answering. Try again once it is connected.";
+
+const basename = (path: string) => path.split(/[\\/]/).pop() || path;
+
+/** A server's error message in plain words; one it does not know stays as it is. */
+export function plainError(message: string): string {
+  const os = /^(?:(.*): )?[^:]*\(os error (\d+)\)$/s.exec(message.trim());
+  if (os) {
+    const what = os[1] ? `“${basename(os[1])}”` : "the file";
+    switch (os[2]) {
+      case "2":
+      case "3": // Windows: path not found
+        return `There is no ${os[1] ? `file or folder ${what}` : "such file"}.`;
+      case "5": // Windows: access denied
+      case "13":
+        return `You have no permission to use ${what} here. Pick another folder.`;
+      case "28":
+        return `The disk is full: ${what} could not be written.`;
+      case "30":
+        return `${what} is on a drive that cannot be written to.`;
+    }
+  }
+  const midi = /^(?:(.+): )?midi file: invalid midi: /.exec(message);
+  if (midi) return `${midi[1] ? `“${midi[1]}”` : "The file"} is not a MIDI file the studio can read.`;
+  return message;
+}
+
+/** `fetch`, with a request that never arrived said in words (an aborted one stays an AbortError). */
+export const request: typeof fetch = (input, init) =>
+  globalThis.fetch(input, init).catch((e: unknown) => {
+    throw e instanceof TypeError ? new Error(OFFLINE) : e;
+  });

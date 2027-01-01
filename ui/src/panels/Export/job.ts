@@ -1,6 +1,7 @@
 // The export job the dialog follows: started by POST, then moved along by `{type:"export"}`
 // socket messages. It outlives the dialog, so closing and reopening it finds the job again.
 
+import { plainError } from "../../lib/errors";
 import { create } from "zustand";
 import { api } from "../../api/client";
 import type { ExportJob, ExportMessage, ExportProgress, ExportRequest, Exported } from "../../api/types";
@@ -40,7 +41,7 @@ export function applyMessage(view: JobView, msg: ExportMessage): JobView {
     case "done":
       return { ...view, job: msg.job, phase: "done", files: msg.files ?? [], error: null };
     case "failed":
-      return { ...view, job: msg.job, phase: "failed", error: msg.error || "The export failed." };
+      return { ...view, job: msg.job, phase: "failed", error: msg.error ? plainError(msg.error) : "The export failed." };
     case "cancelled":
       return { ...view, job: msg.job, phase: "cancelled" };
   }
@@ -53,7 +54,7 @@ export function viewOfJob(j: ExportJob): JobView {
     phase: j.state,
     progress: j.progress ?? null,
     files: j.files ?? [],
-    error: j.state === "failed" ? (j.error ?? "The export failed.") : null,
+    error: j.state === "failed" ? (j.error ? plainError(j.error) : "The export failed.") : null,
   };
 }
 

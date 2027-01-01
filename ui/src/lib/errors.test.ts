@@ -1,0 +1,21 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { OFFLINE, plainError, request } from "./errors";
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("errors in words", () => {
+  it("names the file, not the system's error", () => {
+    expect(plainError("/home/me/songs/nope.nervess: No such file or directory (os error 2)")).toBe("There is no file or folder “nope.nervess”.");
+    expect(plainError("/root/x: Permission denied (os error 13)")).toBe("You have no permission to use “x” here. Pick another folder.");
+    expect(plainError("midi file: invalid midi: not a midi file")).toBe("The file is not a MIDI file the studio can read.");
+    expect(plainError("track 3 has no instrument")).toBe("track 3 has no instrument");
+  });
+
+  it("says the studio is not answering when a request never arrives, and keeps an abort", async () => {
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+    await expect(request("/api/project")).rejects.toThrow(OFFLINE);
+    const abort = new DOMException("stop", "AbortError");
+    vi.stubGlobal("fetch", () => Promise.reject(abort));
+    await expect(request("/api/project")).rejects.toBe(abort);
+  });
+});

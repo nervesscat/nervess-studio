@@ -30,7 +30,7 @@ describe("clip waveform", () => {
     expect(cols[19].hi).toBeCloseTo(0.3);
   });
 
-  it("normalize scales the clip's peak to the target", () => {
+  it("normalise scales the clip's peak to the target", () => {
     const peak = clipPeak(peaks, fwd);
     expect(peak).toBeCloseTo(0.49);
     expect(normalizeGain(true, 0, peak) * peak).toBeCloseTo(1);

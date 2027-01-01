@@ -145,7 +145,7 @@ describe("clipMenu", () => {
       transform: { op: "transpose", semitones: 12 },
     });
   });
-  it("offers fade curves, reverse, normalize and remove DC for audio clips only", () => {
+  it("offers fade curves, reverse, normalise and remove DC for audio clips only", () => {
     const d = deps();
     const a: Clip = {
       id: 5,
@@ -175,13 +175,13 @@ describe("clipMenu", () => {
       { type: "set_audio_clip_props", clip: 5, reversed: true },
       { type: "set_audio_clip_props", clip: 6, reversed: true },
     );
-    item(menu, "Normalize").run!();
+    item(menu, "Normalise").run!();
     item(menu, "Remove DC").run!();
     expect(d.run).toHaveBeenLastCalledWith(
       { type: "set_audio_clip_props", clip: 5, remove_dc: true },
       { type: "set_audio_clip_props", clip: 6, remove_dc: true },
     );
     const midiMenu = clipMenu(m, [m], 0, 4, d);
-    for (const label of ["Fade in curve", "Fade out curve", "Reverse", "Normalize", "Remove DC"]) expect(item(midiMenu, label)).toBeUndefined();
+    for (const label of ["Fade in curve", "Fade out curve", "Reverse", "Normalise", "Remove DC"]) expect(item(midiMenu, label)).toBeUndefined();
   });
 });

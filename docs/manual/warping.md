@@ -23,7 +23,7 @@ editor's toolbar is a warp row:
 | **Fit** | Resize the clip so it ends where its sample ends, at the warped speed (a 2-bar loop then spans 2 bars). |
 | **→ Song** | The other way round: set the project's tempo to the clip's original tempo. |
 | **Detect** | Find the original tempo from the audio itself, and turn warp on. |
-| **Quantize** | Pin each hit to the nearest sixteenth with a warp marker (see below). |
+| **Quantise** | Pin each hit to the nearest sixteenth with a warp marker (see below). |
 | **Pitch / Fine** | Transpose in semitones (−48..48) and cents (−100..100), without changing speed. |
 | **Formants** | Keep a voice's character when transposing (it does not turn into a chipmunk or a giant). |
 | **Clear (n)** | Remove every warp marker (n of them). |
@@ -63,9 +63,9 @@ the sound, and the two parts of a cut join back into one take.
 The playlist draws a warped clip's waveform through its warp too, so what you see lines up with
 what you hear.
 
-## Quantizing audio
+## Quantising audio
 
-**Quantize** in the warp row quantizes an audio clip like a MIDI clip: it finds the clip's
+**Quantise** in the warp row quantises an audio clip like a MIDI clip: it finds the clip's
 transients (drum hits, plucks, attacks) and pins each to the nearest sixteenth with a warp
 marker, replacing the clip's markers, in one undo step. Agents have more control with
 `quantize_audio` (below): any grid, and `strength` to move each hit only part of the way, for

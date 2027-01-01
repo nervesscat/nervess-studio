@@ -101,7 +101,7 @@ function noteItems(midi: Clip[], d: ClipMenuDeps): MenuEntry[] {
     { label: "Octave up", run: all({ op: "transpose", semitones: 12 }) },
     { label: "Octave down", run: all({ op: "transpose", semitones: -12 }) },
     SEPARATOR,
-    { label: "Quantize to 1/16", run: all({ op: "quantize", grid: 0.25, strength: 1, ends: false }) },
+    { label: "Quantise to 1/16", run: all({ op: "quantize", grid: 0.25, strength: 1, ends: false }) },
     { label: "Legato", run: all({ op: "legato" }) },
     { label: "Reverse", run: all({ op: "reverse" }) },
     SEPARATOR,
@@ -131,7 +131,7 @@ export function audioItems(clip: Clip, audio: Clip[], d: Pick<ClipMenuDeps, "run
     { label: "Fade in curve", items: curves("in") },
     { label: "Fade out curve", items: curves("out") },
     { label: "Reverse", checked: props.reversed, run: all({ reversed: !props.reversed }) },
-    { label: "Normalize", checked: props.normalize, run: all({ normalize: !props.normalize }) },
+    { label: "Normalise", checked: props.normalize, run: all({ normalize: !props.normalize }) },
     { label: "Remove DC offset", checked: props.remove_dc, run: all({ remove_dc: !props.remove_dc }) },
   ];
 }

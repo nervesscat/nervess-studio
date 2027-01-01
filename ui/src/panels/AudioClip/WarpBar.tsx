@@ -60,7 +60,7 @@ export function WarpBar(p: WarpBarProps) {
         Detect
       </button>
       <button type="button" className="pr-btn" onClick={p.onQuantize} title="Pin each hit to the nearest sixteenth with a warp marker (replaces the markers)">
-        Quantize
+        Quantise
       </button>
       <span className="pr-sep" />
       <label className="pr-field" title="Transpose in semitones, without changing speed">

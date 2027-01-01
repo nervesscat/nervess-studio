@@ -336,7 +336,7 @@ export function describeCommand(c: Command, ctx: Context): string {
       const which = n ? plural(n, "note") : "the notes";
       const what: Record<string, string> = {
         transpose: `Transposed ${which} of ${clip()} by ${num(t.semitones) ?? 0} semitones`,
-        quantize: `Quantized ${which} of ${clip()} to ${trimNum(num(t.grid) ?? 0)} beats`,
+        quantize: `Quantised ${which} of ${clip()} to ${trimNum(num(t.grid) ?? 0)} beats`,
         legato: `Made ${which} of ${clip()} legato`,
         scale_velocity: `Scaled the velocity of ${which} in ${clip()} by ${trimNum(num(t.factor) ?? 1)}`,
         reverse: `Reversed ${which} of ${clip()}`,

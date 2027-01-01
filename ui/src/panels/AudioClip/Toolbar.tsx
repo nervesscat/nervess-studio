@@ -96,7 +96,7 @@ export function Toolbar(p: ToolbarProps) {
       <Toggle
         on={p.normalize}
         onChange={(normalize) => p.onProps({ normalize })}
-        label="Normalize"
+        label="Normalise"
         wide
         title={
           loudness
@@ -109,8 +109,8 @@ export function Toolbar(p: ToolbarProps) {
         options={NORMALIZE_MODES}
         onChange={(normalize_mode) => p.onProps({ normalize_mode })}
         disabled={!p.normalize}
-        title="Normalize mode: the peak, the RMS level or the integrated loudness (EBU R128)"
-        label="Normalize mode"
+        title="Normalise mode: the peak, the RMS level or the integrated loudness (EBU R128)"
+        label="Normalise mode"
         width={62}
       />
       {loudness && (
@@ -124,11 +124,11 @@ export function Toolbar(p: ToolbarProps) {
           parse={(t) => parseDb(t.replace(/\s*lufs$/i, "")) ?? NaN}
           width={66}
           disabled={!p.normalize}
-          title={p.normalizeMode === "lufs" ? "Normalize loudness target (LUFS)" : "Normalize RMS target (dBFS)"}
+          title={p.normalizeMode === "lufs" ? "Normalise loudness target (LUFS)" : "Normalise RMS target (dBFS)"}
           onCommit={(normalize_loudness_db) => p.onProps({ normalize_loudness_db })}
         />
       )}
-      <label className="pr-field" title={loudness ? "Normalize peak ceiling: the gain stops where the peak reaches it" : "Normalize peak level"}>
+      <label className="pr-field" title={loudness ? "Normalise peak ceiling: the gain stops where the peak reaches it" : "Normalise peak level"}>
         {loudness && "Ceiling"}
         <NumberDrag
           value={p.normalizePeakDb}
@@ -140,7 +140,7 @@ export function Toolbar(p: ToolbarProps) {
           parse={(t) => parseDb(t) ?? NaN}
           width={52}
           disabled={!p.normalize}
-          title={loudness ? "Normalize peak ceiling" : "Normalize peak level"}
+          title={loudness ? "Normalise peak ceiling" : "Normalise peak level"}
           onCommit={(normalize_peak_db) => p.onProps({ normalize_peak_db })}
         />
       </label>

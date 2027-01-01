@@ -172,7 +172,7 @@ export function replyNotice(tool: AudioToolName, reply: unknown): string | null 
     case "crossfade_clips":
       return `Crossfade of ${fmtBeats(n("overlap"))} beat${n("overlap") === 1 ? "" : "s"}`;
     case "normalize_clips":
-      return `${plural(n("clips"), "clip")} normalized to ${typeof r.target_db === "number" ? r.target_db : "?"} ${r.measure === "lufs" ? "LUFS" : `dB ${r.measure === "rms" ? "RMS" : "peak"}`}`;
+      return `${plural(n("clips"), "clip")} normalised to ${typeof r.target_db === "number" ? r.target_db : "?"} ${r.measure === "lufs" ? "LUFS" : `dB ${r.measure === "rms" ? "RMS" : "peak"}`}`;
     case "level_clip":
       return n("points") === 0
         ? "Nothing loud enough to level"

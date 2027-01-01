@@ -1,6 +1,7 @@
 /* Export dialog (File → Export…). Built on the file dialog's .fd frame. */
 .ex { width: min(720px, 95vw); max-height: 88vh; }
-.ex-grid { display: grid; grid-template-columns: 70px 1fr; gap: 8px 10px; align-items: center; }
+/* Two classes: a dialog's .fd-body is a column, and its styles may load after these. */
+.fd-body.ex-grid { display: grid; grid-template-columns: 70px 1fr; gap: 8px 10px; align-items: center; }
 .ex-label { color: var(--muted); font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; align-self: start; padding-top: 4px; }
 .ex-row { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; }
 .ex-radio, .ex-inline { display: inline-flex; align-items: center; gap: 4px; }

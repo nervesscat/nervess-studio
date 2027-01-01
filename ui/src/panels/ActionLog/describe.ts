@@ -759,6 +759,31 @@ export function describeMany(commands: readonly Command[], ctx: Context): string
   return sw ? `${f[sw[0]] ? sw[1] : sw[2]} ${plural(n, "track")}` : `${CLIP_VERB[c.type]} ${plural(n, "clip")}`;
 }
 
+/** The entry at `i` (oldest first) with those before it that did the same to other things in the same step, newest first. */
+export function oneAction(entries: readonly ActionEntry[], i: number): ActionEntry[] {
+  const out = [entries[i]];
+  const many = entries[i].action === "command" ? manyKey(entries[i].command) : null;
+  while (many && i > 0 && entries[i - 1].action === "command" && sameStep(entries[i - 1], entries[i]) && manyKey(entries[i - 1].command) === many) out.push(entries[--i]);
+  return out;
+}
+
+/** What `oneAction` found, in one line. */
+export function describeAction(step: readonly ActionEntry[], ctx: Context): string {
+  if (step.length === 1) return describe(step[0], ctx);
+  // The commands in the order they ran: the first one's clip or track leads.
+  return describeMany([...step].reverse().flatMap((e) => (e.command ? [e.command] : [])), ctx);
+}
+
+/** The undo step of `commands` commands that began with entry `seq`, in one line; null when the log read in does not have it. */
+export function describeStep(entries: readonly ActionEntry[], seq: number, commands: number, ctx: Context): string | null {
+  const at = entries.findIndex((e) => e.seq === seq);
+  if (at < 0) return null;
+  const last = at + commands - 1;
+  const step = last < entries.length ? oneAction(entries, last) : [];
+  // One action on several things says so; of a mixed step the first command stands for it.
+  return step.length === commands ? describeAction(step, ctx) : `${describe(entries[at], ctx)} + ${commands - 1} more`;
+}
+
 /** Two entries are "the same action again" (a knob tweaked twice) when this key matches. */
 export function repeatKey(e: ActionEntry): string {
   const c = (e.command ?? {}) as Record<string, unknown>;
@@ -787,9 +812,9 @@ export function rows(entries: readonly ActionEntry[], ctx: Context, f: Filter): 
   for (let i = entries.length - 1; i >= 0; i--) {
     const line = describe(entries[i], ctx);
     if (!matches(entries[i], line, f)) continue;
-    const step = [entries[i]];
-    const many = entries[i].action === "command" ? manyKey(entries[i].command) : null;
-    while (many && i > 0 && entries[i - 1].action === "command" && sameStep(entries[i - 1], entries[i]) && manyKey(entries[i - 1].command) === many) step.push(entries[--i]);
+    const step = oneAction(entries, i);
+    const many = manyKey(entries[i].command);
+    i -= step.length - 1;
     const e = step[0];
     const key = step.length > 1 ? `${e.actor.name}|${many}|many` : repeatKey(e);
     const oldest = step[step.length - 1];
@@ -799,9 +824,7 @@ export function rows(entries: readonly ActionEntry[], ctx: Context, f: Filter): 
       r.entries.push(...step);
       r.oldest = oldest;
     } else {
-      // The commands in the order they ran: the first one's clip or track leads.
-      const commands = [...step].reverse().flatMap((x) => (x.command ? [x.command] : []));
-      out.push({ entry: e, line: step.length > 1 ? describeMany(commands, ctx) : line, count: 1, entries: step, oldest });
+      out.push({ entry: e, line: step.length > 1 ? describeAction(step, ctx) : line, count: 1, entries: step, oldest });
     }
     lastKey = key;
   }

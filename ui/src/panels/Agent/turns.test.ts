@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActionEntry, Command } from "../../api/types";
-import { otherSong, pendingTurn, review, turns, verdictDetail } from "./turns";
+import { itemLines, otherSong, pendingTurn, review, turns, verdictDetail } from "./turns";
 
 const ctx = { project: null, devices: [] };
 let seq = 0;
@@ -54,6 +54,16 @@ describe("turns", () => {
     expect(t[2].items[1].applied).toBeNull();
     expect(t[2].edits).toBe(2);
     expect(t[2].applied).toBe(2);
+  });
+
+  it("lists what one step did to several clips as one line, the edits still counted", () => {
+    reset();
+    const move = (clip: number, joins: boolean) => e(agent(), "command", { command: { type: "move_clip", clip, start: 8, track: null } as never, joins });
+    const [t] = turns([e(agent(), "command", { joins: false }), move(1, false), move(2, true), move(3, true)], ctx);
+    const lines = itemLines(t, ctx);
+    expect(lines.map((l) => l.entries.length)).toEqual([3, 1]);
+    expect(lines[0].line).toBe("Moved 3 clips");
+    expect(t.edits).toBe(4);
   });
 
   it("splits a turn after a long quiet spell and marks undone edits", () => {

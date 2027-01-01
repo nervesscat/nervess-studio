@@ -14,8 +14,8 @@ describe("taste view helpers", () => {
     expect(editLine(e, new Map([["fx.delay", "Delay"]]))).toBe("Set param · Delay ×3");
     expect(editLine({ ...e, about: "track 2", commands: 1 }, new Map())).toBe("Set param · track 2");
     expect(editLine({ ...e, about: "track 2", commands: 1 }, new Map(), new Map([[2, "Pad"]]))).toBe("Set param · Pad");
-    // With the log's own line at hand, that.
-    expect(editLine(e, new Map(), new Map(), "Delay mix → 40%")).toBe("Delay mix → 40% + 2 more");
+    // With the log's own line for the step at hand (describeStep), that.
+    expect(editLine(e, new Map(), new Map(), "Delay mix → 40% + 2 more")).toBe("Delay mix → 40% + 2 more");
   });
 
   it("devices: used ones only, in the profile's order; percentages clamp", () => {

@@ -159,7 +159,7 @@ export function topDevices(devices: readonly DeviceTaste[], n = 12): DeviceTaste
  * "fx.delay" → "Set param · Delay", "track 3" → its name.
  */
 export function editLine(e: EditFate, names: ReadonlyMap<string, string>, tracks: ReadonlyMap<number, string> = new Map(), line: string | null = null): string {
-  if (line) return e.commands > 1 ? `${line} + ${e.commands - 1} more` : line;
+  if (line) return line;
   const what = humanise(e.command_type);
   const track = /^track (\d+)$/.exec(e.about);
   const subject = track ? tracks.get(Number(track[1])) ?? e.about : names.get(e.about) ?? e.about;

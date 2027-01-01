@@ -6,7 +6,7 @@ import { toast } from "../../overlays/toasts";
 import { runShortcut } from "../../shortcuts";
 import { namesIn } from "../ActionLog/names";
 import { relTime } from "../ActionLog/nav";
-import { otherSong, pendingTurn, plural, review, turns, verdictDetail, type Review, type Turn } from "./turns";
+import { itemLines, otherSong, pendingTurn, plural, review, turns, verdictDetail, type Review, type Turn } from "./turns";
 import "./agent.css";
 import { clock, stamp } from "../../lib/when";
 
@@ -191,7 +191,8 @@ export function AgentPanel() {
               const r = reviews.get(t.id)!;
               const all = expanded.has(t.id);
               const elsewhere = otherSong(t, project?.file?.path);
-              const items = all ? t.items : t.items.slice(0, ITEMS_SHOWN);
+              const lines = itemLines(t, ctx);
+              const items = all ? lines : lines.slice(0, ITEMS_SHOWN);
               return (
                 <section key={t.id} className={`agent-turn is-${r.state}`} aria-label={`${t.agent}, ${plural(t.edits, "edit")}`}>
                   <header className="agent-turn-head" title={`${stamp(t.firstMs)} → ${clock(t.lastMs, true)} · via ${t.source}`}>
@@ -226,9 +227,9 @@ export function AgentPanel() {
                       </li>
                     ))}
                   </ul>
-                  {t.items.length > ITEMS_SHOWN && (
+                  {lines.length > ITEMS_SHOWN && (
                     <button type="button" className="agent-more" onClick={() => toggleItems(t.id)}>
-                      {all ? "less" : `+${t.items.length - ITEMS_SHOWN} more`}
+                      {all ? "less" : `+${lines.length - ITEMS_SHOWN} more`}
                     </button>
                   )}
                 </section>

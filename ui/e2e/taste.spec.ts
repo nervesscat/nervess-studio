@@ -23,8 +23,8 @@ test("taste view: agent edits you undo show as undone, feedback is logged", asyn
   await expect(taste.getByText("e2e-agent").first()).toBeVisible();
   // The studio (and its action log) is shared by every spec: look at this agent's newest edits.
   const edits = taste.getByRole("list", { name: "Recent agent edits" }).locator('li[title*="by e2e-agent"]');
-  await expect(edits.filter({ hasText: "add effect" }).first()).toContainText("undone");
-  await expect(edits.filter({ hasText: "add track" }).first()).toContainText("kept");
+  await expect(edits.filter({ hasText: "Added Delay" }).first()).toContainText("undone");
+  await expect(edits.filter({ hasText: "Added instrument track “Pad”" }).first()).toContainText("kept");
 
   // Feedback in the human's words reaches the log as a taste event.
   await taste.getByRole("button", { name: "−" }).click();

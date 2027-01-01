@@ -1,6 +1,6 @@
 import { describe as suite, expect, it } from "vitest";
 import type { ActionEntry, DeviceInfo, Project } from "../../api/types";
-import { describe, describeCommand, rows, stats, targetOf, type Filter } from "./describe";
+import { describe, describeCommand, describeStep, rows, stats, targetOf, type Filter } from "./describe";
 
 const project = {
   time_signature: [4, 4],
@@ -121,6 +121,12 @@ suite("action log descriptions", () => {
       ["Edited 3 notes in “Riff”: pitch", 2, 6],
     ]);
     expect(r[2].oldest.seq).toBe(1);
+    // The taste view asks for a step by its first entry.
+    const mixed = [...log, ...step(10, { type: "remove_clip", clip: 3 }, { type: "set_tempo", bpm: 90 }, { type: "set_tempo", bpm: 91 })];
+    expect(describeStep(mixed, 7, 2, ctx)).toBe("Removed 2 clips");
+    expect(describeStep(mixed, 9, 1, ctx)).toBe("Removed “Riff”");
+    expect(describeStep(mixed, 10, 3, ctx)).toBe("Removed “Riff” + 2 more");
+    expect(describeStep(mixed, 99, 1, ctx)).toBeNull();
     // Slicing is one clip cut many times; a split at the playhead cuts several clips once.
     const cut = (...at: [number, number][]) => rows(step(1, ...at.map(([clip, beat]) => ({ type: "split_clip", clip, at: beat }))), ctx, all)[0].line;
     expect(cut([3, 1], [20, 2], [21, 3])).toBe("Cut “Riff” into 4 pieces");

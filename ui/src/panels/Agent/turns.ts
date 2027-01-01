@@ -3,7 +3,7 @@
 
 import type { ActionEntry } from "../../api/types";
 import { GAP_EVENTS, RESET_EVENTS, undoStack } from "../../overlays/UndoHistory/history";
-import { describe, type Context } from "../ActionLog/describe";
+import { describe, describeAction, oneAction, type Context } from "../ActionLog/describe";
 
 /** A quiet spell this long ends an agent's turn even when nobody else acted in between. */
 export const TURN_GAP_MS = 3 * 60_000;
@@ -88,6 +88,19 @@ export function turns(entries: readonly ActionEntry[], ctx: Context, gapMs = TUR
     if (on) open.applied++;
   }
   return out.reverse();
+}
+
+/** A turn's items as the panel lists them: what one step did to many notes, clips or tracks is one line. */
+export function itemLines(t: Pick<Turn, "items">, ctx: Context): (Item & { entries: ActionEntry[] })[] {
+  const oldest = [...t.items].reverse();
+  const entries = oldest.map((i) => i.entry);
+  const out: (Item & { entries: ActionEntry[] })[] = [];
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const step = oneAction(entries, i);
+    out.push({ ...oldest[i], line: step.length > 1 ? describeAction(step, ctx) : oldest[i].line, entries: step });
+    i -= step.length - 1;
+  }
+  return out;
 }
 
 /** Events that say which song file is open from there on. */

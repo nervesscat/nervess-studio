@@ -29,7 +29,7 @@ function Bar({ counts, order, label }: { counts: Partial<Record<string, number>>
  * adjusted, reverted, undone), which devices stay in their projects and which get thrown out,
  * their habits (tempo, key, levels), and what they said, with a box to say more.
  */
-export function TasteView({ line }: { line: (seq: number) => string | null }) {
+export function TasteView({ line }: { line: (seq: number, commands: number) => string | null }) {
   const revision = useStudio((s) => s.project?.revision);
   const devices = useStudio((s) => s.devices);
   const projectTracks = useStudio((s) => s.project?.tracks);
@@ -112,7 +112,7 @@ export function TasteView({ line }: { line: (seq: number) => string | null }) {
             {recent.map((e) => (
               <li key={e.seq} className={`taste-edit is-${e.fate}`} title={`#${e.seq} by ${e.agent}${e.decided_by ? `, decided by #${e.decided_by}` : ""}`}>
                 <span className={`taste-fate is-${e.fate}`}>{e.fate}</span>
-                <span className="taste-edit-line" title={editLine(e, names, tracks, line(e.seq))}>{editLine(e, names, tracks, line(e.seq))}</span>
+                <span className="taste-edit-line" title={editLine(e, names, tracks, line(e.seq, e.commands))}>{editLine(e, names, tracks, line(e.seq, e.commands))}</span>
               </li>
             ))}
           </ul>

@@ -5,7 +5,7 @@ import { Select } from "../../components";
 import { useVirtualRows } from "../../components/useVirtualRows";
 import { useStudio } from "../../store";
 import { TasteView } from "./TasteView";
-import { agentNames, describe, rows, stats, targetOf, toJsonl, type Context, type Filter, type Kind, type Row } from "./describe";
+import { agentNames, describe, describeStep, rows, stats, targetOf, toJsonl, type Context, type Filter, type Kind, type Row } from "./describe";
 import { namesIn } from "./names";
 import { moveCursor, relTime, undoIndex, undosBefore } from "./nav";
 import { shownEntries, toJson } from "./search";
@@ -184,9 +184,8 @@ export function ActionLog() {
 
   // Every project change is an action: refetch shortly after one, and poll for events.
   const revision = project?.revision;
-  // The list is only read while it is shown (the Taste view has its own reads).
+  // The Taste view has its own reads, and says in this list's words what an agent's edit did.
   useEffect(() => {
-    if (view !== "log") return undefined;
     const t = setTimeout(() => refresh.current(), 120);
     return () => clearTimeout(t);
   }, [revision, view]);
@@ -196,6 +195,7 @@ export function ActionLog() {
       if (document.visibilityState === "hidden") return;
       // An agent or another window may pause logging too.
       void loadPrivacy();
+      // Events without an edit (play, audition) are for the list alone.
       if (viewRef.current === "log") refresh.current();
     }, POLL_MS);
     return () => clearInterval(t);
@@ -255,10 +255,7 @@ export function ActionLog() {
   const filter: Filter = { actor, kinds, text: query };
   const names = useMemo(() => namesIn(entries), [entries]);
   /** An entry of the log in words, as the log itself puts it; null when it is not read in. */
-  const lineOf = (seq: number) => {
-    const e = entries.find((x) => x.seq === seq);
-    return e ? describe(e, { project, devices, names }) : null;
-  };
+  const lineOf = (seq: number, commands: number) => describeStep(entries, seq, commands, { project, devices, names });
   const list = useMemo(() => rows(entries, { project, devices, names }, filter), [names, entries, project, devices, actor, kinds, query]);
   const exportShown = (lines: boolean) => {
     const shown = shownEntries(list);

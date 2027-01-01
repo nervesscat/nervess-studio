@@ -76,17 +76,15 @@ export function WarpBar(p: WarpBarProps) {
         Fine
         <NumberDrag value={w.cents} min={-100} max={100} step={1} width={44} format={(v) => signed(v, "ct")} onCommit={(v) => p.onPitch({ cents: v })} />
       </label>
-      <Toggle on={w.preserve_formants} onChange={(on) => p.onPitch({ preserve_formants: on })} label="Formants" wide title="Keep a voice's character when transposing" />
+      {(w.preserve_formants || w.transpose !== 0 || w.cents !== 0) && (
+        <Toggle on={w.preserve_formants} onChange={(on) => p.onPitch({ preserve_formants: on })} label="Formants" wide title="Keep a voice's character when transposing" />
+      )}
       <span className="pr-fill" />
-      <button
-        type="button"
-        className="pr-btn"
-        disabled={p.markers === 0}
-        onClick={p.onClearMarkers}
-        title={`Remove the ${p.markers} warp marker${p.markers === 1 ? "" : "s"} (double-click the strip over the waveform to add one; drag to move, Alt: off the grid, Shift: slide the sound; right-click to remove)`}
-      >
-        Clear{p.markers ? ` (${p.markers})` : ""}
-      </button>
+      {p.markers > 0 && (
+        <button type="button" className="pr-btn" onClick={p.onClearMarkers} title={`Remove the ${p.markers} warp marker${p.markers === 1 ? "" : "s"}`}>
+          Clear markers ({p.markers})
+        </button>
+      )}
     </div>
   );
 }

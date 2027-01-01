@@ -477,7 +477,7 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
           run={run}
         />
       )}
-      <div className="pr-canvas-wrap" ref={wrap}>
+      <div className="pr-canvas-wrap" ref={wrap} data-hint="Drag the gain line: louder or softer · Click it: a gain point (double-click removes one) · Drag a top corner: fade · Ctrl+wheel: zoom">
         <canvas
           ref={canvas}
           style={{ width: view.width, height: view.height, cursor }}

@@ -87,6 +87,7 @@ export function WarpStrip(p: WarpStripProps) {
     <canvas
       ref={canvas}
       className="ac-warp-strip"
+      data-hint="Double-click: a warp marker · Drag: move it (Alt: off the grid, Shift: slide the sound) · Right-click: remove"
       style={{ height: STRIP_H, width: "100%", display: "block", touchAction: "none" }}
       onPointerDown={(e) => {
         if (e.button !== 0) return;

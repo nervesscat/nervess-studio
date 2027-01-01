@@ -474,7 +474,7 @@ export function SampleBrowser() {
           <div
             key={e.path}
             data-path={e.path}
-            className={`sb-row${e.path === cursor ? " is-cursor" : ""}${e.path === playing ? " playing" : ""}`}
+            className={`sb-row${!e.bpm && !e.key ? " is-plain" : ""}${e.path === cursor ? " is-cursor" : ""}${e.path === playing ? " playing" : ""}`}
             draggable
             onDragStart={(ev) => {
               setSamplePayload(ev.dataTransfer, { path: e.path, name: e.name, seconds: e.seconds });

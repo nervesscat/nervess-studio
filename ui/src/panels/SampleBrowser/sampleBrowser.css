@@ -45,6 +45,9 @@
   /* The name comes first: the waveform of the one picked is drawn under the list. */
   .sb-head, .sb-row { grid-template-columns: 12px 12px minmax(40px, 1fr) 22px 20px 30px; gap: 3px; }
   .sb-thumb { display: none; }
+  /* A hit has no tempo and no key: its name takes their room. */
+  .sb-row.is-plain .sb-name { grid-column: span 3; }
+  .sb-row.is-plain .sb-bpm, .sb-row.is-plain .sb-key { display: none; }
   .sb-volume { display: none; }
 }
 .sb-utag { margin-left: 4px; padding: 0 3px; border-radius: 2px; font-size: var(--fs-tiny); color: var(--accent-2); border: 1px solid var(--line); }

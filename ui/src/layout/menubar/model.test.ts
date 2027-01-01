@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { isItem, type MenuItem } from "../../overlays/ContextMenu/menu";
 import { globalShortcuts } from "../../shortcuts/global";
 import { TABS } from "../BottomArea";
-import { buildMenus, editShortcuts, menuForMnemonic, stepMenu, type MenuActions, type MenuShortcut, type MenuState } from "./model";
+import { buildMenus, editShortcuts, menuForMnemonic, ownItems, stepMenu, type MenuActions, type MenuShortcut, type MenuState } from "./model";
 
 const state: MenuState = {
   playing: false,
@@ -57,6 +57,16 @@ describe("menu bar", () => {
     expect(item(on, "view", "Agent panel").checked).toBe(true);
     expect(item(on, "track", "Mute").checked).toBe(true);
     expect(item(on, "track", "Solo").checked).toBe(false);
+  });
+
+  it("lists what only the menus have, for the command palette", () => {
+    const keys = fromGlobal();
+    const own = ownItems(buildMenus(keys, { ...state, recent: [] }, actions), keys);
+    const labels = own.map((i) => i.label);
+    for (const l of ["Export MIDI", "Save as template…", "Previous versions…", "Start page…"]) expect(labels).toContain(l);
+    for (const l of ["Save project", "Recent projects", "Undo"]) expect(labels).not.toContain(l);
+    // No track is selected: nothing to delete.
+    expect(labels).not.toContain("Delete track…");
   });
 
   it("exports the score as plain MusicXML or as the compressed .mxl", () => {

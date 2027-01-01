@@ -9,7 +9,7 @@ import { formatCombo, listShortcuts, onShortcutsChange, shortcutFor } from "../.
 import { useShallow } from "zustand/react/shallow";
 import { useStudio } from "../../store";
 import { focusArea, lastArea } from "../focus";
-import { buildMenus, editShortcuts, menuForMnemonic, stepMenu, type MenuActions, type MenuShortcut, type TopMenu } from "./model";
+import { buildMenus, editShortcuts, menuForMnemonic, ownItems, stepMenu, type MenuActions, type MenuShortcut, type MenuState, type TopMenu } from "./model";
 import { About, openAbout } from "./About";
 import "./menubar.css";
 import { askConfirm, askText } from "../../overlays/questions";
@@ -104,6 +104,36 @@ const actions: MenuActions = {
   },
 };
 
+const menuState = (s: ReturnType<typeof st>): Omit<MenuState, "recent"> => ({
+  playing: s.transport.playing,
+  loop: !!s.project?.loop_region,
+  metronome: !!s.project?.metronome?.enabled,
+  recording: s.io?.state === "recording" || s.io?.state === "count_in",
+  browserOpen: s.ui.browserOpen,
+  logOpen: s.ui.logOpen,
+  bottomOpen: s.ui.bottomOpen,
+  bottomTab: s.ui.bottomTab,
+  workspace: s.ui.workspace,
+  hasProject: !!s.project,
+  hasTrack: !!s.project?.tracks.some((t) => t.id === s.selectedTrack),
+  agentOpen: s.ui.logOpen && s.ui.agentOpen,
+  follow: s.ui.follow,
+  muted: !!s.project?.tracks.some((t) => t.id === s.selectedTrack && t.mute),
+  soloed: !!s.project?.tracks.some((t) => t.id === s.selectedTrack && t.solo),
+  dirty: !!s.project?.file?.dirty,
+  // Unknown (an older studio) counts as possible: the key works and says so if not.
+  canUndo: s.project?.can_undo !== false,
+  canRedo: s.project?.can_redo !== false,
+  undoLabel: s.project?.undo_label ?? null,
+  redoLabel: s.project?.redo_label ?? null,
+});
+
+/** What only the menus offer, for the command palette. */
+export const menuOnly = () => {
+  const shortcuts = currentShortcuts();
+  return ownItems(buildMenus(shortcuts, { ...menuState(st()), recent: [] }, actions), shortcuts);
+};
+
 /**
  * File / Edit / View / Insert / Track / Transport / Help across the top of the window. Click a
  * title (or Alt+its letter) to open it; while one is open, hovering another title or ArrowLeft /
@@ -115,31 +145,7 @@ export function MenuBar() {
   const titles = useRef<Record<string, HTMLButtonElement | null>>({});
   const menuOpen = useContextMenu((s) => s.menu !== null);
 
-  const state = useStudio(
-    useShallow((s) => ({
-    playing: s.transport.playing,
-    loop: !!s.project?.loop_region,
-    metronome: !!s.project?.metronome?.enabled,
-    recording: s.io?.state === "recording" || s.io?.state === "count_in",
-    browserOpen: s.ui.browserOpen,
-    logOpen: s.ui.logOpen,
-    bottomOpen: s.ui.bottomOpen,
-    bottomTab: s.ui.bottomTab,
-    workspace: s.ui.workspace,
-    hasProject: !!s.project,
-    hasTrack: !!s.project?.tracks.some((t) => t.id === s.selectedTrack),
-    agentOpen: s.ui.logOpen && s.ui.agentOpen,
-    follow: s.ui.follow,
-    muted: !!s.project?.tracks.some((t) => t.id === s.selectedTrack && t.mute),
-    soloed: !!s.project?.tracks.some((t) => t.id === s.selectedTrack && t.solo),
-    dirty: !!s.project?.file?.dirty,
-    // Unknown (an older studio) counts as possible: the key works and says so if not.
-    canUndo: s.project?.can_undo !== false,
-    canRedo: s.project?.can_redo !== false,
-    undoLabel: s.project?.undo_label ?? null,
-    redoLabel: s.project?.redo_label ?? null,
-    })),
-  );
+  const state = useStudio(useShallow(menuState));
   // The recent list, re-read whenever another project file opens or one is saved.
   const [recent, setRecent] = useState<FileEntry[]>([]);
   const file = useStudio((s) => s.project?.file?.path ?? null);

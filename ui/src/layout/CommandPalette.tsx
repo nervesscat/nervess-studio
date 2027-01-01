@@ -11,6 +11,10 @@ import { devicePresetEntries, selectedPresetEntries, trackEntries, type PaletteE
 import { macroEntries } from "../commands/macroEntries";
 import { api } from "../api/client";
 import { helpEntries } from "./menubar/help";
+import { menuOnly } from "./menubar/MenuBar";
+import { askText } from "../overlays/questions";
+import { isItem } from "../overlays/ContextMenu/menu";
+import { trackMenuOf } from "../panels/Playlist/openTrackMenu";
 
 interface Entry {
   id: string;
@@ -63,6 +67,20 @@ export function CommandPalette() {
     out.push(...trackEntries(project, selectedTrack).map(act));
     out.push(...macroEntries(project, selectedDevice, selectedTrack).map(act));
     out.push(...helpEntries().map(act));
+    // Insert's tracks are here as "Add track: …".
+    for (const m of menuOnly()) if (m.menu !== "Insert" && !out.some((e) => e.label === m.label)) out.push({ id: `menu:${m.menu}:${m.label}`, label: m.label, group: m.menu, run: m.run });
+    out.push({ id: "dlg:audio", label: "Audio settings…", group: "File", run: () => st().setDialog("audio") });
+    const track = tracks?.find((t) => t.id === selectedTrack);
+    if (track) {
+      const rename = async () => {
+        const name = (await askText("Track name", track.name, "Rename"))?.trim();
+        if (name && name !== track.name) void st().run({ type: "rename_track", track: track.id, name });
+      };
+      // What has a key, or is in the Track menu, is listed already.
+      const listed = /^(Duplicate|Mute|Solo|Delete|Open instrument)/;
+      for (const i of trackMenuOf(track, { rename }))
+        if (isItem(i) && i.run && !i.disabled && !listed.test(i.label)) out.push({ id: `trkmenu:${i.label}`, label: i.label.startsWith("Colour all") ? i.label : `Track ${track.name}: ${i.label}`, group: "Tracks", run: i.run });
+    }
     for (const d of devices) {
       out.push({
         id: `dev:${d.kind}`,

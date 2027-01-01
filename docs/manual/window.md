@@ -75,6 +75,8 @@ Ctrl+K or Ctrl+Shift+P (also from the status bar). Type to fuzzy-search; ↑/↓
 Esc closes. It lists:
 
 - every registered shortcut action (with its key), from every panel currently loaded;
+- what only the menus have: **Export MIDI**, **Save as template…**, **Previous versions…**, **Audio settings…**, and
+  the selected track's own, such as **Track Bass: Freeze**;
 - **Add instrument: …** / **Add effect: …** for every device (an instrument goes on the selected
   instrument track if it has none, else on a new track; an effect on the selected track, else on
   the master);

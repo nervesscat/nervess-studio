@@ -3,7 +3,7 @@
 // the key the person has bound, and greys out when nothing answers to that label (a panel that
 // is not mounted). A few items with no key run an action of their own.
 
-import { SEPARATOR, tidyEntries, type MenuEntry, type MenuItem } from "../../overlays/ContextMenu/menu";
+import { isItem, SEPARATOR, tidyEntries, type MenuEntry, type MenuItem } from "../../overlays/ContextMenu/menu";
 import { HELP_LINKS, manualUrl } from "./help";
 import { undoText } from "../../lib/undoLabel";
 import { twinHint } from "../../lib/recent";
@@ -306,6 +306,14 @@ export function buildMenus(
       ]),
     },
   ];
+}
+
+/** The items only the menus have: what no shortcut runs (Export MIDI, Start page…), to be found by name as well. */
+export function ownItems(menus: readonly TopMenu[], shortcuts: readonly MenuShortcut[]): { menu: string; label: string; run: () => void }[] {
+  const keyed = new Set(shortcuts.map((s) => s.run));
+  return menus.flatMap((m) =>
+    m.items.flatMap((i) => (isItem(i) && i.run && !i.disabled && !keyed.has(i.run) ? [{ menu: m.label, label: i.label, run: i.run }] : [])),
+  );
 }
 
 /** The menu `dir` steps from `id`, wrapping (ArrowLeft / ArrowRight across the bar). */

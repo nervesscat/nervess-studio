@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { isItem, type MenuItem } from "../../overlays/ContextMenu/menu";
 import { globalShortcuts } from "../../shortcuts/global";
+import { TABS } from "../BottomArea";
 import { buildMenus, menuForMnemonic, stepMenu, type MenuActions, type MenuShortcut, type MenuState } from "./model";
 
 const state: MenuState = {
@@ -96,6 +97,12 @@ describe("menu bar", () => {
     expect(item(menus, "view", "Mixer").checked).toBe(true);
     expect(item(menus, "view", "Piano roll").checked).toBe(false);
     expect(item(menus, "view", "Action log").checked).toBe(false);
+  });
+
+  it("lists every editor tab in View, as the tabs are named", () => {
+    const menus = buildMenus(fromGlobal(), state, actions);
+    for (const tab of TABS) expect(item(menus, "view", tab.label).disabled, tab.label).toBeFalsy();
+    expect(item(menus, "view", "Agent panel").disabled).toBeFalsy();
   });
 
   it("opens a recent project", () => {

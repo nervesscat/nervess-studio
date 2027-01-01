@@ -6,6 +6,7 @@
 import { SEPARATOR, tidyEntries, type MenuEntry, type MenuItem } from "../../overlays/ContextMenu/menu";
 import { HELP_LINKS, manualUrl } from "./help";
 import { undoText } from "../../lib/undoLabel";
+import { TABS } from "../BottomArea";
 
 /** A shortcut as the bar needs it: what it is called, its keys in effect, and how to run it. */
 export interface MenuShortcut {
@@ -165,13 +166,11 @@ export function buildMenus(
       mnemonic: "V",
       items: list([
         sc("Focus playlist", { label: "Playlist" }),
-        tab("Piano roll", "pianoroll", "Piano roll"),
-        tab("Mixer", "mixer", "Mixer"),
-        tab("Device rack", "rack", "Device rack"),
-        tab("Presets", "presets", "Presets"),
+        ...TABS.map((t) => tab(t.shortcut ?? t.label, t.id, t.label)),
         SEPARATOR,
         sc("Browser", { checked: state.browserOpen }),
         sc("Action log", { checked: state.logOpen }),
+        sc("Agent panel"),
         sc("Hide / show side panes", { label: "Hide / show side panes" }),
         sc("Focus the next panel", { label: "Next panel" }),
         sc("Focus the previous panel", { label: "Previous panel" }),

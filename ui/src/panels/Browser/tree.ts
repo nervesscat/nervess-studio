@@ -127,7 +127,10 @@ export function bestMatch(rows: readonly Row[], query: string): Row | null {
     if (name.endsWith(` ${q}`)) return 3;
     if (name.startsWith(q)) return 4;
     if (inWords) return 5;
-    return ws.every((w) => name.includes(w)) ? 6 : 7;
+    if (ws.every((w) => name.includes(w))) return 6;
+    // By a preset's tags, a device's description; a device only there for its presets comes last.
+    if (r.type === "preset") return 7;
+    return r.info && deviceMatches(r.info, ws) ? 8 : 9;
   };
   let best: Row | null = null;
   for (const r of rows) {

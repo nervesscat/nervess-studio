@@ -66,6 +66,11 @@ describe("what Enter in the search adds", () => {
     expect(best("zzz")).toBeUndefined();
   });
 
+  it("is the preset that has the tags, not the device it belongs to", () => {
+    const acid = { ...dev("synth.acid", "Acid", "instrument", "Analog"), presets: [{ name: "Rubber", tags: ["round", "bass"], params: {} }] };
+    expect(bestMatch(buildRows([acid], "round bass", new Set()), "round bass")?.label).toBe("Rubber");
+  });
+
   it("is the instrument's preset, not an effect's setting for that instrument", () => {
     const all = [dev("synth.dx", "DX", "instrument", "FM", ["Tine Piano"]), dev("fx.glue", "Glue", "effect", "Dynamics", ["Piano Smooth"])];
     expect(bestMatch(buildRows(all, "piano", new Set()), "piano")?.label).toBe("Tine Piano");

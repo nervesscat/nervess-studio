@@ -44,3 +44,23 @@ test("a typed value is kept when you click elsewhere, and Escape leaves it as it
   await expect(pan).toBeFocused();
   await expectProject(request, (p) => Math.abs(p.tracks[0].bus.pan + 0.2) < 1e-6, "still L 20 after Escape");
 });
+
+test("a synth's slider and a fader take a typed value as a knob does: Ctrl-click or Enter", async ({ studio: page, request }) => {
+  const track = await addTrackFromUi(page, request);
+  await request.post("/api/commands", { data: { commands: [{ type: "set_instrument", track: track.id, kind: "synth.sh101" }] } });
+  await page.getByRole("tab", { name: /Device rack/ }).click();
+  const slider = page.locator(".rack .w-slider", { hasText: "Freq" }).first();
+  await slider.getByRole("slider").click({ modifiers: ["Control"] });
+  await slider.locator("input").fill("800");
+  await slider.locator("input").press("Enter");
+  await expect(slider.locator(".w-slider-value")).toHaveText(/800/);
+  await expectProject(request, (p) => Object.values(p.tracks[0].instrument!.params).some((v) => Math.abs(v - 800) < 1), "800 Hz");
+
+  await page.getByRole("tab", { name: /Mixer/ }).click();
+  const fader = page.locator(`[data-testid="mixer-strip"][data-track-id="${track.id}"] .w-fader`);
+  await fader.getByRole("slider").focus();
+  await page.keyboard.press("Enter");
+  await fader.locator("input").fill("-6");
+  await fader.locator("input").press("Enter");
+  await expectProject(request, (p) => p.tracks[0].bus.volume_db === -6, "-6 dB");
+});

@@ -42,13 +42,13 @@ device, sample rate, whether the silent clock is in use, the CPU load and xruns.
 
 The same gestures everywhere (transport, mixer, rack, track headers):
 
-| Gesture | Knob / fader | Number field |
+| Gesture | Knob / fader / slider | Number field |
 | --- | --- | --- |
 | Drag up / down | change (Shift: fine) | change (Shift: fine) |
 | Mouse wheel | step (Shift: fine) | one step (Shift: ×10) |
 | Arrow keys (focused) | step (Shift: fine) | ↑/↓ one step (Shift: ×10) |
 | Double-click | back to default | type a value (Enter or a click elsewhere commits, Esc cancels) |
-| Ctrl-click or Enter (knob) | type a value, as in a number field | Enter: type a value |
-| Double-click the readout (fader) | type a value | — |
+| Ctrl-click or Enter | type a value, as in a number field | Enter: type a value |
+| Double-click the readout (fader, slider) | type a value | — |
 
 One gesture is one command (one undo step), sent when you let go or when the wheel/keys settle.

@@ -20,7 +20,7 @@ const TICKS = [6, 0, -6, -12, -24, -40, -60];
 
 /**
  * A vertical console fader on the dB curve: drag (Shift fine), wheel, double-click or
- * Alt/Ctrl/Cmd-click → 0 dB; double-click the readout to type a value ("-6", "-inf").
+ * Alt-click → 0 dB; Ctrl-click, Enter or a double-click on the readout to type a value ("-6", "-inf").
  */
 export function Fader({ value, height = 140, label, disabled, onChange, onCommit }: FaderProps) {
   const toDb = (n: number) => {
@@ -47,7 +47,7 @@ export function Fader({ value, height = 140, label, disabled, onChange, onCommit
     <div
       className={`w-fader${active ? " is-active" : ""}${disabled ? " is-disabled" : ""}`}
       title={label ? `${label}: ${text}` : text}
-      data-hint={`${label ? `${label}: ` : ""}drag or wheel to change (Shift: fine) · double-click or Alt-click: 0 dB · double-click the readout: type a value`}
+      data-hint={`${label ? `${label}: ` : ""}drag or wheel to change (Shift: fine) · double-click or Alt-click: 0 dB · Ctrl-click or Enter: type a value`}
     >
       <div
         className="w-fader-track"
@@ -61,14 +61,27 @@ export function Fader({ value, height = 140, label, disabled, onChange, onCommit
         aria-valuetext={text}
         {...bind}
         onPointerDown={(e) => {
-          // Alt/Ctrl/Cmd-click resets to unity, as double-click does.
-          if (!disabled && e.button === 0 && (e.altKey || e.ctrlKey || e.metaKey)) {
+          if (!disabled && e.button === 0 && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            setTyping(true);
+            return;
+          }
+          // Alt-click resets to unity, as double-click does.
+          if (!disabled && e.button === 0 && e.altKey) {
             e.preventDefault();
             onChange?.(0);
             onCommit(0);
             return;
           }
           bind.onPointerDown(e);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !disabled) {
+            e.preventDefault();
+            setTyping(true);
+            return;
+          }
+          bind.onKeyDown(e);
         }}
       >
         {TICKS.map((db) => (

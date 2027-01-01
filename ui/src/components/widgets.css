@@ -82,6 +82,10 @@
 .w-slider.is-active .w-slider-cap { background: var(--text-bright); }
 .w-slider.is-disabled { opacity: .4; }
 .w-slider-value { font: var(--fs-micro)/11px var(--mono); color: var(--muted); white-space: nowrap; }
+.w-slider-value { position: relative; }
+.w-slider-value.is-typing { color: transparent; }
+/* Over the readout, so the sliders beside it stay where they are. */
+.w-slider-input { position: absolute; z-index: 1; left: 50%; top: -1px; translate: -50% 0; width: 48px; height: 13px; padding: 0 2px; border: 1px solid var(--accent-2); border-radius: 2px; background: var(--bg); color: var(--text); font: inherit; text-align: center; outline: none; user-select: text; }
 
 /* ---- Segmented ---- */
 .w-seg-wrap { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; }

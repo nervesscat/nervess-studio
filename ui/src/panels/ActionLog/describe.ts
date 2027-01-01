@@ -275,7 +275,7 @@ export function describeCommand(c: Command, ctx: Context): string {
     case "set_track_vca":
       return typeof f.vca === "number" ? `Assigned ${track()} to ${vcaName(f.vca, ctx)}` : `Took ${track()} off its VCA`;
     case "save_mixer_scene":
-      return f.scene == null ? `Saved mixer scene ${quote(str(f.name) ?? "")}`.trimEnd() : `Updated ${sceneName(f.scene, ctx)}`;
+      return f.scene == null ? (str(f.name) ? `Saved mixer scene ${quote(str(f.name)!)}` : "Saved a mixer scene") : `Updated ${sceneName(f.scene, ctx)}`;
     case "recall_mixer_scene":
       return `Recalled ${sceneName(f.scene, ctx)}`;
     case "rename_mixer_scene":
@@ -696,6 +696,8 @@ function said(e: ActionEntry, now: Context): string {
   const ctx = { ...now, seq: e.seq };
   switch (e.action) {
     case "command":
+      // A scene stored without a name got one from the studio: it is found by its id.
+      if (e.command?.type === "save_mixer_scene" && e.command.scene == null && !e.command.name) return `Saved ${sceneName(e.outcome?.created?.[0], ctx)}`;
       return e.command ? describeCommand(e.command, ctx) : "Edit";
     case "rejected":
       return `Rejected: ${e.command ? describeCommand(e.command, ctx) : "edit"}${e.error ? ` (${e.error})` : ""}`;

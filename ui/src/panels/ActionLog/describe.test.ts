@@ -255,3 +255,12 @@ suite("edits of an audio clip", () => {
     expect(list).toHaveLength(2);
   });
 });
+
+suite("a mixer scene stored without a name", () => {
+  it("is called what the studio named it, never by empty quotes", () => {
+    const stored = entry(1, { command: { type: "save_mixer_scene", name: null, scene: null } as never, outcome: { created: [30] } });
+    const mix = { ...ctx, project: { ...project, scenes: [{ id: 30, name: "Scene 1" }] } as unknown as Project };
+    expect(describe(stored, mix)).toBe("Saved mixer scene “Scene 1”");
+    expect(describe(stored, ctx)).toBe("Saved a mixer scene");
+  });
+});

@@ -23,7 +23,7 @@ F9 (or Alt+2) shows it in the editor area; Ctrl+Alt+3 gives it half the window.
 | Colour | Click to pick the track colour. |
 | Name | Double-click to rename. Drag the name onto another strip to reorder tracks (left or right half of the target). A letter badge shows its link group. |
 | Trim · **Ø** · Width | Input trim (−24..+24 dB, before the inserts), polarity flip, and stereo width after the inserts (0% mono, 100% as is, 200% wide). |
-| link · vca | The fader link group (A–H): linked faders move by the same number of dB, and a plain click on mute or solo sets the whole group, each as one undo step. The VCA the track is on (shown once there is a VCA). |
+| Link · VCA | The fader link group (A–H): linked faders move by the same number of dB, and a plain click on mute or solo sets the whole group, each as one undo step. The VCA the track is on (shown once there is a VCA). |
 | Instrument slot | The track's instrument; click to open it in the [device rack](device-rack.md). |
 | Inserts | The effect chain, in order. Click an insert to open it in the rack; click its dot to bypass / enable it; drag it up or down to reorder; right-click to remove. |
 | Insert **A**/**B** | Hover an insert to see its A/B switch (the rack's compare, shared): click to flip the device between two settings; a slot already holding a B shows it all the time. |
@@ -37,8 +37,8 @@ F9 (or Alt+2) shows it in the editor area; Ctrl+Alt+3 gives it half the window.
 
 **VCA strips** sit after the returns: a VCA's fader adds its level to every track on it and
 its **M** mutes them, without moving their own faders, so their balance stays. Its list shows
-the tracks on it; *+ sel* / *− sel* puts the selected track on it or takes it off. Double-click
-its name to rename, right-click to remove (its tracks keep their faders). *spill* shows only its tracks
+the tracks on it; *+* / *−* with the selected track's name puts it on or takes it off. Double-click
+its name to rename, right-click to remove (its tracks keep their faders). *Spill* shows only its tracks
 (with the groups they sit in and the returns) until clicked again (*all*).
 
 Strips of tracks that cannot be heard (muted, or silenced by another track's solo) are dimmed.

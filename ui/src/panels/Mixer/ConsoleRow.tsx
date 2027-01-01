@@ -64,7 +64,7 @@ export function ConsoleRow({ track, project, narrow }: ConsoleRowProps) {
           onKeyDown={(e) => e.stopPropagation()}
           onChange={(e) => void run({ type: "set_track_link", track: id, link: e.target.value === "" ? null : Number(e.target.value) })}
         >
-          <option value="">link</option>
+          <option value="">Link</option>
           {Array.from({ length: 8 }, (_, i) => (
             <option key={i} value={i}>
               {linkLetter(i)}
@@ -80,7 +80,7 @@ export function ConsoleRow({ track, project, narrow }: ConsoleRowProps) {
             onKeyDown={(e) => e.stopPropagation()}
             onChange={(e) => void run({ type: "set_track_vca", track: id, vca: e.target.value === "" ? null : Number(e.target.value) })}
           >
-            <option value="">vca</option>
+            <option value="">VCA</option>
             {vcas.map((v) => (
               <option key={v.id} value={v.id}>
                 {v.name}

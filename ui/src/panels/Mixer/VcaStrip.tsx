@@ -9,6 +9,8 @@ export interface VcaStripProps {
   vca: Vca;
   project: Project;
   faderHeight: number;
+  /** The room the track strips have under their faders, px. */
+  underFader: number;
   first: boolean;
   /** The mixer shows only this VCA's tracks. */
   spilled?: boolean;
@@ -16,7 +18,7 @@ export interface VcaStripProps {
 }
 
 /** A VCA fader strip: its level and mute move every track assigned to it, their faders stay. */
-export function VcaStrip({ vca, project, faderHeight, first, spilled, onSpill }: VcaStripProps) {
+export function VcaStrip({ vca, project, faderHeight, underFader, first, spilled, onSpill }: VcaStripProps) {
   const run = useStudio((s) => s.run);
   const selectedTrack = useStudio((s) => s.selectedTrack);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -77,7 +79,7 @@ export function VcaStrip({ vca, project, faderHeight, first, spilled, onSpill }:
       <div className="mx-buttons">
         <Toggle on={vca.mute} label="M" color="var(--accent)" title="Mute every track on this VCA" onChange={(mute) => void run({ type: "set_vca_mute", vca: vca.id, mute })} />
       </div>
-      <div className="mx-fader">
+      <div className="mx-fader" style={{ marginBottom: underFader }}>
         <Fader value={vca.volume_db} height={faderHeight} label={vca.name} onCommit={(volume_db) => void run({ type: "set_vca_volume", vca: vca.id, volume_db })} />
       </div>
     </div>

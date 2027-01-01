@@ -124,6 +124,10 @@ export function Mixer() {
   const shortPan = short && height - SHORT_CHROME - PAN_H >= 100;
   const faderHeight = Math.max(80, Math.min(320, short ? height - SHORT_CHROME - (shortPan ? PAN_H : 0) : room));
 
+  // In a tall pane a VCA's fader stands in line with the others: under them is the output, and what is
+  // left of the pane once a fader is as long as it gets (measured, less the room `STRIP_CHROME` spares).
+  const underFader = short ? 0 : room - faderHeight - 4;
+
   // A track selected from elsewhere (the playlist, just added, the arrow keys) brings its strip into view.
   const pressed = usePressed();
   const shown = selectedTrack !== null && split.tracks.concat(split.returns).some((t) => t.id === selectedTrack);
@@ -319,6 +323,7 @@ export function Mixer() {
                   vca={v}
                   project={project}
                   faderHeight={faderHeight}
+                  underFader={underFader}
                   first={i === 0}
                   spilled={spilled === v.id}
                   onSpill={() => setSpill(spilled === v.id ? null : v.id)}

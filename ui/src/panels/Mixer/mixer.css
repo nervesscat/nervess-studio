@@ -136,6 +136,8 @@
 
 /* ---- VCA strips ---- */
 .mx-strip.is-vca { background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
+/* A VCA has no peak: its mute and its fader keep in line with the others. */
+.mx-strip.is-vca .mx-fader { margin-top: 18px; }
 .mx-strip.is-first-vca { margin-left: 6px; }
 .mx-vca-members { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1px; overflow-y: auto; padding: 1px; background: var(--bg); border: 1px solid var(--line); border-radius: 2px; font-size: 9px; }
 .mx-vca-member { padding: 0 2px; border-left: 3px solid; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -168,6 +170,4 @@
 .mx-body.is-short .mx-strip > :is(.mx-name, .mx-rename) { position: sticky; top: 4px; z-index: 1; }
 .mx-body.is-short .mx-strip > .mx-name { margin-top: -4px; padding-top: 5px; background: inherit; }
 .mx-body.is-short .mx-vca-members { min-height: 60px; }
-/* A VCA has no peak: its fader keeps in line with the others. */
-.mx-body.is-short .mx-strip.is-vca .mx-fader { margin-top: 18px; }
 .mx-body.is-short.has-pan .mx-strip.is-vca .mx-buttons { margin-top: 46px; }

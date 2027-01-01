@@ -41,6 +41,14 @@ const entry = (seq: number, e: Partial<ActionEntry>): ActionEntry => ({
 });
 
 suite("action log descriptions", () => {
+  it("names a VCA and a mixer scene, and a pan law as the mixer does", () => {
+    const mix = { project: { ...project, vcas: [{ id: 20, name: "Rhythm" }], scenes: [{ id: 30, name: "Verse mix" }] } as unknown as Project, devices };
+    expect(describeCommand({ type: "set_vca_volume", vca: 20, volume_db: -3 }, mix)).toBe("Rhythm volume → -3.0 dB");
+    expect(describeCommand({ type: "recall_mixer_scene", scene: 30 }, mix)).toBe("Recalled mixer scene “Verse mix”");
+    expect(describeCommand({ type: "set_pan_law", law: "minus3" }, mix)).toBe("Pan law → -3 dB");
+    expect(describe(entry(1, { command: { type: "set_vca_volume", vca: 9, volume_db: 0 } }), mix)).toBe("A VCA volume → 0.0 dB");
+  });
+
   it("counts bars through the meter changes, as the ruler does", () => {
     const waltz = { project: { ...project, meter_changes: [{ beat: 12, numerator: 3, denominator: 4 }] } as Project, devices };
     expect(describeCommand({ type: "move_clip", clip: 3, start: 24, track: null }, waltz)).toBe("Moved “Riff” to bar 8");

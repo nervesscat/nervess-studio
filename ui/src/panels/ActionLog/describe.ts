@@ -2,6 +2,7 @@
 // from the current project and parameter names and units from the device descriptions.
 
 import { barAt, barLength, meterRuns } from "../../lib/meter";
+import { PAN_LAWS } from "../Mixer/console";
 import type { ActionEntry, Command, Device, DeviceInfo, Id, Project } from "../../api/types";
 import { formatDb, formatPan, formatValue } from "../../components/scale";
 import { haystack, matchesQuery } from "./search";
@@ -150,6 +151,13 @@ const markerName = (id: unknown, ctx: Context): string => {
   return m ? `marker ${quote(m.name)}` : "a marker";
 };
 
+const vcaName = (id: unknown, ctx: Context): string => (inOther(ctx) ? undefined : ctx.project?.vcas?.find((v) => v.id === id)?.name) || "a VCA";
+
+const sceneName = (id: unknown, ctx: Context): string => {
+  const s = inOther(ctx) ? undefined : ctx.project?.scenes?.find((x) => x.id === id);
+  return s?.name ? `mixer scene ${quote(s.name)}` : "a mixer scene";
+};
+
 const AUTOMATION_MODES: Record<string, string> = { off: "Off", read: "Read", touch: "Touch", latch: "Latch", write: "Write", trim: "Trim" };
 
 /** What a device plays or holds besides its knobs: samples, kits, zones, patterns. */
@@ -235,19 +243,19 @@ export function describeCommand(c: Command, ctx: Context): string {
     case "add_vca":
       return str(f.name) ? `Added ${quote(str(f.name)!)}` : "Added a VCA";
     case "remove_vca":
-      return `Removed a VCA`;
+      return `Removed ${vcaName(f.vca, ctx)}`;
     case "rename_vca":
       return `Renamed a VCA to ${quote(str(f.name) ?? "")}`;
     case "set_vca_volume":
-      return `VCA → ${formatDb(num(f.volume_db) ?? 0)}`;
+      return `${vcaName(f.vca, ctx)} volume → ${formatDb(num(f.volume_db) ?? 0)}`;
     case "set_vca_mute":
-      return `${onOff(f.mute, "Muted", "Unmuted")} a VCA`;
+      return `${onOff(f.mute, "Muted", "Unmuted")} ${vcaName(f.vca, ctx)}`;
     case "set_track_vca":
-      return typeof f.vca === "number" ? `Assigned ${track()} to a VCA` : `Took ${track()} off its VCA`;
+      return typeof f.vca === "number" ? `Assigned ${track()} to ${vcaName(f.vca, ctx)}` : `Took ${track()} off its VCA`;
     case "save_mixer_scene":
-      return f.scene == null ? `Saved mixer scene ${quote(str(f.name) ?? "")}`.trimEnd() : `Updated a mixer scene`;
+      return f.scene == null ? `Saved mixer scene ${quote(str(f.name) ?? "")}`.trimEnd() : `Updated ${sceneName(f.scene, ctx)}`;
     case "recall_mixer_scene":
-      return `Recalled a mixer scene`;
+      return `Recalled ${sceneName(f.scene, ctx)}`;
     case "rename_mixer_scene":
       return `Renamed a mixer scene to ${quote(str(f.name) ?? "")}`;
     case "remove_mixer_scene":
@@ -263,7 +271,7 @@ export function describeCommand(c: Command, ctx: Context): string {
     case "set_track_width":
       return `${track()} width → ${Math.round((num(f.width) ?? 1) * 100)}%`;
     case "set_pan_law":
-      return `Pan law → ${str(f.law) ?? "?"}`;
+      return `Pan law → ${PAN_LAWS.find((l) => l.value === f.law)?.label ?? str(f.law) ?? "?"}`;
     case "set_instrument":
       return `${track()} instrument → ${kindName(f.kind, ctx)}`;
     case "add_effect":
@@ -637,6 +645,8 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
       return `Added the soundbank ${quote(str(d.name) ?? str(d.id) ?? "?")}`;
     case "soundbank_download":
       return `Started to download the soundbank ${quote(str(d.id) ?? "?")}`;
+    case "soundbank_discovery":
+      return "Searched for free soundbanks";
     case "soundbank_removed":
       return `Removed the soundbank ${quote(str(d.id) ?? "?")}`;
     case "analysis":
@@ -655,7 +665,7 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
 /** A log entry in words. */
 export function describe(e: ActionEntry, now: Context): string {
   // What it cannot name opens some lines: "A track volume → -6.0 dB".
-  return said(e, now).replace(/^a (?=(track|clip|device) )/, "A ");
+  return said(e, now).replace(/^a (?=(track|clip|device|VCA) )/, "A ");
 }
 
 function said(e: ActionEntry, now: Context): string {

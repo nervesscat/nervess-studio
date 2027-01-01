@@ -31,6 +31,7 @@ const STATE_LABEL: Record<Review["state"], string> = {
   accepted: "accepted",
   blocked: "applied",
   undone: "undone",
+  earlier: "earlier",
   none: "no edits",
 };
 
@@ -200,7 +201,7 @@ export function AgentPanel() {
                     <span className={`agent-state is-${r.state}`} title={r.reason}>
                       {STATE_LABEL[r.state]}
                     </span>
-                    {t.edits > 0 && r.state !== "pending" && r.state !== "undone" && (
+                    {t.edits > 0 && r.state !== "pending" && r.state !== "undone" && r.state !== "earlier" && (
                       <button type="button" className="agent-btn" disabled title={r.reason} aria-label={`Reject: ${r.reason}`}>
                         Reject
                       </button>
@@ -211,7 +212,7 @@ export function AgentPanel() {
                       <li
                         key={it.entry.seq}
                         className={`agent-item is-${it.entry.action}${it.applied === false ? " is-off" : ""}`}
-                        title={`${it.line}\n#${it.entry.seq} · ${new Date(it.entry.at_ms).toLocaleTimeString()} · ${it.tool} via ${it.entry.source}${it.entry.error ? `\n${it.entry.error}` : ""}${it.applied === false ? "\nNo longer applied (undone)" : it.applied ? "\nOn the undo stack" : ""}`}
+                        title={`${it.line}\n#${it.entry.seq} · ${new Date(it.entry.at_ms).toLocaleTimeString()} · ${it.tool} via ${it.entry.source}${it.entry.error ? `\n${it.entry.error}` : ""}${it.applied === false ? "\nNo longer applied (undone)" : it.applied ? "\nApplied" : ""}`}
                       >
                         <span className={`agent-mark${it.applied ? " is-on" : ""}`} aria-label={it.applied ? "applied" : it.applied === false ? "undone" : undefined}>
                           {it.applied === null ? "·" : it.applied ? "●" : "○"}

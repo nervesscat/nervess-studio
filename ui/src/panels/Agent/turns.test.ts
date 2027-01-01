@@ -66,6 +66,20 @@ describe("turns", () => {
   });
 });
 
+describe("after the song is opened again", () => {
+  it("does not call what the agent left in it undone", () => {
+    reset();
+    const log = [e(agent(), "command"), e(agent(), "command"), e(human, "command"), e(human, "event", { what: "project_loaded" }), e(human, "event", { what: "session_start" })];
+    const t = turns(log, ctx);
+    expect(t[0].applied).toBe(2);
+    expect(review(log, t, 0).get(t[0].id)?.state).toBe("earlier");
+    // What was undone before that stays undone.
+    const gone = [e(agent("b"), "command"), e(human, "undo"), e(human, "event", { what: "session_start" })];
+    const g = turns(gone, ctx);
+    expect(review(gone, g, 0).get(g[0].id)?.state).toBe("undone");
+  });
+});
+
 describe("review", () => {
   it("makes the newest agent run on top of the undo stack the proposal, counting batch steps", () => {
     reset();

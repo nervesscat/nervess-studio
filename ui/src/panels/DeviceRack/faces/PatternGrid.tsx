@@ -8,13 +8,14 @@ import { MAX_STEPS, padSteps, patternLength, setLength, setStep, stepValue, togg
 import { dataCommand, padSource, type SamplerPad } from "./pads";
 import { PlayPad, usePadPlay } from "./PlayPad";
 import type { FaceProps } from "./types";
+import { useStepPaint } from "./useStepPaint";
 
 const PAGE = 16;
 
 /**
  * The device's own sequencer patterns: one row per pad, a page of sixteen steps at a time.
  * Clicking a step writes or clears a hit (Shift: an accent) in the shown pattern's data entry,
- * one command a click; the pattern buttons switch which pattern plays (its param).
+ * one command a click, a drag along the row draws or wipes several in one command; the pattern buttons switch which pattern plays (its param).
  */
 export function PatternGrid({ device, info, value, set, pads, sequencer }: Pick<FaceProps, "device" | "info" | "value" | "set"> & { pads: SamplerPad[]; sequencer: NonNullable<FaceHint["sequencer"]> }) {
   const run = useStudio((s) => s.run);
@@ -32,7 +33,15 @@ export function PatternGrid({ device, info, value, set, pads, sequencer }: Pick<
   const page = Math.min(pageWanted, pages - 1);
   const data = device.data ?? {};
 
-  const write = (next: string) => next !== text && void run(dataCommand(device.id, key, next));
+  const write = (next: string) => (next !== text ? run(dataCommand(device.id, key, next)) : undefined);
+
+  const paint = useStepPaint((s) => {
+    const pad = pads[s.row];
+    const steps = padSteps(text, pad.n);
+    if (s.steps.length === 1) return write(setStep(text, pad.n, s.steps[0], toggled(steps[s.steps[0]], s.accent), length));
+    const changed = s.steps.filter((i) => stepValue(steps[i]) > 0 !== s.on);
+    return write(changed.reduce((out, i) => setStep(out, pad.n, i, s.on ? (s.accent ? "X" : "x") : ".", length), text));
+  });
 
   return (
     <div className="fx-pattern">
@@ -53,7 +62,7 @@ export function PatternGrid({ device, info, value, set, pads, sequencer }: Pick<
         {pages > 1 && <Segmented value={page} options={Array.from({ length: pages }, (_, i) => String(i + 1))} label="Page" onChange={setPage} />}
       </div>
       <div className="fx-drums-grid fx-pattern-grid" role="grid" aria-label={`${info.name} pattern ${names[shown]}`}>
-        {pads.map((p) => {
+        {pads.map((p, r) => {
           const steps = padSteps(text, p.n);
           const label = padSource(p, data, p.sound ? value(p.sound) : undefined).label;
           return (
@@ -67,7 +76,9 @@ export function PatternGrid({ device, info, value, set, pads, sequencer }: Pick<
               {Array.from({ length: PAGE }, (_, i) => {
                 const s = page * PAGE + i;
                 if (s >= length) return <span key={i} className="fx-step is-out" role="gridcell" />;
-                const v = stepValue(steps[s]);
+                const was = stepValue(steps[s]);
+                const stroke = paint.stroke?.row === r && paint.stroke.steps.includes(s) ? paint.stroke : null;
+                const v = !stroke ? was : !stroke.on ? 0 : was > 0 ? was : stroke.accent ? 2 : 1;
                 return (
                   <span key={i} role="gridcell">
                     <button
@@ -77,7 +88,16 @@ export function PatternGrid({ device, info, value, set, pads, sequencer }: Pick<
                       aria-pressed={v > 0}
                       aria-label={`${p.group} step ${s + 1}${v >= 2 ? ", accent" : ""}`}
                       title={steps[s] && v > 0 && v < 1 ? `${Math.round(v * 100)} % chance` : undefined}
-                      onClick={(e) => write(setStep(text, p.n, s, toggled(steps[s], e.shiftKey), length))}
+                      onPointerDown={(e) => {
+                        if (e.button !== 0) return;
+                        e.currentTarget.releasePointerCapture?.(e.pointerId);
+                        // Shift on a hit makes it an accent: nothing to draw further.
+                        if (e.shiftKey && was > 0) void write(setStep(text, p.n, s, toggled(steps[s], true), length));
+                        else paint.start(r, s, was === 0, e.shiftKey);
+                      }}
+                      onPointerEnter={() => paint.over(r, s)}
+                      // A press without a pointer: the keyboard's, or a screen reader's.
+                      onClick={(e) => e.detail === 0 && void write(setStep(text, p.n, s, toggled(steps[s], e.shiftKey), length))}
                     />
                   </span>
                 );

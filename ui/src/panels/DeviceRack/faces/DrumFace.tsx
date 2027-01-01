@@ -6,8 +6,12 @@ import { beatsPerBar } from "../../../lib/time";
 import { currentBeat, useStudio } from "../../../store";
 import type { FaceHint } from "./detect";
 import { PlayPad, usePadPlay } from "./PlayPad";
-import { ACCENT, PAGE, VELOCITY, accentStep, clearRow, drumLayout, newPatternStart, padRow, patternClip, playStep, stepCount, toggleStep, type Pad } from "./steps";
+import { ACCENT, PAGE, VELOCITY, accentStep, clearRow, drumLayout, newPatternStart, padRow, paintSteps, patternClip, playStep, stepCount, toggleStep, type Pad } from "./steps";
 import type { FaceProps } from "./types";
+import { useStepPaint, type StepStroke } from "./useStepPaint";
+
+/** What a step under a stroke shows: what is there already, where it draws over a hit. */
+const strokeValue = (s: StepStroke, was: number) => (!s.on ? 0 : was > 0 ? was : s.accent ? ACCENT : VELOCITY);
 
 /** The playhead's step in `clip`, updated only when it moves to another step. */
 function usePlayStep(clip: Clip | null): number {
@@ -27,7 +31,8 @@ function usePlayStep(clip: Clip | null): number {
 /**
  * A drum machine's face: one row per sound, its knobs on the left and sixteen steps of the
  * track's pattern clip on the right. A step is a sixteenth note of the sound's note; clicking
- * writes or clears it (one command), Shift-click or A accents it. Arrow keys move between
+ * writes or clears it (one command), a drag along the row draws or wipes several (one command
+ * too), Shift-click or A accents it. Arrow keys move between
  * steps, Space/Enter toggles. A sound's name plays it, the ✕ beside it clears its row. Without a pattern clip the grid offers to make one.
  */
 export function DrumFace({ device, info, value, set, usual, control: rackControl, pads: padNotes = {} }: FaceProps & { pads?: FaceHint["pads"] }) {
@@ -78,7 +83,7 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
     }
     const cmd = toggleStep(clip, pad, step, accent);
     if (!cmd) return;
-    void run(cmd);
+    const ran = run(cmd);
     if (cmd.type === "add_notes")
       noteEventThrottled(`audition:${pad.note}`, 100, "audition", {
         device: device.id,
@@ -86,7 +91,16 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
         pitch: pad.note,
         velocity: accent ? ACCENT : VELOCITY,
       });
+    return ran;
   };
+
+  const paint = useStepPaint((s) => {
+    const pad = rows[s.row];
+    if (!clip || !pad) return;
+    if (s.steps.length === 1) return hit(pad, s.steps[0], s.accent);
+    const cmd = paintSteps(clip, pad, s.steps, s.on, s.accent);
+    return cmd ? run(cmd) : undefined;
+  });
 
   const moveFocus = (r: number, s: number) => {
     const row = Math.max(0, Math.min(rows.length - 1, r));
@@ -154,7 +168,7 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
                   Array.from({ length: PAGE }, (_, i) => {
                     const s = page * PAGE + i;
                     if (s >= steps) return <span key={i} className="fx-step is-out" role="gridcell" />;
-                    const v = row[s];
+                    const v = paint.stroke?.row === r && paint.stroke.steps.includes(s) ? strokeValue(paint.stroke, row[s]) : row[s];
                     const isFocus = focus[0] === r && focus[1] === i;
                     return (
                       <span key={i} role="gridcell">
@@ -167,7 +181,16 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
                           aria-label={`${pad.name} step ${s + 1}${v >= 1 - 1e-3 ? ", accent" : ""}`}
                           tabIndex={isFocus ? 0 : -1}
                           onFocus={() => setFocus([r, i])}
-                          onClick={(e) => hit(pad, s, e.shiftKey)}
+                          onPointerDown={(e) => {
+                            if (e.button !== 0) return;
+                            // Touch holds the pointer on the first step; let the drag reach the others.
+                            e.currentTarget.releasePointerCapture?.(e.pointerId);
+                            if (e.shiftKey && row[s] > 0) void hit(pad, s, true);
+                            else paint.start(r, s, row[s] === 0, e.shiftKey);
+                          }}
+                          onPointerEnter={() => paint.over(r, s)}
+                          // A press without a pointer: a screen reader's.
+                          onClick={(e) => e.detail === 0 && void hit(pad, s, e.shiftKey)}
                           onKeyDown={(e) => {
                             const d = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key];
                             if (d) {

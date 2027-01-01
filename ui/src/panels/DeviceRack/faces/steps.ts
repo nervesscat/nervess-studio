@@ -83,6 +83,19 @@ export function toggleStep(clip: Clip, pad: Pad, step: number, accent = false): 
   };
 }
 
+/** A drag along a row: a hit on each empty step of it, or every hit on them gone. */
+export function paintSteps(clip: Clip, pad: Pad, steps: readonly number[], on: boolean, accent = false): Command | null {
+  if (pad.note === null) return null;
+  if (!on) {
+    const notes = steps.flatMap((s) => notesAt(clip, pad, s).map((n) => n.id));
+    return notes.length ? { type: "remove_notes", clip: clip.id, notes } : null;
+  }
+  const pitch = pad.note;
+  const empty = steps.filter((s) => notesAt(clip, pad, s).length === 0);
+  if (!empty.length) return null;
+  return { type: "add_notes", clip: clip.id, notes: empty.map((s) => ({ pitch, start: s * STEP, length: STEP, velocity: accent ? ACCENT : VELOCITY })) };
+}
+
 /** Accent on a set step: toggles its notes between full and normal velocity. */
 export function accentStep(clip: Clip, pad: Pad, step: number): Command[] {
   const here = notesAt(clip, pad, step);

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { extendStroke } from "./useStepPaint";
 import type { Clip, ParamInfo } from "../../../api/types";
 import { faceFor, FACE_HINTS } from "./detect";
-import { accentStep, clearRow, drumLayout, newPatternStart, padRow, patternClip, playStep, stepCount, toggleStep } from "./steps";
+import { accentStep, clearRow, drumLayout, newPatternStart, padRow, paintSteps, patternClip, playStep, stepCount, toggleStep } from "./steps";
 
 const p = (id: string, name: string, group: string): ParamInfo => ({ id, name, group, min: 0, max: 1, default: 0.5, unit: "normal", choices: [] });
 const kit = [
@@ -51,6 +52,18 @@ describe("drum face model", () => {
     const [kick] = drumLayout(kit, pads).pads;
     expect(toggleStep(clip([]), kick, 3)).toEqual({ type: "add_notes", clip: 7, notes: [{ pitch: 36, start: 0.75, length: 0.25, velocity: 0.8 }] });
     expect(toggleStep(clip([{ id: 4, pitch: 35, start: 0.75 }]), kick, 3)).toEqual({ type: "remove_notes", clip: 7, notes: [4] });
+  });
+
+  it("a drag along a row fills its empty steps, or wipes what is on them", () => {
+    const [kick] = drumLayout(kit, pads).pads;
+    const c = clip([{ id: 1, pitch: 36, start: 0.25 }]);
+    expect(paintSteps(c, kick, [0, 1, 2], true)).toMatchObject({ type: "add_notes", clip: 7, notes: [{ pitch: 36, start: 0 }, { pitch: 36, start: 0.5 }] });
+    expect(paintSteps(c, kick, [0, 1, 2], false)).toEqual({ type: "remove_notes", clip: 7, notes: [1] });
+    expect(paintSteps(c, kick, [1], true)).toBeNull();
+    // A fast pointer skips steps: they join all the same, either way along the row.
+    const stroke = extendStroke({ row: 0, on: true, accent: false, steps: [4] }, 7);
+    expect(stroke.steps).toEqual([4, 5, 6, 7]);
+    expect(extendStroke(stroke, 2).steps).toEqual([4, 5, 6, 7, 3, 2]);
   });
 
   it("accent toggles velocity; clear removes one page of a row", () => {

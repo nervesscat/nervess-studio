@@ -39,6 +39,17 @@ test("drum machine face: a step grid that writes the pattern clip", async ({ stu
   await page.keyboard.press("a");
   await expectProject(request, (p) => (p.clips.find((c) => c.id === clip.id)!.content as { notes: { pitch: number; velocity: number }[] }).notes.some((n) => n.pitch === 42 && n.velocity === 1), "hat accented");
 
+  // A drag along the open hats draws them in one go, and one undo takes them back.
+  const hat = (n: number) => grid.getByRole("button", { name: new RegExp(`^Open Hat step ${n}(,|$)`) });
+  await hat(1).hover();
+  await page.mouse.down();
+  await hat(8).hover();
+  await page.mouse.up();
+  for (const n of [1, 4, 8]) await expect(hat(n)).toHaveAttribute("aria-pressed", "true");
+  await expect(hat(9)).toHaveAttribute("aria-pressed", "false");
+  await request.post("/api/undo");
+  for (const n of [1, 4, 8]) await expect(hat(n)).toHaveAttribute("aria-pressed", "false");
+
   // A sound's name plays it and leaves its steps alone; the ✕ beside it clears them.
   const kicksNow = async () => (await project(request)).clips.find((c) => c.id === clip.id)!.content as { notes: { pitch: number }[] };
   const played = page.waitForRequest(/audition/);

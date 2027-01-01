@@ -370,10 +370,15 @@ export function Playlist() {
     return () => ro.disconnect();
   }, [ready]);
 
+  // Where clips overlap, the selected one lies on top: drawn last, and the first to be clicked.
+  const stacked = useMemo(() => (selected.size ? [...clips.filter((c) => !selected.has(c.id)), ...clips.filter((c) => selected.has(c.id))] : clips), [clips, selected]);
+
   // Clips as drawn, with the drag applied
   const drawn = useMemo<ClipDraw[]>(() => {
     const out: ClipDraw[] = [];
-    for (const c of clips) {
+    // What is dragged lies on top of what it passes over.
+    const held: ClipDraw[] = [];
+    for (const c of stacked) {
       const row = rowOf(c.track);
       if (row < 0) continue;
       const base = { clip: c, start: c.start, length: c.length, row };
@@ -381,12 +386,12 @@ export function Playlist() {
         out.push(base);
       } else if (preview.kind === "move" && (preview.dBeats !== 0 || preview.dRows !== 0)) {
         out.push({ ...base, ghost: !preview.copy });
-        out.push({ ...base, start: c.start + preview.dBeats, row: row + preview.dRows });
+        held.push({ ...base, start: c.start + preview.dBeats, row: row + preview.dRows });
       } else if (preview.kind === "resize") {
-        out.push({ ...base, length: resizeLength(c.start, c.length, preview.dBeats, preview.step, snapAt) });
+        held.push({ ...base, length: resizeLength(c.start, c.length, preview.dBeats, preview.step, snapAt) });
       } else if (preview.kind === "trim") {
         const start = trimStart(c.start, c.length, preview.dBeats, preview.step, snapAt);
-        out.push({ ...base, start, length: c.start + c.length - start, shift: start - c.start });
+        held.push({ ...base, start, length: c.start + c.length - start, shift: start - c.start });
       } else out.push(base);
     }
     if (preview?.kind === "gain") {
@@ -395,8 +400,8 @@ export function Playlist() {
     if (preview?.kind === "fade") {
       for (const d of out) if (d.clip.id === preview.clip) d.fade = { edge: preview.edge, beats: preview.beats };
     }
-    return out;
-  }, [clips, rowOf, selected, preview]);
+    return [...out, ...held];
+  }, [stacked, rowOf, selected, preview]);
 
   // Paint the lanes
   useEffect(() => {
@@ -585,7 +590,7 @@ export function Playlist() {
     }
     const multi = e.shiftKey || e.ctrlKey || e.metaKey;
     // A fade handle (top corners of an audio clip) drags that fade's length.
-    const handle = hitFadeHandle(clips, rowOf, x, y, view);
+    const handle = hitFadeHandle(stacked, rowOf, x, y, view);
     if (handle) {
       const c = handle.clip;
       if (!selected.has(c.id)) select({ selectedClips: [c.id], selectedClip: c.id, selectedTrack: c.track });
@@ -593,7 +598,7 @@ export function Playlist() {
       setPreview({ kind: "fade", clip: c.id, edge: handle.edge, beats: fadeOf(c, handle.edge) });
       return;
     }
-    const hit = hitClip(clips, rowOf, x, y, view);
+    const hit = hitClip(stacked, rowOf, x, y, view);
     if (hit) {
       const c = hit.clip;
       const already = selected.has(c.id);
@@ -654,9 +659,9 @@ export function Playlist() {
       return;
     }
     if (!g) {
-      const hit = hitClip(clips, rowOf, x, y, view);
+      const hit = hitClip(stacked, rowOf, x, y, view);
       const cursors = { end: "ew-resize", start: "w-resize", gain: "ns-resize", body: "grab" } as const;
-      const onHandle = hitFadeHandle(clips, rowOf, x, y, view);
+      const onHandle = hitFadeHandle(stacked, rowOf, x, y, view);
       e.currentTarget.style.cursor = onHandle ? "col-resize" : hit ? cursors[hit.zone] : "default";
       const over = hit?.clip.id ?? null;
       if (over !== hoverClip) setHoverClip(over);
@@ -793,7 +798,7 @@ export function Playlist() {
       return;
     }
     if (display[yToRow(y, view)]?.kind !== "track") return;
-    const hit = hitClip(clips, rowOf, x, y, view);
+    const hit = hitClip(stacked, rowOf, x, y, view);
     if (hit) {
       openClip(hit.clip.id);
       return;
@@ -859,7 +864,7 @@ export function Playlist() {
       if (i >= 0) void run({ type: "set_automation_points", lane: al.lane.id, points: al.lane.points.filter((_, j) => j !== i) });
       return;
     }
-    const hit = hitClip(clips, rowOf, x, y, view);
+    const hit = hitClip(stacked, rowOf, x, y, view);
     if (!hit) return openLaneMenu(e, x, y);
     // Right-click deletes (FL habit); on a selected clip it deletes the whole selection.
     // Shift+right-click opens the clip menu for the same clips.

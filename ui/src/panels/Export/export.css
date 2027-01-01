@@ -10,7 +10,7 @@
 .ex-inline input[type="number"], .ex-row > input[type="number"], .ex-inline .exd-place { width: 56px; }
 .ex-path { flex: 1; }
 
-.exd-seg { display: inline-flex; gap: 8px; padding-left: 8px; border-left: 1px solid var(--line); }
+.exd-seg { display: inline-flex; gap: 12px; }
 .exd-small { height: 20px; padding: 0 8px; font-size: var(--fs-tiny); }
 .exd-small.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 

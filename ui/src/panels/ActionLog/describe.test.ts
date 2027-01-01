@@ -237,3 +237,21 @@ suite("automation, markers and samples in words", () => {
     expect(event("sample_place", { sample: "707 Clap", at: 4 })).toBe("Placed “707 Clap” at bar 2");
   });
 });
+
+suite("edits of an audio clip", () => {
+  const say = (c: object) => describeCommand({ clip: 3, ...c } as never, ctx);
+  it("says what was set, not what may have been", () => {
+    expect(say({ type: "set_audio_clip", gain_db: 6.1, fade_in_beats: null, fade_out_beats: null, offset_seconds: null })).toBe("Gain → +6.1 dB on “Riff”");
+    expect(say({ type: "set_audio_clip", fade_in_beats: 1.5 })).toBe("Fade in → 1.5 beats on “Riff”");
+    expect(say({ type: "set_audio_clip", fade_out_beats: 0 })).toBe("Fade out → none on “Riff”");
+    expect(say({ type: "set_audio_clip", gain_db: 0, fade_in_beats: 1, fade_out_beats: 1 })).toBe("Changed the gain, fade in and fade out of “Riff”");
+    expect(say({ type: "set_audio_clip_props", reversed: true })).toBe("Reversed “Riff”");
+    expect(say({ type: "set_audio_clip_props", normalize: true, normalize_mode: "peak" })).toBe("Normalised “Riff”");
+    expect(say({ type: "set_audio_warp", mode: "beats" })).toBe("Stretch → Beats on “Riff”");
+    expect(say({ type: "set_audio_pitch", transpose: 1 })).toBe("Pitched “Riff” by 1 semitone");
+  });
+  it("keeps a gain and a fade apart in the list", () => {
+    const list = rows([entry(1, { command: { type: "set_audio_clip", clip: 3, gain_db: 2 } as never }), entry(2, { command: { type: "set_audio_clip", clip: 3, fade_in_beats: 1 } as never })], ctx, all);
+    expect(list).toHaveLength(2);
+  });
+});

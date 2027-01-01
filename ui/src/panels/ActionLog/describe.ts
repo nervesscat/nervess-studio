@@ -56,6 +56,28 @@ function span(beats: number, ctx: Context, at = 0): string {
   return Number.isInteger(Math.round(n * 1e6) / 1e6) ? plural(Math.round(n), "bar") : plural(Number(trimNum(beats)), "beat");
 }
 
+/** What an edit of an audio clip set: one thing with its value, several by their names. */
+function audioEdit(f: Record<string, unknown>, clip: string, ctx: Context): string {
+  const fade = (k: string, name: string): [string, string] | null => {
+    const v = num(f[k]);
+    return v === undefined ? null : [name, `${humanise(name)} → ${v > 0 ? span(v, ctx) : "none"} on ${clip}`];
+  };
+  const level = f.normalize_peak_db ?? f.normalize_loudness_db ?? f.normalize_mode;
+  const said = [
+    num(f.gain_db) !== undefined ? ["gain", `Gain → ${formatDb(num(f.gain_db)!)} on ${clip}`] : null,
+    fade("fade_in_beats", "fade in"),
+    fade("fade_out_beats", "fade out"),
+    num(f.offset_seconds) !== undefined ? ["start", `Moved the audio inside ${clip}`] : null,
+    str(f.fade_in_curve) ? ["fade in curve", `Fade in curve → ${humanise(str(f.fade_in_curve)!)} on ${clip}`] : null,
+    str(f.fade_out_curve) ? ["fade out curve", `Fade out curve → ${humanise(str(f.fade_out_curve)!)} on ${clip}`] : null,
+    typeof f.reversed === "boolean" ? ["direction", f.reversed ? `Reversed ${clip}` : `${clip} plays forwards again`] : null,
+    typeof f.normalize === "boolean" ? ["level", f.normalize ? `Normalised ${clip}` : `Stopped normalising ${clip}`] : level != null ? ["level", `Changed the normalised level of ${clip}`] : null,
+    typeof f.remove_dc === "boolean" ? ["DC offset", f.remove_dc ? `Removed the DC offset of ${clip}` : `Kept the DC offset of ${clip}`] : null,
+  ].filter((x): x is [string, string] => x !== null);
+  if (said.length === 1) return said[0][1];
+  return said.length ? `Changed the ${said.map(([name]) => name).join(", ").replace(/, ([^,]*)$/, " and $1")} of ${clip}` : `Changed ${clip}`;
+}
+
 /** Whether the entry being described is of another song: what the open one holds says nothing about it. */
 const inOther = (ctx: Context): boolean => ctx.seq !== undefined && elsewhere(ctx.names, ctx.seq);
 
@@ -433,13 +455,13 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Drew a controller lane in ${clip()}`;
     case "set_audio_clip":
     case "set_audio_clip_props":
-      return `Changed the gain, fades or start of ${clip()}`;
+      return audioEdit(f, clip(), ctx);
     case "set_clip_gain_envelope":
       return `Drew the gain of ${clip()}`;
     case "set_audio_pitch":
-      return num(f.transpose) !== undefined ? `Pitched ${clip()} by ${trimNum(num(f.transpose)!)} semitones` : `Changed the pitch of ${clip()}`;
+      return num(f.transpose) !== undefined ? `Pitched ${clip()} by ${plural(Number(trimNum(num(f.transpose)!)), "semitone")}` : num(f.cents) !== undefined ? `Tuned ${clip()} by ${plural(Number(trimNum(num(f.cents)!)), "cent")}` : `Changed the pitch of ${clip()}`;
     case "set_audio_warp":
-      return f.enabled === true ? `Warped ${clip()} to the tempo` : f.enabled === false ? `Stopped warping ${clip()}` : `Changed the warping of ${clip()}`;
+      return f.enabled === true ? `Warped ${clip()} to the tempo` : f.enabled === false ? `Stopped warping ${clip()}` : str(f.mode) ? `Stretch → ${humanise(str(f.mode)!)} on ${clip()}` : num(f.original_bpm) !== undefined ? `Original tempo → ${trimNum(num(f.original_bpm)!)} BPM on ${clip()}` : `Changed the warping of ${clip()}`;
     case "add_warp_marker":
       return `Added a warp marker in ${clip()}`;
     case "move_warp_marker":
@@ -802,7 +824,13 @@ export function describeStep(entries: readonly ActionEntry[], seq: number, comma
 /** Two entries are "the same action again" (a knob tweaked twice) when this key matches. */
 export function repeatKey(e: ActionEntry): string {
   const c = (e.command ?? {}) as Record<string, unknown>;
-  const params = e.command?.type === "set_params" ? Object.keys((c.params ?? {}) as object).sort().join(",") : "";
+  // A clip's gain is not its fade: what such an edit sets is part of what it did.
+  const params =
+    e.command?.type === "set_params"
+      ? Object.keys((c.params ?? {}) as object).sort().join(",")
+      : /^set_audio_/.test(e.command?.type ?? "")
+        ? Object.keys(c).filter((k) => c[k] != null).sort().join(",")
+        : "";
   return [e.actor.kind, e.actor.name, e.action, e.command?.type ?? e.what ?? "", c.track, c.clip, c.device, c.param, c.key, c.note, c.kind, c.name, params, c.region === null].join("|");
 }
 

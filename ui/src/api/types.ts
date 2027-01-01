@@ -714,8 +714,8 @@ export interface ActionEntry {
   source: "ui" | "mcp" | "api" | "script";
   action: "command" | "rejected" | "undo" | "redo" | "event";
   command?: Command;
-  /** What a `command` action created (ids), as studio-core's `Outcome`. */
-  outcome?: { created: Id[] };
+  /** What a `command` action created (ids) and the name of what it removed, as studio-core's `Outcome`. */
+  outcome?: { created: Id[]; removed?: string };
   /**
    * Whether a `command` joined the undo step of the command before it (a batch's later commands,
    * a gesture's further steps). Missing in logs written before the session recorded it.

@@ -5,10 +5,15 @@ import type { ActionEntry, Command, Device, DeviceInfo, Id, Project } from "../.
 import { formatDb, formatPan, formatValue } from "../../components/scale";
 import { haystack, matchesQuery } from "./search";
 import { sameStep } from "../../overlays/UndoHistory/history";
+import { thingAt, type Names } from "./names";
 
 export interface Context {
   project: Project | null;
   devices: readonly DeviceInfo[];
+  /** The names the log gives to what is gone from the project (`namesIn`). */
+  names?: Names;
+  /** The entry being described: names are as of then. */
+  seq?: number;
 }
 
 /** What a log line points at; clicking it selects these. */
@@ -54,15 +59,20 @@ function span(beats: number, ctx: Context): string {
   return Number.isInteger(Math.round(bars * 1e6) / 1e6) ? plural(Math.round(bars), "bar") : plural(Number(trimNum(beats)), "beat");
 }
 
+/** What `id` was at the entry being described; `now` is what the project has under it. */
+function asOf<T extends { name: string; kind?: string }>(id: unknown, now: T | undefined, ctx: Context): { name?: string; kind?: string } | undefined {
+  const then = ctx.names && ctx.seq !== undefined ? thingAt(ctx.names, id as Id, ctx.seq) : undefined;
+  return now && (!then || then.same || (!then.name && !then.kind)) ? now : then;
+}
+
 const trackName = (id: unknown, ctx: Context): string => {
   if (id === null || id === undefined) return "Master";
-  const t = ctx.project?.tracks.find((x) => x.id === id);
-  return t ? t.name : `track #${id}`;
+  return asOf(id, ctx.project?.tracks.find((x) => x.id === id), ctx)?.name ?? "a track";
 };
 
 const clipName = (id: unknown, ctx: Context): string => {
-  const c = ctx.project?.clips.find((x) => x.id === id);
-  return c ? quote(c.name) : `clip #${id}`;
+  const name = asOf(id, ctx.project?.clips.find((x) => x.id === id), ctx)?.name;
+  return name ? quote(name) : "a clip";
 };
 
 /** The device with `id` in the current project, and the track holding it (null = master). */
@@ -81,11 +91,16 @@ const kindName = (kind: unknown, ctx: Context): string => {
   return ctx.devices.find((d) => d.kind === k)?.name ?? k;
 };
 
-const deviceName = (id: unknown, ctx: Context): string => findDevice(id, ctx.project)?.device.name ?? `device #${id}`;
+const deviceAsOf = (id: unknown, ctx: Context) => asOf(id, findDevice(id, ctx.project)?.device, ctx);
+
+const deviceName = (id: unknown, ctx: Context): string => {
+  const d = deviceAsOf(id, ctx);
+  return d?.name ?? (d?.kind ? kindName(d.kind, ctx) : "a device");
+};
 
 /** "Cutoff → 2.4 kHz", from the device's own param description when it is known. */
 function paramText(deviceId: unknown, param: string, value: number, ctx: Context): string {
-  const kind = findDevice(deviceId, ctx.project)?.device.kind;
+  const kind = deviceAsOf(deviceId, ctx)?.kind;
   const p = ctx.devices.find((d) => d.kind === kind)?.params.find((x) => x.id === param);
   return p ? `${p.name} → ${formatValue(value, p.unit, p.choices)}` : `${param} → ${trimNum(value)}`;
 }
@@ -96,7 +111,7 @@ export function mappingTarget(target: unknown, ctx: Context): string {
   switch (t.type) {
     case "param":
     case "device_param": {
-      const kind = findDevice(t.device, ctx.project)?.device.kind;
+      const kind = deviceAsOf(t.device, ctx)?.kind;
       const param = ctx.devices.find((d) => d.kind === kind)?.params.find((x) => x.id === t.param);
       return `${deviceName(t.device, ctx)} ${param?.name ?? str(t.param) ?? "?"}`;
     }
@@ -165,7 +180,7 @@ export function describeCommand(c: Command, ctx: Context): string {
     case "add_track":
       return `Added ${str(f.kind) ?? ""} track ${quote(str(f.name) ?? "")}`.replace("  ", " ");
     case "remove_track":
-      return ctx.project?.tracks.some((t) => t.id === f.track) ? `Removed track ${track()}` : `Removed ${track()}`;
+      return track() === "a track" ? "Removed a track" : `Removed track ${track()}`;
     case "rename_track":
       return `Renamed a track to ${quote(str(f.name) ?? "")}`;
     case "set_track_color":
@@ -567,7 +582,8 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
 }
 
 /** A log entry in words. */
-export function describe(e: ActionEntry, ctx: Context): string {
+export function describe(e: ActionEntry, now: Context): string {
+  const ctx = { ...now, seq: e.seq };
   switch (e.action) {
     case "command":
       return e.command ? describeCommand(e.command, ctx) : "Edit";

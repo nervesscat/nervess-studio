@@ -791,10 +791,13 @@ fn default_velocity() -> f32 {
     0.8
 }
 
-/// What a command did, beyond changing the project: the ids it created.
+/// What a command did, beyond changing the project: the ids it created, and for a removed track,
+/// clip or device its name (the project no longer has it, and the log should still say it).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Outcome {
     pub created: Vec<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize)]
@@ -1086,6 +1089,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 }
             }
             prune_automation(p);
+            out.removed = Some(removed.name);
         }
         DuplicateTrack { track, name } => {
             let i = track_index(p, *track)?;
@@ -1573,22 +1577,22 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             out.created.push(id);
         }
         RemoveDevice { device } => {
-            let mut found = false;
+            let mut removed = None;
             for t in &mut p.tracks {
-                if t.instrument.as_ref().is_some_and(|d| d.id == *device) {
-                    t.instrument = None;
-                    found = true;
+                if let Some(d) = t.instrument.take_if(|d| d.id == *device) {
+                    removed = Some(d.name);
                 }
-                let before = t.bus.effects.len();
-                t.bus.effects.retain(|d| d.id != *device);
-                found |= t.bus.effects.len() != before;
             }
-            let before = p.master.effects.len();
-            p.master.effects.retain(|d| d.id != *device);
-            found |= p.master.effects.len() != before;
-            if !found {
+            let chains = p.tracks.iter_mut().map(|t| &mut t.bus.effects);
+            for chain in chains.chain([&mut p.master.effects]) {
+                if let Some(at) = chain.iter().position(|d| d.id == *device) {
+                    removed = Some(chain.remove(at).name);
+                }
+            }
+            if removed.is_none() {
                 return Err(CommandError::NoDevice(*device));
             }
+            out.removed = removed;
             prune_automation(p);
         }
         MoveEffect { device, index } => {
@@ -2083,11 +2087,9 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         LinkClips { clips } => crate::links::link(p, clips)?,
         MakeClipUnique { clip } => crate::links::make_unique(p, *clip)?,
         RemoveClip { clip } => {
-            let before = p.clips.len();
-            p.clips.retain(|c| c.id != *clip);
-            if p.clips.len() == before {
-                return Err(CommandError::NoClip(*clip));
-            }
+            let at = p.clips.iter().position(|c| c.id == *clip);
+            let at = at.ok_or(CommandError::NoClip(*clip))?;
+            out.removed = Some(p.clips.remove(at).name);
         }
 
         AddNotes { clip, notes } => {

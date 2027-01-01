@@ -84,6 +84,36 @@ fn a_failed_command_changes_nothing() {
 }
 
 #[test]
+fn a_removal_says_what_it_removed() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let name = s.project().track(t).unwrap().name.clone();
+    let effect = Command::AddEffect {
+        track: Some(t),
+        kind: "fx.delay".into(),
+        name: Some("Echo".into()),
+        index: None,
+    };
+    let device = s.execute(&me, Source::Ui, effect).unwrap().created[0];
+    let clip = Command::AddMidiClip {
+        track: t,
+        start: 0.0,
+        length: 4.0,
+        name: Some("Riff".into()),
+    };
+    let clip = s.execute(&me, Source::Ui, clip).unwrap().created[0];
+    for (c, want) in [
+        (Command::RemoveClip { clip }, "Riff".to_string()),
+        (Command::RemoveDevice { device }, "Echo".to_string()),
+        (Command::RemoveTrack { track: t }, name),
+    ] {
+        let out = s.execute(&me, Source::Ui, c).unwrap();
+        assert_eq!(out.removed, Some(want));
+    }
+}
+
+#[test]
 fn devices_are_found_wherever_they_are() {
     let mut s = session();
     let me = Actor::human();

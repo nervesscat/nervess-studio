@@ -6,6 +6,7 @@ import { useVirtualRows } from "../../components/useVirtualRows";
 import { useStudio } from "../../store";
 import { TasteView } from "./TasteView";
 import { agentNames, rows, stats, targetOf, toJsonl, type Filter, type Kind, type Row } from "./describe";
+import { namesIn } from "./names";
 import { moveCursor, relTime, undoIndex, undosBefore } from "./nav";
 import { shownEntries, toJson } from "./search";
 import { FORGET_PRESETS, forgetQuestion, forgetRange, type ForgetPreset } from "./privacy";
@@ -249,7 +250,8 @@ export function ActionLog() {
   // Typing stays responsive on a long log: the list catches up with the query when React is idle.
   const query = useDeferredValue(text);
   const filter: Filter = { actor, kinds, text: query };
-  const list = useMemo(() => rows(entries, { project, devices }, filter), [entries, project, devices, actor, kinds, query]);
+  const names = useMemo(() => namesIn(entries), [entries]);
+  const list = useMemo(() => rows(entries, { project, devices, names }, filter), [names, entries, project, devices, actor, kinds, query]);
   const exportShown = (lines: boolean) => {
     const shown = shownEntries(list);
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");

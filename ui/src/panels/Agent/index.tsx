@@ -4,6 +4,7 @@ import type { ActionEntry } from "../../api/types";
 import { useStudio } from "../../store";
 import { toast } from "../../overlays/toasts";
 import { runShortcut } from "../../shortcuts";
+import { namesIn } from "../ActionLog/names";
 import { relTime } from "../ActionLog/nav";
 import { pendingTurn, plural, review, turns, verdictDetail, type Review, type Turn } from "./turns";
 import "./agent.css";
@@ -91,8 +92,9 @@ export function AgentPanel() {
     return () => clearInterval(t);
   }, [open]);
 
-  const ctx = { project, devices };
-  const list = useMemo(() => turns(entries, ctx), [entries, project, devices]);
+  const names = useMemo(() => namesIn(entries), [entries]);
+  const ctx = { project, devices, names };
+  const list = useMemo(() => turns(entries, ctx), [entries, names, project, devices]);
   const reviews = useMemo(() => review(entries, list, reviewed), [entries, list, reviewed]);
   const pending = pendingTurn(list, reviews);
   const latest = list[0];

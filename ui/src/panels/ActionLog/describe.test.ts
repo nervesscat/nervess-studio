@@ -50,7 +50,7 @@ suite("action log descriptions", () => {
       describeCommand({ type: "link_soundbank", link: { id: "x", name: "Xylophone", format: "sfz", file: "x.sfz", licence_id: "CC0-1.0" } }, ctx),
     ).toBe("Linked the soundbank “Xylophone”");
     expect(describeCommand({ type: "unlink_soundbank", id: "x" }, ctx)).toBe("Unlinked the soundbank “x”");
-    expect(describeCommand({ type: "remove_track", track: 99 }, ctx)).toBe("Removed track #99");
+    expect(describeCommand({ type: "remove_track", track: 99 }, ctx)).toBe("Removed a track");
     expect(describeCommand({ type: "brand_new_thing" }, ctx)).toBe("Brand new thing");
   });
 

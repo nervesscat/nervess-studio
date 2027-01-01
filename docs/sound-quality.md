@@ -106,7 +106,6 @@ Subnormals: output samples below `f32::MIN_POSITIVE` in 6 s after an impulse wit
 | `fx.vibrato` | Modulation | 1.6 (`stereo`) | — | -0.0 | -83.4 | 1.00 | 0.0 | — | 0 | pass |
 | `fx.filter` | Filter | 4.2 (`drive`) | — / — | -2.7 | — | 1.00 | 0.0 | — | 166 | pass (excused check) |
 | `fx.ladder` | Filter | 5.3 (`output`) | — / -92.8 | -6.7 | — | 1.00 | 0.0 | — | 572570 | pass (excused check) |
-| `fx.ms20` | Filter | 1.5 (`drive`) | — / -48.2 | -5.1 | — | 1.00 | 0.0 | — | 510542 | pass (excused check) |
 | `fx.comb_filter` | Filter | 2.1 (`feedback`) | — / — | -1.1 | — | 1.00 | 0.0 | — | 412822 | pass (excused check) |
 | `fx.filter_seq` | Filter | 0.4 (`cutoff`) | — / — | -2.7 | — | 1.00 | 0.0 | — | 166 | pass (excused check) |
 | `fx.transient` | Dynamics | 1.2 (`attack`) | — / — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |

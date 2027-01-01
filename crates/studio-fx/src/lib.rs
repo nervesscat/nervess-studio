@@ -134,7 +134,6 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&vibrato::INFO, |sr| Box::new(vibrato::Vibrato::new(sr))),
     (&filter::INFO, |sr| Box::new(filter::Filter::new(sr))),
     (&ladder::INFO, |sr| Box::new(ladder::LadderFilter::new(sr))),
-    (&ms20::INFO, |sr| Box::new(ms20::Ms20::new(sr))),
     (&comb_filter::INFO, |sr| {
         Box::new(comb_filter::CombFilter::new(sr))
     }),

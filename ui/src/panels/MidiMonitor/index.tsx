@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { MonitoredMidi } from "../../api/types";
 import { Segmented, Select } from "../../components";
+import { EmptyState } from "../../components/EmptyState";
 import { useStudio } from "../../store";
 import {
   ALL_CATEGORIES,
@@ -145,7 +146,17 @@ export function MidiMonitor() {
         </div>
         {failed && <div className="mmon-empty">This studio has no MIDI monitor (an older server).</div>}
         {!failed && view.messages.length === 0 && (
-          <div className="mmon-empty">{connected ? "Waiting for MIDI…" : "No MIDI input connected: connect one in the Input tab."}</div>
+          <div className="mmon-empty">
+            {connected ? (
+              <EmptyState title="Waiting for MIDI…" hint="Play a note or move a knob: each message shows here." />
+            ) : (
+              <EmptyState
+                title="No MIDI input connected"
+                hint="Connect a keyboard or controller to see every message it sends."
+                actions={<button onClick={() => useStudio.getState().setUi({ bottomOpen: true, bottomTab: "input" })}>Open Input</button>}
+              />
+            )}
+          </div>
         )}
         {shown.map((m) => (
           <Row key={m.seq} m={m} hex={hex} />

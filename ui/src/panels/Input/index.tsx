@@ -93,7 +93,11 @@ function MidiInputs({ io }: { io: IoStatus }) {
         </button>
       </div>
       <div className="io-list">
-        {io.midi_inputs.length === 0 && <div className="io-empty">No MIDI inputs found.</div>}
+        {io.midi_inputs.length === 0 && (
+          <div className="io-empty">
+            No MIDI keyboard or controller found. Plug one in, then press Rescan. Without one, the computer keys play notes: ⌨ in the transport bar.
+          </div>
+        )}
         {io.midi_inputs.map((p) => (
           <div key={p.id} className="io-row" data-testid="midi-port">
             <Toggle

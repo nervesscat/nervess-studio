@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, controllersPush, midiIn } from "../../api/client";
 import type { ControllersStatus, ControllerStatus, IoStatus, MidiPort, ProfileSummary, SurfaceView, VelocityCurve } from "../../api/types";
 import { onFrame, Select, Toggle } from "../../components";
+import { EmptyState } from "../../components/EmptyState";
 import { useStudio } from "../../store";
 import { describeMidiIn } from "../Input";
 import {
@@ -119,7 +120,9 @@ export function ControllersPanel() {
       <div className="io-cols">
         {io && <Ports io={io} status={status} />}
         <div className="ctl-cards">
-          {io && status && status.controllers.length === 0 && <div className="io-empty">Connect a MIDI input to pick its script and test it.</div>}
+          {io && status && status.controllers.length === 0 && (
+            <EmptyState title="No controller connected" hint="Connect one on the left to choose what its knobs, pads and buttons do here, and to test them." />
+          )}
           {status?.controllers.map((c) => (
             <ControllerCard
               key={c.port}
@@ -147,7 +150,7 @@ export function Ports({ io, status }: { io: IoStatus; status: ControllersStatus 
         </button>
       </div>
       <div className="io-list">
-        {io.midi_inputs.length === 0 && <div className="io-empty">No MIDI inputs found.</div>}
+        {io.midi_inputs.length === 0 && <div className="io-empty">No MIDI keyboard or controller found. Plug one in, then press Rescan.</div>}
         {io.midi_inputs.map((p) => {
           const c = status?.controllers.find((c) => c.port === p.id);
           const script = c?.script ? status?.scripts.find((s) => s.id === c.script) : undefined;

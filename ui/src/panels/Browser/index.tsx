@@ -147,8 +147,8 @@ export function Browser() {
   const target = (() => {
     const t = project?.tracks.find((x) => x.id === selectedTrack);
     const role = current?.role ?? "instrument";
-    if (role === "effect") return t ? `effect → ${t.name}` : "effect → Master";
-    return t && t.kind === "instrument" && !t.instrument ? `instrument → ${t.name}` : "instrument → new track";
+    if (role === "effect") return t ? `goes on ${t.name}` : "goes on the master";
+    return t && t.kind === "instrument" && !t.instrument ? `goes on ${t.name}` : "gets a new track";
   })();
 
   const tabs = (
@@ -234,7 +234,7 @@ export function Browser() {
               onContextMenu={(e) => openMenu(e, r)}
               title={
                 r.type === "device"
-                  ? `${r.info?.description ?? ""}\nDouble-click or Enter: add (${target}). Shift+Enter: replace the selected track's instrument. Drag onto a track.`
+                  ? `${r.info?.description ?? ""}\nDouble-click or Enter: add (it ${target}). Shift+Enter: replace the selected track's instrument. Drag onto a track.`
                   : r.type === "preset"
                     ? applies
                       ? "Click: apply to the selected device"
@@ -279,7 +279,7 @@ export function Browser() {
             <div className="br-info-desc">{shownInfo.description}</div>
           </>
         ) : (
-          <div className="br-info-desc">Double-click or drag a device onto a track. {target}.</div>
+          <div className="br-info-desc">Drag a device onto a track, or double-click it: {(current?.role ?? "instrument") === "effect" ? "an effect" : "an instrument"} {target}.</div>
         )}
       </div>
     </div>

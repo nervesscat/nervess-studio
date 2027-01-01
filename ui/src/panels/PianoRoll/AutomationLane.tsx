@@ -3,6 +3,7 @@ import type { AutomationPoint, Clip, Track } from "../../api/types";
 import { Select, Toggle } from "../../components";
 import { useStudio } from "../../store";
 import { addPoint, automatedKeys, laneOf, laneTargets, movePoint, pointsInClip, removePoint, valueAt } from "./automation";
+import { askPointValue } from "../../automation/askValue";
 import { KEYS_W, snapRound, type View } from "./geometry";
 
 const LANE_H = 64;
@@ -45,6 +46,8 @@ export function AutomationLane({ clip, track, view, grid }: Props) {
   const [picked, setPicked] = useState<string | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
   const svg = useRef<SVGSVGElement>(null);
+  // The point last pressed, and whether twice in a row: a double click that made one asks nothing.
+  const pressed = useRef<{ index: number; twice: boolean } | null>(null);
 
   const targets = useMemo(() => (track ? laneTargets(track, devices, project?.tracks) : []), [track, devices, project?.tracks]);
   const automated = project ? automatedKeys(project, targets) : new Set<string>();
@@ -121,8 +124,16 @@ export function AutomationLane({ clip, track, view, grid }: Props) {
 
   const commit = (cmd: ReturnType<typeof addPoint>) => void run(cmd);
 
+  /** Types the value of a point. */
+  const typeValue = async (index: number) => {
+    const p = lane?.points[index];
+    if (!lane || !p) return;
+    const value = await askPointValue(target, p.value, p.beat);
+    if (value !== null) commit(movePoint(lane, index, { beat: p.beat, value, curve: p.curve ?? 0 }));
+  };
   const onBackground = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
+    pressed.current = null;
     const [x, y] = at(e);
     if (x < KEYS_W) return;
     commit(addPoint(lane, target.target, { beat: clip.start + snap(bOf(x), e.altKey), value: vOf(y), curve: 0 }));
@@ -134,6 +145,7 @@ export function AutomationLane({ clip, track, view, grid }: Props) {
     if (e.button === 2) return commit(removePoint(lane, index));
     if (e.button !== 0) return;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    pressed.current = { index, twice: pressed.current?.index === index };
     setDrag({ index, beat, value, moved: false });
   };
 
@@ -159,6 +171,10 @@ export function AutomationLane({ clip, track, view, grid }: Props) {
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       const d = (grid || 0.25) * (e.key === "ArrowRight" ? 1 : -1);
       next = { beat: clip.start + Math.max(0, Math.min(clip.length, p.beat - clip.start + d)), value: p.value };
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      return void typeValue(index);
     } else if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
       e.stopPropagation();
@@ -216,10 +232,10 @@ export function AutomationLane({ clip, track, view, grid }: Props) {
               onKeyDown={(e) => onKey(e, p.index)}
               onDoubleClick={(e) => {
                 e.stopPropagation();
-                if (lane) commit(removePoint(lane, p.index));
+                if (pressed.current?.twice) void typeValue(p.index);
               }}
             >
-              <title>{`${target.format(p.value)} at beat ${+(p.beat + 1).toFixed(3)} (drag to move, right-click to remove)`}</title>
+              <title>{`${target.format(p.value)} at beat ${+(p.beat + 1).toFixed(3)} (drag to move, double-click to type, right-click to remove)`}</title>
             </circle>
           );
         })}

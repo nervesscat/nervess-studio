@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 import type { AutomationLane, AutomationTarget, Beats, Command, Device, DeviceInfo, ParamInfo, Project } from "../api/types";
-import { formatValue, fromNorm, onFrame, toNorm } from "../components";
+import { formatValue, fromNorm, onFrame, parseValue, toNorm } from "../components";
 import { currentBeat, useStudio } from "../store";
 import { laneOf, targetKey, valueAt, writePoints, type LaneTarget } from "./model";
 
@@ -57,6 +57,7 @@ export function paramLaneTarget(device: Device, info: DeviceInfo, p: ParamInfo):
     toNorm: (v) => toNorm(v, p),
     fromNorm: (n) => fromNorm(n, p),
     format: (v) => formatValue(v, p.unit, p.choices),
+    parse: (text, shown) => parseValue(text, p, shown),
     current: device.params[p.id] ?? p.default,
   };
 }

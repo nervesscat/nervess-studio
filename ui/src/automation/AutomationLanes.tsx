@@ -10,7 +10,7 @@ import "./automation.css";
 
 const LANE_H = 52;
 /** What the mouse does on a lane; there only with a lane to use it on. */
-const HINT = "click: point · drag: move · right-click: delete · ctrl-drag: curve · shift-drag: select, then ctrl+c/x/v, del or a shape";
+const HINT = "click: point · drag: move · double-click: type · right-click: delete · ctrl-drag: curve · shift-drag: select, then ctrl+c/x/v, del or a shape";
 
 export interface AutomationLanesProps {
   /** Width of the header column, so lanes line up with the playlist's tracks. */

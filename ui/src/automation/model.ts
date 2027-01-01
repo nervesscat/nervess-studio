@@ -4,7 +4,7 @@
 // arrangement time; the piano roll shows them in the clip's time (beat 0 = the clip's start).
 
 import type { AutomationLane, AutomationPoint, AutomationTarget, Beats, Bus, Command, CurveShape, DeviceInfo, Project, Track } from "../api/types";
-import { dbToFader, faderToDb, formatDb, formatPan, formatValue, fromNorm, SILENT_DB, toNorm, type ScaleParam } from "../components";
+import { dbToFader, FADER_MAX_DB, faderToDb, formatDb, formatPan, formatValue, fromNorm, parseDb, parsePan, parseValue, SILENT_DB, toNorm, type ScaleParam } from "../components";
 
 export interface LaneTarget {
   /** Stable key for the target picker. */
@@ -18,6 +18,8 @@ export interface LaneTarget {
   toNorm: (v: number) => number;
   fromNorm: (n: number) => number;
   format: (v: number) => string;
+  /** Typed text as a value, in the unit the readout has at `shown`; null when it cannot be read. */
+  parse: (text: string, shown: number) => number | null;
   /** The target's value when it has no lane (where a new lane starts). */
   current: number;
 }
@@ -37,7 +39,11 @@ export const targetKey = (t: AutomationTarget): string => {
   }
 };
 
-const volumeScale = { toNorm: dbToFader, fromNorm: (n: number) => Math.max(SILENT_DB, faderToDb(n)), format: formatDb };
+const parseLevel = (text: string) => {
+  const db = parseDb(text);
+  return db === null ? null : Math.min(FADER_MAX_DB, db);
+};
+const volumeScale = { toNorm: dbToFader, fromNorm: (n: number) => Math.max(SILENT_DB, faderToDb(n)), format: formatDb, parse: parseLevel };
 
 /** Volume, pan, each send (in dB, named by its return from `tracks`), then each device's params
  * (instrument first, then the chain in order). */
@@ -46,7 +52,7 @@ export function laneTargets(track: Track, infos: readonly DeviceInfo[], tracks: 
   const pan: AutomationTarget = { type: "track_pan", track: track.id };
   const out: LaneTarget[] = [
     { key: targetKey(vol), label: "Volume", group: "Track", short: "Volume", target: vol, ...volumeScale, current: track.bus.volume_db },
-    { key: targetKey(pan), label: "Pan", group: "Track", short: "Pan", target: pan, toNorm: (v) => (v + 1) / 2, fromNorm: (n) => n * 2 - 1, format: formatPan, current: track.bus.pan },
+    { key: targetKey(pan), label: "Pan", group: "Track", short: "Pan", target: pan, toNorm: (v) => (v + 1) / 2, fromNorm: (n) => n * 2 - 1, format: formatPan, parse: parsePan, current: track.bus.pan },
   ];
   for (const send of track.sends ?? []) {
     const target: AutomationTarget = { type: "send_level", track: track.id, target: send.target };
@@ -87,6 +93,7 @@ function deviceTargets(devices: Track["bus"]["effects"], infos: readonly DeviceI
         toNorm: (v) => toNorm(v, scale),
         fromNorm: (n) => fromNorm(n, scale),
         format: (v) => formatValue(v, p.unit, p.choices),
+        parse: (text, shown) => parseValue(text, scale, shown),
         current: d.params[p.id] ?? p.default,
       });
     }

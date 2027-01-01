@@ -11,7 +11,7 @@ import type { TrackRow } from "./groups";
 export { targetKey };
 
 /** How a lane's values map to its height (0 bottom, 1 top), read, and where a fresh lane sits. */
-export interface LaneRange extends Pick<SharedTarget, "toNorm" | "fromNorm" | "format"> {
+export interface LaneRange extends Pick<SharedTarget, "toNorm" | "fromNorm" | "format" | "parse"> {
   /** The target's manual value. */
   value: number;
 }
@@ -25,7 +25,7 @@ export interface LaneTarget {
   range: LaneRange;
 }
 
-const ofShared = ({ target, label, group, short, toNorm, fromNorm, format, current }: SharedTarget): LaneTarget => ({ target, label, group, short, range: { toNorm, fromNorm, format, value: current } });
+const ofShared = ({ target, label, group, short, toNorm, fromNorm, format, parse, current }: SharedTarget): LaneTarget => ({ target, label, group, short, range: { toNorm, fromNorm, format, parse, value: current } });
 
 /** The track a lane belongs to in the playlist (a device lane: the track holding the device). */
 export function laneTrack(project: Pick<Project, "tracks">, t: AutomationTarget): Id | null {
@@ -47,7 +47,7 @@ export function describeTarget(project: Pick<Project, "tracks" | "master">, devi
   const hit = found.find((x) => x.key === targetKey(t));
   if (hit) return t.type === "master_volume" ? { ...ofShared(hit), label: "Master volume" } : ofShared(hit);
   const label = t.type === "device_param" ? t.param : "Lane";
-  return { target: t, label, group: "", short: label, range: { toNorm: (v) => v, fromNorm: (n) => n, format: (v) => v.toFixed(2), value: 0 } };
+  return { target: t, label, group: "", short: label, range: { toNorm: (v) => v, fromNorm: (n) => n, format: (v) => v.toFixed(2), parse: (text) => (Number.isFinite(parseFloat(text)) ? parseFloat(text) : null), value: 0 } };
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));

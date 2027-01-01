@@ -24,7 +24,8 @@ lane here.
 | --- | --- |
 | Click | Adds a point, snapped to the grid (Alt: free). |
 | Drag a point | Moves it (Shift keeps its beat). |
-| Right-click or double-click a point | Removes it. |
+| Double-click a point, or Enter on it | Types its exact value (`-6`, `2.4k`). |
+| Right-click a point | Removes it. |
 | Ctrl-drag a segment | Bends its curve; Ctrl-click straightens it. |
 | Shift-drag | Selects a range: Delete removes its points, Ctrl+C / Ctrl+X / Ctrl+V copy, cut and paste them. |
 
@@ -39,7 +40,8 @@ in its menu; targets that already have a lane are marked ●.
 | --- | --- |
 | Click | Adds a breakpoint (the first one creates the lane). |
 | Drag a point | Moves it in time and value. |
-| Right-click, double-click or Delete on a point | Removes it (removing the last one removes the lane). |
+| Double-click or Enter on a point | Types its exact value. |
+| Right-click or Delete on a point | Removes it (removing the last one removes the lane). |
 | Arrow keys | Move the focused point. |
 | On / Off | Turns the lane off without losing its points: the parameter plays its own value. |
 

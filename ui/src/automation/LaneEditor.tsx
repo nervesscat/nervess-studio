@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AutomationLane, AutomationPoint, Beats, Command } from "../api/types";
 import { onFrame } from "../components";
+import { askPointValue } from "./askValue";
 import { currentBeat, useStudio } from "../store";
 import { snapTo } from "../lib/time";
 import { addPoint, copyRange, curveFromDrag, movePoint, pastePoints, removePoint, removeRange, segmentAt, setCurve, setShape, SEGMENT_SHAPES, valueAt, type LaneTarget } from "./model";
@@ -33,7 +34,7 @@ type Drag =
 
 /**
  * One automation lane in arrangement time. Click adds a breakpoint (snapped; Alt free), drag
- * moves one (Shift keeps its beat), right-click or double-click removes it, Ctrl-drag between
+ * moves one (Shift keeps its beat), double-click or Enter types its value, right-click removes it, Ctrl-drag between
  * two points bends the curve (Ctrl-click straightens it), right-click between two points picks
  * the segment's shape (linear, exponential, S-curve, step, Bezier; S cycles it under the
  * pointer), Shift-drag selects a range that Delete clears and Ctrl+C / Ctrl+X / Ctrl+V copy,
@@ -105,8 +106,20 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
   };
   const shownRange = drag?.kind === "range" ? drag : range;
 
+  /** Types the value of a point. */
+  const typeValue = async (index: number) => {
+    const p = lane?.points[index];
+    if (!lane || !p) return;
+    const value = await askPointValue(target, p.value, p.beat);
+    if (value !== null) commit(movePoint(lane, index, { beat: p.beat, value, curve: p.curve ?? 0 }));
+  };
+  // The point the last press was on, and whether the one before it was on it too: the second
+  // click of a double click that has just made a point does not ask for its value.
+  const pressed = useRef<{ index: number; twice: boolean } | null>(null);
+
   const onDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return;
+    pressed.current = null;
     if (menu) return setMenu(null);
     svg.current?.focus();
     const [x, y] = at(e);
@@ -135,6 +148,7 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
     const [x, y] = at(e);
     svg.current?.setPointerCapture(e.pointerId);
     const p = lane.points[index];
+    pressed.current = { index, twice: pressed.current?.index === index };
     setDrag({ kind: "point", index, beat: p.beat, value: p.value, moved: false, x0: x, y0: y });
   };
 
@@ -201,6 +215,10 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       const d = (step(false) || 0.25) * (e.key === "ArrowRight" ? 1 : -1);
       next = { beat: Math.max(0, p.beat + d), value: p.value };
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      return void typeValue(index);
     } else if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
       e.stopPropagation();
@@ -230,6 +248,8 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
       onPointerMove={onMove}
       onPointerUp={onUp}
       onPointerCancel={() => setDrag(null)}
+      // On the lane itself: a pressed point hands the pointer to it.
+      onDoubleClick={() => pressed.current?.twice && void typeValue(pressed.current.index)}
       onPointerLeave={() => setHover(null)}
       onKeyDown={onKey}
       onContextMenu={(e) => {
@@ -263,12 +283,8 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
               aria-valuenow={p.value}
               onPointerDown={(e) => onPointDown(e, i)}
               onKeyDown={(e) => onPointKey(e, i)}
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                commit(removePoint(lane, i));
-              }}
             >
-              <title>{`${target.format(p.value)} at beat ${fmtBeat(p.beat)} (drag to move, right-click to remove)`}</title>
+              <title>{`${target.format(p.value)} at beat ${fmtBeat(p.beat)} (drag to move, double-click to type, right-click to remove)`}</title>
             </circle>
           );
         })}

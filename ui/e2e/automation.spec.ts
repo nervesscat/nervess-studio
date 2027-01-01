@@ -48,3 +48,25 @@ test("draws an automation lane: add, move, bend and delete points", async ({ stu
   await page.getByRole("button", { name: "Remove Volume automation" }).click();
   await expectProject(request, (p) => !p.automation?.length, "the lane is gone");
 });
+
+test("an automation point takes a typed value: double-click it, or Enter", async ({ studio: page, request }) => {
+  const made = await request.post("/api/commands", { data: { commands: [{ type: "add_track", name: "Keys", kind: "instrument" }] } });
+  const track = (await made.json()).outcomes[0].created[0] as number;
+  await request.post("/api/commands", {
+    data: { commands: [{ type: "add_automation_lane", target: { type: "track_volume", track }, points: [{ beat: 4, value: -12 }, { beat: 8, value: 0 }] }] },
+  });
+  await page.locator(`[data-testid="track-header"][data-track-id="${track}"]`).click({ position: { x: 30, y: 10 } });
+  const point = page.getByTestId("automation-editor").getByRole("slider").first();
+  const ask = page.getByTestId("ask");
+  await point.dblclick();
+  await ask.getByRole("textbox").fill("-6");
+  await page.keyboard.press("Enter");
+  await expectProject(request, (p) => p.automation![0].points[0].value === -6 && p.automation![0].points.length === 2, "-6 dB at the first point");
+  await point.focus();
+  await page.keyboard.press("Enter");
+  await ask.getByRole("textbox").fill("soft");
+  await page.keyboard.press("Enter");
+  await expect(ask.getByRole("alert")).toContainText("Type a value like -6.0 dB");
+  await page.keyboard.press("Escape");
+  await expect(ask).toHaveCount(0);
+});

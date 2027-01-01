@@ -54,6 +54,7 @@ import { formatPositionIn, meterRuns } from "../../lib/meter";
 import { TEMPO_H } from "./tempoLane";
 import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommands } from "./groups";
 import { TrackHeader } from "./TrackHeader";
+import { askPointValue } from "../../automation/askValue";
 import { AutomationLanes } from "../../automation/AutomationLanes";
 import { AutomationAddHeader, AutomationLaneHeader } from "./AutomationHeader";
 import { describeTarget, displayRows, dragCurve, hitPoint, segmentAt, laneCounts, movePoint, tidyPoint, valueToY, yToValue, type LaneRange } from "./automation";
@@ -462,6 +463,8 @@ export function Playlist() {
   const selectedList = () => clips.filter((c) => selected.has(c.id));
 
   // ---- Lanes gestures ----
+  /** Presses in a row on an automation point. */
+  const pointPresses = useRef(0);
   /** The automation lane at a lanes-canvas y, with its geometry. */
   // Rows sit below any take lanes open above them (`rowTop` counts those gaps).
   const rowTopY = (row: number) => rowTop(row, view) + 1;
@@ -484,6 +487,7 @@ export function Playlist() {
     if (al) {
       select({ selectedTrack: display[al.row].track.id });
       const i = hitPoint(al.lane.points, x, y, (b) => beatToX(b, view), al.toY);
+      pointPresses.current = i >= 0 ? pointPresses.current + 1 : 0;
       if (i >= 0) {
         gesture.current = { kind: "auto", lane: al.lane, index: i, range: al.range, row: al.row, moved: false };
         setPreview({ kind: "auto", lane: al.lane.id, points: [...al.lane.points], hot: i });
@@ -700,6 +704,17 @@ export function Playlist() {
   const onLanesDouble = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!project) return;
     const { x, y } = local(e, e.currentTarget);
+    const al = laneAt(y);
+    const point = al ? hitPoint(al.lane.points, x, y, (b) => beatToX(b, view), al.toY) : -1;
+    // A point of a lane: its value typed (not the one this double click has just made).
+    if (al && project && point >= 0 && pointPresses.current > 1) {
+      const t = describeTarget(project, devices, al.lane.target);
+      const p = al.lane.points[point];
+      void askPointValue({ label: t.label, ...t.range }, p.value, p.beat).then((value) => {
+        if (value !== null) void run({ type: "set_automation_points", lane: al.lane.id, points: al.lane.points.map((q, j) => (j === point ? { ...q, value } : q)) });
+      });
+      return;
+    }
     if (display[yToRow(y, view)]?.kind !== "track") return;
     const hit = hitClip(clips, rowOf, x, y, view);
     if (hit) {

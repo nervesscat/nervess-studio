@@ -39,6 +39,8 @@ export function TasteView() {
   const [sentiment, setSentiment] = useState<string | null>(null);
   const busy = useRef(false);
 
+  // Read again when the studio is back after it was away.
+  const connected = useStudio((s) => s.connected);
   const refresh = useRef(() => {});
   refresh.current = () => {
     if (busy.current) return;
@@ -57,7 +59,7 @@ export function TasteView() {
   useEffect(() => {
     const t = setTimeout(() => refresh.current(), 600);
     return () => clearTimeout(t);
-  }, [revision]);
+  }, [revision, connected]);
 
   const names = useMemo(() => new Map(devices.map((d) => [d.kind, d.name])), [devices]);
   const tracks = useMemo(() => new Map((projectTracks ?? []).map((t) => [t.id, `“${t.name}”`])), [projectTracks]);

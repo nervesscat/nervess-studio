@@ -53,6 +53,7 @@ export function ControllersPanel() {
     }
   }, []);
 
+  const online = useStudio((s) => s.connected);
   const connected = io?.midi_inputs.filter((p) => p.connected).map((p) => p.id).join("\n") ?? "";
   useEffect(() => {
     if (shown && ioAvailable) void load();
@@ -114,7 +115,7 @@ export function ControllersPanel() {
     <div className="panel ctl" data-testid="controllers-panel">
       {ioAvailable === false && <div className="io-note">This studio has no live input (an older server): hardware controllers are unavailable.</div>}
       {io && !io.hardware && <div className="io-note">Built without hardware input support: no MIDI ports to connect.</div>}
-      {missing && ioAvailable && <div className="io-note">This studio has no controller scripts (an older server): connected ports work as plain MIDI and MIDI learn.</div>}
+      {missing && ioAvailable && online && <div className="io-note">This studio has no controller scripts (an older server): connected ports work as plain MIDI and MIDI learn.</div>}
       <div className="io-cols">
         {io && <Ports io={io} status={status} />}
         <div className="ctl-cards">

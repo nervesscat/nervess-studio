@@ -40,6 +40,8 @@ export function Taste() {
   const scope = useMemo<ScopeChoice>(() => (choice.kind === "project" ? { kind: "project", project: projectName } : choice), [choice, projectName]);
   const [data, setData] = useState<TasteBrief | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Read again when the studio is back after it was away.
+  const connected = useStudio((s) => s.connected);
   const [open, setOpen] = useState<{ key: string; why: Explanation | null } | null>(null);
   const [pinning, setPinning] = useState<{ key: string; text: string; note: string } | null>(null);
   const [genreText, setGenreText] = useState("");
@@ -60,7 +62,7 @@ export function Taste() {
   useEffect(() => {
     const t = setTimeout(() => load.current(scope), 600);
     return () => clearTimeout(t);
-  }, [revision, scope]);
+  }, [revision, scope, connected]);
 
   const tagged = (data?.genres ?? data?.corrections.genres)?.[projectName] ?? "";
   useEffect(() => setGenreText(tagged), [tagged]);

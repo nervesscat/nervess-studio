@@ -3,6 +3,7 @@ import { soundbanksApi } from "../../api/soundbanks";
 import type { DiscoverySource, Soundbank, SoundbankFormat, SoundbankStatus } from "../../api/types";
 import { Segmented } from "../../components/Segmented";
 import { Select } from "../../components/Select";
+import { OFFLINE } from "../../lib/errors";
 import { useStudio } from "../../store";
 import { CLASS_LABEL, discoveryText, familiesOf, filterBanks, fmtBytes, groupBySource, isFound, licenceTone, percent, progressText, safeHref, STATE_LABEL, type Scope } from "./model";
 import "./soundbanks.css";
@@ -43,6 +44,7 @@ export function Soundbanks() {
       .then((l) => {
         setBanks(l.soundbanks);
         setLoaded(true);
+        setError((e) => (e === OFFLINE ? null : e));
       })
       .catch((e: Error) => setError(e.message));
     soundbanksApi
@@ -55,7 +57,11 @@ export function Soundbanks() {
       .catch(() => undefined);
   }, []);
   // Load on open, and again when the project's links change (assign, undo, open another project).
-  useEffect(refresh, [refresh, links]);
+  // And when the studio is back after it was away.
+  const connected = useStudio((s) => s.connected);
+  useEffect(() => {
+    if (connected || !loaded) refresh();
+  }, [refresh, links, connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // While a download runs, follow it; when one ends, the list changes.
   const discovering = status?.discovery?.state === "running";

@@ -39,6 +39,34 @@ describe("selection through undo", () => {
   });
 });
 
+describe("selection through undo of a copy", () => {
+  it("goes back to the clips that were selected before the copies, for an undo only", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ undone: true })));
+    const song = (clips: number[]) =>
+      ({ name: "s", tracks: [{ id: 1, name: "T", kind: "instrument", instrument: null, bus: { effects: [] } }], clips: clips.map((id) => ({ id, track: 1, name: "", start: 0, length: 4, content: { type: "midi", notes: [] } })), master: { effects: [] } }) as unknown as Project;
+    const s = useStudio.getState();
+    try {
+      s.setProject(song([5, 6]));
+      s.select({ selectedTrack: 1, selectedClip: 5, selectedClips: [5, 6] });
+      s.setProject(song([5, 6, 7, 8]));
+      s.select({ selectedClip: 7, selectedClips: [7, 8] });
+      const undone = s.undo();
+      s.setProject(song([5, 6]));
+      await undone;
+      expect(useStudio.getState().selectedClips).toEqual([5, 6]);
+      expect(useStudio.getState().selectedClip).toBe(5);
+      // A redo brings the copies back, selected; deleting them selects nothing else.
+      s.setProject(song([5, 6, 7, 8]));
+      expect(useStudio.getState().selectedClips).toEqual([7, 8]);
+      s.setProject(song([5, 6]));
+      expect(useStudio.getState().selectedClips).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+      useStudio.setState({ project: null, selectedTrack: null, selectedClip: null, selectedClips: [] });
+    }
+  });
+});
+
 describe("controller focus", () => {
   it("points the controllers at the selected device, only when it changes", () => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({}));

@@ -113,22 +113,25 @@ export function StartPage() {
               <span className="sp-name">Empty project</span>
               <span className="sp-meta">120 bpm, 4/4, no tracks</span>
             </button>
-            {byGenre(templates).map(([genre, list]) => (
-              <div key={genre} className="sp-group">
-                <div className="sp-genre">{genre}</div>
-                {list.map((t) => (
+            {byGenre(templates).flatMap(([genre, list]) =>
+              list.map((t) => {
+                // The genre only where the name does not already say it.
+                const about = [t.genre && genre !== t.name ? genre : "", t.description].filter(Boolean).join(" · ");
+                return (
                   <button
                     key={t.name}
-                    className="sp-chip"
-                    title={t.description || t.name}
+                    className="sp-card sp-new"
+                    data-testid="template"
+                    title={about || t.name}
                     disabled={busy}
                     onClick={() => void run("template_new", { template: t.name }, () => api.templates.new(t.name))}
                   >
-                    {t.name}
+                    <span className="sp-name">{t.name}</span>
+                    {about && <span className="sp-meta">{about}</span>}
                   </button>
-                ))}
-              </div>
-            ))}
+                );
+              }),
+            )}
           </section>
           {demos.length > 0 && (
             <section className="sp-col">

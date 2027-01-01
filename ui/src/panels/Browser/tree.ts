@@ -112,7 +112,9 @@ export function buildRows(devices: readonly DeviceInfoWithPresets[], query: stri
 
 /**
  * The row Enter adds from the search field: the one whose name answers the words best, so "plate"
- * adds the Plate reverb and not a device above it that only mentions a plate. Ties go to the first.
+ * adds the Plate reverb and not a device above it that only mentions a plate. After the devices, a
+ * preset whose name ends in the words: "piano" is a Digital Piano before a compressor's Piano
+ * Smooth. Ties go to the first, so an instrument before an effect.
  */
 export function bestMatch(rows: readonly Row[], query: string): Row | null {
   const q = query.trim().toLowerCase();
@@ -120,9 +122,12 @@ export function bestMatch(rows: readonly Row[], query: string): Row | null {
   const score = (r: Row) => {
     const name = r.label.toLowerCase();
     if (name === q) return 0;
-    if (name.startsWith(q)) return 1;
-    if (ws.every((w) => name.split(/[^\p{L}\p{N}]+/u).some((n) => n.startsWith(w)))) return 2;
-    return ws.every((w) => name.includes(w)) ? 3 : 4;
+    const inWords = ws.every((w) => name.split(/[^\p{L}\p{N}]+/u).some((n) => n.startsWith(w)));
+    if (r.type === "device" && inWords) return name.startsWith(q) ? 1 : 2;
+    if (name.endsWith(` ${q}`)) return 3;
+    if (name.startsWith(q)) return 4;
+    if (inWords) return 5;
+    return ws.every((w) => name.includes(w)) ? 6 : 7;
   };
   let best: Row | null = null;
   for (const r of rows) {

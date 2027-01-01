@@ -65,6 +65,11 @@ describe("what Enter in the search adds", () => {
     expect(best("bigger")).toBe("Hall");
     expect(best("zzz")).toBeUndefined();
   });
+
+  it("is the instrument's preset, not an effect's setting for that instrument", () => {
+    const all = [dev("synth.dx", "DX", "instrument", "FM", ["Tine Piano"]), dev("fx.glue", "Glue", "effect", "Dynamics", ["Piano Smooth"])];
+    expect(bestMatch(buildRows(all, "piano", new Set()), "piano")?.label).toBe("Tine Piano");
+  });
 });
 
 describe("hosted plugins in the browser tree", () => {

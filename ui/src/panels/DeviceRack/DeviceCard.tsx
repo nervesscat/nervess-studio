@@ -8,6 +8,8 @@ import { useStudio } from "../../store";
 import { AutoParam } from "./AutoParam";
 import { DeviceViewStrip } from "../../devices";
 import { DeviceFace, faceFor } from "./faces";
+import type { FaceKind } from "./faces/detect";
+import { dataFields } from "./dataFields";
 import { isSourceDrag } from "./faces/drop";
 import { libraryDrop, loadLibraryDrop } from "./faces/soundfont";
 import { useUsual } from "./usual";
@@ -355,7 +357,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
             )}
             {!info && <UnknownParams device={device} />}
             <MidiOutPort device={device} />
-          <DataFields device={device} />
+            <DataFields device={device} face={info && showFace ? (faceFor(info)?.face ?? null) : null} />
           </div>
         </LearnDevice.Provider>
       )}
@@ -484,33 +486,36 @@ function UnknownParams({ device }: { device: Device }) {
 }
 
 /** String values a device keeps (a sampler's sample path): editable as text. */
-function DataFields({ device }: { device: Device }) {
+function DataFields({ device, face }: { device: Device; face: FaceKind | null }) {
   const run = useStudio((s) => s.run);
-  const entries = Object.entries(device.data ?? {});
-  // A SoundFont with no stored preset still shows its dropdown: the first preset is the default.
-  if (device.kind === "synth.multisampler" && device.data?.sf2 && !("sf2_preset" in (device.data ?? {}))) entries.push(["sf2_preset", ""]);
-  if (!entries.length) return null;
+  const fields = dataFields(device, face);
+  if (!fields.length) return null;
   return (
     <div className="rack-group">
-      <div className="rack-group-name">Data</div>
-      {entries.map(([key, value]) => {
-        const text = (error?: string) => (
-          <input
-            className="rack-data"
-            defaultValue={value}
-            key={value}
-            title={error}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-            }}
-            onBlur={(e) => e.target.value !== value && void run({ type: "set_device_data", device: device.id, key, value: e.target.value })}
-          />
-        );
+      <div className="rack-group-name">More</div>
+      {fields.map(({ key, label, value }) => {
+        const save = (next: string) => next !== value && void run({ type: "set_device_data", device: device.id, key, value: next });
+        const text = (error?: string) =>
+          // One line would join a pattern's lines, and leaving the field would save that.
+          value.includes("\n") ? (
+            <textarea className="rack-data" rows={3} wrap="off" defaultValue={value} key={value} title={error} onKeyDown={(e) => e.stopPropagation()} onBlur={(e) => save(e.target.value)} />
+          ) : (
+            <input
+              className="rack-data"
+              defaultValue={value}
+              key={value}
+              title={error}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+              }}
+              onBlur={(e) => save(e.target.value)}
+            />
+          );
         const presetDropdown = device.kind === "synth.multisampler" && key === "sf2_preset" && !!device.data.sf2;
         return (
           <label key={key} className="rack-data-row" title={value}>
-            <span>{key}</span>
+            <span>{label}</span>
             {presetDropdown ? <Sf2PresetField device={device} value={value} fallback={text} /> : text()}
           </label>
         );

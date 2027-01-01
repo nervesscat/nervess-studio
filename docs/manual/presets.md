@@ -20,7 +20,8 @@ factory presets still show.
 
 ## The list
 
-- Click a row to select it; double-click to apply it (on Templates: start a new project from it).
+- Click a row to select it; double-click to apply it (on Templates: start a new project from it). A preset of another device
+  than the selected one comes with its device: an instrument on a new track, an effect on the selected track.
 - **☆ / ★** on each row marks or unmarks a favourite. Factory presets, chains and templates can
   all be favourites.
 - A **user** badge marks presets and templates you saved. Their rows have **✎** (rename) and
@@ -41,7 +42,7 @@ its own kind (the button's tooltip says which to select).
 
 | Button | What it does |
 | --- | --- |
-| **Apply** | Loads the selected preset into the target. |
+| **Apply** | Loads the selected preset into the target. For a preset of another device the button reads **Add on a new track** or **Add to *track***. |
 | **Audition** | Applies it, plays middle C on the target's track for a moment, and renders two bars (from the loop start, else the playhead) to show the result's peak and RMS. A strip then reads *Auditioning **name*** with the levels: **Keep** closes it; **Revert** undoes the preset, but only while nothing else changed since (otherwise it says so: use Undo). |
 | **Save device…** | Saves the target's current settings as a preset: name, category, tags (comma separated), and whether to replace a preset of the same name. |
 

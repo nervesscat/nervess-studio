@@ -4,6 +4,8 @@ import type { ExportBitDepth, ExportFormat, ExportPreset } from "../../api/types
 import { useStudio } from "../../store";
 import { useExportJob } from "./job";
 import {
+  folderOf,
+  intoFolder,
   applyPreset,
   buildRequest,
   defaultStems,
@@ -23,6 +25,7 @@ import {
 } from "./options";
 import { ProgressView, ResultView } from "./Report";
 import "./export.css";
+import { FolderBrowser } from "../Transport/FolderBrowser";
 import { DialogClose } from "../../components";
 import { formatPositionIn, meterRuns, parsePositionIn } from "../../lib/meter";
 
@@ -56,6 +59,8 @@ export function ExportDialogBody() {
     };
   });
   const [moreTags, setMoreTags] = useState(false);
+  /** The folder being browsed for the file ("" while the studio is asked for its own); null when closed. */
+  const [folder, setFolder] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
 
   useEffect(() => {
@@ -374,7 +379,28 @@ export function ExportDialogBody() {
                 onChange={(e) => set({ path: e.target.value })}
                 placeholder={o.what === "mix" ? "file or folder (empty: the studio's exports folder)" : "folder (empty: the studio's exports folder)"}
               />
+              <button aria-expanded={folder !== null} onClick={() => setFolder(folder === null ? folderOf(o.path) : null)}>
+                Choose folder…
+              </button>
             </div>
+            {folder !== null && (
+              <>
+                <span />
+                <div className="ex-folder">
+                  <FolderBrowser dir={folder} onDir={setFolder} selected="" onPick={() => {}} onOpen={() => {}} canMakeFolder />
+                  <button
+                    className="on"
+                    disabled={!folder}
+                    onClick={() => {
+                      set({ path: intoFolder(o.path, folder, o.what) });
+                      setFolder(null);
+                    }}
+                  >
+                    Use this folder
+                  </button>
+                </div>
+              </>
+            )}
 
             {(job.error || formatsError || (blocked && formats.length > 0)) && (
               <>

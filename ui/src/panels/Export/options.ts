@@ -280,3 +280,19 @@ export function buildRequest(o: ExportOptions, formats: readonly ExportFormat[])
   }
   return req;
 }
+
+/** The file a typed path ends in ("song.wav"), or "" for a folder. */
+const fileOf = (path: string) => /(?:^|[\\/])([^\\/]+\.[a-z0-9]{2,5})$/i.exec(path.trim())?.[1] ?? "";
+
+/** The folder a typed path names, to start browsing at: "" (the studio's own) for a bare name. */
+export function folderOf(path: string): string {
+  const p = path.trim();
+  const dir = fileOf(p) ? p.slice(0, -fileOf(p).length) : p;
+  return /^([\\/]|[a-z]:)/i.test(dir) ? dir.replace(/(.)[\\/]+$/, "$1") : "";
+}
+
+/** `path` moved into `folder`: a mix keeps the file name that was typed. */
+export function intoFolder(path: string, folder: string, what: ExportOptions["what"]): string {
+  const file = what === "mix" ? fileOf(path) : "";
+  return file ? `${folder.replace(/[\\/]+$/, "")}/${file}` : folder;
+}

@@ -9,6 +9,9 @@
 .ex-radio input, .ex-inline input[type="checkbox"], .exd-track input { height: auto; margin: 0; }
 .ex-inline input[type="number"], .ex-row > input[type="number"], .ex-inline .exd-place { width: 56px; }
 .ex-path { flex: 1; }
+.ex-folder { display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; }
+.ex-folder > .on { align-self: flex-end; }
+.ex-folder .fb-list { max-height: 120px; }
 
 .exd-seg { display: inline-flex; gap: 12px; }
 .exd-small { height: 20px; padding: 0 8px; font-size: var(--fs-tiny); }

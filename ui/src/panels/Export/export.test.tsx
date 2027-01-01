@@ -6,6 +6,8 @@ import { useStudio } from "../../store";
 import { ExportDialogBody } from ".";
 import { useExportJob } from "./job";
 import {
+  folderOf,
+  intoFolder,
   applyPreset,
   buildRequest,
   DEFAULT_OPTIONS,
@@ -160,6 +162,18 @@ describe("export request", () => {
     };
     expect(loadOptions(broken)).toEqual(DEFAULT_OPTIONS);
     expect(() => saveOptions(DEFAULT_OPTIONS, broken)).not.toThrow();
+  });
+});
+
+describe("choosing the folder", () => {
+  it("starts where the typed path is, and keeps the file name of a mix", () => {
+    expect(folderOf("/music/out/song.wav")).toBe("/music/out");
+    expect(folderOf("/music/out/")).toBe("/music/out");
+    expect(folderOf("song.wav")).toBe("");
+    expect(intoFolder("/music/out/song.wav", "/tmp/x", "mix")).toBe("/tmp/x/song.wav");
+    expect(intoFolder("song.wav", "/", "mix")).toBe("/song.wav");
+    expect(intoFolder("", "/tmp/x", "mix")).toBe("/tmp/x");
+    expect(intoFolder("/a/b.wav", "/tmp/x", "stems")).toBe("/tmp/x");
   });
 });
 

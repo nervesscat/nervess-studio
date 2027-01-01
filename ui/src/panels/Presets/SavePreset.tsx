@@ -1,3 +1,4 @@
+import { toast } from "../../overlays/toasts";
 import { create } from "zustand";
 import { api } from "../../api/client";
 import type { Device } from "../../api/types";
@@ -26,6 +27,7 @@ export function savePresetForm(device: Pick<Device, "id" | "name">, saved: () =>
         category: String(v.category).trim(),
         overwrite: !!v.overwrite,
       });
+      toast(`Saved the preset “${String(v.name).trim()}”: it is in the presets of ${device.name}`, "success");
       await saved();
     },
   };

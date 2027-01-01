@@ -1,6 +1,7 @@
 // The track's context menu, the same wherever a track is right-clicked: the playlist's header and
 // the mixer's strip.
 
+import { toast } from "../../overlays/toasts";
 import type { MouseEvent } from "react";
 import { api } from "../../api/client";
 import type { Track } from "../../api/types";
@@ -57,7 +58,11 @@ export function trackMenuOf(track: Track, place: TrackMenuPlace, presets: readon
     },
     savePreset: async (keepClips) => {
       const name = (await askText(keepClips ? "Track template name" : "Track preset name", track.name, "Save"))?.trim();
-      if (name) void api.trackPresets.save({ track: track.id, name, keep_clips: keepClips }).catch(fail);
+      if (name)
+        void api.trackPresets
+          .save({ track: track.id, name, keep_clips: keepClips })
+          .then(() => toast(`Saved “${name}”: Add track from preset, in a track's menu, adds it`, "success"))
+          .catch(fail);
     },
     presets,
     addPreset: (name) => void api.trackPresets.add(name, index + 1).catch(fail),

@@ -1,3 +1,4 @@
+import { toast } from "../../overlays/toasts";
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { Template } from "../../api/types";
@@ -53,6 +54,7 @@ export function SaveTemplateDialog() {
         overwrite: !!clash,
       });
       useStudio.getState().note("template_saved", { name: name.trim(), keep_clips: keepClips });
+      toast(`Saved the template “${name.trim()}”: start a song from it on the start page`, "success");
       close();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

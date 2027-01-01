@@ -29,6 +29,7 @@ Second row:
 | **Chord** | What the draw tool stamps: Note (single), Major, Minor, 7, maj7, m7, sus2, sus4, dim, aug, 5 (power), Octave, add9, m9, built up from the clicked pitch. |
 | **Functions…** | Applies to the selection (or every note): Legato (each note runs to the next start), Reverse (mirror in time), Fold to scale, Humanise (small random timing and velocity changes), Velocity +10 % / −10 %, Octave up / down. |
 | **Ghosts** | Show the track's other overlapping clips' notes dimmed behind (on by default). |
+| **Chords** | Name the chords along the top of the grid (on by default; not there for drums). |
 | **Follow** | Scroll with the playhead while playing. |
 | Inspector: Pitch, Start, Len, Vel | Edit the selection. The fields show its first note; Pitch and Start move every selected note by the difference, Len and Vel set them all. |
 

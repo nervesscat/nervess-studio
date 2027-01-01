@@ -127,7 +127,7 @@ function SubBar(p: ToolbarProps) {
           {p.rowName ?? ""}
         </span>
       )}
-      {p.setChords && <Toggle on={!!p.chords} onChange={p.setChords} label="Chords" wide title="Name the chords along the top of the grid" />}
+      {p.setChords && !p.drums && <Toggle on={!!p.chords} onChange={p.setChords} label="Chords" wide title="Name the chords along the top of the grid" />}
       <Toggle on={p.follow} onChange={p.setFollow} label="Follow" wide color="var(--accent-2)" title="Scroll with the playhead" />
       {p.extra}
       <span className="pr-chord" title="The chord the selection spells" aria-live="polite">

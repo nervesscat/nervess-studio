@@ -218,11 +218,13 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     () => (prefs.ghosts ? ghostsFrom(project, clip, parseGhostSource(prefs.ghostSource, project)) : []),
     [prefs.ghosts, prefs.ghostSource, project, clip],
   );
-  const chordSpans = useMemo(() => (prefs.chords ? chordTrack(notes, clip.length) : null), [prefs.chords, notes, clip.length]);
 
   // ---- Folded rows (fold and drum map): the clip's pitches, plus the ones being drawn or moved ----
   const drumsAuto = isDrumKind(track?.instrument?.kind);
   const drums = prefs.drums ?? drumsAuto;
+  // A kit's pitches are its pieces: a kick and a snare together spell no chord.
+  const chordsOn = prefs.chords && !drums;
+  const chordSpans = useMemo(() => (chordsOn ? chordTrack(notes, clip.length) : null), [chordsOn, notes, clip.length]);
   const lastRows = useRef<RowMap | null>(null);
   const rows = useMemo(() => {
     if (!prefs.fold && !drums) return (lastRows.current = null);
@@ -425,7 +427,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   const inspected = shown
     .filter((n) => selected.has(n.id))
     .sort((a, b) => a.start - b.start || a.pitch - b.pitch)[0];
-  const chordName = describeChords(shown.filter((n) => selected.has(n.id)));
+  const chordName = drums ? "" : describeChords(shown.filter((n) => selected.has(n.id)));
 
   const addNotes = async (specs: NoteSpec[]) => {
     if (!specs.length) return;

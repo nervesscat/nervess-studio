@@ -1,6 +1,7 @@
 // The Taste panel's data: GET /api/taste's brief and corrections (studio_log::brief::Brief,
 // studio_log::corrections::Corrections), the explain route (brief::Explanation) and the
 // correction requests (corrections::Change). Mirrors the Rust types.
+import { plainError, request as fetch } from "../../lib/errors";
 
 export type Confidence = "low" | "medium" | "high";
 
@@ -72,7 +73,7 @@ export function scopeQuery(s: ScopeChoice): string {
 
 async function json<T>(r: Response): Promise<T> {
   const body = (await r.json().catch(() => null)) as (T & { error?: string }) | null;
-  if (!r.ok) throw new Error(body?.error ?? `taste: ${r.status}`);
+  if (!r.ok) throw new Error(plainError(body?.error ?? "The taste profile could not be read."));
   return body as T;
 }
 

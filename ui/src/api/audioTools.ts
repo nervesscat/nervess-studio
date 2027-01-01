@@ -4,6 +4,7 @@
 // human, one undo step each. The body is the tool's arguments; the reply is the tool's result,
 // or `{error}` with 422, thrown here as an Error.
 
+import { request as fetch } from "../lib/errors";
 import { json } from "./client";
 import type { Beats, FadeCurve, Id } from "./types";
 

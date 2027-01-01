@@ -1,5 +1,6 @@
 // GET /api/taste: the taste profile agents read (studio_log::taste::TasteProfile, the fields
 // this view shows) and the fate of each recent agent edit (EditFate). Mirrors the Rust types.
+import { request as fetch } from "../../lib/errors";
 
 export interface Count {
   name: string;
@@ -117,7 +118,7 @@ export interface Taste {
 
 export async function fetchTaste(edits = 100): Promise<Taste> {
   const r = await fetch(`/api/taste?edits=${edits}`);
-  if (!r.ok) throw new Error(`taste: ${r.status}`);
+  if (!r.ok) throw new Error("The taste profile could not be read.");
   return (await r.json()) as Taste;
 }
 

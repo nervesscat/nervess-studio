@@ -36,13 +36,3 @@ export function byGenre(templates: Template[]): [string, Template[]][] {
   }
   return [...groups.entries()];
 }
-
-/** "Today 14:05", "Yesterday", "3 days ago", or the date. */
-export function ago(at: number, now = Date.now() / 1000): string {
-  const days = Math.floor(now / 86400) - Math.floor(at / 86400);
-  const d = new Date(at * 1000);
-  if (days <= 0) return `Today ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
-  if (days === 1) return "Yesterday";
-  if (days < 7) return `${days} days ago`;
-  return d.toLocaleDateString(undefined, { dateStyle: "medium" });
-}

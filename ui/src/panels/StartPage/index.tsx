@@ -5,9 +5,10 @@ import { ProjectThumb } from "../../components/ProjectThumb";
 import { useStudio } from "../../store";
 import { clock } from "../Transport/versions";
 import { shouldAskToRecover } from "../Transport/unsaved";
-import { ago, byGenre, isBlank, setStartPageEnabled, startPageEnabled } from "./model";
+import { byGenre, isBlank, setStartPageEnabled, startPageEnabled } from "./model";
 import "./start.css";
 import { DialogClose } from "../../components";
+import { when } from "../../lib/when";
 
 /** The start page: recent projects (thumbnail, tempo, length), a new project blank or from a
  * template by genre, and the demo songs. Opens by itself when the studio starts on a blank
@@ -100,7 +101,7 @@ export function StartPage() {
                       : "cannot be read"}
                   </span>
                 </span>
-                <span className="sp-when">{ago(r.at)}</span>
+                <span className="sp-when">{when(r.at * 1000)}</span>
               </button>
             ))}
             <button className="sp-link" onClick={() => setDialog("open")}>

@@ -21,6 +21,7 @@ import {
 } from "./model";
 import "./taste.css";
 import { askConfirm } from "../../overlays/questions";
+import { stamp } from "../../lib/when";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -167,7 +168,7 @@ export function Taste() {
         </button>
       </div>
       {error && <div className="tst-error">{error}</div>}
-      {data?.corrections.reset_at_ms && <div className="tst-note">Learning since {new Date(data.corrections.reset_at_ms).toLocaleString()}.</div>}
+      {data?.corrections.reset_at_ms && <div className="tst-note">Learning since {stamp(data.corrections.reset_at_ms)}.</div>}
       <div className="tst-list">
         {!data && !error && <div className="tst-empty">Reading the log…</div>}
         {data && groups.length === 0 && <div className="tst-empty">Nothing learnt yet: your taste shows here as you work, and agents read it before they make music for you.</div>}

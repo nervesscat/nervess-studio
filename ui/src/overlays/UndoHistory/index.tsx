@@ -8,8 +8,8 @@ import { describe, type Context } from "../../panels/ActionLog/describe";
 import { fromHistory, historyRows, type HistoryRow, type Step } from "./history";
 import "./undohistory.css";
 import { DialogClose } from "../../components";
+import { clock } from "../../lib/when";
 
-const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 function stepText(step: Step, ctx: Context): string {
   if (step.named || step.entries.length === 0) return step.label ?? "";
@@ -129,7 +129,7 @@ export function UndoHistory() {
                   <span className="uh-mark">{r.state === "current" ? "▶" : ""}</span>
                   <span className="uh-text">{base ? (stack.fromLoad ? "Original project" : "Earlier history (past the undo limit)") : stepText(r.step!, ctx)}</span>
                   {e && <span className={`uh-actor is-${e.actor.kind}`}>{e.actor.kind === "agent" ? e.actor.name : e.source}</span>}
-                  {e && <span className="uh-time">{clock(e.at_ms)}</span>}
+                  {e && <span className="uh-time">{clock(e.at_ms, true)}</span>}
                 </div>
               );
             })}

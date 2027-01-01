@@ -8,6 +8,7 @@ import { namesIn } from "../ActionLog/names";
 import { relTime } from "../ActionLog/nav";
 import { pendingTurn, plural, review, turns, verdictDetail, type Review, type Turn } from "./turns";
 import "./agent.css";
+import { clock, stamp } from "../../lib/when";
 
 const LIMIT = 400;
 const POLL_MS = 2500;
@@ -192,7 +193,7 @@ export function AgentPanel() {
               const items = all ? t.items : t.items.slice(0, ITEMS_SHOWN);
               return (
                 <section key={t.id} className={`agent-turn is-${r.state}`} aria-label={`${t.agent}, ${plural(t.edits, "edit")}`}>
-                  <header className="agent-turn-head" title={`${new Date(t.firstMs).toLocaleString()} → ${new Date(t.lastMs).toLocaleTimeString()} · via ${t.source}`}>
+                  <header className="agent-turn-head" title={`${stamp(t.firstMs)} → ${clock(t.lastMs, true)} · via ${t.source}`}>
                     <span className="agent-name">{t.agent}</span>
                     <span className="agent-time">{relTime(t.lastMs, now)}</span>
                     <span className="agent-sum">
@@ -212,7 +213,7 @@ export function AgentPanel() {
                       <li
                         key={it.entry.seq}
                         className={`agent-item is-${it.entry.action}${it.applied === false ? " is-off" : ""}`}
-                        title={`${it.line}\n#${it.entry.seq} · ${new Date(it.entry.at_ms).toLocaleTimeString()} · ${it.tool} via ${it.entry.source}${it.entry.error ? `\n${it.entry.error}` : ""}${it.applied === false ? "\nNo longer applied (undone)" : it.applied ? "\nApplied" : ""}`}
+                        title={`${it.line}\n#${it.entry.seq} · ${clock(it.entry.at_ms, true)} · ${it.tool} via ${it.entry.source}${it.entry.error ? `\n${it.entry.error}` : ""}${it.applied === false ? "\nNo longer applied (undone)" : it.applied ? "\nApplied" : ""}`}
                       >
                         <span className={`agent-mark${it.applied ? " is-on" : ""}`} aria-label={it.applied ? "applied" : it.applied === false ? "undone" : undefined}>
                           {it.applied === null ? "·" : it.applied ? "●" : "○"}

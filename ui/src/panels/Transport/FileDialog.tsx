@@ -7,8 +7,8 @@ import { FolderBrowser } from "./FolderBrowser";
 import { inFolder, replaces } from "./saveTarget";
 import { DialogClose } from "../../components";
 import { askConfirm } from "../../overlays/questions";
+import { when } from "../../lib/when";
 
-const when = (at: number) => new Date(at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 /** Modal "Open project" (recent, autosaves, a path) and "Save as" (a name or path). */
 export function FileDialog() {
@@ -75,7 +75,7 @@ export function FileDialog() {
             >
               <span className="fd-name">{f.name}</span>
               <span className="fd-path">{f.path}</span>
-              <span className="fd-when">{when(f.at)}</span>
+              <span className="fd-when">{when(f.at * 1000)}</span>
             </button>
           ))}
         </div>

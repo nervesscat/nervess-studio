@@ -7,6 +7,7 @@ import { ordered } from "./order";
 import { newlyHandled, replyText } from "../../overlays/inboxReplies";
 import { toast } from "../../overlays/toasts";
 import "./inbox.css";
+import { stamp } from "../../lib/when";
 
 const POLL_MS = 3000;
 const SHUT_KEY = "nervess.inbox.closed";
@@ -132,7 +133,7 @@ export function Inbox() {
               <div
                 key={r.id}
                 className={`inbox-row${r.handled ? " is-done" : ""}`}
-                title={`#${r.id} · ${new Date(r.at_ms).toLocaleString()}`}
+                title={`#${r.id} · ${stamp(r.at_ms)}`}
               >
                 <span className="inbox-meta">
                   #{r.id}

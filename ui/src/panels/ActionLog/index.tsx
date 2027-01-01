@@ -14,6 +14,7 @@ import "./actionlog.css";
 import { tip, useShortcutTips } from "../../shortcuts/tip";
 import { Icon } from "../../components/Icon";
 import { undoText } from "../../lib/undoLabel";
+import { clock, stamp } from "../../lib/when";
 
 const LIMIT = 400;
 const POLL_MS = 4000;
@@ -51,12 +52,7 @@ function savedView(): View {
 
 const time = (ms: number) => {
   const d = new Date(ms);
-  const t = d.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  });
+  const t = clock(ms, true);
   return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${t}`;
 };
 
@@ -518,7 +514,7 @@ export function ActionLog() {
                 >
                   <span
                     className="alog-time"
-                    title={relative ? new Date(r.entry.at_ms).toLocaleString() : "Click: relative times"}
+                    title={relative ? stamp(r.entry.at_ms) : "Click: relative times"}
                     onClick={(e) => {
                       e.stopPropagation();
                       setRelative(!relative);

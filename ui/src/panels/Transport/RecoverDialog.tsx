@@ -5,8 +5,8 @@ import { useStudio } from "../../store";
 import { setAutosaveKnown } from "../../layout/closeGuard";
 import { contents, fromMinutes, newerBy, shouldAskToRecover, toMinutes } from "./unsaved";
 import { DialogClose } from "../../components";
+import { when } from "../../lib/when";
 
-const when = (at: number) => new Date(at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 /** "Recover unsaved work?": opens by itself when the last session crashed and left autosaves
  * newer than their files; File > Unsaved work opens it any time, with the autosave settings. */
@@ -81,7 +81,7 @@ export function RecoverDialog() {
         <div className="fd-body">
           {crashed && (
             <div>
-              The studio did not close properly last time ({when(crashed.started)}). These autosaves hold work that was
+              The studio did not close properly last time ({when(crashed.started * 1000)}). These autosaves hold work that was
               never saved:
             </div>
           )}
@@ -95,7 +95,7 @@ export function RecoverDialog() {
                   <span className="fd-path">
                     {contents(i)} · {newerBy(i)}
                   </span>
-                  <span className="fd-when">{when(i.at)}</span>
+                  <span className="fd-when">{when(i.at * 1000)}</span>
                   <span className="rd-actions">
                     <button
                       className="on"

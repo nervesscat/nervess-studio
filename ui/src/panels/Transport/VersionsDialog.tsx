@@ -5,8 +5,8 @@ import { ProjectThumb } from "../../components/ProjectThumb";
 import { useStudio } from "../../store";
 import { describeSummary } from "./versions";
 import { DialogClose } from "../../components";
+import { when } from "../../lib/when";
 
-const when = (at: number) => new Date(at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
 /** File > Previous versions: the versions the open project's saves replaced, newest first, each
  * with a thumbnail and what it holds; Restore opens one as unsaved changes to the same file. */
@@ -75,7 +75,7 @@ export function VersionsDialog() {
                   onDoubleClick={() => void restore(v.path)}
                 >
                   <ProjectThumb rows={v.summary?.thumbnail ?? []} width={72} height={28} />
-                  <span className="fd-name">{when(v.at)}</span>
+                  <span className="fd-name">{when(v.at * 1000, { seconds: true })}</span>
                   <span className="fd-path">{v.summary ? describeSummary(v.summary) : "cannot be read"}</span>
                 </button>
               ))}

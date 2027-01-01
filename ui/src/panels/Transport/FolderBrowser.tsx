@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { FolderListing } from "../../api/types";
 import { askText } from "../../overlays/questions";
+import { when } from "../../lib/when";
 
 /** A folder on the studio's disk: places on the left, subfolders and projects on the right.
  * Works the same in a browser and the desktop shell (the studio lists the folder). */
@@ -86,7 +87,7 @@ export function FolderBrowser({
             >
               <span className="fb-icon">{e.kind === "folder" ? "▸" : "♪"}</span>
               <span className="fd-name">{e.name}</span>
-              <span className="fd-when">{e.modified ? new Date(e.modified * 1000).toLocaleDateString() : ""}</span>
+              <span className="fd-when">{e.modified ? when(e.modified * 1000) : ""}</span>
             </button>
           ))}
         </div>

@@ -77,16 +77,19 @@ export function Inbox() {
   const rows = useMemo(() => ordered(list), [list]);
   const open = list.filter((r) => !r.handled).length;
 
+  const sending = useRef(false);
   const send = () => {
     const t = text.trim();
-    if (!t) return;
+    if (!t || sending.current) return;
+    sending.current = true;
     api.inbox
       .post(t, tracks.some((x) => x.id === track) ? track : undefined)
       .then(() => {
         setText("");
         refresh.current();
       })
-      .catch((e: Error) => setError(e.message));
+      .catch((e: Error) => setError(e.message))
+      .finally(() => (sending.current = false));
   };
 
   return (
@@ -109,16 +112,21 @@ export function Inbox() {
       {!closed && (
         <>
           <div className="inbox-form">
-            <input
+            <textarea
               className="inbox-text"
+              rows={1}
               placeholder="Ask an agent… (Enter)"
               aria-label="Ask an agent"
               value={text}
               maxLength={2000}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") send();
-                if (e.key === "Escape") setText("");
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  send();
+                }
+                // Out of the field; the words stay until they are sent.
+                if (e.key === "Escape") e.currentTarget.blur();
               }}
             />
             <Select

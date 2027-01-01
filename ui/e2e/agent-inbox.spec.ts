@@ -28,6 +28,9 @@ test("the human posts a request, an agent answers it over MCP, and the reply sho
 
   // The human asks from the inbox's text box; it shows as an open request.
   await page.getByLabel("Ask an agent").fill("Make the bass darker");
+  // Escape leaves the field, and the words stay until they are sent.
+  await page.getByLabel("Ask an agent").press("Escape");
+  await expect(page.getByLabel("Ask an agent")).toHaveValue("Make the bass darker");
   await page.getByLabel("Ask an agent").press("Enter");
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("Make the bass darker");

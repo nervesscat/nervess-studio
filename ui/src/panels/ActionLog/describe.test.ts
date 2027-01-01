@@ -40,6 +40,15 @@ const entry = (seq: number, e: Partial<ActionEntry>): ActionEntry => ({
 });
 
 suite("action log descriptions", () => {
+  it("a recording says what was recorded: notes, a take, or how many takes", () => {
+    const rec = (mode: string, ...takes: number[]) =>
+      describeCommand({ type: "record_midi", track: 1, start: 0, length: 4, mode, takes: takes.map((n) => Array(n).fill({ pitch: 60 })) } as never, ctx);
+    expect(rec("overdub", 4)).toBe("Recorded 4 notes on Bass at bar 1");
+    expect(rec("takes", 4)).toBe("Recorded a take on Bass at bar 1 (4 notes)");
+    expect(rec("takes", 4, 3, 1)).toBe("Recorded 3 takes on Bass at bar 1");
+    expect(rec("replace", 2)).toBe("Recorded over Bass at bar 1 (2 notes)");
+  });
+
   it("names tracks, clips, devices and params with units", () => {
     expect(describeCommand({ type: "set_track_volume", track: 1, volume_db: -6 }, ctx)).toBe("Bass volume → -6.0 dB");
     expect(describeCommand({ type: "set_param", device: 7, param: "cutoff", value: 2400 }, ctx)).toBe("Mono Cutoff → 2.4 kHz");

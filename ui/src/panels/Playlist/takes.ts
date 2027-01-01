@@ -30,7 +30,7 @@ export function takeEntries(clip: Clip, lanes?: LanesToggle): MenuEntry[] {
       }),
     ),
     SEPARATOR,
-    ...(lanes ? [{ label: lanes.shown ? "Hide take lanes" : "Show take lanes", checked: lanes.shown, run: lanes.toggle }] : []),
+    ...(lanes ? [{ label: "Show take lanes", checked: lanes.shown, run: lanes.toggle }] : []),
     {
       label: `Delete take${active ? `: ${active.name || "active"}` : ""}`,
       disabled: !active,

@@ -319,9 +319,11 @@ export function describeCommand(c: Command, ctx: Context): string {
     case "record_midi": {
       const takes = (f.takes ?? []) as unknown[][];
       const notes = takes.length ? takes[takes.length - 1].length : 0;
-      const how = f.mode === "replace" ? "Recorded (replace)" : f.mode === "takes" ? "Recorded a take" : "Recorded";
+      const on = `${track()} at ${where(num(f.start) ?? 0, ctx)}`;
+      if (f.mode === "takes") return takes.length > 1 ? `Recorded ${takes.length} takes on ${on}` : `Recorded a take on ${on} (${plural(notes, "note")})`;
+      if (f.mode === "replace") return `Recorded over ${on} (${plural(notes, "note")})`;
       const passes = takes.length > 1 ? `, ${plural(takes.length, "take")}` : "";
-      return `${how} ${plural(notes, "note")} on ${track()} at ${where(num(f.start) ?? 0, ctx)}${passes}`;
+      return `Recorded ${plural(notes, "note")} on ${on}${passes}`;
     }
     case "record_audio": {
       const takes = ((f.takes ?? []) as unknown[]).length;
@@ -332,7 +334,7 @@ export function describeCommand(c: Command, ctx: Context): string {
     case "remove_take":
       return `Removed a take of ${clip()}`;
     case "rename_take":
-      return `Renamed a take of ${clip()} to "${String(f.name ?? "")}"`;
+      return `Renamed a take of ${clip()} to ${quote(String(f.name ?? ""))}`;
     case "flatten_takes":
       return `Flattened the takes of ${clip()}`;
     case "comp_takes":

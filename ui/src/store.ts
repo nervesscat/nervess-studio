@@ -222,15 +222,29 @@ export const useStudio = create<StudioState>((set, get, store) => {
   let trail: Selected[] = [];
   let steppingBack = false;
   const fail = (e: unknown) => set({ error: e instanceof Error ? e.message : String(e) });
-  const transportCall = async (action: "play" | "stop" | "seek" | "toggle", beats?: number) => {
-    try {
-      const r = await api.transport(action, beats);
-      if (r && typeof r.playing === "boolean" && typeof r.position_beats === "number") {
-        get().setTransport({ playing: r.playing, position_beats: r.position_beats });
+  // One call at a time, in the order they were made: sent side by side, an older seek could reach
+  // the studio last and take the playhead back. Of seeks that wait only the newest is sent.
+  type Call = { action: "play" | "stop" | "seek" | "toggle"; beats?: number };
+  let calls: Call[] = [];
+  let calling: Promise<void> | null = null;
+  const sendCalls = async () => {
+    for (let c = calls.shift(); c; c = calls.shift()) {
+      try {
+        const r = await api.transport(c.action, c.beats);
+        // While more wait, the page is ahead of this answer.
+        if (!calls.length && r && typeof r.playing === "boolean" && typeof r.position_beats === "number") {
+          get().setTransport({ playing: r.playing, position_beats: r.position_beats });
+        }
+      } catch (e) {
+        fail(e);
       }
-    } catch (e) {
-      fail(e);
     }
+    calling = null;
+  };
+  const transportCall = (action: Call["action"], beats?: number) => {
+    if (action === "seek" && calls.at(-1)?.action === "seek") calls = calls.slice(0, -1);
+    calls.push({ action, beats });
+    return (calling ??= sendCalls());
   };
 
   const execute = async (commands: Command[], gesture?: string) => {

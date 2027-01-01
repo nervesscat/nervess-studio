@@ -10,6 +10,27 @@ describe("store", () => {
   });
 });
 
+describe("moving the playhead on a slow studio", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it("sends one seek at a time and of those waiting only the last, so an old one cannot win", async () => {
+    const sent: [number, () => void][] = [];
+    vi.spyOn(api, "transport").mockImplementation((_a, beats) => new Promise((done) => sent.push([beats!, () => done({ playing: false, position_beats: beats! })])));
+    const s = useStudio.getState();
+    const all = [s.seek(0), s.seek(4), s.seek(8)];
+    expect(sent.map(([b]) => b)).toEqual([0]);
+    expect(useStudio.getState().transport.position_beats).toBe(8);
+    sent[0][1]();
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    // The answer to the first does not take the playhead back while the next is on its way.
+    expect(useStudio.getState().transport.position_beats).toBe(8);
+    expect(sent[1][0]).toBe(8);
+    sent[1][1]();
+    await Promise.all(all);
+    expect(sent).toHaveLength(2);
+    expect(useStudio.getState().transport.position_beats).toBe(8);
+  });
+});
+
 describe("selection through undo", () => {
   const song = (clips: number[], tracks: number[]) =>
     ({

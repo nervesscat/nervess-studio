@@ -60,7 +60,7 @@ with **⌨** on in the transport bar. **Rest** skips a step, **Back** goes back 
 | Keyboard | Press / drag | Play the key on the clip's instrument while held (a drag across keys moves the note; logged as a taste event). |
 | Anywhere | Middle-drag | Pan. |
 
-Hold Alt during any drag to ignore the grid. Each gesture is one undo step.
+Hold Alt during any drag to ignore the grid. A drag held at the edge scrolls the notes on under it. Each gesture is one undo step.
 
 ## Wheel
 

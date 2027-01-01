@@ -47,7 +47,7 @@ Each track header:
 | Double-click an empty lane | New one-bar MIDI clip at that bar (instrument tracks only). |
 | Click | Select (narrows to that clip). Shift- or Ctrl-click adds; on a selected clip, removes it from the selection. |
 | Drag on empty space | Marquee select (Shift/Ctrl: add to the selection). |
-| Drag a clip | Move the selection in time and across tracks, on the snap grid (Alt: free). |
+| Drag a clip | Move the selection in time and across tracks, on the snap grid (Alt: free). Held at the edge, the song scrolls on under it; so for a resize, a loop, a marker and a selection box. |
 | Ctrl-drag | Copy the selection. |
 | Drag the right edge | Resize the selected clips. |
 | Double-click a clip | Open it in the [piano roll](piano-roll.md), which then takes the keys (Enter does the same). |

@@ -69,6 +69,7 @@ import { tip, useShortcutTips } from "../../shortcuts/tip";
 import { Icon } from "../../components/Icon";
 import { Connecting, EmptyState } from "../../components/EmptyState";
 import { askConfirm, askText } from "../../overlays/questions";
+import { useEdgeScroll } from "../../lib/edgeScroll";
 import { usePressed } from "../../lib/usePressed";
 import { deleteTrackAsk } from "../../lib/deleteTrack";
 
@@ -532,6 +533,25 @@ export function Playlist() {
     const h = view.trackH - 1;
     return { row, lane: r.lane, range, toY: (v: number) => valueToY(v, range, y0, h), toValue: (yy: number) => yToValue(yy, range, y0, h) };
   };
+  // A drag held at the edge scrolls the song on under it.
+  const trackDrag = useEdgeScroll({
+    drag: () => {
+      const g = gesture.current;
+      if (!g || g.kind === "reorder" || g.kind === "seek") return null;
+      const across = g.kind !== "gain" && g.kind !== "auto-curve";
+      return { key: g, x: across, y: g.kind === "move" || g.kind === "marquee" };
+    },
+    box: () => wrapRef.current?.getBoundingClientRect() ?? null,
+    at: { x: view.scrollX, y: view.scrollY, zoom: view.pxPerBeat * view.trackH },
+    scroll: (dx, dy) => setView((v) => clampView({ ...v, scrollX: v.scrollX + dx, scrollY: v.scrollY + dy })),
+    shift: (dx, dy) => {
+      const g = gesture.current;
+      if (!g) return;
+      if ("x0" in g) g.x0 -= dx;
+      if ("y0" in g) g.y0 -= dy;
+    },
+    again: (e) => (e.currentTarget === rulerRef.current ? onRulerMove : onLanesMove)(e as React.PointerEvent<HTMLCanvasElement>),
+  });
   const onLanesDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!project || e.button !== 0) return;
     const { x, y } = local(e, e.currentTarget);
@@ -1493,7 +1513,10 @@ export function Playlist() {
             className="pl-ruler"
             style={{ width: size.w, height: RULER_H }}
             onPointerDown={onRulerDown}
-            onPointerMove={onRulerMove}
+            onPointerMove={(e) => {
+              trackDrag(e);
+              onRulerMove(e);
+            }}
             onPointerUp={onRulerUp}
             onPointerLeave={() => {
               setHoverBeat(null);
@@ -1531,7 +1554,10 @@ export function Playlist() {
               data-scroll-y={view.scrollY}
               data-track-h={view.trackH}
               onPointerDown={onLanesDown}
-              onPointerMove={onLanesMove}
+              onPointerMove={(e) => {
+                trackDrag(e);
+                onLanesMove(e);
+              }}
               onPointerUp={(e) => void onLanesUp(e)}
               onPointerLeave={() => {
                 setHoverBeat(null);

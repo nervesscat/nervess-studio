@@ -12,6 +12,7 @@ import { useShortcuts } from "../../shortcuts";
 import { bindKeys, PIANOROLL_KEYS } from "../../shortcuts/keymap";
 import { currentBeat, useStudio } from "../../store";
 import { glideX } from "../../lib/frameWrite";
+import { useEdgeScroll } from "../../lib/edgeScroll";
 import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
@@ -931,6 +932,34 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     if (p !== hoverPitch) setHoverPitch(p);
   };
 
+  // A drag held at the edge scrolls the notes on under it, up to a bar past the clip's end.
+  const trackDrag = useEdgeScroll({
+    drag: () => {
+      const d = drag.current;
+      if (!d || d.kind === "pan" || d.kind === "key") return null;
+      const free = d.kind === "move" || d.kind === "copy" || d.kind === "marquee" || d.kind === "paint";
+      return { key: d, x: free || ["resize", "draw", "ramp", "clipEnd", "cursor"].includes(d.kind), y: free };
+    },
+    box: () => {
+      const r = canvas.current?.getBoundingClientRect();
+      return r ? { left: r.left + g.KEYS_W, top: r.top + g.RULER_H, right: r.right, bottom: r.top + g.gridBottom(view) } : null;
+    },
+    at: { x: view.scrollBeat * view.beatPx, y: -view.topPitch * view.keyH, zoom: view.beatPx * view.keyH },
+    scroll: (dx, dy) =>
+      setView((v) => {
+        const past = g.xToBeat(v.width, v) >= clipLength + bar && drag.current?.kind !== "clipEnd";
+        return g.clampView({ ...v, scrollBeat: v.scrollBeat + (past ? Math.min(0, dx) : dx) / v.beatPx, topPitch: v.topPitch - dy / v.keyH });
+      }),
+    shift: (dx, dy) => {
+      const d = drag.current;
+      if (!d) return;
+      d.x -= dx;
+      d.y -= dy;
+      if (d.last) d.last = { x: d.last.x - dx, y: d.last.y - dy };
+    },
+    again: (e) => onPointerMove(e as React.PointerEvent<HTMLCanvasElement>),
+  });
+
   const onPointerMove = (e: React.PointerEvent) => {
     const [x, y] = at(e);
     const d = drag.current;
@@ -1254,7 +1283,10 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
           data-chords={chordSpans ? chordTrackText(chordSpans) : ""}
           data-selected-count={selected.size}
           onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
+          onPointerMove={(e) => {
+            trackDrag(e);
+            onPointerMove(e);
+          }}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
           onPointerLeave={() => !drag.current && hoverPitch !== null && setHoverPitch(null)}

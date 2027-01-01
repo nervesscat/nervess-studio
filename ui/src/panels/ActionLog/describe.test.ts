@@ -114,6 +114,10 @@ suite("action log descriptions", () => {
       ["Edited 3 notes in “Riff”: pitch", 2, 6],
     ]);
     expect(r[2].oldest.seq).toBe(1);
+    // Slicing is one clip cut many times; a split at the playhead cuts several clips once.
+    const cut = (...at: [number, number][]) => rows(step(1, ...at.map(([clip, beat]) => ({ type: "split_clip", clip, at: beat }))), ctx, all)[0].line;
+    expect(cut([3, 1], [20, 2], [21, 3])).toBe("Cut “Riff” into 4 pieces");
+    expect(cut([3, 2], [4, 2])).toBe("Split 2 clips");
   });
 
   it("folds repeats, newest first, and filters by actor", () => {

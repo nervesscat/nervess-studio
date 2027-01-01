@@ -751,6 +751,8 @@ export function describeMany(commands: readonly Command[], ctx: Context): string
     const parts = NOTE_PARTS.filter((k) => commands.some((x) => num((x as Record<string, unknown>)[k]) !== undefined));
     return `Edited ${plural(n, "note")} in ${clipName(f.clip, ctx)}${parts.length ? `: ${parts.join(", ")}` : ""}`;
   }
+  // Cuts at different places are one clip sliced: each cuts on from the piece the last one left.
+  if (c.type === "split_clip" && commands.some((x) => (x as Record<string, unknown>).at !== f.at)) return `Cut ${clipName(f.clip, ctx)} into ${n + 1} pieces`;
   const sw = TRACK_SWITCH[c.type];
   return sw ? `${f[sw[0]] ? sw[1] : sw[2]} ${plural(n, "track")}` : `${CLIP_VERB[c.type]} ${plural(n, "clip")}`;
 }

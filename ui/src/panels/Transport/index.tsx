@@ -234,7 +234,6 @@ export function TransportBar() {
           size={26}
           bipolar={false}
           disabled={!project}
-          title="Master volume"
           ariaLabel="Master volume"
           onCommit={(volume_db) => run({ type: "set_master_volume", volume_db })}
         />

@@ -228,7 +228,6 @@ function TrackHeaderView({
         unit="db"
         size={compact ? 18 : 24}
         ariaLabel={`${track.name} volume`}
-        title={`Volume ${track.bus.volume_db.toFixed(1)} dB`}
         bipolar={false}
         onCommit={(volume_db) => void run({ type: "set_track_volume", track: track.id, volume_db })}
       />

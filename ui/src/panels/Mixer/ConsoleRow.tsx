@@ -1,5 +1,6 @@
 import type { Id, Project, Track } from "../../api/types";
 import { Knob, Toggle } from "../../components";
+import { formatValue } from "../../components/scale";
 import { useStudio } from "../../store";
 import { formatWidth, linkLetter, parseWidth } from "./console";
 
@@ -27,7 +28,7 @@ export function ConsoleRow({ track, project, narrow }: ConsoleRowProps) {
           size={18}
           bipolar
           ariaLabel={`${track.name} input trim`}
-          title="Input trim, before the inserts (double-click: 0 dB)"
+          title={`Input trim: ${formatValue(b.trim_db ?? 0, "db")}, before the inserts (double-click: 0 dB)`}
           onCommit={(trim_db) => void run({ type: "set_track_trim", track: id, trim_db })}
         />
         <Toggle
@@ -50,7 +51,7 @@ export function ConsoleRow({ track, project, narrow }: ConsoleRowProps) {
             format={formatWidth}
             parse={parseWidth}
             ariaLabel={`${track.name} stereo width`}
-            title="Stereo width after the inserts: 0% mono, 100% as is, 200% wide"
+            title={`Stereo width: ${formatWidth(b.width ?? 1)}, after the inserts (0% mono, 100% as is, 200% wide)`}
             onCommit={(width) => void run({ type: "set_track_width", track: id, width })}
           />
         )}

@@ -1,5 +1,6 @@
 import type { Id, Send } from "../../api/types";
 import { Knob, Toggle } from "../../components";
+import { formatValue } from "../../components/scale";
 import { useStudio } from "../../store";
 import { SEND_DEFAULT_DB, SEND_MAX_DB, SEND_MIN_DB, sendCommand } from "./helpers";
 
@@ -40,6 +41,7 @@ export function Sends({ track, trackName, sends, returns }: SendsProps) {
               unit="db"
               size={18}
               bipolar={false}
+              format={(db) => (db <= SEND_MIN_DB ? "Off" : formatValue(db, "db"))}
               ariaLabel={`${trackName} send to ${r.name}`}
               onCommit={(db) => void run(sendCommand(track, r.id, db, send?.pre_fader ?? false))}
             />

@@ -82,6 +82,7 @@ export function Knob(props: KnobProps) {
   const angle = START + n * SWEEP;
   const [hx, hy] = polar(c, r - 4, angle);
   const text = props.format ? props.format(shown) : formatValue(shown, unit, choices);
+  const named = label ?? props.ariaLabel;
   const usual = props.usual !== undefined && Number.isFinite(props.usual) ? Math.min(max, Math.max(min, props.usual)) : undefined;
   const usualText = usual !== undefined ? (props.format ? props.format(usual) : formatValue(usual, unit, choices)) : "";
   const [ux, uy] = usual !== undefined ? polar(c, r, START + toNorm(usual, p) * SWEEP) : [0, 0];
@@ -90,7 +91,7 @@ export function Knob(props: KnobProps) {
     <div
       className={`w-knob${active ? " is-active" : ""}${disabled ? " is-disabled" : ""}${props.automated ? " is-automated" : ""}`}
       data-hint={`${label ? `${label}: ` : ""}drag or wheel to change (Shift: fine) · double-click: default · Ctrl-click or Enter: type a value${usual !== undefined ? " · U: where you usually leave it" : ""}`}
-      title={(props.title ?? (label ? `${label}: ${text}` : text)) + (usual !== undefined ? ` (you usually: ${usualText}; U to go there)` : "")}
+      title={(props.title ?? (named ? `${named}: ${text}` : text)) + (usual !== undefined ? ` (you usually: ${usualText}; U to go there)` : "")}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
     >

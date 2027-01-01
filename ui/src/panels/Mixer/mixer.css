@@ -35,9 +35,11 @@
 .mx-fader { display: flex; justify-content: center; align-items: flex-start; gap: 2px; }
 
 .mixer { outline: none; }
-.mx-head { flex: none; display: flex; align-items: center; gap: 4px; height: 26px; padding: 0 6px; border-bottom: 1px solid var(--line); }
-.mx-head-btn { height: 20px; padding: 0 7px; font-size: var(--fs-small); }
-.mx-fill { flex: 1; }
+/* Where the controls do not fit on one line they take a second one, whole. */
+.mx-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; min-height: 26px; padding: 2px 6px; border-bottom: 1px solid var(--line); }
+.mx-head > *, .mx-views .w-toggle { flex: none; }
+.mx-head-btn { height: 20px; padding: 0 7px; font-size: var(--fs-small); white-space: nowrap; }
+.mx-head > .mx-fill { flex: 1; }
 .mx-strip { position: relative; }
 .mx-strip.is-narrow { width: 62px; padding: 0 2px 4px; }
 .mx-strip.is-narrow .mx-inserts { height: 52px; }

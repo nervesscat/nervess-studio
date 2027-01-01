@@ -30,6 +30,11 @@ export interface MenuState {
   workspace?: string;
   hasProject: boolean;
   hasTrack: boolean;
+  /** The agent panel showing, the playlist following the playhead, the selected track muted / soloed. */
+  agentOpen?: boolean;
+  follow?: boolean;
+  muted?: boolean;
+  soloed?: boolean;
   dirty: boolean;
   /** The session has a step to undo / redo (Edit greys the item out otherwise). */
   canUndo?: boolean;
@@ -200,7 +205,7 @@ export function buildMenus(
         SEPARATOR,
         sc("Browser", { checked: state.browserOpen }),
         sc("Action log", { checked: state.logOpen }),
-        sc("Agent panel"),
+        sc("Agent panel", { checked: state.agentOpen }),
         sc("Hide / show side panes", { label: "Hide / show side panes" }),
         sc("Focus the next panel", { label: "Next panel" }),
         sc("Focus the previous panel", { label: "Previous panel" }),
@@ -216,7 +221,7 @@ export function buildMenus(
         sc("Zoom in"),
         sc("Zoom out"),
         sc("Zoom to fit"),
-        sc("Follow playhead on / off", { label: "Follow playhead" }),
+        sc("Follow playhead on / off", { label: "Follow playhead", checked: state.follow }),
         SEPARATOR,
         sc("Next colour theme", { label: "Next colour theme" }),
       ]),
@@ -249,8 +254,8 @@ export function buildMenus(
         sc("Ungroup: dissolve a group, or take a track out of one", { label: "Ungroup", disabled: noTrack }),
         sc("Fold / unfold the selected group", { label: "Fold / unfold group", disabled: noTrack }),
         SEPARATOR,
-        sc("Mute selected track", { label: "Mute", disabled: noTrack }),
-        sc("Solo selected track", { label: "Solo", disabled: noTrack }),
+        sc("Mute selected track", { label: "Mute", checked: state.muted, disabled: noTrack }),
+        sc("Solo selected track", { label: "Solo", checked: state.soloed, disabled: noTrack }),
         SEPARATOR,
         sc("Previous track"),
         sc("Next track"),

@@ -142,7 +142,8 @@ export function Playlist() {
   const [baseView, setView] = useState<View>(loadView);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [preview, setPreviewState] = useState<Preview>(null);
-  const [follow, setFollow] = useState(true);
+  const follow = useStudio((s) => s.ui.follow);
+  const toggleFollow = () => useStudio.getState().setUi({ follow: !useStudio.getState().ui.follow });
   // Ripple editing: deletes close the gap on their track, resizes push or pull what follows.
   const [ripple, setRippleState] = useState(() => {
     try {
@@ -1229,7 +1230,7 @@ export function Playlist() {
       "Zoom in": () => zoomBy(1.25),
       "Zoom out": () => zoomBy(0.8),
       "Zoom to fit": zoomFit,
-      "Follow playhead on / off": () => setFollow((f) => !f),
+      "Follow playhead on / off": toggleFollow,
       "Ripple editing on / off": () => setRipple(!ripple),
       "Take lanes of the selected clips: show / hide": () => setLaneClips((open) => toggleSelectedLanes(open, clips, selectedClips)),
       "Loop the selected clips (else loop on / off)": () => {
@@ -1324,7 +1325,7 @@ export function Playlist() {
         <button className="icon-btn" title={tip("Zoom to fit", "Zoom to fit", "playlist")} aria-label="Zoom to fit" onClick={zoomFit}>
           <Icon name="fit" size={12} />
         </button>
-        <button className={follow ? "on" : ""} title={tip("Follow the playhead", "Follow playhead on / off", "playlist")} onClick={() => setFollow(!follow)}>
+        <button className={follow ? "on" : ""} title={tip("Follow the playhead", "Follow playhead on / off", "playlist")} onClick={toggleFollow}>
           Follow
         </button>
         <button

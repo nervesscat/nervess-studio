@@ -50,6 +50,15 @@ describe("menu bar", () => {
     for (const m of menus) expect(m.label.toLowerCase()).toContain(m.mnemonic.toLowerCase());
   });
 
+  it("marks what is on: Follow, Mute, Solo and the agent panel", () => {
+    const keys = [...fromGlobal(), ...["Follow playhead on / off", "Mute selected track", "Solo selected track"].map((label) => ({ label, keys: [], run: vi.fn() }))];
+    const on = buildMenus(keys, { ...state, hasTrack: true, follow: true, muted: true, soloed: false, agentOpen: true }, actions);
+    expect(item(on, "view", "Follow playhead").checked).toBe(true);
+    expect(item(on, "view", "Agent panel").checked).toBe(true);
+    expect(item(on, "track", "Mute").checked).toBe(true);
+    expect(item(on, "track", "Solo").checked).toBe(false);
+  });
+
   it("exports the score as plain MusicXML or as the compressed .mxl", () => {
     const menus = buildMenus(fromGlobal(), state, actions);
     item(menus, "file", "Export score (MusicXML)").run!();

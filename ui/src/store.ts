@@ -38,6 +38,8 @@ export interface UiState {
   workspace: WorkspaceId;
   /** Tracks whose automation lanes the playlist shows. */
   automationOpen: Id[];
+  /** The playlist scrolls along with the playhead. */
+  follow: boolean;
 }
 
 export const DEFAULT_UI: UiState = {
@@ -55,6 +57,7 @@ export const DEFAULT_UI: UiState = {
   collapsedGroups: [],
   workspace: "arrange",
   automationOpen: [],
+  follow: true,
 };
 
 const UI_KEY = "nervess.ui.v1";

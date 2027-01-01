@@ -125,6 +125,10 @@ export function MenuBar() {
     workspace: s.ui.workspace,
     hasProject: !!s.project,
     hasTrack: !!s.project?.tracks.some((t) => t.id === s.selectedTrack),
+    agentOpen: s.ui.logOpen && s.ui.agentOpen,
+    follow: s.ui.follow,
+    muted: !!s.project?.tracks.some((t) => t.id === s.selectedTrack && t.mute),
+    soloed: !!s.project?.tracks.some((t) => t.id === s.selectedTrack && t.solo),
     dirty: !!s.project?.file?.dirty,
     // Unknown (an older studio) counts as possible: the key works and says so if not.
     canUndo: s.project?.can_undo !== false,

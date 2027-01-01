@@ -7,6 +7,11 @@ import { WARP_MODES } from "../../lib/warp";
 import { scaledBpm } from "./warp";
 
 const MODE_LABELS = ["Tonal", "Beats", "Repitch"];
+const MODE_HINTS = [
+  "For melodies, vocals, pads and full mixes: the pitch stays",
+  "For drums and loops: hits stay tight, the pitch stays",
+  "Like tape: slower is also lower",
+];
 const signed = (v: number, unit: string) => `${v > 0 ? "+" : ""}${v} ${unit}`;
 
 export interface WarpBarProps {
@@ -33,7 +38,7 @@ export function WarpBar(p: WarpBarProps) {
   return (
     <div className="pr-toolbar ac-toolbar ac-warp">
       <Toggle on={w.enabled} onChange={(on) => p.onWarp({ enabled: on })} label="Warp" wide title="Follow the project's tempo (stretch the sample to it)" />
-      <Segmented label="Stretch mode" showLabel={false} value={WARP_MODES.indexOf(w.mode)} options={MODE_LABELS} onChange={(i) => p.onWarp({ mode: WARP_MODES[i] })} />
+      <Segmented label="Stretch mode" showLabel={false} value={WARP_MODES.indexOf(w.mode)} options={MODE_LABELS} hints={MODE_HINTS} onChange={(i) => p.onWarp({ mode: WARP_MODES[i] })} />
       <label className="pr-field" title="The tempo the sample was played at">
         Orig
         <NumberDrag value={orig} min={20} max={999} step={0.1} width={52} onCommit={(v) => p.onWarp({ original_bpm: v })} />

@@ -21,6 +21,8 @@ export interface NumberDragProps {
   onCommit: (value: number) => void;
 }
 
+const HOW = "Drag, wheel or double-click to type";
+
 /** A number you drag up/down, wheel, or double-click to type (Enter commits, Esc cancels). */
 export function NumberDrag(props: NumberDragProps) {
   const { value, min = -Infinity, max = Infinity, step = 1, pixelsPerStep = 4, width, title, disabled } = props;
@@ -105,7 +107,12 @@ export function NumberDrag(props: NumberDragProps) {
       ref={el}
       className={`w-number${local !== null ? " is-active" : ""}${disabled ? " is-disabled" : ""}`}
       style={width ? { minWidth: width } : undefined}
-      title={title ? `${title} (drag, wheel or double-click to type)` : "Drag, wheel or double-click to type"}
+      title={title ? `${title} (drag, wheel or double-click to type)` : HOW}
+      // Inside a label with its own tooltip, the field says what it is too, not only how it is set.
+      onPointerEnter={(e) => {
+        const about = title ? null : e.currentTarget.parentElement?.closest<HTMLElement>("[title]")?.title;
+        if (about) e.currentTarget.title = `${about}\n${HOW}`;
+      }}
       tabIndex={disabled ? -1 : 0}
       onPointerDown={(e) => {
         if (disabled || e.button !== 0) return;

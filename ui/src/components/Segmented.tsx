@@ -6,6 +6,8 @@ export interface SegmentedProps {
   options: readonly string[];
   onChange: (index: number) => void;
   label?: string;
+  /** What each choice does, as its tooltip. */
+  hints?: readonly string[];
   /** Draw the label under the buttons, like a knob's (default). Off in toolbars, where the label
    * only names the group for screen readers. */
   showLabel?: boolean;
@@ -13,7 +15,7 @@ export interface SegmentedProps {
 }
 
 /** A row of latching buttons for a short choice (range 16'/8'/4', chorus I/II): one is on. */
-export function Segmented({ value, options, onChange, label, showLabel = true, disabled }: SegmentedProps) {
+export function Segmented({ value, options, onChange, label, hints, showLabel = true, disabled }: SegmentedProps) {
   const at = Math.round(value);
   return (
     <div className="w-seg-wrap">
@@ -24,6 +26,7 @@ export function Segmented({ value, options, onChange, label, showLabel = true, d
             type="button"
             role="radio"
             aria-checked={i === at}
+            title={hints?.[i]}
             className={`w-seg-btn${i === at ? " is-on" : ""}`}
             disabled={disabled}
             onClick={(e) => {

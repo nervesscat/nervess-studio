@@ -39,6 +39,7 @@ a clip; audio takes become WAV files in an audio clip.
 - **Capture MIDI** (Shift+Alt+R) lands the last phrase you played, even when you were not
   recording: useful for ideas you played before you pressed record.
 
+What you recorded is selected when it ends, so it opens in the piano roll or the audio editor.
 Each recording is one undo step, and it is in the action log.
 
 ## Latency
@@ -61,7 +62,7 @@ Agents set the same things with the record-settings MCP tool.
 
 Takes are the passes of a clip. In the playlist:
 
-- **Take lanes** appear under a track when its clips have takes. **Shift+T** shows or hides
+- **Take lanes** open under a track when a recording makes more than one take. **Shift+T** shows or hides
   the lanes of the selected clips.
 - **Swipe across the lanes** to comp: the clip plays the best parts of its takes as one
   performance. An audio comp fades out and in over 5 ms at each cut, so the cut does not click.

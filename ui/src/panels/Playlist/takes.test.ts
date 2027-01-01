@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Clip } from "../../api/types";
 import { useStudio } from "../../store";
 import { takeBadge } from "./draw";
-import { laneMenu, takeMenu, toggleSelectedLanes } from "./takes";
+import { laneMenu, recordedClips, takeMenu, toggleSelectedLanes } from "./takes";
 
 const content = { type: "midi" as const, notes: [] };
 const clip: Clip = {
@@ -44,6 +44,13 @@ describe("takes", () => {
     pick(takeMenu(clip, 1, () => {}), "Keep only").run();
     pick(laneMenu(clip, clip.takes![0]), "Delete take").run();
     expect(run.mock.calls).toEqual([[{ type: "flatten_takes", clip: 7 }], [{ type: "remove_take", clip: 7, take: 20 }]]);
+  });
+
+  it("knows what a recording made: new clips, and clips with a new take", () => {
+    const other = { ...clip, id: 8, takes: undefined };
+    expect(recordedClips(new Map([[7, 2], [8, 0]]), [clip, other])).toEqual([]);
+    expect(recordedClips(new Map([[7, 1], [8, 0]]), [clip, other])).toEqual([clip]);
+    expect(recordedClips(new Map([[7, 2]]), [clip, other])).toEqual([other]);
   });
 
   it("shows and hides the take lanes", () => {

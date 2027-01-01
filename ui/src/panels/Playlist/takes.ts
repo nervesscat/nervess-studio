@@ -80,3 +80,7 @@ export function toggleSelectedLanes(open: readonly Id[], clips: readonly Clip[],
   if (withTakes.some((id) => !open.includes(id))) return [...open, ...withTakes.filter((id) => !open.includes(id))];
   return open.filter((id) => !withTakes.includes(id));
 }
+
+/** The clips a recording made or gave a new take to, given how many takes each had when it began. */
+export const recordedClips = (before: ReadonlyMap<Id, number>, clips: readonly Clip[]): Clip[] =>
+  clips.filter((c) => !before.has(c.id) || (c.takes?.length ?? 0) > before.get(c.id)!);

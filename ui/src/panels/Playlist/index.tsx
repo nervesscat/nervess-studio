@@ -12,7 +12,7 @@ import { useShortcuts } from "../../shortcuts";
 import { bindKeys, PLAYLIST_KEYS } from "../../shortcuts/keymap";
 import { currentBeat, useStudio } from "../../store";
 import { drawLanes, drawRuler, LOOP_STRIP, takeBadge, type ClipDraw, type OverviewBar } from "./draw";
-import { takeEntries, takeMenu, toggleSelectedLanes, type LanesToggle } from "./takes";
+import { recordedClips, takeEntries, takeMenu, toggleSelectedLanes, type LanesToggle } from "./takes";
 import { laneTakes } from "./comp";
 import { lanesHeight, TakeLaneNames, TakeLanes } from "./TakeLanes";
 import {
@@ -247,6 +247,28 @@ export function Playlist() {
     shown: laneClips.includes(clip.id),
     toggle: () => setLaneClips((ids) => (ids.includes(clip.id) ? ids.filter((id) => id !== clip.id) : [...ids, clip.id])),
   });
+  // What was just recorded is selected, so it opens in the editor and can be moved, deleted or
+  // quantised at once; with takes, their lanes open to pick from.
+  const beforeTake = useRef<Map<Id, number> | null>(null);
+  useEffect(() => {
+    if (recording) {
+      beforeTake.current ??= new Map(clips.map((c) => [c.id, c.takes?.length ?? 0]));
+      return;
+    }
+    const before = beforeTake.current;
+    if (!before) return;
+    const fresh = recordedClips(before, clips);
+    if (fresh.length) {
+      beforeTake.current = null;
+      select({ selectedClips: fresh.map((c) => c.id), selectedClip: fresh[0].id });
+      const withTakes = fresh.filter((c) => (c.takes?.length ?? 0) > 1).map((c) => c.id);
+      if (withTakes.length) setLaneClips((ids) => [...new Set([...ids, ...withTakes])]);
+      return;
+    }
+    // Nothing was played: a clip added later is not the recording's.
+    const t = setTimeout(() => (beforeTake.current = null), 2000);
+    return () => clearTimeout(t);
+  }, [recording, clips]);
   /** Sends a swipe's comp; an audio clip is cut into pieces, whose lanes then stay open. */
   const sendComp = async (clip: Clip, cmd: Command) => {
     const created = await run(cmd);

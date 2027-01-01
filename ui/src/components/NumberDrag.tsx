@@ -13,6 +13,7 @@ export interface NumberDragProps {
   parse?: (text: string) => number;
   /** Pixels of drag per step (default 4; Shift multiplies by ten). */
   pixelsPerStep?: number;
+  /** Its usual width in px; a longer value widens the field rather than running out of it. */
   width?: number;
   title?: string;
   disabled?: boolean;
@@ -87,7 +88,7 @@ export function NumberDrag(props: NumberDragProps) {
     <div
       ref={el}
       className={`w-number${local !== null ? " is-active" : ""}${disabled ? " is-disabled" : ""}`}
-      style={width ? { width } : undefined}
+      style={width ? { minWidth: width } : undefined}
       title={title ? `${title} (drag, wheel or double-click to type)` : "Drag, wheel or double-click to type"}
       tabIndex={disabled ? -1 : 0}
       onPointerDown={(e) => {

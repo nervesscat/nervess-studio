@@ -6,7 +6,10 @@ export const OFFLINE = "The studio is not answering. Try again once it is connec
 
 const basename = (path: string) => path.split(/[\\/]/).pop() || path;
 
-/** A server's error message in plain words; one it does not know stays as it is. */
+/** With a capital, as every other message has; a name or path at the front ("fx.eq", "a/b") stays. */
+const sentence = (s: string) => (/^[a-z][a-z'’-]*(?=[\s:,]|$)/.test(s) ? s[0].toUpperCase() + s.slice(1) : s);
+
+/** A server's error message in plain words; one it does not know keeps its words. */
 export function plainError(message: string): string {
   const os = /^(?:(.*): )?[^:]*\(os error (\d+)\)$/s.exec(message.trim());
   if (os) {
@@ -26,7 +29,7 @@ export function plainError(message: string): string {
   }
   const midi = /^(?:(.+): )?midi file: invalid midi: /.exec(message);
   if (midi) return `${midi[1] ? `“${midi[1]}”` : "The file"} is not a MIDI file the studio can read.`;
-  return message;
+  return sentence(message);
 }
 
 /** `fetch`, with a request that never arrived said in words (an aborted one stays an AbortError). */

@@ -8,7 +8,8 @@ describe("errors in words", () => {
     expect(plainError("/home/me/songs/nope.nervess: No such file or directory (os error 2)")).toBe("There is no file or folder “nope.nervess”.");
     expect(plainError("/root/x: Permission denied (os error 13)")).toBe("You have no permission to use “x” here. Pick another folder.");
     expect(plainError("midi file: invalid midi: not a midi file")).toBe("The file is not a MIDI file the studio can read.");
-    expect(plainError("track 3 has no instrument")).toBe("track 3 has no instrument");
+    expect(plainError("track 3 has no instrument")).toBe("Track 3 has no instrument");
+    expect(plainError("fx.nope is not an effect")).toBe("fx.nope is not an effect");
   });
 
   it("says the studio is not answering when a request never arrives, and keeps an abort", async () => {

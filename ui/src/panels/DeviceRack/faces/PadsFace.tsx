@@ -136,7 +136,7 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer
   return (
     <div className="fx-face fx-pads-face">
       <div className="fx-pads-head">
-        <Segmented value={Math.min(view.tab, tabs.length - 1)} options={tabs} label={`${info.name} view`} onChange={(tab) => setView({ tab })} />
+        <Segmented value={Math.min(view.tab, tabs.length - 1)} options={tabs} label={`${info.name} view`} showLabel={false} onChange={(tab) => setView({ tab })} />
         <div
           className={`fx-pads-kit${over === "kit" ? " is-over" : ""}`}
           title={data.kit ? `Kit: ${data.kit}` : "Drop a folder of samples here to load it as the kit"}

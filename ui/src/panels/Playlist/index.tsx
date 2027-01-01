@@ -996,9 +996,9 @@ export function Playlist() {
    * selection while the reply was on its way (a click on another clip right after Ctrl+D):
    * a late reply must not take that choice back.
    */
-  const runThenSelect = async (cmds: Command[], pick: (outcomes: Id[][]) => Promise<Id[]> | Id[]) => {
+  const runThenSelect = async (cmds: Command[], pick: (outcomes: Id[][]) => Promise<Id[]> | Id[], runs = run) => {
     const before = useStudio.getState().selectedClips.join();
-    const ids = await pick(await run(...cmds));
+    const ids = await pick(await runs(...cmds));
     if (ids.length && useStudio.getState().selectedClips.join() === before) select({ selectedClips: ids, selectedClip: ids[0] });
   };
   /** Deletes clips: in ripple mode their tracks close up behind them. */
@@ -1035,12 +1035,17 @@ export function Playlist() {
       useStudio.getState().setError("Nowhere to paste: the copied clips' tracks are gone");
       return;
     }
-    await runThenSelect(plan.first, async (outcomes) => {
-      const ids = outcomes.map((o) => o[0]);
-      const fill = plan.second(ids);
-      if (fill.length) await run(...fill);
-      return ids.filter((id): id is number => id !== undefined);
-    });
+    const runs = useStudio.getState().oneStep();
+    await runThenSelect(
+      plan.first,
+      async (outcomes) => {
+        const ids = outcomes.map((o) => o[0]);
+        const fill = plan.second(ids);
+        if (fill.length) await runs(...fill);
+        return ids.filter((id): id is number => id !== undefined);
+      },
+      runs,
+    );
   };
   const nudge = (dir: 1 | -1) => {
     const step = snapStep(snap, sig, view.pxPerBeat) || 0.25;

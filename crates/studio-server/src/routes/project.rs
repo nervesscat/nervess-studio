@@ -32,6 +32,10 @@ async fn get_project(State(st): State<AppState>) -> Json<Value> {
 #[derive(Deserialize)]
 struct CommandsBody {
     commands: Vec<Command>,
+    /// Requests in a row with the same value make one undo step: an edit whose later commands need
+    /// the ids the earlier ones made (a new track, its instrument, the preset).
+    #[serde(default)]
+    gesture: Option<String>,
 }
 
 async fn post_commands(State(st): State<AppState>, Json(body): Json<CommandsBody>) -> Response {
@@ -40,8 +44,13 @@ async fn post_commands(State(st): State<AppState>, Json(body): Json<CommandsBody
     }
     let res = {
         let mut s = st.studio.lock().unwrap();
-        s.session
-            .execute_batch(&Actor::human(), Source::Ui, body.commands)
+        let me = Actor::human();
+        match body.gesture {
+            None => s.session.execute_batch(&me, Source::Ui, body.commands),
+            Some(g) => s
+                .session
+                .execute_batch_gesture(&me, Source::Ui, body.commands, &g),
+        }
     };
     match res {
         Ok(outcomes) => {

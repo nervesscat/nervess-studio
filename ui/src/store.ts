@@ -145,6 +145,8 @@ export interface StudioState {
   ) => void;
   /** Sends commands to the studio as one undo step; the new project arrives over the socket. */
   run: (...commands: Command[]) => Promise<number[][]>;
+  /** A `run` whose calls all make one undo step, for an edit that needs the ids it just created. */
+  oneStep: () => StudioState["run"];
   /** Freezes (renders, then plays the render) or unfreezes a track; one undo step either way. */
   freezeTrack: (track: Id, on: boolean) => Promise<void>;
   undo: () => Promise<void>;
@@ -214,6 +216,18 @@ export const useStudio = create<StudioState>((set, get) => {
     }
   };
 
+  const execute = async (commands: Command[], gesture?: string) => {
+    if (commands.length === 0) return [];
+    try {
+      const r = await api.execute(withDeviceNames(commands, get().devices), gesture);
+      set({ error: null });
+      return r.outcomes.map((o) => o.created);
+    } catch (e) {
+      fail(e);
+      return [];
+    }
+  };
+
   return {
     project: null,
     devices: [],
@@ -257,16 +271,10 @@ export const useStudio = create<StudioState>((set, get) => {
       if (ioAvailable && (device !== before.selectedDevice || (s.selectedTrack !== undefined && track !== before.selectedTrack)))
         api.io.focus(track, device).catch(() => {});
     },
-    run: async (...commands) => {
-      if (commands.length === 0) return [];
-      try {
-        const r = await api.execute(withDeviceNames(commands, get().devices));
-        set({ error: null });
-        return r.outcomes.map((o) => o.created);
-      } catch (e) {
-        fail(e);
-        return [];
-      }
+    run: (...commands) => execute(commands),
+    oneStep: () => {
+      const gesture = `step-${Date.now()}-${Math.random()}`;
+      return (...commands) => execute(commands, gesture);
     },
     freezeTrack: async (track, on) => {
       try {

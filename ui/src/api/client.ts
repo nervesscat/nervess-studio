@@ -138,9 +138,9 @@ export const api = {
   profile: () => fetch("/api/profile").then((r) => json<ProfileStatus>(r)),
   setProfile: (profile: PerformanceProfile) =>
     post("/api/profile", { profile }).then((r) => json<ProfileStatus>(r)),
-  /** Runs commands as one undo step. */
-  execute: (commands: Command[]) =>
-    post("/api/commands", { commands }).then((r) => json<{ outcomes: { created: number[] }[] }>(r)),
+  /** Runs commands as one undo step; requests in a row with the same `gesture` share theirs. */
+  execute: (commands: Command[], gesture?: string) =>
+    post("/api/commands", { commands, gesture }).then((r) => json<{ outcomes: { created: number[] }[] }>(r)),
   /** Runs one of the studio's music tools (the MCP's) on the project as the human: one undo step. */
   music: (tool: string, args: Record<string, unknown>) => post(`/api/music/${tool}`, args).then((r) => json<Record<string, unknown>>(r)),
   undo: () => post("/api/undo").then((r) => json<{ undone: boolean }>(r)),

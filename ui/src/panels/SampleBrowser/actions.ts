@@ -46,20 +46,22 @@ export function padFor(name: string): number {
 /** Loads a folder of hits onto the selected drum sampler, or a new drum sampler track. */
 export async function loadKit(folder: string, name: string) {
   const st = useStudio.getState();
+  const run = st.oneStep();
   const sel = selectedSampler(st.project, st.selectedDevice);
-  const device = sel && KIT_KINDS.includes(sel.kind) ? sel.id : await addDevice({ kind: "synth.drumsampler", role: "instrument" }, { newTrack: true });
+  const device = sel && KIT_KINDS.includes(sel.kind) ? sel.id : await addDevice({ kind: "synth.drumsampler", role: "instrument" }, { newTrack: true }, run);
   if (device === null) return;
-  await st.run({ type: "set_device_data", device, key: "kit", value: folder });
+  await run({ type: "set_device_data", device, key: "kit", value: folder });
   st.note("kit_load", { device, folder: name });
 }
 
 /** Loads a folder of note-named files (piano_C4.wav, ...) into the selected sampler as zones. */
 export async function loadMultisample(folder: string, name: string) {
   const st = useStudio.getState();
+  const run = st.oneStep();
   const sel = selectedSampler(st.project, st.selectedDevice);
-  const device = sel?.kind === "synth.sampler" ? sel.id : await addDevice({ kind: "synth.sampler", role: "instrument" }, { newTrack: true });
+  const device = sel?.kind === "synth.sampler" ? sel.id : await addDevice({ kind: "synth.sampler", role: "instrument" }, { newTrack: true }, run);
   if (device === null) return;
-  await st.run({ type: "set_device_data", device, key: "folder", value: folder });
+  await run({ type: "set_device_data", device, key: "folder", value: folder });
   st.note("multisample_load", { device, folder: name });
 }
 

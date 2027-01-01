@@ -236,8 +236,7 @@ impl Session {
         command: Command,
         gesture: &str,
     ) -> Result<Outcome, CommandError> {
-        let joins =
-            matches!(&self.gesture, Some((g, rev)) if g == gesture && *rev == self.revision);
+        let joins = self.in_gesture(gesture);
         let out = self.execute_step(actor, source, command, joins);
         if out.is_ok() {
             self.gesture = Some((gesture.to_string(), self.revision));
@@ -253,9 +252,43 @@ impl Session {
         source: Source,
         commands: Vec<Command>,
     ) -> Result<Vec<Outcome>, CommandError> {
+        self.batch_step(actor, source, commands, false)
+    }
+
+    /// Like [`Session::execute_batch`], but batches in a row of the same `gesture` make one undo
+    /// step: an edit whose later commands need the ids the earlier ones made.
+    pub fn execute_batch_gesture(
+        &mut self,
+        actor: &Actor,
+        source: Source,
+        commands: Vec<Command>,
+        gesture: &str,
+    ) -> Result<Vec<Outcome>, CommandError> {
+        let joins = self.in_gesture(gesture);
+        let out = self.batch_step(actor, source, commands, joins);
+        if out.is_ok() {
+            self.gesture = Some((gesture.to_string(), self.revision));
+        }
+        out
+    }
+
+    /// Whether the last change belongs to this gesture, so its next step joins the undo step.
+    fn in_gesture(&self, gesture: &str) -> bool {
+        matches!(&self.gesture, Some((g, rev)) if g == gesture && *rev == self.revision)
+    }
+
+    /// Runs a batch as a new undo step, or (`joins`) as part of the one on top of the undo stack.
+    fn batch_step(
+        &mut self,
+        actor: &Actor,
+        source: Source,
+        commands: Vec<Command>,
+        joins: bool,
+    ) -> Result<Vec<Outcome>, CommandError> {
         if commands.is_empty() {
             return Ok(Vec::new());
         }
+        let joins = joins && !self.undo.is_empty();
         let mut next = self.project.clone();
         let mut outcomes = Vec::with_capacity(commands.len());
         for c in &commands {
@@ -275,7 +308,10 @@ impl Session {
             }
         }
         let prev = std::mem::replace(&mut self.project, next);
-        self.push_undo(prev, Step::new(actor, source, &commands));
+        match self.undo.last_mut().filter(|_| joins) {
+            Some((_, step, _)) => commands.iter().for_each(|c| step.join(c)),
+            None => self.push_undo(prev, Step::new(actor, source, &commands)),
+        }
         self.redo.clear();
         self.changed_state();
         for (i, (command, outcome)) in commands
@@ -289,7 +325,7 @@ impl Session {
                 Action::Command {
                     command,
                     outcome,
-                    joins: Some(i > 0),
+                    joins: Some(joins || i > 0),
                 },
             );
         }

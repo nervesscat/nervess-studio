@@ -123,6 +123,7 @@ export function MenuBar() {
     logOpen: s.ui.logOpen,
     bottomOpen: s.ui.bottomOpen,
     bottomTab: s.ui.bottomTab,
+    workspace: s.ui.workspace,
     hasProject: !!s.project,
     hasTrack: !!s.project?.tracks.some((t) => t.id === s.selectedTrack),
     dirty: !!s.project?.file?.dirty,

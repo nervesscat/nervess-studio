@@ -66,7 +66,7 @@ export function globalShortcuts(): Shortcut[] {
     "Piano roll": () => showTab("pianoroll"),
     Presets: () => showTab("presets"),
     "Taste profile": () => showTab("taste"),
-    "Routing matrix": () => showTab("routing"),
+    Routing: () => showTab("routing"),
     Browser: () => st().setUi({ browserOpen: !st().ui.browserOpen }),
     Mixer: () => showTab("mixer"),
     "Action log": () => st().setUi({ logOpen: !st().ui.logOpen }),
@@ -83,10 +83,10 @@ export function globalShortcuts(): Shortcut[] {
 
     // Layout
     // Workspaces: each keeps the layout it was left in; its own key again starts it over.
-    "Layout: arrange": () => applyWorkspace("arrange"),
-    "Layout: edit": () => applyWorkspace("edit"),
-    "Layout: mix": () => applyWorkspace("mix"),
-    "Layout: sound design": () => applyWorkspace("sound"),
+    "Workspace: Arrange": () => applyWorkspace("arrange"),
+    "Workspace: Edit": () => applyWorkspace("edit"),
+    "Workspace: Mix": () => applyWorkspace("mix"),
+    "Workspace: Sound design": () => applyWorkspace("sound"),
     "Hide / show side panes": () => applyLayout("focus"),
     "Reset layout": () => applyLayout("reset"),
     "Maximise / restore the editor area": () => {

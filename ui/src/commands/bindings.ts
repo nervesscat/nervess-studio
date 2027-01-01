@@ -36,6 +36,15 @@ let store: KeyStore = defaultStore();
 let overrides: Overrides = load(store);
 const listeners = new Set<() => void>();
 
+/** Actions that had another name when a person may have given them a key. */
+const RENAMED: Record<string, string> = {
+  "global:Layout: arrange": "global:Workspace: Arrange",
+  "global:Layout: edit": "global:Workspace: Edit",
+  "global:Layout: mix": "global:Workspace: Mix",
+  "global:Layout: sound design": "global:Workspace: Sound design",
+  "global:Routing matrix": "global:Routing",
+};
+
 /** Reads overrides, dropping anything malformed. */
 export function load(s: KeyStore): Overrides {
   try {
@@ -45,7 +54,7 @@ export function load(s: KeyStore): Overrides {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     const out: Overrides = {};
     for (const [id, keys] of Object.entries(parsed as Record<string, unknown>)) {
-      if (Array.isArray(keys) && keys.every((k) => typeof k === "string" && parseCombo(k).key)) out[id] = keys as string[];
+      if (Array.isArray(keys) && keys.every((k) => typeof k === "string" && parseCombo(k).key)) out[RENAMED[id] ?? id] = keys as string[];
     }
     return out;
   } catch {

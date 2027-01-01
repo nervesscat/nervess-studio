@@ -93,7 +93,7 @@ export const GLOBAL_KEYS = {
     { keys: ["F7", "Alt+1"], label: "Piano roll", group: "View", doc: "(again: hide the editor area)" },
     { keys: "Alt+4", label: "Presets", group: "View", doc: "(again: hide the editor area)" },
     { keys: "Alt+9", label: "Taste profile", group: "View", doc: "(again: hide the editor area)" },
-    { keys: "Alt+0", label: "Routing matrix", group: "View", doc: "(again: hide the editor area)" },
+    { keys: "Alt+0", label: "Routing", group: "View", doc: "(again: hide the editor area)" },
     { keys: ["F8", "Ctrl+B"], label: "Browser", group: "View", doc: "on / off" },
     { keys: ["F9", "Alt+2"], label: "Mixer", group: "View", doc: "(again: hide the editor area)" },
     { keys: ["F10", "Ctrl+Shift+L"], label: "Action log", group: "View", doc: "on / off" },
@@ -106,10 +106,10 @@ export const GLOBAL_KEYS = {
     { keys: ["F1", "?"], label: "Keyboard map", group: "View" },
 
     // Layout
-    { keys: "Ctrl+Alt+1", label: "Layout: arrange", group: "Layout" },
-    { keys: "Ctrl+Alt+2", label: "Layout: edit", group: "Layout" },
-    { keys: "Ctrl+Alt+3", label: "Layout: mix", group: "Layout" },
-    { keys: "Ctrl+Alt+4", label: "Layout: sound design", group: "Layout" },
+    { keys: "Ctrl+Alt+1", label: "Workspace: Arrange", group: "Layout" },
+    { keys: "Ctrl+Alt+2", label: "Workspace: Edit", group: "Layout" },
+    { keys: "Ctrl+Alt+3", label: "Workspace: Mix", group: "Layout" },
+    { keys: "Ctrl+Alt+4", label: "Workspace: Sound design", group: "Layout" },
     { keys: "Ctrl+Shift+F", label: "Hide / show side panes", group: "Layout" },
     { keys: "Ctrl+Alt+0", label: "Reset layout", group: "Layout" },
     { keys: "Ctrl+Shift+Enter", label: "Maximise / restore the editor area", group: "Layout" },

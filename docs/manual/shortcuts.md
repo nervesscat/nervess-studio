@@ -71,7 +71,7 @@ How keys resolve:
 | F7, Alt+1 | Piano roll (again: hide the editor area) |
 | Alt+4 | Presets (again: hide the editor area) |
 | Alt+9 | Taste profile (again: hide the editor area) |
-| Alt+0 | Routing matrix (again: hide the editor area) |
+| Alt+0 | Routing (again: hide the editor area) |
 | F8, Ctrl+B | Browser on / off |
 | F9, Alt+2 | Mixer (again: hide the editor area) |
 | F10, Ctrl+Shift+L | Action log on / off |
@@ -87,10 +87,10 @@ How keys resolve:
 
 | Keys | Action |
 | --- | --- |
-| Ctrl+Alt+1 | Layout: arrange |
-| Ctrl+Alt+2 | Layout: edit |
-| Ctrl+Alt+3 | Layout: mix |
-| Ctrl+Alt+4 | Layout: sound design |
+| Ctrl+Alt+1 | Workspace: Arrange |
+| Ctrl+Alt+2 | Workspace: Edit |
+| Ctrl+Alt+3 | Workspace: Mix |
+| Ctrl+Alt+4 | Workspace: Sound design |
 | Ctrl+Shift+F | Hide / show side panes |
 | Ctrl+Alt+0 | Reset layout |
 | Ctrl+Shift+Enter | Maximise / restore the editor area |

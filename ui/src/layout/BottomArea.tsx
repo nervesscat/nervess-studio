@@ -13,7 +13,7 @@ export const TABS: { id: BottomTab; label: string; shortcut?: string }[] = [
   { id: "input", label: "Input", shortcut: "Input (MIDI, audio, mappings)" },
   { id: "controllers", label: "Controllers", shortcut: "Controllers (scripts, test, what the knobs control)" },
   { id: "midimon", label: "MIDI monitor" },
-  { id: "routing", label: "Routing", shortcut: "Routing matrix" },
+  { id: "routing", label: "Routing" },
 ];
 
 /**

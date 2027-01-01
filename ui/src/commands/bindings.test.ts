@@ -92,6 +92,11 @@ describe("bindings", () => {
     expect(conflicts(entries, "global", "Redo", "Ctrl+Y")).toEqual([]);
   });
 
+  it("keeps a key given to an action that has a new name", () => {
+    _useStore(memStore({ [STORAGE_KEY]: JSON.stringify({ "global:Layout: mix": ["Ctrl+9"] }) }));
+    expect(keysFor("global", "Workspace: Mix", "Ctrl+Alt+3")).toEqual(["Ctrl+9"]);
+  });
+
   it("a key given to one action leaves the other that had it, and comes back with its reset", () => {
     const entries = () =>
       [

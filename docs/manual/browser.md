@@ -21,7 +21,7 @@ Esc clears the search.
 
 | Action | Instrument | Effect |
 | --- | --- | --- |
-| Double-click or Enter | On the selected instrument track if it has no instrument, else on a new track named after the device. | At the end of the selected track's chain, else on the master. |
+| Double-click or Enter | On the selected instrument track if it has no instrument, else on a new track named after the preset, or the device. | At the end of the selected track's chain, else on the master. |
 | Shift+Enter | Replaces the selected instrument track's instrument. | Same as Enter. |
 | Drag onto the [playlist](playlist.md#drag-and-drop) | Onto a track: sets its instrument. Below the tracks: new track. | Onto a track: its chain. Below the tracks: the master. |
 

@@ -82,7 +82,7 @@ export async function addDevice(p: DevicePayload, target: DeviceTarget, run = us
   }
   let trackId: Id | null = track?.id ?? null;
   if (cmd.type === "add_track") {
-    cmd = { ...cmd, name: info?.name ?? p.kind };
+    cmd = { ...cmd, name: p.preset ?? info?.name ?? p.kind };
     const created = await run(cmd);
     trackId = created[0]?.[0] ?? null;
     if (trackId === null) return null;

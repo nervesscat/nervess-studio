@@ -84,10 +84,10 @@ const fmtBeats = (bar: number) => (b: number) => {
 /** Tools, snap, scale, clip length and quantise; chord stamp, functions and the note inspector. */
 export function Toolbar(p: ToolbarProps) {
   return (
-    <>
+    <div className="pr-bars">
       <MainBar {...p} />
       <SubBar {...p} />
-    </>
+    </div>
   );
 }
 
@@ -101,7 +101,7 @@ function SubBar(p: ToolbarProps) {
         <Select value={p.chord} options={CHORD_NAMES.map((c) => ({ value: c, label: c }))} onChange={p.setChord} />
       </label>
       <select
-        className="w-select"
+        className="w-select pr-functions"
         value=""
         title="Apply to the selection (or every note)"
         onChange={(e) => e.target.value && p.onFunction(e.target.value as NoteFunction)}
@@ -130,7 +130,6 @@ function SubBar(p: ToolbarProps) {
       {p.setChords && <Toggle on={!!p.chords} onChange={p.setChords} label="Chords" wide title="Name the chords along the top of the grid" />}
       <Toggle on={p.follow} onChange={p.setFollow} label="Follow" wide color="var(--accent-2)" title="Scroll with the playhead" />
       {p.extra}
-      <span className="pr-sep" />
       <span className="pr-chord" title="The chord the selection spells" aria-live="polite">
         {p.chordName ?? ""}
       </span>
@@ -198,7 +197,7 @@ function MainBar(p: ToolbarProps) {
       <label className="pr-field" title="Scale highlight">
         Scale
         <Select value={p.root} options={NOTE_NAMES.map((n, i) => ({ value: i, label: n }))} onChange={p.setRoot} width={46} />
-        <Select value={p.scale} options={Object.keys(SCALES).map((s) => ({ value: s, label: s }))} onChange={p.setScale} />
+        <Select value={p.scale} options={Object.keys(SCALES).map((s) => ({ value: s, label: s }))} onChange={p.setScale} width={108} />
       </label>
       {p.onDetectKey && (
         <button className="pr-btn" title="Detect the key and scale from the clip's notes" onClick={p.onDetectKey}>
@@ -231,22 +230,23 @@ function MainBar(p: ToolbarProps) {
         Swing
         <NumberDrag value={Math.round(p.qSwing * 100)} min={0} max={75} step={1} pixelsPerStep={2} format={pct} parse={(t) => parseFloat(t)} width={40} onCommit={(v) => p.setQSwing(v / 100)} />
       </label>
-      <span className="pr-fill" />
-      <span className="pr-count">
-        {p.selectedCount ? `${p.selectedCount} / ` : ""}
-        {p.noteCount} notes
-      </span>
-      {p.onFit && (
-        <button className="pr-btn" title="Zoom to fit the selection, or the notes (F)" onClick={p.onFit}>
-          Fit
+      <div className="pr-view">
+        <span className="pr-count">
+          {p.selectedCount ? `${p.selectedCount} / ` : ""}
+          {p.noteCount} notes
+        </span>
+        {p.onFit && (
+          <button className="pr-btn" title="Zoom to fit the selection, or the notes (F)" onClick={p.onFit}>
+            Fit
+          </button>
+        )}
+        <button className="pr-btn" title="Zoom out (Ctrl+wheel)" onClick={() => p.onZoom(1 / 1.5)}>
+          −
         </button>
-      )}
-      <button className="pr-btn" title="Zoom out (Ctrl+wheel)" onClick={() => p.onZoom(1 / 1.5)}>
-        −
-      </button>
-      <button className="pr-btn" title="Zoom in (Ctrl+wheel)" onClick={() => p.onZoom(1.5)}>
-        +
-      </button>
+        <button className="pr-btn" title="Zoom in (Ctrl+wheel)" onClick={() => p.onZoom(1.5)}>
+          +
+        </button>
+      </div>
     </div>
   );
 }

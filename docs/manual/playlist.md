@@ -52,6 +52,7 @@ Each track header:
 | Drag the right edge | Resize the selected clips. |
 | Double-click a clip | Open it in the [piano roll](piano-roll.md), which then takes the keys (Enter does the same). |
 | Right-click a clip | Delete it (or the whole selection if it is selected). |
+| Right-click an empty place | A menu of what can go there: a new clip, what you copied, a marker; or play from there. Below the last track it adds one. |
 
 Keys while the playlist has focus:
 
@@ -65,9 +66,6 @@ Keys while the playlist has focus:
 | Ctrl+E | Split the selected clips at the playhead. The left part keeps the notes that start before the cut (shortened to it), the right part the rest. Audio clips only change length. |
 | F2 | Rename the selected clip. |
 | Ctrl+L | Loop the selected clips (with no selection: loop on / off). |
-
-Splitting, and Ctrl-dragging a copy onto another track, are made of two command batches, so
-they take two undo steps.
 
 ### Linked clips
 

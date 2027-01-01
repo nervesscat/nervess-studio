@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Clip, Command, Track } from "../../api/types";
 import { isItem, type MenuEntry, type MenuItem } from "../../overlays/ContextMenu/menu";
-import { clipMenu, trackMenu } from "./menus";
+import { clipMenu, laneMenu, trackMenu } from "./menus";
 
 const item = (menu: MenuEntry[], label: string) => menu.filter(isItem).find((i) => i.label.startsWith(label)) as MenuItem;
 
@@ -18,6 +18,19 @@ const track: Track = {
 };
 
 const clip = (id: number, start: number, length: number): Clip => ({ id, track: 1, name: `c${id}`, start, length, content: { type: "midi", notes: [] } });
+
+describe("laneMenu", () => {
+  it("offers a clip only where one can go, and what was copied once something was", () => {
+    const d = { newClip: vi.fn(), paste: vi.fn(), play: vi.fn(), addMarker: vi.fn(), selectAll: vi.fn() };
+    const menu = laneMenu(d);
+    item(menu, "New clip").run!();
+    item(menu, "Paste").run!();
+    expect([d.newClip.mock.calls.length, d.paste.mock.calls.length]).toEqual([1, 1]);
+    const audio = laneMenu({ ...d, newClip: undefined, paste: undefined });
+    expect(item(audio, "New clip")).toBeUndefined();
+    expect(item(audio, "Paste").disabled).toBe(true);
+  });
+});
 
 describe("trackMenu", () => {
   const deps = () => ({ run: vi.fn<(...c: Command[]) => void>(), rename: vi.fn(), openDevice: vi.fn(), confirm: vi.fn(() => true), noteSolo: vi.fn() });

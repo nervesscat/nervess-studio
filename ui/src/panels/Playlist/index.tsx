@@ -37,7 +37,7 @@ import {
 } from "./geometry";
 import { pastePlan, pasteTarget } from "./clipboard";
 import { canSplit, splitCommand } from "./edit";
-import { clipMenu } from "./menus";
+import { clipMenu, laneMenu } from "./menus";
 import type { RunAudioTool } from "./audioToolMenu";
 import { runAudioTool } from "../../lib/audioTools";
 import { fadeDrag, fadeOf, hitFadeHandle } from "./fades";
@@ -757,12 +757,14 @@ export function Playlist() {
     }
     const t = tracks[yToRow(y, view)];
     if (!t || t.kind !== "instrument") return;
-    const start = Math.max(0, snapTo(xToBeat(x, view), bar, "floor"));
-    void run({ type: "add_midi_clip", track: t.id, start, length: bar, name: null }).then((created) => {
-      const id = created[0]?.[0];
-      if (id !== undefined) select({ selectedClips: [id], selectedClip: id, selectedTrack: t.id });
-    });
+    newClipAt(t.id, Math.max(0, snapTo(xToBeat(x, view), bar, "floor")));
   };
+
+  const newClipAt = (track: Id, start: number) =>
+    void run({ type: "add_midi_clip", track, start, length: bar, name: null }).then((created) => {
+      const id = created[0]?.[0];
+      if (id !== undefined) select({ selectedClips: [id], selectedClip: id, selectedTrack: track });
+    });
 
   /** A one-bar MIDI clip at the playhead's bar on the selected track (else the first instrument
    * track): the keyboard's way to what double-clicking a lane does. */
@@ -771,11 +773,38 @@ export function Playlist() {
     const sel = useStudio.getState().selectedTrack;
     const t = tracks.find((t) => t.id === sel && t.kind === "instrument") ?? tracks.find((t) => t.kind === "instrument");
     if (!t) return;
-    const start = Math.max(0, snapTo(currentBeat(), bar, "floor"));
-    void run({ type: "add_midi_clip", track: t.id, start, length: bar, name: null }).then((created) => {
-      const id = created[0]?.[0];
-      if (id !== undefined) select({ selectedClips: [id], selectedClip: id, selectedTrack: t.id });
-    });
+    newClipAt(t.id, Math.max(0, snapTo(currentBeat(), bar, "floor")));
+  };
+
+  /** What can go where nothing is yet: on a track, or below the last one. */
+  const openLaneMenu = (e: React.MouseEvent, x: number, y: number) => {
+    if (!project) return;
+    const row = display[yToRow(y, view)];
+    if (row && row.kind !== "track") return;
+    if (!row) {
+      return openContextMenu(e.clientX, e.clientY, [
+        { label: "Add an instrument track", run: () => void addTrack("instrument") },
+        { label: "Add an audio track", run: () => void addTrack("audio") },
+      ]);
+    }
+    const t = row.track;
+    const beat = Math.max(0, xToBeat(x, view));
+    const at = snapTo(beat, snapStep(snap, sig, view.pxPerBeat) || 1, "floor");
+    const own = clips.filter((c) => c.track === t.id).map((c) => c.id);
+    openContextMenu(
+      e.clientX,
+      e.clientY,
+      laneMenu({
+        newClip: t.kind === "instrument" ? () => newClipAt(t.id, snapTo(beat, bar, "floor")) : undefined,
+        paste: clipboard.length ? () => void paste(at, t.id) : undefined,
+        play: () => {
+          const s = useStudio.getState();
+          void s.seek(at).then(() => (s.transport.playing ? undefined : s.togglePlay()));
+        },
+        addMarker: () => void addMarker(at),
+        selectAll: own.length ? () => select({ selectedClips: own, selectedClip: own[0], selectedTrack: t.id }) : undefined,
+      }),
+    );
   };
 
   const onLanesContext = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -788,7 +817,7 @@ export function Playlist() {
       return;
     }
     const hit = hitClip(clips, rowOf, x, y, view);
-    if (!hit) return;
+    if (!hit) return openLaneMenu(e, x, y);
     // Right-click deletes (FL habit); on a selected clip it deletes the whole selection.
     // Shift+right-click opens the clip menu for the same clips.
     const ids = selected.has(hit.clip.id) ? selectedClips : [hit.clip.id];
@@ -1099,10 +1128,9 @@ export function Playlist() {
     removeClips(list.map((c) => c.id));
   };
   /** At the playhead (on the grid), onto the selected track when the copy came from one other track. */
-  const paste = async () => {
+  const paste = async (at = snapTo(currentBeat(), snapStep(snap, sig, view.pxPerBeat) || 1, "floor"), onto = selectedTrack) => {
     if (!clipboard.length) return;
-    const at = snapTo(currentBeat(), snapStep(snap, sig, view.pxPerBeat) || 1, "floor");
-    const plan = pastePlan(clipboard, at, clips, allTracks, pasteTarget(clipboard, selectedTrack, allTracks));
+    const plan = pastePlan(clipboard, at, clips, allTracks, pasteTarget(clipboard, onto, allTracks));
     if (!plan.first.length) {
       useStudio.getState().setError("Nowhere to paste: the copied clips' tracks are gone");
       return;

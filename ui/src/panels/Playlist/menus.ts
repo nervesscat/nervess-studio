@@ -35,6 +35,29 @@ export interface TrackMenuDeps {
   addPreset?: (name: string) => void;
 }
 
+export interface LaneMenuDeps {
+  /** An empty clip there (instrument tracks only). */
+  newClip?: () => void;
+  /** Pastes what was copied there; absent while nothing was. */
+  paste?: () => void;
+  play: () => void;
+  addMarker: () => void;
+  /** Selects the track's clips; absent when it has none. */
+  selectAll?: () => void;
+}
+
+/** The menu of an empty place on a track: what can go there. */
+export const laneMenu = (d: LaneMenuDeps): MenuEntry[] =>
+  tidyEntries([
+    d.newClip && { label: "New clip here", keys: "dbl-click", run: d.newClip },
+    { label: "Paste here", disabled: !d.paste, run: d.paste },
+    SEPARATOR,
+    { label: "Play from here", run: d.play },
+    { label: "Add a marker here…", run: d.addMarker },
+    SEPARATOR,
+    { label: "Select this track's clips", disabled: !d.selectAll, run: d.selectAll },
+  ]);
+
 /** Tracks that can be frozen: those that make their own sound. */
 export const canFreeze = (track: Track) => track.kind === "instrument" || track.kind === "audio";
 

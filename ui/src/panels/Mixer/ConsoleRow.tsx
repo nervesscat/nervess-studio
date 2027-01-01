@@ -45,6 +45,8 @@ export function ConsoleRow({ track, project, narrow }: ConsoleRowProps) {
             default={1}
             unit="generic"
             size={18}
+            bipolar
+            centre={1}
             format={formatWidth}
             parse={parseWidth}
             ariaLabel={`${track.name} stereo width`}

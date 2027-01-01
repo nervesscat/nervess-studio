@@ -115,7 +115,8 @@
 /* ---- Console row: trim, polarity, width, link group, VCA ---- */
 .mx-console { flex: none; height: 36px; display: flex; flex-direction: column; gap: 1px; }
 .mx-console-spacer { flex: none; height: 36px; }
-.mx-console-knobs { display: flex; justify-content: center; align-items: center; gap: 3px; height: 20px; }
+.mx-console-knobs { display: flex; justify-content: center; align-items: center; gap: 7px; height: 20px; }
+.mx-console-knobs .w-knob { min-width: 0; }
 .mx-console-knobs .w-knob-label { display: none; }
 .mx-console-knobs .w-toggle { height: 15px; min-width: 15px; padding: 0 2px; font-size: 10px; line-height: 13px; }
 .mx-console-assign { display: flex; gap: 2px; }

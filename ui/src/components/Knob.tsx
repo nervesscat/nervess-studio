@@ -18,6 +18,8 @@ export interface KnobProps {
   size?: number;
   /** Arc from the centre value instead of from the minimum (default: when min < 0 < max). */
   bipolar?: boolean;
+  /** The value a bipolar arc starts from (default 0): 100% for a width that runs 0 to 200%. */
+  centre?: number;
   /** Overrides the unit's readout… */
   format?: (value: number) => string;
   /** …and how typed text reads back. */
@@ -73,7 +75,7 @@ export function Knob(props: KnobProps) {
 
   const bipolar = props.bipolar ?? (min < 0 && max > 0);
   const n = toNorm(shown, p);
-  const zero = bipolar ? toNorm(0, p) : 0;
+  const zero = bipolar ? toNorm(props.centre ?? 0, p) : 0;
   const c = size / 2;
   const r = c - 3;
   const angle = START + n * SWEEP;

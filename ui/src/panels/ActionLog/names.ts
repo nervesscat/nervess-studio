@@ -6,6 +6,9 @@
 import type { ActionEntry, Id } from "../../api/types";
 import { RESET_EVENTS } from "../../overlays/UndoHistory/history";
 
+/** Events that say which song file is open from there on. */
+export const NAMES_SONG = new Set([...RESET_EVENTS, "project_saved"]);
+
 /** One thing an id stood for, from the log entry `from` on. */
 interface Thing {
   from: number;
@@ -14,11 +17,19 @@ interface Thing {
   kind?: string;
 }
 
+/** An entry that loaded a project: ids start afresh there. */
+interface Load {
+  from: number;
+  /** The file that was open until the next load; null for a song not saved. */
+  song: string | null;
+  /** What the song held then, by id, as far as the log speaks of it. */
+  held: Record<string, { name?: string; kind?: string }>;
+}
+
 export interface Names {
   /** Per id, oldest first. */
   things: ReadonlyMap<Id, readonly Thing[]>;
-  /** The entries that loaded a project: ids start afresh there. */
-  loads: readonly number[];
+  loads: readonly Load[];
 }
 
 const text = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
@@ -26,7 +37,7 @@ const text = (v: unknown): string | undefined => (typeof v === "string" && v ? v
 /** Reads the names from the log (entries in any order). */
 export function namesIn(entries: readonly ActionEntry[]): Names {
   const things = new Map<Id, Thing[]>();
-  const loads: number[] = [];
+  const loads: Load[] = [];
   let start = -Infinity;
   /** What the id stands for now, if the log has said since the project was loaded. */
   const now = (id: unknown): Thing | undefined => {
@@ -41,7 +52,11 @@ export function namesIn(entries: readonly ActionEntry[]): Names {
     else things.set(id, [thing]);
   };
   for (const e of [...entries].sort((a, b) => a.seq - b.seq)) {
-    if (e.action === "event" && RESET_EVENTS.includes(e.what ?? "")) loads.push((start = e.seq));
+    if (e.action === "event" && NAMES_SONG.has(e.what ?? "")) {
+      const d = (e.detail ?? {}) as { path?: string | null; names?: Load["held"] };
+      if (RESET_EVENTS.includes(e.what ?? "")) loads.push({ from: (start = e.seq), song: d.path ?? null, held: d.names ?? {} });
+      else if (loads.length) loads[loads.length - 1].song = d.path ?? null;
+    }
     const c = e.command as Record<string, unknown> | undefined;
     if (e.action !== "command" || !c) continue;
     const made = e.outcome?.created?.[0];
@@ -83,15 +98,27 @@ export function namesIn(entries: readonly ActionEntry[]): Names {
   return { things, loads };
 }
 
+const loadAt = (names: Names, seq: number): Load | undefined => names.loads.filter((l) => l.from <= seq).at(-1);
+
+/** Whether entry `seq` was written in another song than the one open now: its ids mean other things. */
+export function elsewhere(names: Names | undefined, seq: number): boolean {
+  const last = names?.loads.at(-1);
+  if (!names || !last || last.from <= seq) return false;
+  const load = loadAt(names, seq);
+  // Before the first load the log was read from, there is no telling.
+  return load !== undefined && (load.song === null || load.song !== last.song);
+}
+
 /**
  * What `id` stood for at entry `seq`, and whether it still does (then the project's own name, which
  * may have been changed since, is the better one).
  */
 export function thingAt(names: Names, id: Id, seq: number): { name?: string; kind?: string; same: boolean } {
-  const load = names.loads.filter((s) => s <= seq).at(-1) ?? -Infinity;
+  const load = loadAt(names, seq);
   const list = names.things.get(id) ?? [];
   const i = list.filter((t) => t.from <= seq).length - 1;
-  const thing = i >= 0 && list[i].from >= load ? list[i] : undefined;
-  const same = i === list.length - 1 && (names.loads.at(-1) ?? -Infinity) <= seq;
-  return { name: thing?.name, kind: thing?.kind, same };
+  const thing = i >= 0 && list[i].from >= (load?.from ?? -Infinity) ? list[i] : undefined;
+  const same = i === list.length - 1 && (names.loads.at(-1)?.from ?? -Infinity) <= seq;
+  const was = thing?.name || thing?.kind ? thing : elsewhere(names, seq) ? load?.held[id] : undefined;
+  return { name: was?.name, kind: was?.kind, same };
 }

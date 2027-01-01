@@ -3,6 +3,7 @@
 
 import type { ActionEntry } from "../../api/types";
 import { GAP_EVENTS, RESET_EVENTS, undoStack } from "../../overlays/UndoHistory/history";
+import { NAMES_SONG } from "../ActionLog/names";
 import { describe, describeAction, oneAction, type Context } from "../ActionLog/describe";
 
 /** A quiet spell this long ends an agent's turn even when nobody else acted in between. */
@@ -102,9 +103,6 @@ export function itemLines(t: Pick<Turn, "items">, ctx: Context): (Item & { entri
   }
   return out;
 }
-
-/** Events that say which song file is open from there on. */
-const NAMES_SONG = new Set([...RESET_EVENTS, "project_saved"]);
 
 /** Whose turn it was, when that is not the song open now: its file's name, or null. */
 export function otherSong(t: Pick<Turn, "song">, open: string | null | undefined): string | null {

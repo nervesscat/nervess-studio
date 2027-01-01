@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ActionEntry, Command, DeviceInfo, Project } from "../../api/types";
 import { rows, type Filter } from "./describe";
-import { namesIn } from "./names";
+import { elsewhere, namesIn } from "./names";
 
 const all: Filter = { actor: "all", kinds: new Set(["edit", "history", "event", "rejected"]), text: "" };
 const line = (seq: number, e: Partial<ActionEntry>): ActionEntry => ({
@@ -62,5 +62,24 @@ describe("names in the log", () => {
     ];
     const said = lines(entries, song([], [{ id: 5, name: "Recording", track: 1, start: 0, length: 4 }]));
     expect(said[1]).toContain("“Hook”");
+  });
+
+  const opened = (seq: number, path: string | null, names?: object) => line(seq, { action: "event", what: "session_start", detail: { path, names } });
+  const arm = (seq: number) => did(seq, { type: "set_sidechain", device: 9, source: 7 });
+
+  it("a line of another song keeps that song's names, whatever has the same ids in the open one", () => {
+    const entries = [opened(1, "/a.nervess", { 7: { name: "Kick" }, 9: { name: "Glue", kind: "fx.glue" } }), arm(2), opened(3, "/b.nervess")];
+    const now = { ...song([device(9, "Echo")]), tracks: [{ id: 7, name: "Pad", bus: { effects: [] } }] } as unknown as Project;
+    expect(lines(entries, now)).toContain("Glue sidechain from Kick");
+    expect(elsewhere(namesIn(entries), 2)).toBe(true);
+    // Without names there is nothing to say, but never the open song's.
+    expect(lines([opened(1, "/a.nervess"), arm(2), opened(3, "/b.nervess")], now)).toContain("A device sidechain from a track");
+  });
+
+  it("the same song opened again is not another one", () => {
+    const entries = [opened(1, "/a.nervess"), arm(2), opened(3, "/a.nervess")];
+    const now = { ...song([device(9, "Echo")]), tracks: [{ id: 7, name: "Pad", bus: { effects: [] } }] } as unknown as Project;
+    expect(lines(entries, now)).toContain("Echo sidechain from Pad");
+    expect(elsewhere(namesIn(entries), 2)).toBe(false);
   });
 });

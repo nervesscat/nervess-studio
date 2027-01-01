@@ -6,7 +6,7 @@ import { useVirtualRows } from "../../components/useVirtualRows";
 import { useStudio } from "../../store";
 import { TasteView } from "./TasteView";
 import { agentNames, describe, describeStep, rows, stats, targetOf, toJsonl, type Context, type Filter, type Kind, type Row } from "./describe";
-import { namesIn } from "./names";
+import { elsewhere, namesIn } from "./names";
 import { moveCursor, relTime, undoIndex, undosBefore } from "./nav";
 import { shownEntries, toJson } from "./search";
 import { FORGET_PRESETS, forgetQuestion, forgetRange, type ForgetPreset } from "./privacy";
@@ -269,8 +269,8 @@ export function ActionLog() {
   const agentEdits = Object.entries(taste.edits).filter(([n]) => n !== "human");
 
   const open = (r: Row) => {
+    if (!project || elsewhere(names, r.entry.seq)) return;
     const t = targetOf(r.entry, project);
-    if (!project) return;
     const patch: Parameters<typeof select>[0] = {};
     if (t.track !== undefined && project.tracks.some((x) => x.id === t.track)) patch.selectedTrack = t.track;
     if (t.clip !== undefined && project.clips.some((x) => x.id === t.clip)) {

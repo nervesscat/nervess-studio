@@ -6,7 +6,7 @@ import { formatDb, formatPan, formatValue } from "../../components/scale";
 import { haystack, matchesQuery } from "./search";
 import { soundName } from "../../lib/soundName";
 import { sameStep } from "../../overlays/UndoHistory/history";
-import { thingAt, type Names } from "./names";
+import { elsewhere, thingAt, type Names } from "./names";
 
 export interface Context {
   project: Project | null;
@@ -60,9 +60,13 @@ function span(beats: number, ctx: Context): string {
   return Number.isInteger(Math.round(bars * 1e6) / 1e6) ? plural(Math.round(bars), "bar") : plural(Number(trimNum(beats)), "beat");
 }
 
+/** Whether the entry being described is of another song: what the open one holds says nothing about it. */
+const inOther = (ctx: Context): boolean => ctx.seq !== undefined && elsewhere(ctx.names, ctx.seq);
+
 /** What `id` was at the entry being described; `now` is what the project has under it. */
 function asOf<T extends { name: string; kind?: string }>(id: unknown, now: T | undefined, ctx: Context): { name?: string; kind?: string } | undefined {
   const then = ctx.names && ctx.seq !== undefined ? thingAt(ctx.names, id as Id, ctx.seq) : undefined;
+  if (inOther(ctx)) return then;
   return now && (!then || then.same || (!then.name && !then.kind)) ? now : then;
 }
 
@@ -142,12 +146,12 @@ export function mappingTarget(target: unknown, ctx: Context): string {
 
 /** What an automation lane (by id) drives, in words. */
 const laneName = (id: unknown, ctx: Context): string => {
-  const lane = ctx.project?.automation?.find((l) => l.id === id);
+  const lane = inOther(ctx) ? undefined : ctx.project?.automation?.find((l) => l.id === id);
   return lane ? mappingTarget(lane.target, ctx) : "a lane";
 };
 
 const markerName = (id: unknown, ctx: Context): string => {
-  const m = ctx.project?.markers.find((x) => x.id === id);
+  const m = inOther(ctx) ? undefined : ctx.project?.markers.find((x) => x.id === id);
   return m ? `marker ${quote(m.name)}` : "a marker";
 };
 
@@ -655,6 +659,11 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
 
 /** A log entry in words. */
 export function describe(e: ActionEntry, now: Context): string {
+  // What it cannot name opens some lines: "A track volume → -6.0 dB".
+  return said(e, now).replace(/^a (?=(track|clip|device) )/, "A ");
+}
+
+function said(e: ActionEntry, now: Context): string {
   const ctx = { ...now, seq: e.seq };
   switch (e.action) {
     case "command":

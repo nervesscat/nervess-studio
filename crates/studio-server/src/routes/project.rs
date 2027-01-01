@@ -10,6 +10,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use studio_core::{Actor, Command, Source};
 use studio_device::{DeviceRole, Preset};
 
@@ -148,7 +149,8 @@ struct ActionsQuery {
 }
 
 /// `GET /api/actions`: the live log's entries, without the project each session and snapshot
-/// event carries (the whole project, once per start: only the event's name is worth a row).
+/// event carries (the whole project, once per start): of it, only what the entries up to the next
+/// one speak of keeps its name, as `names`, so a line about another song can still say what it was.
 async fn get_actions(State(st): State<AppState>, Query(q): Query<ActionsQuery>) -> Json<Value> {
     let path = st.studio.lock().unwrap().data_dir.join("actions.jsonl");
     let limit = q.limit.unwrap_or(200);
@@ -161,18 +163,77 @@ async fn get_actions(State(st): State<AppState>, Query(q): Query<ActionsQuery>) 
     .ok()
     .and_then(Result::ok)
     .unwrap_or_default();
-    for e in &mut entries {
-        without_snapshot(e);
-    }
+    names_for_snapshots(&mut entries);
     Json(serde_json::to_value(&entries).unwrap_or(Value::Null))
 }
 
-/// Drops the project snapshot an event's detail carries.
-fn without_snapshot(e: &mut studio_log::Entry) {
-    if let studio_core::Action::Event { detail, .. } = &mut e.action {
-        if let Some(d) = detail.as_object_mut() {
-            d.remove("project");
+/// Puts `names` (`{"12": {"name": "Bass"}, "13": {"name": "Poly", "kind": "synth.poly"}}`) where an
+/// event's detail carries the project: the tracks, clips and devices later entries point at.
+fn names_for_snapshots(entries: &mut [studio_log::Entry]) {
+    let mut ids: HashSet<u64> = HashSet::new();
+    for e in entries.iter_mut().rev() {
+        match &mut e.action {
+            studio_core::Action::Event { detail, .. } => {
+                let Some(d) = detail.as_object_mut() else {
+                    continue;
+                };
+                let Some(project) = d.remove("project") else {
+                    ids.extend(
+                        ["track", "clip", "device"]
+                            .iter()
+                            .filter_map(|k| d.get(*k).and_then(Value::as_u64)),
+                    );
+                    continue;
+                };
+                let mut names = serde_json::Map::new();
+                named_things(&project, &ids, &mut names);
+                ids.clear();
+                if !names.is_empty() {
+                    d.insert("names".into(), Value::Object(names));
+                }
+            }
+            studio_core::Action::Command { command, .. }
+            | studio_core::Action::Rejected { command, .. } => {
+                if let Ok(v) = serde_json::to_value(command) {
+                    whole_numbers(&v, &mut ids);
+                }
+            }
+            _ => {}
         }
+    }
+}
+
+/// Every whole number in a command that can be an id; a clip's notes hold none that are named.
+fn whole_numbers(v: &Value, out: &mut HashSet<u64>) {
+    match v {
+        Value::Number(n) => out.extend(n.as_u64()),
+        Value::Array(a) => a.iter().for_each(|x| whole_numbers(x, out)),
+        Value::Object(o) => o
+            .iter()
+            .filter(|(k, _)| *k != "notes")
+            .for_each(|(_, x)| whole_numbers(x, out)),
+        _ => {}
+    }
+}
+
+/// The objects of a project with one of `ids` and a name.
+fn named_things(v: &Value, ids: &HashSet<u64>, out: &mut serde_json::Map<String, Value>) {
+    match v {
+        Value::Array(a) => a.iter().for_each(|x| named_things(x, ids, out)),
+        Value::Object(o) => {
+            let id = o.get("id").and_then(Value::as_u64);
+            if let (Some(id), Some(name)) = (id.filter(|id| ids.contains(id)), o.get("name")) {
+                let mut thing = json!({ "name": name });
+                if let Some(kind) = o.get("params").and(o.get("kind")) {
+                    thing["kind"] = kind.clone();
+                }
+                out.insert(id.to_string(), thing);
+            }
+            o.iter()
+                .filter(|(k, _)| *k != "notes" && *k != "params" && *k != "data")
+                .for_each(|(_, x)| named_things(x, ids, out));
+        }
+        _ => {}
     }
 }
 
@@ -279,10 +340,47 @@ mod tests {
             project: "x".into(),
             tempo_bpm: 120.0,
         };
-        without_snapshot(&mut e);
+        names_for_snapshots(std::slice::from_mut(&mut e));
         let studio_core::Action::Event { detail, .. } = &e.action else {
             panic!("an event")
         };
         assert_eq!(detail, &json!({ "path": "p.nervess" }));
+    }
+
+    #[test]
+    fn a_loaded_song_keeps_only_the_names_the_log_speaks_of() {
+        let entry = |seq: u64, rest: Value| -> studio_log::Entry {
+            let mut v = json!({ "seq": seq, "at_ms": 0, "actor": { "kind": "human", "name": "human" },
+                "source": "ui", "project": "A", "tempo_bpm": 120.0 });
+            v.as_object_mut()
+                .unwrap()
+                .extend(rest.as_object().unwrap().clone());
+            serde_json::from_value(v).unwrap()
+        };
+        let song = json!({ "tracks": [
+            { "id": 7, "name": "Kick", "kind": "instrument", "instrument": { "id": 9, "name": "Glue", "kind": "fx.glue", "params": {} } },
+            { "id": 8, "name": "Bass", "kind": "instrument" } ] });
+        let mut entries = vec![
+            entry(
+                1,
+                json!({ "action": "event", "what": "session_start", "detail": { "path": "/a", "project": song } }),
+            ),
+            entry(
+                2,
+                json!({ "action": "command", "outcome": { "created": [] },
+                    "command": { "type": "set_sidechain", "device": 9, "source": 7 } }),
+            ),
+            entry(
+                3,
+                json!({ "action": "event", "what": "session_start", "detail": { "path": "/b", "project": song } }),
+            ),
+        ];
+        names_for_snapshots(&mut entries);
+        let v = serde_json::to_value(&entries).unwrap();
+        assert_eq!(
+            v[0]["detail"],
+            json!({ "path": "/a", "names": { "7": { "name": "Kick" }, "9": { "name": "Glue", "kind": "fx.glue" } } })
+        );
+        assert_eq!(v[2]["detail"], json!({ "path": "/b" }));
     }
 }

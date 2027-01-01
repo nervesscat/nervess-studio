@@ -6,6 +6,7 @@ import { api } from "../../api/client";
 import type { Track } from "../../api/types";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { askConfirm, askText } from "../../overlays/questions";
+import { keyHint } from "../../shortcuts/tip";
 import { useStudio } from "../../store";
 import { colorByType } from "./colors";
 import { trackMenu } from "./menus";
@@ -35,6 +36,11 @@ export async function openTrackMenu(e: MouseEvent, track: Track, place: TrackMen
       run: (...c) => void st().run(...c),
       rename: place.rename,
       across: place.across,
+      duplicate: async () => {
+        const id = (await st().run({ type: "duplicate_track", track: track.id, name: null }))[0]?.[0];
+        if (id !== undefined) st().select({ selectedTrack: id, selectedClips: [], selectedClip: null });
+      },
+      duplicateKeys: keyHint("Duplicate the selected track (devices, clips and mixer)", "playlist") ?? undefined,
       openDevice: (device) => {
         st().select({ selectedTrack: track.id, selectedDevice: device });
         st().setUi({ bottomOpen: true, bottomTab: "rack" });

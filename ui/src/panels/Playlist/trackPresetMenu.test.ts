@@ -8,6 +8,16 @@ const item = (menu: MenuEntry[], label: string) => menu.filter(isItem).find((i) 
 const track = (kind: Track["kind"]): Track =>
   ({ id: 3, name: "Bass", kind, color: "#fff", instrument: null, bus: { volume_db: 0, pan: 0, effects: [] }, mute: false, solo: false, armed: false }) as unknown as Track;
 
+describe("what the track menu offers", () => {
+  it("duplicates any track, and arms only those that can record", () => {
+    const d = { run: vi.fn(), rename: vi.fn(), openDevice: vi.fn(), confirm: () => true, noteSolo: vi.fn(), duplicate: vi.fn() };
+    item(trackMenu(track("audio"), 0, 1, d), "Duplicate track")!.run!();
+    expect(d.duplicate).toHaveBeenCalled();
+    expect(item(trackMenu(track("audio"), 0, 1, d), "Record arm")).toBeDefined();
+    for (const kind of ["return", "group"] as const) expect(item(trackMenu(track(kind), 0, 1, d), "Record arm")).toBeUndefined();
+  });
+});
+
 describe("track presets in the track menu", () => {
   const deps = () => ({
     run: vi.fn<(...c: Command[]) => void>(),

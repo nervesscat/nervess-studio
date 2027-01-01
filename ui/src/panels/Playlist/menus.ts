@@ -15,6 +15,9 @@ export interface TrackMenuDeps {
   rename: () => void;
   /** Tracks stand side by side (the mixer): they move left and right, not up and down. */
   across?: boolean;
+  /** Copies the track (devices, clips, mixer) below itself; `duplicateKeys` is its shortcut. */
+  duplicate?: () => void;
+  duplicateKeys?: string;
   /** Opens a device in the rack. */
   openDevice: (device: number) => void;
   confirm: (message: string, action: string) => boolean | Promise<boolean>;
@@ -38,6 +41,7 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
   const id = track.id;
   return tidyEntries([
     { label: "Rename", keys: "dbl-click", run: d.rename },
+    d.duplicate && { label: "Duplicate track", keys: d.duplicateKeys, run: d.duplicate },
     track.instrument && { label: "Open instrument", run: () => d.openDevice(track.instrument!.id) },
     SEPARATOR,
     { label: "Mute", checked: track.mute, run: () => d.run({ type: "set_track_mute", track: id, mute: !track.mute }) },
@@ -49,7 +53,7 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
         if (!track.solo) d.noteSolo();
       },
     },
-    { label: "Record arm", checked: track.armed, run: () => d.run({ type: "set_track_armed", track: id, armed: !track.armed }) },
+    (track.kind === "instrument" || track.kind === "audio") && { label: "Record arm", checked: track.armed, run: () => d.run({ type: "set_track_armed", track: id, armed: !track.armed }) },
     d.freeze &&
       canFreeze(track) &&
       (track.frozen
@@ -70,7 +74,7 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
     { label: d.across ? "Move right" : "Move down", disabled: index >= count - 1, run: () => d.run({ type: "move_track", track: id, index: index + 1 }) },
     SEPARATOR,
     {
-      label: "Delete track",
+      label: "Delete track…",
       danger: true,
       run: async () => {
         if (await d.confirm(`Remove track "${track.name}" and its clips?`, "Remove")) d.run({ type: "remove_track", track: id });

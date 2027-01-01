@@ -378,6 +378,9 @@ interface KnobGroupsProps {
   onCommit: (p: ParamInfo, value: number) => void;
 }
 
+/** More controls than one look takes in: only then a search box and the fold button earn their column. */
+const MANY = 24;
+
 /**
  * The knob view: a filter box (devices with many params), fold/unfold of every group,
  * a dot on each param changed from its default, and Alt-click on a group or a param's
@@ -397,22 +400,20 @@ function KnobGroups({ device, info, usual, filter, setFilter, closed, setClosed,
   };
   return (
     <>
-      {(info.params.length > 8 || named.length > 1) && (
+      {info.params.length > MANY && (
         <div className="rack-tools">
-          {info.params.length > 8 && (
-            <input
-              className="rack-filter"
-              type="search"
-              placeholder="Filter…"
-              aria-label={`Filter ${device.name} parameters`}
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === "Escape") setFilter("");
-              }}
-            />
-          )}
+          <input
+            className="rack-filter"
+            type="search"
+            placeholder="Filter…"
+            aria-label={`Filter ${device.name} parameters`}
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Escape") setFilter("");
+            }}
+          />
           {named.length > 1 && (
             <button className="rack-btn" title={allClosed ? "Expand all groups" : "Collapse all groups"} onClick={() => setClosed(allClosed ? new Set() : new Set(named))}>
               {allClosed ? "⊞" : "⊟"}

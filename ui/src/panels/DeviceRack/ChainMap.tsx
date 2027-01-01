@@ -34,9 +34,12 @@ export function ChainMap({ devices, chain }: Props) {
     if (!el) return;
     const cards = () => [...el.querySelectorAll<HTMLElement>("[data-device]")];
     const measure = () => {
-      if (el.scrollWidth <= el.clientWidth + 1) return setSeen(null);
       const box = el.getBoundingClientRect();
-      const now = cards()
+      const all = cards();
+      // The slot for one more effect may be past the edge: that hides no device.
+      const end = all.length ? all[all.length - 1].getBoundingClientRect().right - box.left + el.scrollLeft : 0;
+      if (all.length < 2 || end <= el.clientWidth + 1) return setSeen(null);
+      const now = all
         .filter((c) => {
           const r = c.getBoundingClientRect();
           return Math.min(r.right, box.right) - Math.max(r.left, box.left) >= Math.min(r.width, box.width) / 2;

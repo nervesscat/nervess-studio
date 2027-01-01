@@ -41,7 +41,8 @@ Header, left to right:
 Body: every parameter the device describes, grouped as the device groups them. Continuous
 parameters are knobs, on/off parameters toggles, choices menus. Knob gestures are on the
 [transport page](transport.md#knobs-faders-and-number-fields). Applying a preset, randomising,
-pasting and resetting each change many parameters as one undo step.
+pasting and resetting each change many parameters as one undo step. A device with more than 24
+parameters has a box to filter them by name.
 
 ### Faces
 

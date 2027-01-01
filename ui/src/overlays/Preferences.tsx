@@ -74,6 +74,7 @@ export function Preferences() {
           <section className="pf-section">
             <div className="pf-label">More settings</div>
             <div className="pf-row">
+              <button onClick={then(() => setDialog("audio"))}>Audio settings…</button>
               <button onClick={then(() => setUi({ helpOpen: true }))}>Keyboard map and key bindings… ({formatCombo("F1")})</button>
               <button onClick={then(() => setDialog("unsaved"))}>Autosave and unsaved work…</button>
               {hasConnect && <button onClick={then(() => void runShortcut("Connect an agent…"))}>Connect an agent…</button>}

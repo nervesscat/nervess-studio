@@ -115,6 +115,7 @@ The studio plays on the **system's default output device** unless you name one. 
 in the transport bar shows the DSP load against the audio deadline; hover it to see the device
 in use, the buffer and any dropouts.
 
+- **Pick it in the studio**: **Audio settings…** in the preferences (Ctrl+,).
 - **Name a device and buffer size** in the config file, `config.toml` in
   `~/.config/nervess-studio/` on Linux or `%APPDATA%\nervess-studio\` on Windows (or the file
   `--config` names):

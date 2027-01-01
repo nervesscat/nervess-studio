@@ -225,7 +225,7 @@ function StripView(p: StripProps) {
             title={`Instrument: ${slotName(p.instrument, devices)} (click to open in the rack)`}
             onClick={() => openDevice(p.instrument!.id)}
           >
-            {slotName(p.instrument, devices)}
+            <span className="mx-insert-name">{slotName(p.instrument, devices)}</span>
           </div>
         )}
         {p.bus.effects.map((d, i) => (

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { AutosaveSettings, UnsavedWork } from "../../api/types";
 import { useStudio } from "../../store";
+import { leaveSong } from "./actions";
 import { setAutosaveKnown } from "../../layout/closeGuard";
 import { contents, fromMinutes, newerBy, shouldAskToRecover, toMinutes } from "./unsaved";
 import { DialogClose } from "../../components";
@@ -102,7 +103,8 @@ export function RecoverDialog() {
                     <button
                       className="on"
                       disabled={busy}
-                      onClick={() =>
+                      onClick={async () =>
+                        (await leaveSong()) &&
                         void run(async () => {
                           await api.files.recoverUnsaved(i.autosave);
                           useStudio.getState().note("unsaved_work_recover", { autosave: i.autosave });

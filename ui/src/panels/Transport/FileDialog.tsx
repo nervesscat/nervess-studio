@@ -7,6 +7,7 @@ import { FolderBrowser } from "./FolderBrowser";
 import { inFolder, replaces } from "./saveTarget";
 import { DialogClose } from "../../components";
 import { askConfirm } from "../../overlays/questions";
+import { leaveSong } from "./actions";
 import { when } from "../../lib/when";
 
 
@@ -41,6 +42,7 @@ export function FileDialog() {
   const go = async (typed: string) => {
     if (!typed.trim()) return;
     const target = dialog === "saveAs" ? inFolder(folder, typed) : typed;
+    if (dialog === "open" && !(await leaveSong())) return;
     setBusy(true);
     setError(null);
     try {

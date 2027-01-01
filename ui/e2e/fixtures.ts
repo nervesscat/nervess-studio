@@ -105,7 +105,7 @@ export async function answerNext(page: Page, answer: string | boolean): Promise<
   await ask.waitFor();
   const words = await ask.locator(".ask-body").innerText();
   if (typeof answer === "string") await ask.getByRole("textbox").fill(answer);
-  await ask.locator(answer === false ? "button[type=button]" : "button[type=submit]").click();
+  await (answer === false ? ask.getByRole("button", { name: "Cancel" }) : ask.locator("button[type=submit]")).click();
   return words;
 }
 

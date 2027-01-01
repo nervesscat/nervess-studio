@@ -16,9 +16,9 @@ extension.
 
 | Action | UI | What happens |
 | --- | --- | --- |
-| New | File → New project (Ctrl+N or Ctrl+Alt+N; browsers often keep Ctrl+N) | Asks first if there are unsaved changes; the current project is autosaved, then an empty *Untitled* project (120 BPM, 4/4) replaces it. |
+| New | File → New project (Ctrl+N or Ctrl+Alt+N; browsers often keep Ctrl+N) | With unsaved changes it asks whether to save them first, as opening another song does; then an empty *Untitled* project (120 BPM, 4/4) replaces it. |
 | Open | File → Open… (Ctrl+O) | Dialog with **Recent** and **Autosaves** (click to pick, double-click to open) and a **Path** field. |
-| Open recent | File menu, **Recent** (last 8) | Opens straight away; unsaved changes of the current project are autosaved first. |
+| Open recent | File menu, **Recent** (last 8) | Unsaved changes of the current project can be saved first; without saving they stay in its autosave. |
 | Save | File → Save (Ctrl+S) | Writes to the project's file; with no file yet, opens Save as. |
 | Save as | File → Save as… (Ctrl+Shift+S) | A name (saved in the projects folder) or a full path. |
 | Rename | Double-click the name in the transport bar | Changes the project name (an undoable edit), not the file name. |

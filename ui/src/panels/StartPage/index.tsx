@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import type { DemoEntry, StartPageData, Template } from "../../api/types";
 import { ProjectThumb } from "../../components/ProjectThumb";
 import { useStudio } from "../../store";
+import { leaveSong } from "../Transport/actions";
 import { clock } from "../Transport/versions";
 import { shouldAskToRecover } from "../Transport/unsaved";
 import { byGenre, isBlank, setStartPageEnabled, startPageEnabled } from "./model";
@@ -53,6 +54,7 @@ export function StartPage() {
   if (dialog !== "start") return null;
   const close = () => setDialog(null);
   const run = async (what: string, detail: unknown, f: () => Promise<unknown>) => {
+    if (!(await leaveSong())) return;
     setBusy(true);
     setError(null);
     try {

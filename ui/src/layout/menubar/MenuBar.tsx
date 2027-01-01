@@ -13,6 +13,7 @@ import { buildMenus, editShortcuts, menuForMnemonic, stepMenu, type MenuActions,
 import { About, openAbout } from "./About";
 import "./menubar.css";
 import { askConfirm, askText } from "../../overlays/questions";
+import { leaveSong } from "../../panels/Transport/actions";
 import { deleteTrackAsk } from "../../lib/deleteTrack";
 
 const DOCS = "https://github.com/nervesscat/nervess-studio#readme";
@@ -54,7 +55,9 @@ const actions: MenuActions = {
   openDocs: () => void window.open(DOCS, "_blank", "noopener"),
   openUrl: (url) => void window.open(url, "_blank", "noopener"),
   about: openAbout,
-  openRecent: (path) => void api.files.open(path).catch(fail),
+  openRecent: async (path) => {
+    if (await leaveSong()) void api.files.open(path).catch(fail);
+  },
   saveTemplate: () => st().setDialog("saveTemplate"),
   unsavedWork: () => st().setDialog("unsaved"),
   audioFiles: () => st().setDialog("media"),

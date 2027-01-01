@@ -31,6 +31,7 @@ import { presetRowMenu } from "./menu";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { EmptyState } from "../../components/EmptyState";
 import { askConfirm } from "../../overlays/questions";
+import { leaveSong } from "../Transport/actions";
 
 export type PresetTab = "devices" | "chains" | "templates";
 const TABS: PresetTab[] = ["devices", "chains", "templates"];
@@ -282,7 +283,7 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
   };
 
   const newFromTemplate = async (t: Template) => {
-    if (!(await askConfirm(`Start a new project from "${t.name}"?`, "Start", { hint: "It replaces the open project; unsaved changes are lost." }))) return;
+    if (!(await leaveSong())) return;
     void act(async () => {
       await api.templates.new(t.name);
       useStudio.getState().note("template_new", { template: t.name });

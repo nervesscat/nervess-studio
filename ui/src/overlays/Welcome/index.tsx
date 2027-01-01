@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { AudioInfo, DemoEntry } from "../../api/types";
 import { useStudio } from "../../store";
+import { leaveSong } from "../../panels/Transport/actions";
 import { hasSeenWelcome, markWelcomeSeen, onShowWelcome } from "./seen";
 import { cardPosition, spotlight, stepTo, TOUR_STEPS, type Box } from "./tour";
 import "./welcome.css";
@@ -116,6 +117,7 @@ function WelcomeSheet({ onClose, onTour }: { onClose: () => void; onTour: () => 
                   disabled={busy}
                   title={`Open the demo “${d.name}” (unsaved: Save asks where to keep your copy)`}
                   onClick={start(async () => {
+                    if (!(await leaveSong())) return;
                     await api.files.openDemo(d.id);
                     st().note("project_open", { demo: d.id });
                   })}

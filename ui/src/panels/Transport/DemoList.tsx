@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { DemoEntry } from "../../api/types";
 import { useStudio } from "../../store";
+import { leaveSong } from "./actions";
 
 /** The Open dialog's built-in demo songs: double-click (or Enter) opens one, unsaved. */
 export function DemoList({ onOpened }: { onOpened: () => void }) {
@@ -13,6 +14,7 @@ export function DemoList({ onOpened }: { onOpened: () => void }) {
   if (!demos.length) return null;
 
   const open = async (d: DemoEntry) => {
+    if (!(await leaveSong())) return;
     setError(null);
     try {
       await api.files.openDemo(d.id);

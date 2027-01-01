@@ -64,11 +64,12 @@ test("global keys: F8, F10, Ctrl+F, End, Ctrl+R twice, Ctrl+Alt+N", async ({ stu
   await page.keyboard.press("Control+Alt+n");
   await declined;
   await expectProject(request, (p) => p.tracks.length === 1, "kept after dismissing");
-  const asked = answerNext(page, true);
   await page.keyboard.press("Control+Alt+n");
+  const ask = page.getByTestId("ask");
+  await expect(ask).toContainText("Save the changes");
+  await ask.getByRole("button", { name: "Don't save" }).click();
   await expectProject(request, (p) => p.tracks.length === 0 && p.clips.length === 0, "a new project");
   await expect(page.locator('[data-testid="track-header"]')).toHaveCount(0);
-  expect(await asked).toContain("unsaved changes");
 });
 
 test("a panel keeps its keys after the palette, a menu and a dialog close", async ({ studio: page, request }) => {

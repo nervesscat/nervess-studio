@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { FormOverlay } from "../components";
-import { useAsk } from "./questions";
+import { OTHER, useAsk } from "./questions";
 import "./overlays.css";
 
 /** Shows the question `askText` or `askConfirm` put: Enter says yes, Escape no, as does a click outside before anything is typed. */
@@ -86,6 +86,11 @@ function AskSheet({ q }: { q: NonNullable<ReturnType<typeof useAsk.getState>["qu
           <button type="button" onClick={() => q.answer(null)}>
             Cancel
           </button>
+          {q.other && (
+            <button type="button" onClick={() => q.answer(OTHER)}>
+              {q.other}
+            </button>
+          )}
           <button ref={yes} type="submit" className={q.danger ? "is-danger" : "on"} disabled={busy || (typed && !text.trim())}>
             {q.action}
           </button>

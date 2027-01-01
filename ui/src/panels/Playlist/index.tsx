@@ -453,6 +453,14 @@ export function Playlist() {
   // A stopped playhead moves only with the view: draw it once after a scroll or zoom.
   useEffect(wakeFrames, [view]);
 
+  // A section just copied or inserted past the edge is scrolled to. Not clamped: the song may have
+  // grown by it without the new length being here yet.
+  const showBeat = (beat: number) =>
+    setView((v) => {
+      const x = beat * v.pxPerBeat - v.scrollX;
+      return x >= 0 && x < size.w * 0.85 ? v : { ...v, scrollX: Math.max(0, beat * v.pxPerBeat - size.w * 0.25) };
+    });
+
   // Wheel: scroll, Shift horizontal, Ctrl zoom at the pointer, Alt track height
   const onWheel = useCallback(
     (e: WheelEvent) => {
@@ -1047,10 +1055,22 @@ export function Playlist() {
    * selection while the reply was on its way (a click on another clip right after Ctrl+D):
    * a late reply must not take that choice back.
    */
+  // What the keys copied, pasted or moved past the edge is scrolled to, once it is in the song.
+  const byKey = useRef(false);
+  useEffect(() => {
+    if (!byKey.current || !selectedClips.length) return;
+    const sel = clips.filter((c) => selected.has(c.id));
+    if (sel.length < selectedClips.length) return;
+    byKey.current = false;
+    showBeat(Math.min(...sel.map((c) => c.start)));
+  }, [clips, selectedClips]);
   const runThenSelect = async (cmds: Command[], pick: (outcomes: Id[][]) => Promise<Id[]> | Id[], runs = run) => {
     const before = useStudio.getState().selectedClips.join();
     const ids = await pick(await runs(...cmds));
-    if (ids.length && useStudio.getState().selectedClips.join() === before) select({ selectedClips: ids, selectedClip: ids[0] });
+    if (ids.length && useStudio.getState().selectedClips.join() === before) {
+      byKey.current = true;
+      select({ selectedClips: ids, selectedClip: ids[0] });
+    }
   };
   /** Deletes clips: in ripple mode their tracks close up behind them. */
   const removeClips = (ids: readonly Id[]) => {
@@ -1102,6 +1122,7 @@ export function Playlist() {
     const step = snapStep(snap, sig, view.pxPerBeat) || 0.25;
     const sel = selectedList();
     if (!sel.length || (dir < 0 && Math.min(...sel.map((c) => c.start)) - step < -1e-9)) return;
+    byKey.current = true;
     void run(...sel.map((c): Command => ({ type: "move_clip", clip: c.id, start: c.start + dir * step, track: null })));
   };
   const split = async (list = selectedList()) => {
@@ -1436,7 +1457,7 @@ export function Playlist() {
               "double-click add / rename, drag move, click jump, Ctrl-click loop the section, Shift-click colour, right-click delete"
             }
           />
-          <ArrangerLane markers={markers} songEnd={songEnd(clips, null)} bar={bar} view={view} width={size.w} run={run} />
+          <ArrangerLane markers={markers} songEnd={songEnd(clips, null)} bar={bar} view={view} width={size.w} run={run} show={showBeat} />
           <TempoLane
             bpm={bpm}
             sig={sig}

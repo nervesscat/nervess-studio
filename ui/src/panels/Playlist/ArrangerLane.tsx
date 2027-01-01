@@ -28,6 +28,8 @@ interface Props {
   view: View;
   width: number;
   run: (...c: Command[]) => Promise<unknown>;
+  /** Scrolls a beat into view when it is not. */
+  show: (beat: number) => void;
 }
 
 interface Drag {
@@ -37,7 +39,7 @@ interface Drag {
   moved: boolean;
 }
 
-export function ArrangerLane({ markers, songEnd, bar, view, width, run }: Props) {
+export function ArrangerLane({ markers, songEnd, bar, view, width, run, show }: Props) {
   const secs = useMemo(() => sections(markers, songEnd, bar), [markers, songEnd, bar]);
   const drag = useRef<Drag | null>(null);
   const [preview, setPreview] = useState<{ index: number; dx: number; slot: number } | null>(null);
@@ -84,7 +86,9 @@ export function ArrangerLane({ markers, songEnd, bar, view, width, run }: Props)
 
   const insert = async (s: Section, where: "before" | "after") => {
     const name = (await askText("New section name", "Section", "Insert"))?.trim();
-    if (name) void run(...insertCommands(s, where, name));
+    if (!name) return;
+    await run(...insertCommands(s, where, name));
+    show(where === "before" ? s.start : s.end);
   };
 
   const menu = (s: Section) => (e: React.MouseEvent) => {
@@ -93,7 +97,7 @@ export function ArrangerLane({ markers, songEnd, bar, view, width, run }: Props)
     const dup = duplicateCommand(s);
     const del = deleteCommand(s);
     openContextMenu(e.clientX, e.clientY, [
-      { label: `Duplicate “${s.marker.name}”`, disabled: !dup, run: () => dup && void run(dup) },
+      { label: `Duplicate “${s.marker.name}”`, disabled: !dup, run: () => dup && void run(dup).then(() => show(s.end)) },
       { label: "Insert empty section before", disabled: !s.editable, run: () => insert(s, "before") },
       { label: "Insert empty section after", disabled: !s.editable, run: () => insert(s, "after") },
       { label: "Rename…", run: () => rename(s) },

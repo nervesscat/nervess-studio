@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "../api/types";
+import { useExportJob } from "../panels/Export/job";
 import { useStudio } from "../store";
 import { installSongView } from "./songView";
 
@@ -31,6 +32,17 @@ describe("what is open in a song stays with the song", () => {
     expect(ui()).toMatchObject({ automationOpen: [], collapsedGroups: [] });
     open(song("/a.nervess"));
     expect(ui()).toMatchObject({ automationOpen: [1], collapsedGroups: [7] });
+  });
+
+  it("leaves the last export's report behind, and one still running alone", () => {
+    open(song("/a.nervess"));
+    useExportJob.setState({ job: 1, phase: "done" });
+    open(song("/b.nervess"));
+    expect(useExportJob.getState().phase).toBe("idle");
+    useExportJob.setState({ job: 2, phase: "running" });
+    open(song("/a.nervess"));
+    expect(useExportJob.getState()).toMatchObject({ job: 2, phase: "running" });
+    useExportJob.setState({ job: null, phase: "idle" });
   });
 
   it("stays through a save under a name, and is gone in a new song", () => {

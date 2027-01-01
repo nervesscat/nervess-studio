@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { track, whenSettled } from "./settled";
 
 /** A studio that answers each edit later, and sends the new project later still. */
@@ -20,14 +20,17 @@ function studio() {
       (f) => (listeners.add(f), () => void listeners.delete(f)),
     );
   };
-  return { set, value: () => value, wait };
+  return { set, value: () => value };
 }
 
 describe("keys pressed faster than the studio answers", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
   it("each step starts where the one before it ended", async () => {
     const s = studio();
     for (let i = 0; i < 4; i++) whenSettled(() => void s.set(s.value() + 1));
-    await s.wait(120);
+    await vi.advanceTimersByTimeAsync(1000);
     expect(s.value()).toBe(4);
   });
 
@@ -35,7 +38,7 @@ describe("keys pressed faster than the studio answers", () => {
     const s = studio();
     whenSettled(() => void s.set(s.value() + 1));
     for (let i = 0; i < 20; i++) whenSettled(() => void s.set(s.value() + 1), true);
-    await s.wait(60);
+    await vi.advanceTimersByTimeAsync(1000);
     expect(s.value()).toBe(1);
   });
 });

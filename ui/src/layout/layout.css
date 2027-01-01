@@ -63,6 +63,7 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
 .help-head > .help-count ~ .dlg-close { margin-left: 0; }
 .help-title { font-weight: 600; color: var(--text-bright); white-space: nowrap; }
 .help-search { flex: 1; max-width: 360px; }
+.help-head input, .help-head button, .help-focus { font-weight: 400; }
 .help-focus { color: var(--muted); font-size: var(--fs-tiny); white-space: nowrap; }
 .help-count { color: var(--dim); font: var(--fs-tiny) var(--mono); margin-left: auto; }
 .help-cols { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px; }

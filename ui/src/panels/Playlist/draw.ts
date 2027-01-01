@@ -9,6 +9,7 @@ import { peaksFor } from "../../lib/peaks";
 import { warpBadge, warpMap } from "../../lib/warp";
 import { dbToGain, PEAK_LEVELS, peakLevel, secondsPerPx } from "./waveform";
 import { DEFAULT_PROPS, type FadeEdge, type Fades } from "../AudioClip/geometry";
+import { isDrumKind } from "../PianoRoll/drummap";
 import { clipColumns, clipPeak, clipRms, normalizeGainFor, type ClipWave } from "../AudioClip/wave";
 import { crossfades, fadeCurvePoints, handleX, HANDLE_PX, overlapsByIndex, playedFades, shapeColumns, showsHandles, type Crossfade } from "./fades";
 
@@ -26,6 +27,9 @@ export interface Palette {
   loop: string;
   marker: string;
 }
+
+/** The widest a drum hit is drawn in a clip, in pixels. */
+const HIT_W = 3;
 
 let cached: Palette | null = null;
 /** The theme `cached` was read under. */
@@ -296,6 +300,8 @@ function drawClip(
       const ppb = r.w / d.length;
       const span = hi - lo + 1;
       const nh = Math.max(1, Math.min(4, ch / span));
+      // A drum hit has no length that matters: a mark where it falls, as the piano roll draws it.
+      const hit = isDrumKind(t.instrument?.kind) ? Math.max(1, Math.min(HIT_W, ppb / 8)) : Infinity;
       // Only the part of the clip on screen is painted (the rest is clipped away anyway).
       const left = Math.max(r.x, 0);
       const right = Math.min(r.x + r.w, ctx.canvas.width);
@@ -310,7 +316,7 @@ function drawClip(
         if (ns >= d.length || ns < 0) continue;
         const nx = r.x + ns * ppb;
         if (nx > right) continue;
-        const nw = Math.max(1, Math.min(n.length, d.length - ns) * ppb - 0.5);
+        const nw = Math.min(hit, Math.max(1, Math.min(n.length, d.length - ns) * ppb - 0.5));
         if (nx + nw < left) continue;
         if (cells && nw <= 1) {
           const col = Math.max(0, Math.floor(nx - left));

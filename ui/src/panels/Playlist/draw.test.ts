@@ -89,6 +89,14 @@ describe("playlist clip previews", () => {
     expect(rects.filter((r) => r.style === NOTE).length).toBe(64);
   });
 
+  it("a drum hit is a mark where it falls, however long its note", () => {
+    const { ctx, rects } = fakeCtx(1000, 200);
+    const s = scene([0, 1, 2, 3].map((b) => ({ id: b, pitch: 36, start: b, length: 1, velocity: 0.8 })), 40, 4);
+    const kit = { ...track, instrument: { kind: "synth.drums" } as Track["instrument"] };
+    drawLanes(ctx, { ...s, tracks: [kit] });
+    expect(rects.filter((r) => r.style === NOTE).map((r) => r.w)).toEqual([3, 3, 3, 3]);
+  });
+
   it("shade is stable across calls", () => {
     expect(shade("#4ea1d3", 0.45)).toBe(shade("#4ea1d3", 0.45));
     expect(shade("#fff", -0.5)).toBe("rgb(128, 128, 128)");

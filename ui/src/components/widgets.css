@@ -3,7 +3,7 @@
 /* ---- Knob ---- */
 .w-knob { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; min-width: 40px; }
 .w-knob svg { display: block; cursor: ns-resize; outline: none; touch-action: none; }
-.w-knob svg:focus-visible .w-knob-face { stroke: var(--accent-2); }
+.w-knob svg:focus-visible .w-knob-face { stroke: var(--accent-2); stroke-width: 2; }
 .w-knob-face { fill: var(--panel-2); stroke: var(--line); stroke-width: 1; }
 .w-knob-track { fill: none; stroke: var(--line); stroke-width: 3; stroke-linecap: round; }
 .w-knob-value { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; }
@@ -41,11 +41,13 @@
 .w-select { height: 20px; padding: 0 18px 0 6px; border: 1px solid var(--line); border-radius: 2px; color: var(--text); font: var(--fs-small) var(--font); cursor: pointer; appearance: none; max-width: 100%;
   background: var(--panel-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%238a919c'/%3E%3C/svg%3E") no-repeat right 5px center; }
 .w-select:hover, .w-select:focus { border-color: var(--muted); outline: none; }
+.w-select:focus-visible { border-color: var(--accent-2); box-shadow: 0 0 0 1px var(--accent-2); }
 .w-select option { background: var(--panel); color: var(--text); }
 
 /* ---- NumberDrag ---- */
 .w-number { display: inline-block; min-width: 36px; height: 20px; padding: 0 5px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); color: var(--text); font: var(--fs-small)/18px var(--mono); white-space: nowrap; text-align: right; cursor: ns-resize; outline: none; touch-action: none; }
-.w-number:hover, .w-number:focus-visible { border-color: var(--muted); }
+.w-number:hover { border-color: var(--muted); }
+.w-number:focus-visible { border-color: var(--accent-2); box-shadow: 0 0 0 1px var(--accent-2); }
 .w-number.is-active { border-color: var(--accent-2); }
 .w-number.is-editing { cursor: text; border-color: var(--accent-2); user-select: text; }
 

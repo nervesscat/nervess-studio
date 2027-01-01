@@ -28,7 +28,7 @@ down for the rest, or make the area taller to have it all in this order.
 | Trim · **Ø** · Width | Input trim (−24..+24 dB, before the inserts), polarity flip, and stereo width after the inserts (0% mono, 100% as is, 200% wide). |
 | Link · VCA | The fader link group (A–H): linked faders move by the same number of dB, and a plain click on mute or solo sets the whole group, each as one undo step. The VCA the track is on (shown once there is a VCA). |
 | Instrument slot | The track's instrument; click to open it in the [device rack](device-rack.md). |
-| Inserts | The effect chain, in order. Click an insert to open it in the rack; click its dot to bypass / enable it; drag it up or down to reorder; right-click to remove. |
+| Inserts | The effect chain, in order. Click an insert to open it in the rack; click its dot to bypass / enable it; drag it up or down to reorder; right-click for its menu (presets, save as preset, move, remove). |
 | Insert **A**/**B** | Hover an insert to see its A/B switch (the rack's compare, shared): click to flip the device between two settings; a slot already holding a B shows it all the time. |
 | Add an effect (menu) | Appends an effect to this chain. |
 | Pan | Double-click centres. Not on the master. |

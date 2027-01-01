@@ -30,6 +30,8 @@ factory presets still show.
   instrument and how many effects (`FM4 + 3 fx`); templates are grouped under their genre, with
   the description (hover for all of it).
 
+A device can also be saved from its own right-click menu in the rack or the mixer (**Save as preset…**).
+
 ## The footer
 
 **Devices.** The target reads **→ *name* *device*** : the device selected anywhere (an

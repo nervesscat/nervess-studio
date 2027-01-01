@@ -19,6 +19,7 @@ import { Sf2PresetField } from "./Sf2PresetField";
 import { PluginCrashStrip, PluginSandboxSwitch } from "./PluginCrash";
 import { Vst3PresetPicker } from "./Vst3Presets";
 import { abCopyAToB, abSwitch, defaultsOf, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetCommands, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset, type Preset } from "./helpers";
+import { askSavePreset } from "../Presets/SavePreset";
 import { loadUserPresets, useUserPresets } from "../../lib/userPresets";
 import { Icon } from "../../components/Icon";
 
@@ -190,7 +191,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
           if ((e.target as HTMLElement).closest("select, input")) return;
           e.preventDefault();
           const ctx = { device, info, isEffect, index, count, presets, current };
-          openContextMenu(e.clientX, e.clientY, deviceMenu(ctx, { run: (...c) => void run(...c), applyPreset, moveTo }));
+          openContextMenu(e.clientX, e.clientY, deviceMenu(ctx, { run: (...c) => void run(...c), applyPreset, moveTo, savePreset: () => askSavePreset(device) }));
         }}
       >
         <Learnable target={{ type: "bypass", device: device.id }} altClick={false}>

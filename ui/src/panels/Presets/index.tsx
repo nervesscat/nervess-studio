@@ -7,7 +7,8 @@ import { presetParams } from "../../lib/devices";
 import { beatsPerBar } from "../../lib/time";
 import { transportNow, useStudio } from "../../store";
 import { ownerOf } from "../DeviceRack/helpers";
-import { loadUserPresets } from "../../lib/userPresets";
+import { loadUserPresets, useUserPresets } from "../../lib/userPresets";
+import { savePresetForm } from "./SavePreset";
 import { FormDialog, type FormDialogProps } from "./FormDialog";
 import {
   NO_FILTER,
@@ -203,29 +204,12 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
 
   // The device's own list, in the rack and the mixer, has them too.
   useEffect(() => void loadUserPresets(), [user]);
+  // One saved from the device's menu shows here at once.
+  useEffect(() => useUserPresets.subscribe(() => void reload()), [reload]);
 
   const savePresetDialog = () => {
     if (!target) return;
-    setDialog({
-      title: `Save ${target.name} as preset`,
-      submit: "Save",
-      fields: [
-        { id: "name", label: "Name", initial: "" },
-        { id: "category", label: "Category", placeholder: "Bass, Pad, Lead..." },
-        { id: "tags", label: "Tags", placeholder: "comma separated" },
-        { id: "overwrite", label: "Replace a preset of the same name", type: "checkbox" },
-      ],
-      onSubmit: async (v) => {
-        await api.presets.save({
-          device: target.id,
-          name: String(v.name).trim(),
-          tags: parseTags(String(v.tags)),
-          category: String(v.category).trim(),
-          overwrite: !!v.overwrite,
-        });
-        await reload();
-      },
-    });
+    setDialog(savePresetForm(target, reload));
   };
 
   const saveChainDialog = () => {

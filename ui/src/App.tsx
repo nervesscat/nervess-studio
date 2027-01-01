@@ -34,6 +34,7 @@ import { Toasts } from "./overlays/Toasts";
 import { toast } from "./overlays/toasts";
 import { Welcome } from "./overlays/Welcome";
 import { Presets } from "./panels/Presets";
+import { SavePresetHost } from "./panels/Presets/SavePreset";
 import { receiveExportMessage } from "./panels/Export/job";
 import { Taste } from "./panels/Taste";
 import { Routing } from "./panels/Routing";
@@ -114,6 +115,7 @@ export function App() {
       <Toasts />
       <AskAgent />
       <Ask />
+      <SavePresetHost />
       <ConnectAgent />
       <Welcome />
       <Preferences />

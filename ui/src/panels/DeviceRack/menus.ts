@@ -11,6 +11,8 @@ export interface DeviceMenuDeps {
   applyPreset: (name: string) => void;
   /** Moves every param to these values (one set_params). */
   moveTo: (values: Record<string, number>) => void;
+  /** Asks for a name and saves the device as it is now. */
+  savePreset?: () => void;
   /** Where the device is not shown in full (a mixer insert): opens it in the rack. */
   open?: () => void;
 }
@@ -40,6 +42,7 @@ export function deviceMenu(c: DeviceMenuCtx, d: DeviceMenuDeps): MenuEntry[] {
       label: "Presets",
       items: c.presets.map((p) => ({ label: p.name, checked: p.name === c.current, run: () => d.applyPreset(p.name) })),
     },
+    info && d.savePreset && { label: "Save as preset…", run: d.savePreset },
     info && { label: "Reset to defaults", run: () => d.moveTo(presetValues(info, null)) },
     info && { label: "Randomise", run: () => d.moveTo(randomValues(info, device)) },
     SEPARATOR,

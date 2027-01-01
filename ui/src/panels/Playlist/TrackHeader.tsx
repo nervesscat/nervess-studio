@@ -244,7 +244,7 @@ function TrackHeaderView({
             if (solo) useStudio.getState().note("solo_listen", { track: track.id });
           }}
         />
-        {!isGroup && (
+        {!isGroup && track.kind !== "return" && (
           <Toggle
             on={track.armed}
             label="●"

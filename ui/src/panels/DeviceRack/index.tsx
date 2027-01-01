@@ -104,7 +104,7 @@ export function DeviceRack() {
         <select
           className="w-select rack-target"
           aria-label="Show the devices of"
-          value={master ? "master" : selectedTrack ?? ""}
+          value={master || selectedTrack === null ? "master" : selectedTrack}
           onChange={(e) => {
             if (e.target.value === "master") setMaster(true);
             else {
@@ -114,7 +114,6 @@ export function DeviceRack() {
           }}
           onKeyDown={(e) => e.stopPropagation()}
         >
-          {!master && selectedTrack === null && <option value="">Select a track…</option>}
           {project.tracks.map((t) => (
             <option key={t.id} value={t.id}>
               {t.name}
@@ -123,7 +122,7 @@ export function DeviceRack() {
           <option value="master">Master</option>
         </select>
         {chain && <span className="rack-chip" style={{ background: chain.color }} />}
-        {chain && (master || selectedTrack !== null) && <ChainMacros track={chain.track} />}
+        {chain && <ChainMacros track={chain.track} />}
         <span className="rack-spacer" />
         <WriteToggle />
       </div>

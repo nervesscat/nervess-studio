@@ -4,7 +4,7 @@ import type { AutosaveSettings, UnsavedWork } from "../../api/types";
 import { useStudio } from "../../store";
 import { setAutosaveKnown } from "../../layout/closeGuard";
 import { contents, fromMinutes, newerBy, shouldAskToRecover, toMinutes } from "./unsaved";
-import { Icon } from "../../components/Icon";
+import { DialogClose } from "../../components";
 
 const when = (at: number) => new Date(at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -76,9 +76,7 @@ export function RecoverDialog() {
       >
         <div className="help-head">
           {crashed ? "Recover unsaved work?" : "Unsaved work and autosave"}
-          <button className="icon-btn" title="Close (Esc)" aria-label="Close" onClick={close}>
-            <Icon name="close" size={12} />
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="fd-body">
           {crashed && (

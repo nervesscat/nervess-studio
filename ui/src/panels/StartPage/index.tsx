@@ -7,6 +7,7 @@ import { clock } from "../Transport/versions";
 import { shouldAskToRecover } from "../Transport/unsaved";
 import { ago, byGenre, isBlank, setStartPageEnabled, startPageEnabled } from "./model";
 import "./start.css";
+import { DialogClose } from "../../components";
 
 /** The start page: recent projects (thumbnail, tempo, length), a new project blank or from a
  * template by genre, and the demo songs. Opens by itself when the studio starts on a blank
@@ -76,9 +77,7 @@ export function StartPage() {
       >
         <div className="help-head">
           nervess studio
-          <button className="icon-btn" onClick={close} title="Close (Esc)">
-            ×
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="sp-body">
           <section className="sp-col sp-recent">

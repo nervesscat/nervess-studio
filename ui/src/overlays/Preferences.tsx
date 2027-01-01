@@ -5,6 +5,7 @@ import { formatCombo, GLOBAL, listShortcuts, useShortcuts } from "../shortcuts";
 import { bindKeys, PREFERENCES_KEYS } from "../shortcuts/keymap";
 import { useStudio } from "../store";
 import "./overlays.css";
+import { DialogClose } from "../components";
 
 /** Runs a registered shortcut by label, if one is there (a sheet owned by another panel). */
 function runShortcut(label: string): boolean {
@@ -48,9 +49,7 @@ export function Preferences() {
           <span className="ask-title">Preferences</span>
           <span className="muted">Kept in this browser</span>
           <span className="tabbar-fill" />
-          <button className="icon-btn" title="Close (Esc)" aria-label="Close" onClick={close}>
-            ×
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="pf-body">
           <section className="pf-section">

@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import type { Template } from "../../api/types";
 import { useStudio } from "../../store";
 import { parseTags } from "../Presets/model";
+import { DialogClose } from "../../components";
 
 /** File > Save as template: the open project becomes a template that new projects (and the
  * start page) start from. Without "keep the clips" only tracks, devices and the mix are kept. */
@@ -72,9 +73,7 @@ export function SaveTemplateDialog() {
       >
         <div className="help-head">
           Save as template
-          <button className="icon-btn" onClick={close}>
-            ×
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="fd-body">
           <label className="fd-path-row">

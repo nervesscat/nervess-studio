@@ -4,6 +4,7 @@ import type { ProjectVersion } from "../../api/types";
 import { ProjectThumb } from "../../components/ProjectThumb";
 import { useStudio } from "../../store";
 import { describeSummary } from "./versions";
+import { DialogClose } from "../../components";
 
 const when = (at: number) => new Date(at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
@@ -56,9 +57,7 @@ export function VersionsDialog() {
       >
         <div className="help-head">
           Previous versions
-          <button className="icon-btn" onClick={close}>
-            ×
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="fd-body">
           {!file && <div className="muted">The project has no file yet: save it, and each later save keeps the version it replaces.</div>}

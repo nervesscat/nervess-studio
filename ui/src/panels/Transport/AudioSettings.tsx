@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import type { AudioDevices, AudioInfo } from "../../api/types";
 import { useStudio } from "../../store";
 import { bufferMs, buffersFor, deviceFor, formFrom, hostLabel, ratesFor, requestFor, type AudioForm } from "./audioSettings";
+import { DialogClose } from "../../components";
 
 /** File > Audio settings (or right-click the CPU meter): the audio API, output device, sample
  * rate and buffer size. Applying reopens the output (keeping the position and playback); with
@@ -71,9 +72,7 @@ export function AudioSettingsDialog() {
       >
         <div className="help-head">
           Audio settings
-          <button className="icon-btn" onClick={close}>
-            ×
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="fd-body as-body">
           {now && (

@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import type { Command, ProjectInfo } from "../../api/types";
 import { useStudio } from "../../store";
 import { EMPTY_INFO, infoCommand, parseTags } from "./projectInfo";
+import { DialogClose } from "../../components";
 
 /** File > Project info and notes: the song's name, artist, genre, key, tags and free notes.
  * Applying sends one undo step (`set_project_name` and `set_project_info`, only what changed). */
@@ -69,9 +70,7 @@ export function ProjectInfoDialog() {
       >
         <div className="help-head">
           Project info and notes
-          <button className="icon-btn" onClick={close}>
-            ×
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="fd-body">
           <label className="pi-row">

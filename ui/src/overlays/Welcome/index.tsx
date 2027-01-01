@@ -5,6 +5,7 @@ import { useStudio } from "../../store";
 import { hasSeenWelcome, markWelcomeSeen, onShowWelcome } from "./seen";
 import { cardPosition, spotlight, stepTo, TOUR_STEPS, type Box } from "./tour";
 import "./welcome.css";
+import { DialogClose } from "../../components";
 
 const st = useStudio.getState;
 const GETTING_STARTED = "https://github.com/nervesscat/nervess-studio/blob/main/docs/manual/getting-started.md";
@@ -75,9 +76,7 @@ function WelcomeSheet({ onClose, onTour }: { onClose: () => void; onTour: () => 
       >
         <div className="help-head">
           Welcome to nervess studio
-          <button className="icon-btn" title="Close" onClick={onClose}>
-            ×
-          </button>
+          <DialogClose onClose={onClose} />
         </div>
         <div className="fd-body">
           <section>

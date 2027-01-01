@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import type { ConsolidatePlan, MediaPool, MediaSearch, UnusedMedia } from "../../api/types";
 import { useStudio } from "../../store";
 import { parseFolders, size, sortPool } from "./media";
+import { DialogClose } from "../../components";
 
 /** File > Audio files: every audio file the project plays, missing ones first. Opens by itself
  * when a project is opened with missing files. Search looks for them by name in folders; each
@@ -114,9 +115,7 @@ export function MediaDialog() {
       >
         <div className="help-head">
           {missing.length > 0 ? `${missing.length} audio file${missing.length === 1 ? "" : "s"} missing` : "Audio files"}
-          <button className="icon-btn" onClick={close}>
-            ×
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="fd-body">
           {pool && pool.files.length === 0 && <div className="muted">This project plays no audio files.</div>}

@@ -4,6 +4,7 @@ import { bindKeys, CONNECT_AGENT_KEYS } from "../shortcuts/keymap";
 import { claudeCodeCommand, clientConfig, mcpUrl, STDIO_COMMAND } from "./connect";
 import { toast } from "./toasts";
 import "./overlays.css";
+import { DialogClose } from "../components";
 
 /** Copies `text` and says so. */
 function copy(text: string, what: string) {
@@ -52,9 +53,7 @@ export function ConnectAgent() {
           <span className="ask-title">Connect an agent</span>
           <span className="muted">Agents compose, edit and mix this project over MCP</span>
           <span className="tabbar-fill" />
-          <button className="icon-btn" title="Close (Esc)" aria-label="Close" autoFocus onClick={close}>
-            ×
-          </button>
+          <DialogClose onClose={close} autoFocus />
         </div>
         <div className="ca-body">
           <Row label="MCP endpoint (streamable HTTP)" value={mcpUrl(origin)} what="Endpoint" />

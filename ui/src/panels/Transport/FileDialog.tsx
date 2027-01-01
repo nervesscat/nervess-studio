@@ -3,9 +3,9 @@ import { api } from "../../api/client";
 import type { FileEntry } from "../../api/types";
 import { useStudio } from "../../store";
 import { DemoList } from "./DemoList";
-import { Icon } from "../../components/Icon";
 import { FolderBrowser } from "./FolderBrowser";
 import { inFolder, replaces } from "./saveTarget";
+import { DialogClose } from "../../components";
 
 const when = (at: number) => new Date(at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -93,9 +93,7 @@ export function FileDialog() {
       >
         <div className="help-head">
           {dialog === "open" ? "Open project" : "Save project as"}
-          <button className="icon-btn" title="Close (Esc)" aria-label="Close" onClick={close}>
-            <Icon name="close" size={12} />
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="fd-body">
           {dialog === "open" && list("Recent", recent)}

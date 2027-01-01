@@ -12,6 +12,7 @@ import { formatCombo, GLOBAL, listShortcuts, onShortcutsChange, scopesOf } from 
 import { useStudio } from "../store";
 import { buildKeymap, scopeLabel } from "./keymap";
 import { Icon } from "../components/Icon";
+import { DialogClose } from "../components";
 
 /**
  * The keyboard map (F1 / ?), generated from the registry: every binding by group, with the panel
@@ -122,9 +123,7 @@ export function HelpOverlay() {
               Reset {customised} custom
             </button>
           )}
-          <button className="icon-btn" title="Close (Esc)" aria-label="Close" onClick={close}>
-            <Icon name="close" size={12} />
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="help-cols">
           {groups.map((g) => {

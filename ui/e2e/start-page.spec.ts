@@ -17,7 +17,7 @@ test("the start page: Close leaves the project alone, and a template starts a ne
   await expect(start.getByRole("heading", { name: "New" })).toBeVisible();
 
   // Close: the page goes and the (empty) project stays as it was.
-  await start.getByRole("button", { name: "Close", exact: true }).click();
+  await start.locator(".sp-foot").getByRole("button", { name: "Close" }).click();
   await expect(start).toHaveCount(0);
   expect((await (await request.get("/api/project")).json()).tracks).toHaveLength(0);
 

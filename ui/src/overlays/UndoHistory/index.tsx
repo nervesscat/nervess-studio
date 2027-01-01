@@ -7,7 +7,7 @@ import { bindKeys, UNDO_HISTORY_KEYS } from "../../shortcuts/keymap";
 import { describe, type Context } from "../../panels/ActionLog/describe";
 import { fromHistory, historyRows, type HistoryRow, type Step } from "./history";
 import "./undohistory.css";
-import { Icon } from "../../components/Icon";
+import { DialogClose } from "../../components";
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
@@ -108,9 +108,7 @@ export function UndoHistory() {
             {stack.position}/{steps}
             {busy ? " · working…" : ""}
           </span>
-          <button className="icon-btn" title="Close (Esc)" aria-label="Close" onClick={close}>
-            <Icon name="close" size={12} />
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="uh-list" ref={list}>
           {failed && <div className="uh-note">Could not read the undo history.</div>}

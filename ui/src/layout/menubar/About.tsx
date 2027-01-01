@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { DialogClose } from "../../components";
 
 const REPO = "https://github.com/nervesscat/nervess-studio";
 
@@ -32,9 +33,7 @@ export function About() {
       >
         <div className="help-head">
           About nervess studio
-          <button className="icon-btn" onClick={close}>
-            ×
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="fd-body">
           <div>A DAW for humans and AI agents alike: retro synths and effects, plugin hosting, and an MCP server through which agents compose, edit and mix.</div>

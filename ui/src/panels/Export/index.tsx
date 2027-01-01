@@ -23,6 +23,7 @@ import {
 } from "./options";
 import { ProgressView, ResultView } from "./Report";
 import "./export.css";
+import { DialogClose } from "../../components";
 
 const DEPTH_LABEL: Record<ExportBitDepth, string> = { "16": "16-bit", "24": "24-bit", "32f": "32-bit float" };
 
@@ -139,9 +140,7 @@ export function ExportDialogBody() {
       >
         <div className="help-head">
           Export
-          <button className="icon-btn" onClick={close} title="Close (an export keeps running)">
-            ×
-          </button>
+          <DialogClose onClose={close} title="Close (an export keeps running)" />
         </div>
 
         {showForm && (

@@ -18,3 +18,4 @@ export { Popover, type PopoverProps } from "./Popover";
 export { Learnable, LearnDevice, LearnParam, type LearnableProps } from "./Learnable";
 export { CpuShare } from "./CpuShare";
 export { cpuShareBand, cpuShareText, liveCpu, type CpuScope } from "./cpuShare";
+export { DialogClose, type DialogCloseProps } from "./DialogClose";

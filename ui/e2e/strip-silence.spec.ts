@@ -29,7 +29,7 @@ test("strip silence in the audio clip editor keeps the two phrases, one undo ste
   const r = await request.post("/api/import/audio?name=phrases.wav&add_track=true", { headers: { "content-type": "audio/wav" }, data: wav(4) });
   expect(r.ok()).toBe(true);
   await expectProject(request, (p) => p.clips.length === 1);
-  await expect(page.getByText("1 tracks · 1 clips")).toBeVisible();
+  await expect(page.getByText("1 track · 1 clip")).toBeVisible();
   const { lanes, position } = await lanesAt(page, 3, 0);
   await lanes.click({ position });
   await expect(page.getByTestId("audioclip-wave")).toBeVisible();

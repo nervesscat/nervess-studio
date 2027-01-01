@@ -28,7 +28,7 @@ test("the audio clip editor shows a loop's transients and slices it there, one u
   const r = await request.post("/api/import/audio?name=hits.wav&add_track=true", { headers: { "content-type": "audio/wav" }, data: hitsWav() });
   expect(r.ok()).toBe(true);
   await expectProject(request, (p) => p.clips.length === 1);
-  await expect(page.getByText("1 tracks · 1 clips")).toBeVisible();
+  await expect(page.getByText("1 track · 1 clip")).toBeVisible();
   const { lanes, position } = await lanesAt(page, 2, 0);
   await lanes.click({ position });
   await expect(page.getByTestId("audioclip-wave")).toBeVisible();

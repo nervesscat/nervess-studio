@@ -10,6 +10,8 @@ import { MidiLed } from "./status/MidiLed";
 import { ProfileSelect } from "./status/ProfileSelect";
 import "./status/status.css";
 
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+
 /**
  * One line at the bottom: connection and what is selected on the left (or, while the pointer is
  * over something with a `data-hint`, what it does); on the right the save
@@ -42,12 +44,12 @@ export function StatusBar() {
       ) : (
         <>
           {project && (
-            <span className="status-dim">
-              {project.tracks.length} tracks · {project.clips.length} clips
+            <span className="status-dim status-fixed">
+              {count(project.tracks.length, "track")} · {count(project.clips.length, "clip")}
             </span>
           )}
-          {track && <span>Track: {track.name}</span>}
-          {selectedClips > 0 && <span>{selectedClips} clip{selectedClips > 1 ? "s" : ""} selected</span>}
+          {track && <span className="status-track" title={track.name}>Track: {track.name}</span>}
+          {selectedClips > 0 && <span className="status-fixed">{count(selectedClips, "clip")} selected</span>}
         </>
       )}
       <span className="tabbar-fill" />
@@ -72,7 +74,7 @@ export function StatusBar() {
         </span>
       )}
       {audio && (
-        <span className="status-seg" title={describeOutput(audio)}>
+        <span className="status-seg status-audio" title={describeOutput(audio)}>
           {audio.device ? "" : "Silent · "}
           <b>{formatRate(audio.sample_rate)}</b> · {formatBuffer(audio.block_frames, audio.sample_rate)}
         </span>

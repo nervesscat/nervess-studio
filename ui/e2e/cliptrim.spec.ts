@@ -7,7 +7,7 @@ test("trims a clip's start from its left edge, notes staying put", async ({ stud
   await exec([{ type: "add_notes", clip, notes: [0, 2, 4, 6].map((start, i) => ({ pitch: 60 + i, start, length: 1 })) }]);
 
   // The drag hits the UI's copy of the clip, which arrives over the socket.
-  await expect(page.getByText("1 tracks · 1 clips")).toBeVisible();
+  await expect(page.getByText("1 track · 1 clip")).toBeVisible();
   const lanes = page.getByTestId("playlist-lanes");
   const px = Number(await lanes.getAttribute("data-px-per-beat"));
   const th = Number(await lanes.getAttribute("data-track-h"));

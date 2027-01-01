@@ -7,7 +7,7 @@ test("duplicates the selected track with its instrument and clips", async ({ stu
     { type: "set_instrument", track, kind: "synth.mono", name: null },
     { type: "add_midi_clip", track, start: 0, length: 4, name: "Line" },
   ]);
-  await expect(page.getByText("1 tracks · 1 clips")).toBeVisible();
+  await expect(page.getByText("1 track · 1 clip")).toBeVisible();
   await page.locator(`[data-testid="track-header"][data-track-id="${track}"] .pl-track-name`).click();
   await page.keyboard.press("Control+Alt+d");
   const p = await expectProject(request, (p) => p.tracks.length === 2, "a copy");

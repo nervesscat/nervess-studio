@@ -3,6 +3,7 @@ import { api } from "./api/client";
 import type { Beats, Command, DeviceInfoWithPresets, Id, IoStatus, Metronome, Project, TransportState } from "./api/types";
 import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
+import { nameDevices } from "./lib/deviceNames";
 import { share } from "./lib/share";
 import { recordHelp } from "./lib/recordHelp";
 import { toast } from "./overlays/toasts";
@@ -253,7 +254,7 @@ export const useStudio = create<StudioState>((set, get) => {
       const clipIds = new Set(project.clips.map((c) => c.id));
       const trackIds = new Set(project.tracks.map((t) => t.id));
       // Unchanged tracks, clips and devices keep their objects: memoized rows skip their render.
-      project = share(s.project, project);
+      project = share(s.project, nameDevices(project, s.devices));
       set({
         project,
         lastLoop: project.loop_region ?? s.lastLoop,
@@ -262,7 +263,7 @@ export const useStudio = create<StudioState>((set, get) => {
         selectedTrack: s.selectedTrack !== null && trackIds.has(s.selectedTrack) ? s.selectedTrack : null,
       });
     },
-    setDevices: (devices) => set({ devices }),
+    setDevices: (devices) => set((s) => ({ devices, project: s.project && nameDevices(s.project, devices) })),
     setConnected: (connected) => set({ connected }),
     setError: (error) => set({ error }),
     select: (s) => {

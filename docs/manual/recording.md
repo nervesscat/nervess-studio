@@ -7,7 +7,8 @@ a clip; audio takes become WAV files in an audio clip.
 ## Getting ready
 
 1. **Arm a track.** Click **●** in the [playlist](playlist.md) header or on a
-   [mixer](mixer.md) strip. Arm is stored on the track and saved with the project.
+   [mixer](mixer.md) strip. Arm is stored on the track and saved with the project. With nothing
+   armed, the record button offers to arm the selected track.
 2. **Pick inputs** in the **Input** tab: the MIDI inputs (each with its channel filter, kinds,
    remap, transpose and thru), and the audio input and channels for audio tracks.
 3. **Check monitoring.** The Input tab's monitor is **off**, **auto** or **on**. Auto hears an

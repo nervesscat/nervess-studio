@@ -47,6 +47,11 @@ export function Toasts() {
         >
           <span className="toast-text">{t.text}</span>
           {t.count > 1 && <span className="toast-count">×{t.count}</span>}
+          {t.action && (
+            <button className="toast-action" title={t.action.label} onClick={t.action.run}>
+              {t.action.label}
+            </button>
+          )}
         </div>
       ))}
     </div>

@@ -12,16 +12,23 @@ export interface Toast {
   /** performance.now() when it was last raised; it fades `ttl` ms after. */
   at: number;
   ttl: number;
+  /** A button that does what the message asks for. */
+  action?: ToastAction;
+}
+
+export interface ToastAction {
+  label: string;
+  run: () => void;
 }
 
 export const MAX_TOASTS = 4;
 export const TTL: Record<ToastKind, number> = { error: 7000, info: 3500, success: 3500 };
 
 /** Adds a toast (or bumps the identical one showing), keeping the newest MAX_TOASTS. */
-export function pushToast(list: readonly Toast[], kind: ToastKind, text: string, now: number, id: number): Toast[] {
+export function pushToast(list: readonly Toast[], kind: ToastKind, text: string, now: number, id: number, action?: ToastAction): Toast[] {
   const same = list.find((t) => t.kind === kind && t.text === text);
-  if (same) return list.map((t) => (t === same ? { ...t, count: t.count + 1, at: now } : t));
-  return [...list, { id, kind, text, count: 1, at: now, ttl: TTL[kind] }].slice(-MAX_TOASTS);
+  if (same) return list.map((t) => (t === same ? { ...t, count: t.count + 1, at: now, action } : t));
+  return [...list, { id, kind, text, count: 1, at: now, ttl: TTL[kind], action }].slice(-MAX_TOASTS);
 }
 
 /** The toasts still showing at `now`; `hovered` ones never expire. */
@@ -42,8 +49,8 @@ let nextId = 1;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-export function toast(text: string, kind: ToastKind = "info") {
-  toasts = pushToast(toasts, kind, text, performance.now(), nextId++);
+export function toast(text: string, kind: ToastKind = "info", action?: ToastAction) {
+  toasts = pushToast(toasts, kind, text, performance.now(), nextId++, action);
   emit();
 }
 

@@ -4,6 +4,8 @@ import type { Beats, Command, DeviceInfoWithPresets, Id, IoStatus, Metronome, Pr
 import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
 import { share } from "./lib/share";
+import { recordHelp } from "./lib/recordHelp";
+import { toast } from "./overlays/toasts";
 import { wakeFrames } from "./components/ticker";
 import { isWorkspaceId, type WorkspaceId } from "./layout/workspaces";
 
@@ -376,6 +378,18 @@ export const useStudio = create<StudioState>((set, get) => {
       const next = recordQueue.then(async () => {
         const { io, ioAvailable, setIo } = get();
         if (!ioAvailable || !io) return;
+        const help = io.state === "idle" ? recordHelp(get().project, get().selectedTrack, io) : null;
+        if (help) {
+          const fix = async () => {
+            if ("input" in help.fix) return get().setUi({ bottomOpen: true, bottomTab: "input" });
+            const track = help.fix.arm;
+            await get().run({ type: "set_track_armed", track, armed: true });
+            await projectShows(get, (p) => p.tracks.some((t) => t.id === track && t.armed));
+            return get().toggleRecord();
+          };
+          toast(help.text, "error", { label: help.label, run: () => void fix() });
+          return;
+        }
         try {
           if (io.state === "idle") setIo(await api.io.record());
           else setIo((await api.io.stop()).status);

@@ -3,6 +3,8 @@
 .toast-error { background: var(--danger); border-color: transparent; color: #fff; }
 .toast-success { border-color: var(--accent); }
 .toast-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.toast-action { flex: none; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 8px; border: 1px solid currentColor; border-radius: 3px; background: rgba(0, 0, 0, .25); color: inherit; font: 600 var(--fs-small) var(--font); cursor: pointer; }
+.toast-action:hover { background: rgba(0, 0, 0, .45); }
 .toast-count { flex: none; font: var(--fs-tiny) var(--mono); opacity: .8; }
 
 .ask-overlay { align-items: flex-start; padding-top: 14vh; }

@@ -1,6 +1,6 @@
 import type { AutomationLane, Track } from "../../api/types";
 import { useStudio } from "../../store";
-import { describeTarget, formatValue, laneTargets, targetKey, valueAt } from "./automation";
+import { describeTarget, laneTargets, targetKey, valueAt } from "./automation";
 
 const INDENT = 12;
 /** What the pointer does on a lane, for the status bar while it is over the lane's header. */
@@ -37,7 +37,7 @@ export function AutomationLaneHeader({ track, lane, depth, height, beat }: LaneP
           {d.label}
         </span>
         <span className="pl-auto-meta">
-          <span className="mono">{formatValue(now, d.range)}</span> · {lane.points.length} {lane.points.length === 1 ? "point" : "points"}
+          <span className="mono">{d.range.format(now)}</span> · {lane.points.length} {lane.points.length === 1 ? "point" : "points"}
         </span>
       </div>
       <button
@@ -80,7 +80,7 @@ export function AutomationAddHeader({ track, depth, height }: AddProps) {
   const run = useStudio((s) => s.run);
   if (!project) return null;
   const used = new Set((project.automation ?? []).map((l) => targetKey(l.target)));
-  const options = laneTargets(track, devices).filter((t) => !used.has(targetKey(t.target)));
+  const options = laneTargets(track, devices, project.tracks).filter((t) => !used.has(targetKey(t.target)));
   return (
     <div className="pl-track pl-auto pl-auto-add" style={{ height, paddingLeft: depth * INDENT + 14 }} data-testid="automation-add" data-hint={LANE_HINT}>
       <span className="pl-auto-bar" style={{ background: track.color }} />

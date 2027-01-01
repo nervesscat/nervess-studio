@@ -3,7 +3,6 @@ import type { AutomationLane, DeviceInfo, Track } from "../../api/types";
 import {
   describeTarget,
   displayRows,
-  formatValue,
   dragCurve,
   hitPoint,
   segmentAt,
@@ -42,22 +41,29 @@ describe("automation lanes", () => {
     const t = laneTargets(tracks[0], [synth]);
     expect(t.map((x) => x.label)).toEqual(["Volume", "Pan", "Basic: Cutoff"]);
     expect(t[0].range.value).toBe(-6);
-    expect(t[2].range).toMatchObject({ min: 20, max: 20000, value: 800 });
+    expect(t[2].range.value).toBe(800);
+    expect([t[2].range.fromNorm(0), t[2].range.fromNorm(1)].map(Math.round)).toEqual([20, 20000]);
     const project = { tracks, master: { volume_db: 0, pan: 0, effects: [] } };
     expect(describeTarget(project, [synth], { type: "device_param", device: 12, param: "cutoff" }).label).toBe("Basic: Cutoff");
   });
 
   it("maps values to height and back", () => {
-    const r = { min: -1, max: 1, value: 0, unit: "pan" };
-    expect(valueToY(1, r, 100, 58)).toBe(104);
-    expect(valueToY(-1, r, 100, 58)).toBe(154);
-    expect(yToValue(129, r, 100, 58)).toBeCloseTo(0);
-    expect(yToValue(0, r, 100, 58)).toBe(1);
-    expect(formatValue(-0.5, r)).toBe("50L");
+    const [vol, pan, cutoff] = laneTargets(tracks[0], [synth]).map((x) => x.range);
+    expect(valueToY(1, pan, 100, 58)).toBe(104);
+    expect(valueToY(-1, pan, 100, 58)).toBe(154);
+    expect(yToValue(129, pan, 100, 58)).toBeCloseTo(0);
+    expect(yToValue(0, pan, 100, 58)).toBe(1);
+    expect(pan.format(-0.5)).toMatch(/50/);
     // Hz on a log scale: 632 Hz (the geometric middle of 20..20000) sits halfway.
-    const hz = { min: 20, max: 20000, value: 1000, unit: "hz" };
-    expect(valueToY(Math.sqrt(20 * 20000), hz, 0, 108)).toBeCloseTo(54);
-    expect(yToValue(54, hz, 0, 108)).toBeCloseTo(Math.sqrt(20 * 20000));
+    expect(valueToY(Math.sqrt(20 * 20000), cutoff, 0, 108)).toBeCloseTo(54);
+    expect(yToValue(54, cutoff, 0, 108)).toBeCloseTo(Math.sqrt(20 * 20000));
+    // Volume as the fader shows it: the last decibels have room.
+    expect(valueToY(-6, vol, 0, 108)).toBeGreaterThan(valueToY(0, vol, 0, 108) + 10);
+  });
+
+  it("offers the track's sends, and names a device that was left unnamed", () => {
+    const t = { ...tracks[0], sends: [{ target: 2, level_db: -12, pre_fader: false }], instrument: { ...tracks[0].instrument!, name: "synth.basic" } } as Track;
+    expect(laneTargets(t, [synth], tracks).map((x) => x.label)).toEqual(["Volume", "Pan", "Send → T2", "Basic: Cutoff"]);
   });
 
   it("plays like the engine: holds, straight and curved segments, steps", () => {

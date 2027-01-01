@@ -57,6 +57,7 @@ const SCOPE_TITLES: Record<string, string> = {
 
 const NAMED: Record<string, string> = {
   space: "Space",
+  contextmenu: "Menu",
   escape: "Esc",
   arrowleft: "←",
   arrowright: "→",

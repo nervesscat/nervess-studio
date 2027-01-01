@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildKeymap, comboQuery, rowMatches } from "./keymap";
+import { buildKeymap, comboQuery, rowMatches, withHiddenPanels } from "./keymap";
 
 const entries = [
   { scope: "global", def: { keys: "Space", label: "Play / stop", group: "Transport" } },
@@ -24,6 +24,12 @@ describe("keymap", () => {
     expect(names()).toEqual(["Transport", "Edit", "View", "Playlist", "Piano roll", "Zzz"]);
     // Order does not depend on what has focus.
     expect(names("", ["pianoroll"])).toEqual(names());
+  });
+
+  it("has the keys of panels that are not on screen, once, with the person's own keys", () => {
+    const tables = [{ scope: "pianoroll", group: "Piano roll", defs: [{ keys: "Q", label: "Quantise starts" }, { keys: "P", label: "Draw" }] }];
+    const all = withHiddenPanels(entries, tables, (_scope, label, keys) => (label === "Draw" ? ["D"] : keys));
+    expect(all.slice(entries.length)).toEqual([{ scope: "pianoroll", def: { label: "Draw", keys: ["D"], group: "Piano roll" } }]);
   });
 
   it("names the scope of a panel group and dedupes repeats", () => {

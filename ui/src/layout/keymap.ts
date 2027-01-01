@@ -2,6 +2,7 @@
 // order, filtered by action or key, with the focused scope marked. Pure (no DOM).
 
 import { formatCombo, GLOBAL, parseCombo, type Shortcut } from "../shortcuts";
+import type { KeyTable } from "../shortcuts/keymap";
 
 /** How each registry scope reads in the map. */
 export const SCOPE_LABELS: Record<string, string> = {
@@ -33,6 +34,7 @@ export const GROUP_ORDER = [
   "Layout",
   "Playlist",
   "Piano roll",
+  "Audio clip editor",
   "Mixer",
   "Device rack",
   "Presets",
@@ -40,6 +42,30 @@ export const GROUP_ORDER = [
   "Browser",
   "Action log",
 ];
+
+type Entry = { scope: string; def: Pick<Shortcut, "keys" | "label" | "group"> };
+
+/**
+ * The registered shortcuts, then those of panels that are not on screen: the piano roll registers
+ * its keys only with a clip open, the mixer and the rack only in their tab, and someone looking up
+ * a key has to find it all the same. `keysOfDef` gives the keys in effect (after a rebinding).
+ */
+export function withHiddenPanels(
+  registered: readonly Entry[],
+  tables: readonly KeyTable[],
+  keysOfDef: (scope: string, label: string, defaults: string[]) => string[],
+): Entry[] {
+  const have = new Set(registered.map((s) => `${s.scope}:${s.def.label}`));
+  const hidden = tables.flatMap((t) =>
+    t.defs
+      .filter((d) => !have.has(`${t.scope}:${d.label}`))
+      .map((d) => ({
+        scope: t.scope,
+        def: { label: d.label, keys: keysOfDef(t.scope, d.label, typeof d.keys === "string" ? [d.keys] : [...d.keys]), group: d.group ?? t.group ?? t.docGroup },
+      })),
+  );
+  return [...registered, ...hidden];
+}
 
 export interface KeymapKey {
   /** As registered ("Ctrl+Shift+Z"). */

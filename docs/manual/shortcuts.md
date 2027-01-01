@@ -43,7 +43,7 @@ How keys resolve:
 | Ctrl+Z | Undo (*repeat*) |
 | Ctrl+Shift+Z, Ctrl+Y | Redo (*repeat*) |
 | Esc | Close sheet / clear selection (the open dialog or keyboard map, else the clip selection) |
-| Shift+F10, Contextmenu | Open the menu of the focused item |
+| Shift+F10, Menu | Open the menu of the focused item |
 | Ctrl+Alt+Z | Undo history |
 | Ctrl+Shift+A | Ask the agent… (a note to the agent's inbox) (*in fields*) |
 

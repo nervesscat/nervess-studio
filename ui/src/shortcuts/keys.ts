@@ -80,7 +80,9 @@ export function formatCombo(text: string): string {
       ? "Space"
       : c.key.startsWith("arrow")
         ? { arrowleft: "←", arrowright: "→", arrowup: "↑", arrowdown: "↓" }[c.key]!
-        : c.key.length === 1
+        : c.key === "contextmenu"
+          ? "Menu"
+          : c.key.length === 1
           ? c.key.toUpperCase()
           : c.key[0].toUpperCase() + c.key.slice(1);
   return [c.ctrl && (MAC ? "⌘" : "Ctrl"), c.shift && "Shift", c.alt && (MAC ? "⌥" : "Alt"), key]

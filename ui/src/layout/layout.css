@@ -63,14 +63,16 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
 .help-search { flex: 1; max-width: 360px; }
 .help-focus { color: var(--muted); font-size: var(--fs-tiny); white-space: nowrap; }
 .help-count { color: var(--dim); font: var(--fs-tiny) var(--mono); margin-left: auto; }
-.help-cols { flex: 1; min-height: 0; overflow: auto; columns: 4 250px; column-gap: 18px; column-rule: 1px solid var(--line); padding: 8px 12px; }
+.help-cols { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px; }
+/* The columns are as long as they need to be and the sheet scrolls down, not sideways. */
+.help-flow { columns: 4 250px; column-gap: 18px; column-rule: 1px solid var(--line); }
 .help-group { break-inside: avoid; margin-bottom: 10px; }
 .help-group h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
 .help-group.is-active h4 { color: var(--accent-2); }
 .help-row { display: flex; align-items: center; gap: 6px; min-height: 19px; padding: 1px 4px; margin: 0 -4px; border-bottom: 1px solid var(--line); font-size: var(--fs-small); }
 .help-row.is-active { background: var(--sel); color: var(--text-bright); }
 .help-row.is-shadowed .help-label { color: var(--dim); }
-.help-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.help-label { flex: 1; min-width: 0; line-height: 15px; }
 .help-keys { flex: none; display: flex; gap: 3px; height: auto; background: none; border: 1px solid transparent; border-radius: 3px; padding: 0 2px; cursor: pointer; color: inherit; font: inherit; }
 .help-keys:hover { border-color: var(--line-2); }
 .help-keys.is-capturing { border-color: var(--accent); }

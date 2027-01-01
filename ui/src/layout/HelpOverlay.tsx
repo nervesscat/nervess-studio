@@ -4,13 +4,15 @@ import {
   conflicts,
   getOverrides,
   isOverridden,
+  keysFor,
   resetAllBindings,
   resetBinding,
   setBinding,
 } from "../commands/bindings";
 import { formatCombo, GLOBAL, listShortcuts, onShortcutsChange, scopesOf } from "../shortcuts";
 import { useStudio } from "../store";
-import { buildKeymap, scopeLabel } from "./keymap";
+import { KEYMAP } from "../shortcuts/keymap";
+import { buildKeymap, scopeLabel, withHiddenPanels } from "./keymap";
 import { Icon } from "../components/Icon";
 import { DialogClose } from "../components";
 
@@ -81,7 +83,7 @@ export function HelpOverlay() {
   const close = () => setUi({ helpOpen: false });
   const scopes = before.current.scopes;
   const focused = scopes.find((s) => s !== GLOBAL);
-  const groups = buildKeymap(listShortcuts(), query, scopes);
+  const groups = buildKeymap(withHiddenPanels(listShortcuts(), KEYMAP, keysFor), query, scopes);
   const count = groups.reduce((n, g) => n + g.rows.length, 0);
   const customised = Object.keys(getOverrides()).length;
 
@@ -126,7 +128,8 @@ export function HelpOverlay() {
           <DialogClose onClose={close} />
         </div>
         <div className="help-cols">
-          {groups.map((g) => {
+          <div className="help-flow">
+            {groups.map((g) => {
             const mixed = g.scopes.length > 1;
             return (
               <section key={g.name} className={`help-group${g.active ? " is-active" : ""}`}>
@@ -184,6 +187,7 @@ export function HelpOverlay() {
               </section>
             );
           })}
+          </div>
           {groups.length === 0 && <div className="muted">No shortcut matches “{query}”.</div>}
         </div>
         <div className="help-foot">

@@ -12,9 +12,10 @@ export const KEY_H = [5, 36] as const;
 /**
  * The view that frames `notes` (none: the clip's `length` and the pitches around C4): their time
  * span with a grid step's margin each side, and, unless rows are folded, their pitch range with
- * two rows of room. Width and height stay as they are.
+ * two rows of room. Width and height stay as they are; `strip` is what covers the grid's top (the
+ * chord names).
  */
-export function fitView(v: View, notes: readonly Note[], length: number, margin = 0.25): View {
+export function fitView(v: View, notes: readonly Note[], length: number, margin = 0.25, strip = 0): View {
   const span = notes.length
     ? [Math.min(...notes.map((n) => n.start)), Math.max(...notes.map((n) => n.start + n.length))]
     : [0, length];
@@ -24,30 +25,27 @@ export function fitView(v: View, notes: readonly Note[], length: number, margin 
   if (v.rows) return { ...v, beatPx, scrollBeat: s };
   const lo = notes.length ? Math.min(...notes.map((n) => n.pitch)) : 54;
   const hi = notes.length ? Math.max(...notes.map((n) => n.pitch)) : 66;
-  const height = gridBottom(v) - RULER_H;
+  const height = gridBottom(v) - RULER_H - strip;
   const rows = hi - lo + 1 + 4;
   const keyH = clamp(Math.floor(height / rows), KEY_H[0], KEY_H[1]);
   const shown = height / keyH;
   // Centre the range in the rows that fit.
-  const topPitch = (lo + hi) / 2 + shown / 2;
+  const topPitch = (lo + hi) / 2 + shown / 2 + strip / keyH;
   return { ...v, beatPx, keyH, scrollBeat: s, topPitch };
 }
-
-/** The smallest rows a clip opens with: note names still fit, and a chord's octave in a short panel. */
-const FIRST_KEY_H = 7;
 
 /**
  * The view a clip opens with: the whole `length` across, and the notes in sight, with lower rows
  * when they span more than fit at the usual height. An empty clip opens around C4, or in a folded
- * view (the drum map) at the bottom, where the kick and snare are.
+ * view (the drum map) at the bottom, where the kick and snare are. `strip` covers the grid's top.
  */
-export function firstView(v: View, notes: readonly Note[], length: number): View {
+export function firstView(v: View, notes: readonly Note[], length: number, strip = 0): View {
   const beatPx = clamp((v.width - KEYS_W - 16) / length, 12, 240);
-  const height = gridBottom(v) - RULER_H;
+  const height = gridBottom(v) - RULER_H - strip;
   const used = notes.map((n) => rowOfPitch(n.pitch, v)).filter((r) => !Number.isNaN(r));
   if (!used.length) return { ...v, beatPx, topPitch: v.rows ? height / v.keyH - 1 : 60 + height / v.keyH / 2 };
   const lo = Math.min(...used);
   const hi = Math.max(...used);
-  const keyH = clamp(Math.floor(height / (hi - lo + 2)), Math.min(FIRST_KEY_H, v.keyH), v.keyH);
-  return { ...v, beatPx, keyH, topPitch: (lo + hi - 1) / 2 + height / keyH / 2 };
+  const keyH = clamp(Math.floor(height / (hi - lo + 2)), Math.min(KEY_H[0], v.keyH), v.keyH);
+  return { ...v, beatPx, keyH, topPitch: (lo + hi - 1) / 2 + height / keyH / 2 + strip / keyH };
 }

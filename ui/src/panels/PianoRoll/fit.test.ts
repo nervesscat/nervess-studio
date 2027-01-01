@@ -45,6 +45,12 @@ describe("zoom to fit", () => {
     }
   });
 
+  it("keeps the top note clear of the chord names over the grid", () => {
+    const notes = [n(60, 0, 4), n(67, 0, 4)];
+    for (const v of [firstView({ ...view, height: RULER_H + 100 + VEL }, notes, 4, 15), fitView(view, notes, 4, 0.25, 15)])
+      expect(pitchToY(67, v)).toBeGreaterThanOrEqual(RULER_H + 15);
+  });
+
   it("opens an empty drum clip at the kick", () => {
     const rows = drumRows([]);
     const w = firstView({ ...view, rows, height: RULER_H + 96 + VEL, keyH: 12 }, [], 4);

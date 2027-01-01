@@ -16,6 +16,7 @@ import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
 import { applyLength } from "./lengths";
 import { firstView, fitView } from "./fit";
+import { CHORD_STRIP_H } from "./drawChords";
 import { insertSpace, removeSpace, repeatToFill } from "./timeOps";
 import { loopSpan, toggleLoop } from "./loopRange";
 import { selectBy } from "./selectBy";
@@ -225,6 +226,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   // A kit's pitches are its pieces: a kick and a snare together spell no chord.
   const chordsOn = prefs.chords && !drums;
   const chordSpans = useMemo(() => (chordsOn ? chordTrack(notes, clip.length) : null), [chordsOn, notes, clip.length]);
+  /** What the chord names cover of the grid's top. */
+  const strip = chordSpans?.some((c) => c.name) ? CHORD_STRIP_H : 0;
   const lastRows = useRef<RowMap | null>(null);
   const rows = useMemo(() => {
     if (!prefs.fold && !drums) return (lastRows.current = null);
@@ -298,7 +301,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         let next = { ...v, width, height };
         if (!centred.current && width > 0 && height > 0) {
           centred.current = true;
-          next = firstView(next, notes, Math.max(clip.length, bar));
+          next = firstView(next, notes, Math.max(clip.length, bar), strip);
         }
         return g.clampView(next);
       });
@@ -671,7 +674,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
 
   const zoomToFit = () => {
     const sel = selectedNotes();
-    setView((v) => g.clampView(fitView(v, sel.length ? sel : shown, clipLength, grid || 0.25)));
+    setView((v) => g.clampView(fitView(v, sel.length ? sel : shown, clipLength, grid || 0.25, strip)));
   };
 
   const setLanes = (p: Partial<LanePrefs>) => setPrefs({ lanes: { ...prefs.lanes, ...p } });

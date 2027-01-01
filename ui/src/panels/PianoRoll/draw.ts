@@ -209,8 +209,11 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
     const barNo = Math.round(b / s.bar);
     ctx.fillStyle = pal.muted;
     ctx.fillRect(x, 8, 1, RULER_H - 8);
-    if (barNo % labelEvery === 0) ctx.fillText(String(barNo + 1), x + 3, 7);
     if (v.beatPx >= 12) for (let k = 1; k < s.bar; k++) ctx.fillRect(Math.round(beatToX(b + k, v)), RULER_H - 5, 1, 4);
+    if (barNo % labelEvery === 0) {
+      ctx.fillStyle = pal.text;
+      ctx.fillText(String(barNo + 1), x + 3, 7);
+    }
   }
   // Clip end handle.
   ctx.fillStyle = pal.accent;

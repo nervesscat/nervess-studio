@@ -1,5 +1,5 @@
 /* Export dialog (File → Export…). Built on the file dialog's .fd frame. */
-.ex { width: min(720px, 95vw); max-height: 88vh; }
+.fd.ex { width: min(720px, 95vw); max-height: 88vh; }
 /* Two classes: a dialog's .fd-body is a column, and its styles may load after these. */
 .fd-body.ex-grid { display: grid; grid-template-columns: 70px 1fr; gap: 8px 10px; align-items: center; }
 .ex-label { color: var(--muted); font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; align-self: start; padding-top: 4px; }
@@ -47,6 +47,8 @@
 .exd-filerow.is-on { background: var(--sel); }
 .exd-fname { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .exd-fpath { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+/* Left to right, as .fd-path: or the path's leading "/" lands after the file name. */
+.exd-file::before, .exd-file::after, .exd-fpath::before, .exd-fpath::after { content: "\200E"; }
 .exd-fileinfo { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--fs-tiny); color: var(--muted); }
 .exd .warn { color: var(--warn); }
 
@@ -64,6 +66,7 @@
 .exd-spark-empty { color: var(--lcd-dim); font-size: var(--fs-tiny); }
 .exd-platforms { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
 .exd-platforms th { text-align: left; color: var(--muted); font-weight: 400; font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid var(--line-2); padding: 2px 6px; }
+.exd-platforms td:nth-child(-n + 4) { white-space: nowrap; }
 .exd-platforms td { border-bottom: 1px solid var(--line); padding: 2px 6px; }
 .exd-platforms tr.over td { color: var(--warn); }
 .exd-flag { display: inline-block; margin-right: 6px; padding: 0 4px; border-radius: 2px; background: var(--danger); color: var(--on-accent); font-size: var(--fs-tiny); font-weight: 600; }

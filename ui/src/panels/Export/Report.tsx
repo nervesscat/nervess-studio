@@ -80,6 +80,13 @@ export function Sparkline({ values, target, width = 260, height = 44 }: { values
   );
 }
 
+/** "WAV · 24-bit · 48 kHz · stereo", or a lossy file's bitrate in place of its depth. */
+export function fileFacts(f: Pick<Exported, "format" | "bit_depth" | "bitrate_kbps" | "sample_rate" | "channels">): string {
+  const depth = f.bitrate_kbps ? `${f.bitrate_kbps} kbps` : f.bit_depth === "32f" ? "32-bit float" : f.bit_depth ? `${f.bit_depth}-bit` : "";
+  const channels = String(f.channels) === "1" ? "mono" : String(f.channels) === "2" ? "stereo" : String(f.channels);
+  return [f.format.toUpperCase(), depth, `${f.sample_rate / 1000} kHz`, channels].filter(Boolean).join(" · ");
+}
+
 /** One file's loudness: the numbers, the short-term curve and how each platform would play it. */
 export function LoudnessView({ report, target }: { report: LoudnessReport; target?: number | null }) {
   const stat = (label: string, value: string, warn = false) => (
@@ -154,7 +161,7 @@ export function ResultView({ files, target }: { files: Exported[]; target?: numb
       </div>
       <div className="exd-fileinfo">
         <span className="mono">
-          {file.format.toUpperCase()} · {file.bit_depth} · {file.sample_rate / 1000} kHz · {String(file.channels)}
+          {fileFacts(file)}
         </span>
         {Math.abs(file.gain_db) >= 0.05 && <span className="mono">gain {fmtSigned(file.gain_db)}</span>}
         {file.limited_db > 0.05 && <span className="mono warn">limited {file.limited_db.toFixed(1)} dB</span>}

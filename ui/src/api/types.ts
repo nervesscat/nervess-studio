@@ -1620,6 +1620,8 @@ export interface Exported {
   format: string;
   bit_depth: string;
   sample_rate: number;
+  /** A lossy file's bitrate. */
+  bitrate_kbps?: number | null;
   channels: number | string;
   seconds: number;
   bytes: number;

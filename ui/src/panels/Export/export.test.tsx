@@ -17,7 +17,7 @@ import {
   saveOptions,
   stemRows,
 } from "./options";
-import { ProgressView, ResultView } from "./Report";
+import { fileFacts, ProgressView, ResultView } from "./Report";
 
 const FORMATS: ExportFormat[] = [
   { id: "wav", name: "WAV", ext: "wav", bit_depths: ["16", "24", "32f"], lossy: false, bitrates_kbps: [] },
@@ -370,3 +370,9 @@ describe("presets, sections and wrap tail", () => {
   });
 });
 
+describe("a file's facts", () => {
+  it("name the units, and a lossy file's bitrate in place of its depth", () => {
+    expect(fileFacts(exported({ format: "wav", bit_depth: "24", sample_rate: 48000, channels: 2 }))).toBe("WAV · 24-bit · 48 kHz · stereo");
+    expect(fileFacts(exported({ format: "mp3", bitrate_kbps: 320, sample_rate: 44100, channels: 1 }))).toBe("MP3 · 320 kbps · 44.1 kHz · mono");
+  });
+});

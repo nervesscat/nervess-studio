@@ -163,6 +163,10 @@
 .mx-body.is-short .mx-strip > :is(.mx-color, .mx-name, .mx-rename) { order: 0; }
 .mx-body.is-short .mx-strip > :is(.mx-buttons, .mx-readouts, .mx-fader) { order: 1; }
 .mx-body.is-short.has-pan .mx-strip > :is(.mx-pan, .mx-pan-spacer) { order: 1; }
+/* Scrolled down to the inserts, each strip still says whose it is. */
+.mx-body.is-short .mx-strip > .mx-color { position: sticky; top: 0; z-index: 2; }
+.mx-body.is-short .mx-strip > :is(.mx-name, .mx-rename) { position: sticky; top: 4px; z-index: 1; }
+.mx-body.is-short .mx-strip > .mx-name { margin-top: -4px; padding-top: 5px; background: inherit; }
 .mx-body.is-short .mx-vca-members { min-height: 60px; }
 /* A VCA has no peak: its fader keeps in line with the others. */
 .mx-body.is-short .mx-strip.is-vca .mx-fader { margin-top: 18px; }

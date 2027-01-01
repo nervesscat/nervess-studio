@@ -35,15 +35,17 @@ for (const viewport of [
   });
 }
 
-studioTest("in a short window the master's inserts come along when the mixer is scrolled", async ({ studio: page, request }) => {
-  await page.setViewportSize({ width: 1280, height: 560 });
+studioTest("in a short mixer the master's inserts come along, and every strip keeps its name", async ({ studio: page, request }) => {
   await request.post("/api/commands", {
     data: { commands: [{ type: "add_track", name: "Keys", kind: "instrument" }, { type: "add_effect", track: null, kind: "fx.limiter", name: null, index: null }] },
   });
-  await page.keyboard.press("F9");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.addInitScript(() => localStorage.setItem("nervess.ui.v1", JSON.stringify({ bottomOpen: true, bottomTab: "mixer" })));
+  await page.reload();
   const insert = page.locator(".mx-strip.is-master .mx-insert").first();
   await expect(insert).not.toBeInViewport();
   await page.locator(".mx-tracks").hover({ position: { x: 300, y: 100 } });
   await page.mouse.wheel(0, 200);
   await expect(insert).toBeInViewport();
+  for (const name of await page.locator(".mx-name").all()) await expect(name).toBeInViewport({ ratio: 0.9 });
 });

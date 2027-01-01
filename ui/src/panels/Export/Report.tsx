@@ -21,7 +21,7 @@ export function ProgressView({ progress, onCancel, cancelling }: { progress: Exp
   return (
     <div className="exd-progress">
       <div className="exd-progress-line">
-        <span className="exd-stage">{progress?.stage || "Starting"}</span>
+        <span className="exd-stage">{progress?.stage ? STAGES[progress.stage] ?? progress.stage : "Starting"}</span>
         {progress && progress.count > 0 && (
           <span className="exd-count mono">
             {Math.min(progress.index + 1, progress.count)}/{progress.count}
@@ -79,6 +79,16 @@ export function Sparkline({ values, target, width = 260, height = 44 }: { values
     </svg>
   );
 }
+
+/** The steps of a file's export (studio-export's `Progress::stage`), as the progress line names them. */
+const STAGES: Record<string, string> = {
+  render: "Rendering",
+  resample: "Converting the sample rate",
+  level: "Setting the level",
+  measure: "Measuring loudness",
+  encode: "Writing the file",
+  done: "Done",
+};
 
 /** "WAV · 24-bit · 48 kHz · stereo", or a lossy file's bitrate in place of its depth. */
 export function fileFacts(f: Pick<Exported, "format" | "bit_depth" | "bitrate_kbps" | "sample_rate" | "channels">): string {

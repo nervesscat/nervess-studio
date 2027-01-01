@@ -51,7 +51,7 @@
    theme's colours, or their labels would be dark on dark. */
 :root[data-theme="daylight"] .fx-panel[class*="theme-"] {
   --bg: #121417; --panel: #1b1e22; --panel-2: #23272d; --panel-3: #2c3139; --hover: #333943; --line: #2e333b; --line-2: #3b414b;
-  --text: #d8dce2; --text-bright: #f1f3f6; --muted: #9aa1ab; --dim: #6c7480; --accent: #e0a030; --accent-dim: #8a6420; --accent-2: #4ea1d3;
+  --text: #d8dce2; --text-bright: #f1f3f6; --muted: #9ea4ae; --dim: #81878f; --accent: #e0a030; --accent-dim: #8a6420; --accent-2: #4ea1d3;
   color-scheme: dark;
 }
 

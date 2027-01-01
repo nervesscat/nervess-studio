@@ -1,5 +1,7 @@
 .rack { outline: none; }
-.rack-title { display: flex; align-items: center; gap: 8px; padding: 3px 8px; }
+/* A narrow rack puts the macros on a second line instead of cutting their names. */
+.panel-title.rack-title { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; height: auto; min-height: var(--tab-h); padding: 2px 8px; container-type: inline-size; }
+.rack-title > * { flex: none; }
 .rack-target { text-transform: none; letter-spacing: 0; min-width: 120px; }
 .rack-chip { width: 10px; height: 10px; border-radius: 2px; }
 .rack-chain { flex: 1; display: flex; align-items: stretch; gap: 6px; padding: 6px; overflow-x: auto; overflow-y: hidden; min-height: 0; }
@@ -14,7 +16,7 @@
 .rack-card-head { display: flex; align-items: center; gap: 4px; padding: 3px 4px; border-bottom: 1px solid var(--line); background: var(--panel); border-radius: 3px 3px 0 0; cursor: grab; white-space: nowrap; }
 .rack-card-name { font-weight: 600; font-size: var(--fs-small); color: var(--text); }
 .rack-card-kind { font-size: var(--fs-tiny); color: var(--muted); }
-.rack-spacer { flex: 1; min-width: 4px; }
+.rack-spacer, .rack-title > .rack-spacer { flex: 1; min-width: 4px; }
 .rack-fold, .rack-btn { height: 18px; min-width: 18px; padding: 0 3px; border: 1px solid transparent; border-radius: 2px; background: none; color: var(--muted); font-size: var(--fs-small); line-height: 16px; cursor: pointer; }
 .rack-fold { border: 0; min-width: 12px; padding: 0; }
 .rack-btn:hover:not(:disabled), .rack-fold:hover { color: var(--text); border-color: var(--line); }

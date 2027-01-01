@@ -4,10 +4,16 @@
 .rack-macro:active:not(:disabled) { background: var(--accent-2); color: var(--bg); }
 .rack-macro:disabled { opacity: .3; cursor: default; }
 .rack-macro-status { flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-micro); color: var(--muted); }
-.rack-chain-macros { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1; }
+.rack-chain-macros { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.rack-title > .rack-chain-macros { flex: 1 1 0; }
+@container (max-width: 800px) {
+  .rack-title > .rack-chain-macros { order: 1; flex: 1 1 100%; }
+}
+.rack-chain-macros > * { flex: none; }
+.rack-chain-macros > .rack-macro-words { flex: 0 1 150px; min-width: 40px; }
 .rack-macro-words { width: 150px; height: 16px; padding: 0 5px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); color: var(--text); font-size: var(--fs-tiny); text-transform: none; letter-spacing: 0; }
 .rack-macro-words:focus { outline: none; border-color: var(--accent-2); }
-.rack-chain-macro-status { flex: 1 1 0; text-transform: none; letter-spacing: 0; }
+.rack-chain-macros > .rack-chain-macro-status { flex: 1 1 0; text-transform: none; letter-spacing: 0; }
 .rack-macro { touch-action: none; }
 .rack-macro.is-dragging { color: var(--bg); background: var(--accent-2); border-color: var(--accent-2); cursor: ns-resize; min-width: 36px; }
 .rack-macro { position: relative; overflow: hidden; }

@@ -27,9 +27,11 @@
 .agent-turn.is-undone .agent-line { color: var(--muted); text-decoration: line-through; }
 .agent-turn-head { display: flex; align-items: baseline; gap: 6px; padding: 0 6px 1px; font-size: var(--fs-tiny); }
 .agent-turn-head .agent-btn { height: 15px; padding: 0 5px; font-size: var(--fs-micro); line-height: 13px; }
-.agent-name { font-weight: 600; color: var(--accent-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.agent-time, .agent-sum { font: var(--fs-micro) var(--mono); color: var(--muted); }
-.agent-state { margin-left: auto; font: var(--fs-micro) var(--mono); color: var(--muted); }
+.agent-name { flex: 0 1 auto; font-weight: 600; color: var(--accent-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.agent-time, .agent-sum { font: var(--fs-micro) var(--mono); color: var(--muted); white-space: nowrap; }
+.agent-time { flex: none; }
+.agent-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.agent-state { flex: none; margin-left: auto; font: var(--fs-micro) var(--mono); color: var(--muted); }
 .agent-state.is-pending { color: var(--accent-2); }
 .agent-state.is-accepted { color: var(--ok); }
 .agent-state.is-undone { color: var(--danger); }

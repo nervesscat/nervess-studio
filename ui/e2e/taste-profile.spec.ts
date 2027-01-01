@@ -7,8 +7,8 @@ test("profile panel: the human pins a fact, sees why, and forgets one", async ({
   });
   expect(r.ok()).toBe(true);
 
-  await page.getByRole("tab", { name: /Profile/ }).click();
-  const panel = page.getByLabel("Profile: what agents learnt");
+  await page.getByRole("tab", { name: /Taste profile/ }).click();
+  const panel = page.getByLabel("Taste profile: what agents learnt");
   const tempo = panel.locator(".tst-fact").filter({ has: page.getByRole("button", { name: "Tempo", exact: true }) });
   await expect(tempo).toContainText("bpm");
 

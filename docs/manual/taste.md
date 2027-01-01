@@ -3,7 +3,7 @@
 Everything you and agents do in the studio lands in the [action log](action-log.md). The studio
 reads it back to learn your **taste**: what you keep and what you throw out, where you leave
 the knobs, how you mix, what you said, and what you did with agents' edits. Agents read this
-before they make music for you. You see it, and correct it, in the **Profile** tab.
+before they make music for you. You see it, and correct it, in the **Taste profile** tab.
 
 Nothing leaves your machine. The log, what is learnt from it and your corrections live in the
 data folder (`actions.jsonl`, `taste_corrections.json`).
@@ -25,9 +25,9 @@ remember the old one. A studio left unused for months does not fade. Each fact c
 evidence (how many projects, devices or edits it rests on) and a confidence: **low**, **med**
 or **high**.
 
-## The Profile tab
+## The Taste profile tab
 
-The editor area's **Profile** tab (Alt+9) lists every fact agents read, grouped by area.
+The editor area's **Taste profile** tab (Alt+9) lists every fact agents read, grouped by area.
 
 | Part | Use |
 | --- | --- |

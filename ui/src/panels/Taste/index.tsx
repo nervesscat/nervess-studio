@@ -112,7 +112,7 @@ export function Taste() {
   const forgotten = data?.corrections.forgotten ?? [];
 
   return (
-    <div className="tst" aria-label="Profile: what agents learnt">
+    <div className="tst" aria-label="Taste profile: what agents learnt">
       <div className="tst-bar">
         <label className="tst-field">
           <span>Learn from</span>

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Command, Id, PanLaw, Project } from "../../api/types";
 import { Select, Toggle, useShared } from "../../components";
 import { useShortcuts } from "../../shortcuts";
@@ -30,6 +30,7 @@ import { VcaStrip } from "./VcaStrip";
 import { hiddenCount, loadView, saveView, viewTracks, type MixerView } from "./views";
 import "./mixer.css";
 import { Connecting } from "../../components/EmptyState";
+import { usePressed } from "../../lib/usePressed";
 
 /** Space the strip uses above and below the fader (colour, name, inserts, pan, strip stages, buttons, peak, the
  * output selector, the gaps between them, its padding and the fader cap that overhangs the track). Measured; when it is
@@ -99,6 +100,20 @@ export function Mixer() {
   const anySendTarget = returnList.length > 0 || (project?.tracks ?? []).some((t) => t.kind === "group");
   const targets = useShared(Object.fromEntries((project?.tracks ?? []).map((t) => [t.id, sendTargets(project?.tracks ?? [], t.id)])));
   const faderHeight = Math.max(80, Math.min(320, height - STRIP_CHROME - (anySendTarget ? SENDS_H : 0)));
+
+  // A track selected from elsewhere (the playlist, just added, the arrow keys) brings its strip into view.
+  const pressed = usePressed();
+  const shown = selectedTrack !== null && split.tracks.concat(split.returns).some((t) => t.id === selectedTrack);
+  useEffect(() => {
+    if (!shown || pressed.current) return;
+    const strip = body.current?.querySelector<HTMLElement>(`.mx-tracks [data-track-id="${selectedTrack}"]`);
+    const row = strip?.parentElement;
+    if (!strip || !row) return;
+    const s = strip.getBoundingClientRect();
+    const r = row.getBoundingClientRect();
+    if (s.left < r.left) row.scrollLeft += s.left - r.left;
+    else if (s.right > r.right) row.scrollLeft += s.right - r.right;
+  }, [selectedTrack, shown]);
 
   const anySolo = !!project?.tracks.some((t) => t.solo);
 

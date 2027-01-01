@@ -61,6 +61,7 @@ import { tip, useShortcutTips } from "../../shortcuts/tip";
 import { Icon } from "../../components/Icon";
 import { Connecting, EmptyState } from "../../components/EmptyState";
 import { askConfirm, askText } from "../../overlays/questions";
+import { usePressed } from "../../lib/usePressed";
 
 const RULER_H = 28 + MARKER_STRIP;
 const HEADER_W = 268;
@@ -1068,11 +1069,20 @@ export function Playlist() {
     const i = shownTracks.findIndex((t) => t.id === selectedTrack);
     const next = shownTracks[Math.max(0, Math.min(shownTracks.length - 1, i < 0 ? 0 : i + dir))];
     select({ selectedTrack: next.id });
-    const top = rowTop(rowOf(next.id), view) + view.scrollY;
-    if (top < view.scrollY || top + view.trackH > view.scrollY + size.h) {
-      setView((v) => clampView({ ...v, scrollY: top - size.h / 2 }));
-    }
   };
+  // A track selected from elsewhere (just added, a mixer strip, the arrow keys) comes into view.
+  const pressed = usePressed();
+  const revealed = useRef<Id | null>(null);
+  const selectedRow = selectedTrack === null ? -1 : rowOf(selectedTrack);
+  useEffect(() => {
+    if (selectedRow < 0 || size.h <= 0 || revealed.current === selectedTrack) return;
+    revealed.current = selectedTrack;
+    if (pressed.current) return;
+    setView((v) => {
+      const top = rowTop(selectedRow, v) + v.scrollY;
+      return top >= v.scrollY && top + v.trackH <= v.scrollY + size.h ? v : clampView({ ...v, scrollY: top - size.h / 2 });
+    });
+  }, [selectedTrack, selectedRow, size.h]);
   const toggleAutomation = (track: Id) => {
     const next = openLanes.has(track) ? automationOpen.filter((t) => t !== track) : [...automationOpen, track];
     setUi({ automationOpen: next });

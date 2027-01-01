@@ -93,6 +93,15 @@
 @media (max-width: 1340px) {
   .tp-cpu-bar, .tp-cpu > .tp-unit, .tp-master > .tp-unit { display: none; }
 }
+/* Narrower than its controls: a second line, so none of them is out of reach. */
+.tp > * { flex: none; }
+.tp > .tp-fill { flex: 1; }
+.tp-logo { flex: none; }
+.tp > .tp-group:has(.tp-name) { flex: 0 1 auto; min-width: 0; }
+@media (max-width: 1270px) {
+  .area-transport { height: auto; }
+  .tp { height: auto; min-height: var(--header-h); flex-wrap: wrap; gap: 3px 4px; padding: 4px 6px; }
+}
 /* Previous versions */
 .vd-list { max-height: 320px; }
 .vd-item { grid-template-columns: auto 1fr 2fr; height: 34px; align-items: center; }

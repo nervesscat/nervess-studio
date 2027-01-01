@@ -29,6 +29,7 @@ F9 (or Alt+2) shows it in the editor area; Ctrl+Alt+3 gives it half the window.
 | Insert **A**/**B** | Hover an insert to see its A/B switch (the rack's compare, shared): click to flip the device between two settings; a slot already holding a B shows it all the time. |
 | Add an effect (menu) | Appends an effect to this chain. |
 | Pan | Double-click centres. Not on the master. |
+| **Mono** | Sum the strip to mono, after its width. On the master: listen to the whole mix in mono. |
 | **M** / **S** / **●** | Mute, solo, record arm (not on the master; arm sets the track that records). Ctrl-click (or Alt-click) **M** mutes every other track and unmutes this one; Ctrl-click **S** solos only this track, or clears all solos if it already was the only one; Shift-click **S** makes the track solo safe (a dashed outline): other solos never silence it. |
 | **IN** | On an armed audio track: input monitoring, hear the selected audio input through it (the studio's one monitoring switch; disabled until an audio input is chosen in the Input tab). |
 | Peak readout | Highest peak since reset, in dB; click to reset. |

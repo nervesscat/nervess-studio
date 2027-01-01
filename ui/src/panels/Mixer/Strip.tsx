@@ -17,7 +17,7 @@ import { linkLetter } from "./console";
 import { Monitor } from "./Monitor";
 import { Peak } from "./Peak";
 import { Sends } from "./Sends";
-import { Stereo } from "./Stereo";
+import { Mono } from "./Mono";
 import { Words } from "./Words";
 import { insertMenu } from "./insertMenu";
 import { openContextMenu } from "../../overlays/ContextMenu";
@@ -285,7 +285,7 @@ function StripView(p: StripProps) {
         )}
       </div>
 
-      <Stereo track={p.track} name={p.name} bus={p.bus} />
+      <Mono track={p.track} name={p.name} on={!!p.bus.mono} />
 
       {p.track !== null && p.returns && p.returns.length > 0 ? (
         <Sends track={p.track} trackName={p.name} sends={p.sends ?? []} returns={p.returns} />

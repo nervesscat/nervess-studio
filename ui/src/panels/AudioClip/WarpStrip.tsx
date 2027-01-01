@@ -113,6 +113,10 @@ export function WarpStrip(p: WarpStripProps) {
         if (!after) return preview(null);
         void p.run(moveCommand(p.clip, d.marker, after, d.slip)).finally(() => preview(null));
       }}
+      onPointerCancel={() => {
+        drag.current = null;
+        preview(null);
+      }}
       onDoubleClick={(e) => {
         const x = localX(e);
         if (hitMarker(p.markers, x, p.view)) return;

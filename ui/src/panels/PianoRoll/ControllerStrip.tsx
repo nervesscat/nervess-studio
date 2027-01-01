@@ -522,7 +522,11 @@ function Strip({ clip, view, setView, grid, bar, color, clipLength, prefs, setPr
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
+          onPointerCancel={() => {
+            gesture.current = null;
+            setMarquee(null);
+            setPreview(null);
+          }}
           onPointerLeave={() => !gesture.current && setHover(null)}
           onKeyDown={onKeyDown}
           onContextMenu={(e) => e.preventDefault()}

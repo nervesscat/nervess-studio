@@ -122,9 +122,11 @@ export function useDragValue(o: DragValueOptions) {
       if (d.moved) commit(o.fromNorm(d.norm));
     },
     onPointerCancel: () => {
+      if (!drag.current) return;
       drag.current = null;
       setActive(false);
       setLocal(null);
+      o.onChange?.(o.value);
     },
     onDoubleClick: () => {
       if (o.disabled) return;

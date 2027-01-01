@@ -102,6 +102,10 @@ export function TempoLane({ bpm, sig, tempos, meters, view, width, run }: Props)
       data-testid="tempo-lane"
       onPointerMove={onMove}
       onPointerUp={onUp}
+      onPointerCancel={() => {
+        drag.current = null;
+        setPreview(null);
+      }}
       onDoubleClick={add}
       title="Tempo and meter: double-click to add a change (140 or 7/8), drag to move, right-click to remove"
     >

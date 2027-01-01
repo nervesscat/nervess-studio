@@ -495,7 +495,10 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
+          onPointerCancel={() => {
+            drag.current = null;
+            setPreview(null);
+          }}
           onPointerLeave={() => !drag.current && hot !== null && setHot(null)}
           onDoubleClick={onDoubleClick}
           onContextMenu={(e) => e.preventDefault()}

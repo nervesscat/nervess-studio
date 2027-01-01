@@ -122,6 +122,10 @@ export function ArrangerLane({ markers, songEnd, bar, view, width, run, show }: 
       data-testid="arranger-lane"
       onPointerMove={onMove}
       onPointerUp={onUp}
+      onPointerCancel={() => {
+        drag.current = null;
+        setPreview(null);
+      }}
       title="Sections: drag to reorder, double-click to rename, right-click to duplicate or delete"
     >
       {secs.length === 0 && <span className="pl-arranger-hint">Add markers on the ruler to make sections</span>}

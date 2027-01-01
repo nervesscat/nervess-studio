@@ -29,6 +29,7 @@ import { AskAgent } from "./overlays/AskAgent";
 import { ConnectAgent } from "./overlays/ConnectAgent";
 import { keepFocus } from "./layout/focus";
 import { loadUserPresets } from "./lib/userPresets";
+import { installCancelDrag } from "./lib/cancelDrag";
 import { installSongPlace } from "./layout/songPlace";
 import { installSongView } from "./layout/songView";
 import { Preferences } from "./overlays/Preferences";
@@ -71,6 +72,8 @@ export function App() {
       },
       shutdown: () => toast("The studio is stopping (unsaved changes were autosaved); reconnecting when it is back", "info"),
     });
+    // Before the shortcuts: an Escape that ends a drag is not theirs.
+    const undrag = installCancelDrag();
     const uninstall = installShortcuts();
     const unkeep = keepFocus();
     const unview = installSongView();
@@ -87,6 +90,7 @@ export function App() {
       uninstallMenu();
       unsubscribe();
       uninstall();
+      undrag();
       unkeep();
       unview();
       unplace();

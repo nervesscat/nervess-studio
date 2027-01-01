@@ -1288,7 +1288,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
             onPointerMove(e);
           }}
           onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
+          onPointerCancel={() => drag.current && cancelGesture()}
           onPointerLeave={() => !drag.current && hoverPitch !== null && setHoverPitch(null)}
           onDoubleClick={onDoubleClick}
           onContextMenu={(e) => e.preventDefault()}

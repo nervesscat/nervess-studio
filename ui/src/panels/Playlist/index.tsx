@@ -557,6 +557,13 @@ export function Playlist() {
     },
     again: (e) => (e.currentTarget === rulerRef.current ? onRulerMove : onLanesMove)(e as React.PointerEvent<HTMLCanvasElement>),
   });
+  /** Escape, or a touch taken over by the system: everything is where it was. */
+  const cancelDrag = () => {
+    const g = gesture.current;
+    gesture.current = null;
+    setPreview(null);
+    if (g?.kind === "marquee") select({ selectedClips: g.additive, selectedClip: g.additive[0] ?? null });
+  };
   const onLanesDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!project || e.button !== 0) return;
     const { x, y } = local(e, e.currentTarget);
@@ -1054,16 +1061,19 @@ export function Playlist() {
 
   // ---- Track reorder by dragging a header ----
   const onGrab = (trackId: Id, from: number) => (e: React.PointerEvent<HTMLDivElement>) => {
+    const header = e.currentTarget;
     gesture.current = { kind: "reorder", track: trackId, from, y0: e.clientY };
     const move = (ev: PointerEvent) => {
       const g = gesture.current;
       if (g?.kind !== "reorder" || Math.abs(ev.clientY - g.y0) < 6) return;
+      if (!header.hasPointerCapture(ev.pointerId)) header.setPointerCapture(ev.pointerId);
       const to = Math.max(0, Math.min(tracks.length - 1, g.from + Math.round((ev.clientY - g.y0) / viewRef.current.trackH)));
       setPreview({ kind: "reorder", track: g.track, to });
     };
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      header.removeEventListener("pointercancel", cancel);
       const g = gesture.current;
       const p = previewRef.current;
       gesture.current = null;
@@ -1073,6 +1083,11 @@ export function Playlist() {
         if (cmds.length) void run(...cmds);
       }
     };
+    const cancel = () => {
+      cancelDrag();
+      up();
+    };
+    header.addEventListener("pointercancel", cancel);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
@@ -1523,6 +1538,7 @@ export function Playlist() {
               onRulerMove(e);
             }}
             onPointerUp={onRulerUp}
+            onPointerCancel={cancelDrag}
             onPointerLeave={() => {
               setHoverBeat(null);
               setHoverMarker(null);
@@ -1564,6 +1580,7 @@ export function Playlist() {
                 onLanesMove(e);
               }}
               onPointerUp={(e) => void onLanesUp(e)}
+              onPointerCancel={cancelDrag}
               onPointerLeave={() => {
                 setHoverBeat(null);
                 setHoverClip(null);

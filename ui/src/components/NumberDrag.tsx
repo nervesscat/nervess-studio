@@ -164,6 +164,12 @@ export function NumberDrag(props: NumberDragProps) {
         if (d && d.last !== d.start) props.onCommit(d.last);
         else setLocal(null);
       }}
+      onPointerCancel={() => {
+        if (!drag.current) return;
+        drag.current = null;
+        setLocal(null);
+        props.onChange?.(value);
+      }}
       onDoubleClick={() => !disabled && setEditing(format(value))}
       onKeyDown={(e) => {
         if (e.key === "Enter") setEditing(format(value));

@@ -13,6 +13,7 @@ import { buildMenus, menuForMnemonic, stepMenu, type MenuActions, type MenuShort
 import { About, openAbout } from "./About";
 import "./menubar.css";
 import { askConfirm, askText } from "../../overlays/questions";
+import { deleteTrackAsk } from "../../lib/deleteTrack";
 
 const DOCS = "https://github.com/nervesscat/nervess-studio#readme";
 
@@ -46,7 +47,9 @@ const actions: MenuActions = {
   deleteTrack: async () => {
     const s = st();
     const track = s.project?.tracks.find((t) => t.id === s.selectedTrack);
-    if (track && (await askConfirm(`Remove track "${track.name}" and its clips?`, "Remove", { danger: true }))) void s.run({ type: "remove_track", track: track.id });
+    if (!track) return;
+    const { text, hint } = deleteTrackAsk(track);
+    if (await askConfirm(text, "Delete", { hint, danger: true })) void s.run({ type: "remove_track", track: track.id });
   },
   openDocs: () => void window.open(DOCS, "_blank", "noopener"),
   openUrl: (url) => void window.open(url, "_blank", "noopener"),
@@ -72,7 +75,7 @@ const actions: MenuActions = {
   revert: async () => {
     const p = st().project;
     if (!p?.file?.path) return fail(new Error("The project has no saved file to go back to."));
-    if (p.file.dirty && !(await askConfirm(`Drop the changes since "${p.name}" was last saved?`, "Revert", { hint: "They are autosaved first.", danger: true }))) return;
+    if (p.file.dirty && !(await askConfirm(`Drop the changes since “${p.name}” was last saved?`, "Revert", { hint: "They are autosaved first.", danger: true }))) return;
     await api.files.revert().catch(fail);
   },
   showWelcome,

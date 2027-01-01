@@ -45,7 +45,7 @@ export async function openTrackMenu(e: MouseEvent, track: Track, place: TrackMen
         st().select({ selectedTrack: track.id, selectedDevice: device });
         st().setUi({ bottomOpen: true, bottomTab: "rack" });
       },
-      confirm: (message, action) => askConfirm(message, action, { danger: true }),
+      confirm: (message, action, hint) => askConfirm(message, action, { hint, danger: true }),
       freeze: place.freeze ?? ((on) => void st().freezeTrack(track.id, on)),
       noteSolo: () => st().note("solo_listen", { track: track.id }),
       colorAll: () => {

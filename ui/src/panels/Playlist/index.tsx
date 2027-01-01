@@ -64,6 +64,7 @@ import { Icon } from "../../components/Icon";
 import { Connecting, EmptyState } from "../../components/EmptyState";
 import { askConfirm, askText } from "../../overlays/questions";
 import { usePressed } from "../../lib/usePressed";
+import { deleteTrackAsk } from "../../lib/deleteTrack";
 
 const RULER_H = 28 + MARKER_STRIP;
 const HEADER_W = 268;
@@ -1223,8 +1224,8 @@ export function Playlist() {
   const removeTrack = async () => {
     const t = tracks.find((x) => x.id === selectedTrack);
     if (!t) return;
-    const ask = t.kind === "group" ? `Remove group "${t.name}"? Its tracks stay.` : `Remove track "${t.name}" and its clips?`;
-    if (await askConfirm(ask, "Remove", { danger: true })) void run({ type: "remove_track", track: t.id });
+    const { text, hint } = deleteTrackAsk(t);
+    if (await askConfirm(text, "Delete", { hint, danger: true })) void run({ type: "remove_track", track: t.id });
   };
 
   if (!project) {
@@ -1300,7 +1301,7 @@ export function Playlist() {
             <button className="icon-btn" title={tip("Duplicate the selected track", "Duplicate the selected track (devices, clips and mixer)", "playlist")} disabled={selectedTrack === null} onClick={() => void duplicateTrack()}>
               ⧉
             </button>
-            <button className="icon-btn" title="Remove the selected track" disabled={selectedTrack === null} onClick={removeTrack}>
+            <button className="icon-btn" title="Delete the selected track" disabled={selectedTrack === null} onClick={removeTrack}>
               ✕
             </button>
           </div>

@@ -7,6 +7,7 @@ import type { TrackKind } from "./api/types";
 import type { Shortcut } from "./shortcuts";
 import { useStudio } from "./store";
 import { askConfirm } from "./overlays/questions";
+import { deleteTrackAsk } from "./lib/deleteTrack";
 
 export const MENU_EVENT = "nervess:menu";
 
@@ -31,7 +32,9 @@ export const MENU_ACTIONS: Pick<Shortcut, "label" | "run">[] = [
     run: async () => {
       const s = st();
       const track = s.project?.tracks.find((t) => t.id === s.selectedTrack);
-      if (track && (await askConfirm(`Remove track "${track.name}" and its clips?`, "Remove", { danger: true }))) void s.run({ type: "remove_track", track: track.id });
+      if (!track) return;
+      const { text, hint } = deleteTrackAsk(track);
+      if (await askConfirm(text, "Delete", { hint, danger: true })) void s.run({ type: "remove_track", track: track.id });
     },
   },
 ];

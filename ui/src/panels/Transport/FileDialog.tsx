@@ -49,7 +49,7 @@ export function FileDialog() {
         useStudio.getState().note("project_open", { path: target });
       } else {
         const other = replaces(recent, dir, target, useStudio.getState().project?.file?.path ?? null);
-        if (other && !(await askConfirm(`Replace "${other.name}"?`, "Replace", { hint: `It is already saved at ${other.path}.`, danger: true }))) return;
+        if (other && !(await askConfirm(`Replace “${other.name}”?`, "Replace", { hint: `It is already saved at ${other.path}.`, danger: true }))) return;
         await api.files.saveAs(target);
       }
       close();

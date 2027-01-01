@@ -40,7 +40,7 @@ export function SaveTemplateDialog() {
   const save = async () => {
     if (!name.trim()) return;
     if (clash?.builtin) return setError(`"${clash.name}" is a built-in template: pick another name.`);
-    if (clash && !(await askConfirm(`Replace your template "${clash.name}"?`, "Replace"))) return;
+    if (clash && !(await askConfirm(`Replace your template “${clash.name}”?`, "Replace"))) return;
     setBusy(true);
     setError(null);
     try {

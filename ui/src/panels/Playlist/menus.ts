@@ -8,6 +8,7 @@ import { roundBeats, snapTo } from "../../lib/time";
 import { canSplit } from "./edit";
 import { audioToolItems, type RunAudioTool } from "./audioToolMenu";
 import { DEFAULT_PROPS, FADE_CURVES, propsCommand, type PropsChange } from "../AudioClip/geometry";
+import { deleteTrackAsk } from "../../lib/deleteTrack";
 
 export interface TrackMenuDeps {
   run: (...cmds: Command[]) => void;
@@ -20,7 +21,7 @@ export interface TrackMenuDeps {
   duplicateKeys?: string;
   /** Opens a device in the rack. */
   openDevice: (device: number) => void;
-  confirm: (message: string, action: string) => boolean | Promise<boolean>;
+  confirm: (message: string, action: string, hint?: string) => boolean | Promise<boolean>;
   /** Logs a solo, as the S button does. */
   noteSolo: () => void;
   /** Colours every track by its type, in one undo step. */
@@ -74,10 +75,11 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
     { label: d.across ? "Move right" : "Move down", disabled: index >= count - 1, run: () => d.run({ type: "move_track", track: id, index: index + 1 }) },
     SEPARATOR,
     {
-      label: "Delete track…",
+      label: track.kind === "group" ? "Delete group…" : "Delete track…",
       danger: true,
       run: async () => {
-        if (await d.confirm(`Remove track "${track.name}" and its clips?`, "Remove")) d.run({ type: "remove_track", track: id });
+        const { text, hint } = deleteTrackAsk(track);
+        if (await d.confirm(text, "Delete", hint)) d.run({ type: "remove_track", track: id });
       },
     },
   ]);

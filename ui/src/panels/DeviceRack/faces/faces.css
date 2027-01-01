@@ -29,15 +29,15 @@
 .fx-algo-op.is-selected rect:first-child { stroke: var(--text-bright); stroke-width: 1.5; }
 .fx-algo-op text { fill: var(--text); font: 600 var(--fs-tiny) var(--mono); pointer-events: none; }
 
-.fx-fm-op { display: flex; flex-direction: column; gap: 4px; padding: 3px 5px 4px; border: 1px solid transparent; border-radius: 3px; background: var(--panel); }
+.fx-fm-op { display: flex; flex-direction: column; gap: 4px; padding: 3px 4px 4px; border: 1px solid transparent; border-radius: 3px; background: var(--panel); }
 .fx-fm-op.is-selected { border-color: var(--line-2); }
 .fx-fm-op.is-carrier { --fx-env: var(--accent); }
 .fx-fm-op-head { display: flex; align-items: center; gap: 5px; font-size: var(--fs-tiny); color: var(--text); }
 .fx-fm-op-num { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 2px; background: var(--panel-3); font: 600 var(--fs-micro) var(--mono); }
 .fx-fm-op.is-carrier .fx-fm-op-num { background: var(--accent-dim); color: var(--text-bright); }
 .fx-fm-op-role { margin-left: auto; font-size: var(--fs-micro); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-.fx-fm-env-knobs, .fx-fm-op-knobs { display: grid; grid-template-columns: repeat(4, auto); gap: 4px 2px; align-items: end; justify-content: start; }
-.fx-fm-env-knobs .w-param-label, .fx-fm-op-knobs .w-param-label { max-width: 48px; }
+.fx-fm-env-knobs, .fx-fm-op-knobs { display: grid; grid-template-columns: repeat(4, minmax(46px, 1fr)); gap: 4px 2px; align-items: end; justify-items: center; }
+.fx-fm-env-knobs .w-param-label, .fx-fm-op-knobs .w-param-label { max-width: 100%; }
 
 /* ---- Front panel ---- */
 .fx-panel { gap: 0; padding: 4px; border-radius: 3px; background: var(--fx-panel-bg, var(--panel)); color: var(--fx-panel-text, var(--text)); }
@@ -106,10 +106,10 @@ span.fx-drums-name { cursor: default; color: var(--muted); }
 .fx-drums-row:not(:first-child) .fx-drums-knobs > .w-knob:nth-child(-n + 3) .w-knob-label { position: absolute; top: 100%; z-index: 1; padding: 0 2px; background: var(--panel); visibility: hidden; }
 .fx-drums-row:not(:first-child) .fx-drums-knobs > .w-knob:nth-child(-n + 3) .w-knob-label.is-value { visibility: visible; }
 /* Operators wrap (a 6-op DX takes two rows of three on a narrow rack); labels stay inside their knob. */
-.fx-fm-ops { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; min-width: 0; flex: 1; }
-.fx-fm-op .w-knob-label { max-width: 46px; }
+.fx-fm-ops { display: flex; flex-wrap: wrap; gap: 4px; align-items: flex-start; align-content: flex-start; min-width: 0; flex: 1; }
+.fx-fm-op .w-knob-label { max-width: 100%; }
 .fx-fm-op .w-knob { min-width: 46px; }
-.fx-fm-ops.is-many { max-width: 680px; }
+.fx-fm-ops.is-many { max-width: 770px; }
 
 /* ---- Pad sampler: a 4×4 pad grid (pad 1 bottom left), the selected pad's knobs beside it ---- */
 .fx-pads-face { flex-direction: column; gap: 4px; }

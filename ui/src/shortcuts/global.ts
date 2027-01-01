@@ -5,6 +5,7 @@ import { applyWorkspace } from "../layout/workspaceController";
 import { toggleDock } from "../layout/dock";
 import { nextTheme } from "../layout/theme";
 import { beatsPerBar } from "../lib/time";
+import { tempoAt, tempoCommand } from "../lib/tempoHere";
 import { newProject, openImport } from "../panels/Transport/actions";
 import { captureMidi } from "../panels/Transport/RecordControls";
 import { currentBeat, DEFAULT_UI, useStudio, type BottomTab } from "../store";
@@ -133,9 +134,10 @@ function tempoBy(delta: number) {
   const p = st().project;
   if (!p) return;
   const now = performance.now();
-  const from = pendingTempo && now - pendingTempo.at < 600 ? pendingTempo.bpm : p.tempo_bpm;
+  const here = tempoAt(p, currentBeat());
+  const from = pendingTempo && now - pendingTempo.at < 600 ? pendingTempo.bpm : here.bpm;
   const bpm = nudgeTempo(from, delta);
   if (bpm === from) return;
   pendingTempo = { bpm, at: now };
-  run({ type: "set_tempo", bpm });
+  run(tempoCommand(bpm, here.bpmFrom));
 }

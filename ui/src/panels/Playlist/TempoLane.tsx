@@ -5,8 +5,9 @@
 
 import { useMemo, useRef, useState } from "react";
 import type { Command, MeterChange, TempoChange } from "../../api/types";
-import { meterRuns, snapToBar } from "../../lib/meter";
+import { barAt, meterRuns, snapToBar } from "../../lib/meter";
 import type { TimeSig } from "../../lib/time";
+import { tempoAt } from "../../lib/tempoHere";
 import { beatToX, xToBeat, type View } from "./geometry";
 import { flags, label, moveCommands, parseEntry, removeCommand, setCommand, TEMPO_H, type Flag } from "./tempoLane";
 import { askText } from "../../overlays/questions";
@@ -45,7 +46,9 @@ export function TempoLane({ bpm, sig, tempos, meters, view, width, run }: Props)
 
   const add = async (e: React.MouseEvent) => {
     const beat = snapToBar(runs, beatOf(e), true);
-    const entry = await ask("Tempo or time signature from this bar", String(bpm));
+    // The tempo playing there, which a change before this bar may have set.
+    const now = tempoAt({ tempo_bpm: bpm, time_signature: sig, tempo_changes: tempos ? [...tempos] : [] }, beat).bpm;
+    const entry = await ask(`Tempo or time signature from bar ${barAt(runs, beat).bar}`, String(now));
     if (entry) void run(setCommand(entry, beat));
   };
   const edit = (f: Flag) => async (e: React.MouseEvent) => {

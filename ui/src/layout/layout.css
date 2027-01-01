@@ -38,7 +38,10 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
    monitor" over two lines. Tabs never wrap; the key hints go first, then the bar scrolls. */
 .tab { white-space: nowrap; flex: none; }
 .tabbar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-.tabbar .icon-btn { flex: none; }
+/* Where the tabs run out of room, the button that folds the area stays, and the last tab fades
+   under it: there are more, a turn of the wheel away. */
+.tabbar .icon-btn { flex: none; position: sticky; right: 0; background: var(--panel-2); }
+.tabbar.is-cut .icon-btn { box-shadow: -14px 0 12px var(--panel-2); }
 @media (max-width: 1340px) {
   .tab kbd { display: none; }
 }

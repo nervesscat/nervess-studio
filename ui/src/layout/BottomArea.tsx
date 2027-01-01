@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useStudio, type BottomTab } from "../store";
 import { keyHint, tip, useShortcutTips } from "../shortcuts/tip";
 import { captureScrolls, restoreScrolls, type ScrollMemo } from "./tabMemory";
@@ -25,9 +25,39 @@ export function BottomArea({ panels }: { panels: Record<BottomTab, ReactNode> })
   const tab = useStudio((s) => s.ui.bottomTab);
   const open = useStudio((s) => s.ui.bottomOpen);
   const setUi = useStudio((s) => s.setUi);
+  const bar = useRef<HTMLDivElement>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const measure = () => setCut(el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+    // The wheel runs along the tabs that do not fit.
+    const onWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth || e.deltaY === 0) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    const size = new ResizeObserver(measure);
+    size.observe(el);
+    el.addEventListener("scroll", measure);
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      size.disconnect();
+      el.removeEventListener("scroll", measure);
+      el.removeEventListener("wheel", onWheel);
+    };
+  }, []);
+  // A tab opened with its key or from a menu comes into view.
+  useLayoutEffect(() => {
+    const el = bar.current;
+    const shown = open && el?.querySelector(".tab.active")?.getBoundingClientRect();
+    if (!el || !shown) return;
+    const box = el.getBoundingClientRect();
+    if (shown.left < box.left || shown.right > box.right - 30) el.scrollLeft += shown.left + shown.width / 2 - (box.left + box.width / 2);
+  }, [tab, open]);
   return (
     <section className={`bottom-area${open ? "" : " collapsed"}`}>
-      <div className="tabbar" role="tablist">
+      <div ref={bar} className={`tabbar${cut ? " is-cut" : ""}`} role="tablist">
         {TABS.map((t) => (
           <button
             key={t.id}

@@ -23,3 +23,13 @@ for (const viewport of [
     }
   });
 }
+
+test("in a narrow window the button that folds the editors stays, and a tab opened by its key comes into view", async ({ studio: page }) => {
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await expect(page.getByTitle(/^(Hide|Show) editor area$/)).toBeInViewport({ ratio: 1 });
+  const routing = page.getByRole("tab", { name: /Routing/ });
+  await expect(routing).not.toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Alt+0");
+  await expect(routing).toBeInViewport({ ratio: 1 });
+  await expect(routing).toHaveAttribute("aria-selected", "true");
+});

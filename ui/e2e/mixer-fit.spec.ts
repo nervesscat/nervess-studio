@@ -1,5 +1,5 @@
 import { test as base } from "@playwright/test";
-import { addTrackFromUi, expect, expectProject, shot } from "./fixtures";
+import { addTrackFromUi, expect, expectProject, shot, test as studioTest } from "./fixtures";
 
 // The fixture opens a tall editor area; a first-time user gets the default one, and a laptop
 // screen is short. There the mixer used to squash every strip's name to a few pixels.
@@ -34,3 +34,16 @@ for (const viewport of [
     await shot(page, testInfo, "mixer");
   });
 }
+
+studioTest("in a short window the master's inserts come along when the mixer is scrolled", async ({ studio: page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 560 });
+  await request.post("/api/commands", {
+    data: { commands: [{ type: "add_track", name: "Keys", kind: "instrument" }, { type: "add_effect", track: null, kind: "fx.limiter", name: null, index: null }] },
+  });
+  await page.keyboard.press("F9");
+  const insert = page.locator(".mx-strip.is-master .mx-insert").first();
+  await expect(insert).not.toBeInViewport();
+  await page.locator(".mx-tracks").hover({ position: { x: 300, y: 100 } });
+  await page.mouse.wheel(0, 200);
+  await expect(insert).toBeInViewport();
+});

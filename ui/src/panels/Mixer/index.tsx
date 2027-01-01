@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { Command, Id, PanLaw, Project } from "../../api/types";
 import { Select, Toggle, useShared } from "../../components";
 import { useShortcuts } from "../../shortcuts";
@@ -70,6 +70,20 @@ export function Mixer() {
   const note = useStudio((s) => s.note);
   const select = useStudio((s) => s.select);
   const [body, height] = useHeight<HTMLDivElement>();
+  const tracksBox = useRef<HTMLDivElement>(null);
+  const masterBox = useRef<HTMLDivElement>(null);
+  const moved = useRef<HTMLDivElement | null>(null);
+  /** One of the two was scrolled up or down: take the other along, and leave it at that. */
+  const scrollAlong = (from: RefObject<HTMLDivElement | null>, to: RefObject<HTMLDivElement | null>) => {
+    if (!from.current || !to.current) return;
+    if (moved.current === from.current) {
+      moved.current = null;
+      return;
+    }
+    const was = to.current.scrollTop;
+    to.current.scrollTop = from.current.scrollTop;
+    if (to.current.scrollTop !== was) moved.current = to.current;
+  };
   const [narrow, setNarrowState] = useState(loadNarrow);
   const setNarrow = (on: boolean) => {
     setNarrowState(on);
@@ -245,7 +259,7 @@ export function Mixer() {
           <Connecting />
         ) : (
           <>
-            <div className="mx-tracks">
+            <div className="mx-tracks" ref={tracksBox} onScroll={() => scrollAlong(tracksBox, masterBox)}>
               {project.tracks.length === 0 && <EmptyState glyph="▤" title="No tracks yet" hint="Add one with the buttons above, or double-click an instrument in the browser: its fader comes here." />}
               {[...split.tracks, ...split.returns].map((t, i) => (
                 <Strip
@@ -312,20 +326,22 @@ export function Mixer() {
               ))}
             </div>
             <MasterSection />
-            <Strip
-              track={null}
-              alignConsole
-              alignSends={anySendTarget}
-              name="Master"
-              color="var(--accent)"
-              bus={project.master}
-              automationMode={project.master_automation_mode}
-              selected={false}
-              narrow={false}
-              faderHeight={faderHeight}
-              peakReset={peakReset}
-              meterMode={meterMode}
-            />
+            <div className="mx-master-box" ref={masterBox} onScroll={() => scrollAlong(masterBox, tracksBox)}>
+              <Strip
+                track={null}
+                alignConsole
+                alignSends={anySendTarget}
+                name="Master"
+                color="var(--accent)"
+                bus={project.master}
+                automationMode={project.master_automation_mode}
+                selected={false}
+                narrow={false}
+                faderHeight={faderHeight}
+                peakReset={peakReset}
+                meterMode={meterMode}
+              />
+            </div>
           </>
         )}
       </div>

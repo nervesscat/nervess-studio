@@ -8,6 +8,8 @@
 .mx-strip { flex: none; width: 78px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 0 4px 4px; background: var(--panel); }
 .mx-strip.is-selected { background: var(--panel-2); }
 .mx-strip.is-silent .mx-fader, .mx-strip.is-silent .mx-pan { opacity: .5; }
+/* The master scrolls up and down with the tracks, so the rows of the console stay in line. */
+.mx-master-box { flex: none; overflow-y: auto; scrollbar-width: none; }
 .mx-strip.is-master { border-left: 2px solid var(--line); width: 84px; }
 .mx-color { display: block; height: 4px; margin: 0 -4px; }
 .mx-color.is-pick { cursor: pointer; }

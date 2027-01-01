@@ -8,8 +8,8 @@ import { showWelcome } from "../../overlays/Welcome/seen";
 import { formatCombo, listShortcuts, onShortcutsChange, shortcutFor } from "../../shortcuts";
 import { useShallow } from "zustand/react/shallow";
 import { useStudio } from "../../store";
-import { focusArea } from "../focus";
-import { buildMenus, menuForMnemonic, stepMenu, type MenuActions, type MenuShortcut, type TopMenu } from "./model";
+import { focusArea, lastArea } from "../focus";
+import { buildMenus, editShortcuts, menuForMnemonic, stepMenu, type MenuActions, type MenuShortcut, type TopMenu } from "./model";
 import { About, openAbout } from "./About";
 import "./menubar.css";
 import { askConfirm, askText } from "../../overlays/questions";
@@ -27,7 +27,7 @@ function currentShortcuts(): MenuShortcut[] {
     const keys = Array.isArray(def.keys) ? def.keys : [def.keys];
     out.set(def.label, { label: def.label, keys, run: () => def.run(new KeyboardEvent("keydown")) });
   }
-  return [...out.values()];
+  return editShortcuts([...out.values()], lastArea(), useStudio.getState().selectedClips.length > 0);
 }
 
 const st = () => useStudio.getState();

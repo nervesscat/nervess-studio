@@ -48,13 +48,17 @@ export function cycleArea(dir: 1 | -1) {
   if (to) focusArea(to);
 }
 
+let last: { area: string; el: HTMLElement } | null = null;
+
+/** The panel used last, while it shows: where a menu's Copy or Delete goes, as the keys do. */
+export const lastArea = (): string | null => (last && shownAreas().includes(last.area) ? last.area : null);
+
 /**
  * Keys go on working in the panel used last. The focus is lost with whatever held it: the palette
  * or a dialog that closes, a menu, a button that goes away. The next key then finds the page
  * itself, where no panel's keys answer; this puts the focus back first. Not while a dialog is open.
  */
 export function keepFocus(): () => void {
-  let last: { area: string; el: HTMLElement } | null = null;
   const onFocus = () => {
     const area = currentArea();
     if (area) last = { area, el: document.activeElement as HTMLElement };

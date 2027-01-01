@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { isItem, type MenuItem } from "../../overlays/ContextMenu/menu";
 import { globalShortcuts } from "../../shortcuts/global";
 import { TABS } from "../BottomArea";
-import { buildMenus, menuForMnemonic, stepMenu, type MenuActions, type MenuShortcut, type MenuState } from "./model";
+import { buildMenus, editShortcuts, menuForMnemonic, stepMenu, type MenuActions, type MenuShortcut, type MenuState } from "./model";
 
 const state: MenuState = {
   playing: false,
@@ -68,6 +68,20 @@ describe("menu bar", () => {
     expect(item(menus, "edit", "Undo").disabled).toBeFalsy();
     // Nothing to redo: greyed out, as the transport's redo button is.
     expect(item(menus, "edit", "Redo").disabled).toBe(true);
+  });
+
+  it("means notes by Delete and Copy while the piano roll is in use, and greys what needs a clip", () => {
+    const s = (label: string): MenuShortcut => ({ label, keys: ["X"], run: vi.fn() });
+    const all = ["Delete clips", "Delete notes", "Select all clips", "Select all notes", "Rename clip"].map(s);
+    const edit = (area: string | null, clips: boolean) => buildMenus(editShortcuts(all, area, clips), state, actions);
+    item(edit("pianoroll", true), "edit", "Delete").run!();
+    expect(all[1].run).toHaveBeenCalledTimes(1);
+    expect(all[0].run).not.toHaveBeenCalled();
+    item(edit("playlist", true), "edit", "Delete").run!();
+    expect(all[0].run).toHaveBeenCalledTimes(1);
+    expect(item(edit("playlist", false), "edit", "Delete").disabled).toBe(true);
+    expect(item(edit("playlist", false), "edit", "Rename clip").disabled).toBe(true);
+    expect(item(edit("playlist", false), "edit", "Select all").disabled).toBeFalsy();
   });
 
   it("names the step undo and redo would make", () => {

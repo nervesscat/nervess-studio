@@ -91,6 +91,33 @@ export function shortcutItem(
   return { keys: s.keys[0] ? format(s.keys[0]) : undefined, run: s.run, ...extra, label: text };
 }
 
+/** The Edit menu's clip edits, and what each is called in the piano roll. */
+const EDITS: readonly [clips: string, notes: string][] = [
+  ["Cut clips", "Cut notes"],
+  ["Copy clips", "Copy notes"],
+  ["Paste clips at the playhead (onto the selected track)", "Paste at the cursor"],
+  ["Duplicate clips after themselves", "Duplicate after the selection"],
+  ["Delete clips", "Delete notes"],
+  ["Select all clips", "Select all notes"],
+];
+const NEED_CLIPS = ["Cut clips", "Copy clips", "Duplicate clips after themselves", "Delete clips", "Split selected clips at the playhead", "Rename clip"];
+
+/**
+ * The shortcuts as the Edit menu means them: while the piano roll is in use, Cut, Copy, Delete and
+ * the like are its notes', as its keys are; with no clip selected, what needs one is left out
+ * (and shows greyed).
+ */
+export function editShortcuts(all: readonly MenuShortcut[], area: string | null, clipSelected: boolean): MenuShortcut[] {
+  const of = new Map(all.map((s) => [s.label, s]));
+  for (const label of NEED_CLIPS) if (!clipSelected) of.delete(label);
+  if (area === "pianoroll")
+    for (const [clips, notes] of EDITS) {
+      const s = of.get(notes);
+      if (s) of.set(clips, { ...s, label: clips });
+    }
+  return [...of.values()];
+}
+
 /** The menus, for the shortcuts registered right now and the studio's state. */
 export function buildMenus(
   shortcuts: readonly MenuShortcut[],
@@ -150,7 +177,7 @@ export function buildMenus(
         SEPARATOR,
         sc("Cut clips", { label: "Cut" }),
         sc("Copy clips", { label: "Copy" }),
-        sc("Paste clips at the playhead (onto the selected track)", { label: "Paste at playhead" }),
+        sc("Paste clips at the playhead (onto the selected track)", { label: "Paste" }),
         sc("Duplicate clips after themselves", { label: "Duplicate" }),
         sc("Delete clips", { label: "Delete", danger: true }),
         SEPARATOR,

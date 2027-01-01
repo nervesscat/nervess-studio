@@ -106,8 +106,8 @@
 .mx-ms-reset { height: 14px; padding: 0 3px; font-size: 8.5px; line-height: 12px; text-transform: none; letter-spacing: 0; }
 .mx-ms-loud { display: grid; grid-template-columns: auto 1fr; gap: 1px 3px; padding: 2px 3px; background: var(--lcd-bg); border: 1px solid var(--line); border-radius: 2px; margin-bottom: 4px; }
 .mx-ms-cell { display: contents; }
-.mx-ms-k { font: 9px/13px var(--mono); color: var(--dim); }
-.mx-ms-v { font: 600 10.5px/13px var(--mono); color: var(--text-bright); text-align: right; }
+.mx-ms-k { font: 9px/13px var(--mono); color: var(--lcd-dim); }
+.mx-ms-v { font: 600 10.5px/13px var(--mono); color: var(--lcd-text); text-align: right; }
 .mx-ms-val { font: 9.5px var(--mono); color: var(--text); text-transform: none; letter-spacing: 0; }
 .mx-master-section .mt-corr { height: 12px; }
 .mx-ms-scale { display: flex; justify-content: space-between; font: 8px var(--mono); color: var(--dim); }

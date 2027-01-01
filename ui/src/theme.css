@@ -30,6 +30,9 @@
   --marker: #c9c36a;
   --loop-tint: rgba(78, 161, 211, 0.10);
   --lcd-bg: #0b0d0f;
+  /* Text on the displays, which are dark in every theme. */
+  --lcd-text: #f1f3f6;
+  --lcd-dim: #8a919c;
   --on-accent: #111;
   --shadow: rgba(0, 0, 0, .5);
   /* Meter zones */

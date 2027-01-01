@@ -5,6 +5,7 @@ import { Segmented } from "../../components/Segmented";
 import { Select } from "../../components/Select";
 import { OFFLINE } from "../../lib/errors";
 import { useStudio } from "../../store";
+import { askConfirm } from "../../overlays/questions";
 import { CLASS_LABEL, discoveryText, familiesOf, filterBanks, fmtBytes, formatName, plainName, groupBySource, isFound, licenceTone, percent, progressText, safeHref, STATE_LABEL, type Scope } from "./model";
 import "./soundbanks.css";
 
@@ -378,7 +379,9 @@ export function Soundbanks() {
                       ? "Forget it (the files on your disk stay)"
                       : "Delete the downloaded files"
                 }
-                onClick={() => {
+                onClick={async () => {
+                  const downloaded = !isFound(current) && !current.linked_path;
+                  if (downloaded && !(await askConfirm(`Remove “${current.name}”?`, "Remove", { hint: "Its downloaded files are deleted. You can download it again.", danger: true }))) return;
                   run(soundbanksApi.remove(current.id));
                   setSelected(null);
                 }}

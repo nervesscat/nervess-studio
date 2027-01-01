@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import type { AutosaveSettings, UnsavedWork } from "../../api/types";
 import { useStudio } from "../../store";
 import { leaveSong } from "./actions";
+import { askConfirm } from "../../overlays/questions";
 import { setAutosaveKnown } from "../../layout/closeGuard";
 import { contents, fromMinutes, newerBy, shouldAskToRecover, toMinutes } from "./unsaved";
 import { DialogClose } from "../../components";
@@ -52,6 +53,10 @@ export function RecoverDialog() {
     } finally {
       setBusy(false);
     }
+  };
+  const discard = async (question: string, autosave?: string) => {
+    if (await askConfirm(question, "Discard", { hint: "It cannot be brought back. The saved files stay as they are.", danger: true }))
+      await run(async () => setWork(await api.files.discardUnsaved(autosave)));
   };
   // Closing after a crash means "later": the crash is forgotten, the autosaves stay.
   const close = () => {
@@ -116,7 +121,7 @@ export function RecoverDialog() {
                     <button
                       disabled={busy}
                       title="Delete this autosave"
-                      onClick={() => void run(async () => setWork(await api.files.discardUnsaved(i.autosave)))}
+                      onClick={() => void discard(`Discard this work on “${i.name}”?`, i.autosave)}
                     >
                       Discard
                     </button>
@@ -186,7 +191,7 @@ export function RecoverDialog() {
           {items.length > 1 && (
             <button
               disabled={busy}
-              onClick={() => void run(async () => setWork(await api.files.discardUnsaved()))}
+              onClick={() => void discard(`Discard all ${items.length} autosaves listed?`)}
               title="Delete every autosave listed"
             >
               Discard all

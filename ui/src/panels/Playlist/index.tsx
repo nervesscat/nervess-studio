@@ -54,6 +54,7 @@ import { formatPositionIn, meterRuns } from "../../lib/meter";
 import { TEMPO_H } from "./tempoLane";
 import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommands } from "./groups";
 import { TrackHeader } from "./TrackHeader";
+import { secondPress } from "../../automation/model";
 import { askPointValue } from "../../automation/askValue";
 import { AutomationLanes } from "../../automation/AutomationLanes";
 import { AutomationAddHeader, AutomationLaneHeader } from "./AutomationHeader";
@@ -465,6 +466,7 @@ export function Playlist() {
   // ---- Lanes gestures ----
   /** Presses in a row on an automation point. */
   const pointPresses = useRef(0);
+  const lastPoint = useRef<{ x: number; y: number; at: number } | null>(null);
   /** The automation lane at a lanes-canvas y, with its geometry. */
   // Rows sit below any take lanes open above them (`rowTop` counts those gaps).
   const rowTopY = (row: number) => rowTop(row, view) + 1;
@@ -500,6 +502,7 @@ export function Playlist() {
         setPreview({ kind: "auto", lane: al.lane.id, points: [...al.lane.points], hot: seg });
         return;
       }
+      if (secondPress(lastPoint, x, y)) return;
       // A click on the lane adds a point there (on the snap grid; Alt for free).
       const step = stepFor(e.altKey);
       const raw = Math.max(0, xToBeat(x, view));

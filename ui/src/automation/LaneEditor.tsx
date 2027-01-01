@@ -4,7 +4,7 @@ import { onFrame } from "../components";
 import { askPointValue } from "./askValue";
 import { currentBeat, useStudio } from "../store";
 import { snapTo } from "../lib/time";
-import { addPoint, copyRange, curveFromDrag, movePoint, pastePoints, removePoint, removeRange, segmentAt, setCurve, setShape, SEGMENT_SHAPES, valueAt, type LaneTarget } from "./model";
+import { addPoint, copyRange, curveFromDrag, movePoint, pastePoints, removePoint, removeRange, secondPress, segmentAt, setCurve, setShape, SEGMENT_SHAPES, valueAt, type LaneTarget } from "./model";
 
 /** Points copied from any lane, beats relative to the copied range's start. */
 let clipboard: AutomationPoint[] = [];
@@ -117,6 +117,8 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
   // click of a double click that has just made a point does not ask for its value.
   const pressed = useRef<{ index: number; twice: boolean } | null>(null);
 
+  const lastAdd = useRef<{ x: number; y: number; at: number } | null>(null);
+
   const onDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return;
     pressed.current = null;
@@ -136,7 +138,7 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
       if (i >= 0) setDrag({ kind: "curve", index: i, y0: y, start: lane.points[i].curve ?? 0, curve: lane.points[i].curve ?? 0, moved: false });
       return;
     }
-    commit(addPoint(lane, target.target, { beat: snap(beat, e.altKey), value: vOf(y) }));
+    if (!secondPress(lastAdd, x, y)) commit(addPoint(lane, target.target, { beat: snap(beat, e.altKey), value: vOf(y) }));
   };
 
   const onPointDown = (e: React.PointerEvent, index: number) => {

@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import type { AutomationPoint, Clip, Track } from "../../api/types";
 import { Select, Toggle } from "../../components";
 import { useStudio } from "../../store";
-import { addPoint, automatedKeys, laneOf, laneTargets, movePoint, pointsInClip, removePoint, valueAt } from "./automation";
+import { addPoint, automatedKeys, laneOf, laneTargets, movePoint, pointsInClip, removePoint, secondPress, valueAt } from "./automation";
 import { askPointValue } from "../../automation/askValue";
 import { KEYS_W, snapRound, type View } from "./geometry";
 
@@ -48,6 +48,7 @@ export function AutomationLane({ clip, track, view, grid }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   // The point last pressed, and whether twice in a row: a double click that made one asks nothing.
   const pressed = useRef<{ index: number; twice: boolean } | null>(null);
+  const lastAdd = useRef<{ x: number; y: number; at: number } | null>(null);
 
   const targets = useMemo(() => (track ? laneTargets(track, devices, project?.tracks) : []), [track, devices, project?.tracks]);
   const automated = project ? automatedKeys(project, targets) : new Set<string>();
@@ -135,7 +136,7 @@ export function AutomationLane({ clip, track, view, grid }: Props) {
     if (e.button !== 0) return;
     pressed.current = null;
     const [x, y] = at(e);
-    if (x < KEYS_W) return;
+    if (x < KEYS_W || secondPress(lastAdd, x, y)) return;
     commit(addPoint(lane, target.target, { beat: clip.start + snap(bOf(x), e.altKey), value: vOf(y), curve: 0 }));
   };
 

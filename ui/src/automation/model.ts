@@ -317,3 +317,13 @@ function thin<T extends { beat: Beats; value: number }>(s: readonly T[], norm: (
   }
   return s.filter((_, i) => keep[i]);
 }
+
+/**
+ * Whether a press is the second of a double click: the one before it has just made a point here,
+ * which may not be on screen yet, so this one must not make another on top of it.
+ */
+export function secondPress(last: { current: { x: number; y: number; at: number } | null }, x: number, y: number, now = performance.now()): boolean {
+  const l = last.current;
+  last.current = { x, y, at: now };
+  return !!l && now - l.at < 450 && Math.hypot(x - l.x, y - l.y) < 6;
+}

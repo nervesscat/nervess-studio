@@ -86,7 +86,7 @@ indented inside its groups.
 | --- | --- |
 | Output: Master and each group | Route the channel there (one dot per row). Groups it cannot go into are blank. |
 | Sends: each return | Add a send (−12 dB, post-fader). On a send: drag, wheel or the arrow keys set its level (Shift: fine), double-click resets it, Shift-click flips it pre / post-fader, Alt-click or Delete removes it, as in the mixer. The cell shows the level; *pre* marks a pre-fader send. |
-| Sidechain in | The keys into the channel's effects, as *Effect ← source*. |
+| Sidechain in | The channel's effects that can listen to another track, each with what it listens to: *Own input*, or any track. Blank without such an effect (a compressor, gate or ducker, say). |
 
 ## Agents
 

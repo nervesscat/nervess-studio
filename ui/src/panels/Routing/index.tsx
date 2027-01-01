@@ -4,7 +4,8 @@ import { useStudio } from "../../store";
 import { fromNorm, toNorm } from "../../components/scale";
 import { useDragValue } from "../../components/useDragValue";
 import { SEND_DEFAULT_DB, SEND_MAX_DB, SEND_MIN_DB, sendCommand } from "../Mixer/helpers";
-import { type SendAsk, canOutputTo, canSend, columns, keysInto, outputClick, outputOf, rows, sendClick } from "./matrix";
+import { type SendAsk, canOutputTo, canSend, columns, keyed, outputClick, outputOf, rows, sendClick } from "./matrix";
+import { SidechainPicker } from "../DeviceRack/SidechainPicker";
 import "./routing.css";
 
 const db = (v: number) => (v <= -144 ? "-∞" : `${v > 0 ? "+" : ""}${v.toFixed(v === Math.round(v) ? 0 : 1)}`);
@@ -86,6 +87,7 @@ function SendCell({ track, ret }: { track: Track; ret: Track }) {
 export function Routing() {
   const project = useStudio((s) => s.project);
   const run = useStudio((s) => s.run);
+  const devices = useStudio((s) => s.devices);
   if (!project) return <div className="rt-empty">No project</div>;
   const cols = columns(project);
   const list = rows(project);
@@ -93,6 +95,7 @@ export function Routing() {
     const cmd = outputClick(project, t, g);
     if (cmd) void run(cmd);
   };
+  const pickers = (track: Id | null) => keyed(project, track, devices).map((d) => <SidechainPicker key={d.id} device={d} label={d.name} />);
   return (
     <div className="routing" tabIndex={0}>
       <table className="rt-table">
@@ -134,7 +137,6 @@ export function Routing() {
         <tbody>
           {list.map(({ track: t, depth }) => {
             const out = outputOf(t);
-            const keys = keysInto(project, t.id);
             return (
               <tr key={t.id} className={`rt-row is-${t.kind}`}>
                 <th className="rt-name" style={{ paddingLeft: 6 + depth * 12 }} title={t.name}>
@@ -169,16 +171,14 @@ export function Routing() {
                 {cols.returns.map((r) => (
                   <SendCell key={r.id} track={t} ret={r} />
                 ))}
-                <td className="rt-keys" title={keys.join("\n")}>
-                  {keys.join(", ")}
-                </td>
+                <td className="rt-keys">{pickers(t.id)}</td>
               </tr>
             );
           })}
           <tr className="rt-row is-master">
             <th className="rt-name">Master</th>
             <td colSpan={1 + cols.groups.length + cols.returns.length} />
-            <td className="rt-keys">{keysInto(project, null).join(", ")}</td>
+            <td className="rt-keys">{pickers(null)}</td>
           </tr>
         </tbody>
       </table>

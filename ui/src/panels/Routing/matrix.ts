@@ -1,4 +1,4 @@
-import type { Command, Id, Project, Track } from "../../api/types";
+import type { Command, Device, DeviceInfo, Id, Project, Track } from "../../api/types";
 import { SEND_DEFAULT_DB } from "../Mixer/helpers";
 
 /** A row of the matrix: a channel, with how deep it sits in groups (for the folder indent). */
@@ -70,10 +70,8 @@ export function outputClick(p: Project, track: Track, group: Id | null): Command
   return { type: "set_track_group", track: track.id, group };
 }
 
-/** The sidechain keys into a channel's effects (`null`: the master's): "Comp ← Kick". */
-export function keysInto(p: Project, track: Id | null): string[] {
+/** The effects of a channel (`null`: the master) that can listen to another track, or do. */
+export function keyed(p: Project, track: Id | null, devices: readonly DeviceInfo[]): Device[] {
   const chain = track === null ? p.master.effects : (p.tracks.find((t) => t.id === track)?.bus.effects ?? []);
-  return chain
-    .filter((d) => d.sidechain != null)
-    .map((d) => `${d.name} ← ${p.tracks.find((t) => t.id === d.sidechain)?.name ?? "?"}`);
+  return chain.filter((d) => d.sidechain != null || devices.find((i) => i.kind === d.kind)?.sidechain);
 }

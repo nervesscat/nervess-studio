@@ -17,4 +17,5 @@
 .rt-row.is-group .rt-name { font-weight: 700; }
 .rt-row.is-return .rt-name { font-style: italic; }
 .rt-row.is-master .rt-name { font-weight: 700; }
-.rt-keys { color: var(--text-dim); max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.rt-keys .rack-key { margin-right: 10px; }
+.rt-keys .w-select { height: 16px; }

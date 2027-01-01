@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Project, Track } from "../../api/types";
-import { ancestors, canOutputTo, columns, keysInto, outputClick, rows, sendClick } from "./matrix";
+import type { DeviceInfo, Project, Track } from "../../api/types";
+import { ancestors, canOutputTo, columns, keyed, outputClick, rows, sendClick } from "./matrix";
 
 const track = (id: number, kind: Track["kind"], extra: Partial<Track> = {}): Track => ({
   id,
@@ -51,10 +51,11 @@ describe("routing matrix", () => {
     expect(sendClick(hall, 4, "add")).toBeNull();
   });
 
-  it("names the keys into a chain", () => {
-    const comp = { id: 9, kind: "fx.compressor", name: "Comp", params: {}, data: {}, bypass: false, sidechain: 3 };
-    const q = project([kick, track(5, "instrument", { bus: { volume_db: 0, pan: 0, effects: [comp] } })]);
-    expect(keysInto(q, 5)).toEqual(["Comp ← T3"]);
-    expect(keysInto(q, null)).toEqual([]);
+  it("lists the effects that can listen to another track, and those that do", () => {
+    const fx = (id: number, kind: string, sidechain?: number) => ({ id, kind, name: kind, params: {}, data: {}, bypass: false, sidechain });
+    const q = project([kick, track(5, "instrument", { bus: { volume_db: 0, pan: 0, effects: [fx(8, "fx.eq"), fx(9, "fx.compressor"), fx(10, "clap:unknown", 3)] } })]);
+    const devices = [{ kind: "fx.compressor", sidechain: true }, { kind: "fx.eq" }] as DeviceInfo[];
+    expect(keyed(q, 5, devices).map((d) => d.id)).toEqual([9, 10]);
+    expect(keyed(q, null, devices)).toEqual([]);
   });
 });

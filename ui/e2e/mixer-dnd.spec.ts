@@ -57,3 +57,13 @@ test("mixer: reorder strips and inserts by dragging, an insert's right-click men
   p = await expectProject(request, (p) => p.tracks.find((t) => t.id === a.id)!.bus.effects.length === 2, "drive removed");
   expect(p.tracks.find((t) => t.id === a.id)!.bus.effects.map((d) => d.kind)).toEqual(["fx.chorus", "fx.delay"]);
 });
+
+test("mixer: double-click anywhere on a short name renames the track", async ({ studio: page, request }) => {
+  await request.post("/api/commands", { data: { commands: [{ type: "add_track", name: "Arp", kind: "instrument", color: null, index: null }] } });
+  await page.locator(".tab", { hasText: "Mixer" }).click();
+  const name = page.locator(".mx-strip .mx-name", { hasText: "Arp" });
+  // The first letter, right beside the icon that opens the list of icons.
+  const icon = (await name.locator(".mx-icon").boundingBox())!;
+  await page.mouse.dblclick(icon.x + icon.width + 6, icon.y + icon.height / 2);
+  await expect(page.locator(".mx-rename")).toHaveValue("Arp");
+});

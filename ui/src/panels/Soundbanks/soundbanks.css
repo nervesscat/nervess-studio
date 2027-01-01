@@ -28,7 +28,8 @@
 .sbk-row.on { background: var(--sel); }
 .sbk-row.st-available .sbk-name { color: var(--muted); }
 .sbk-row.st-missing .sbk-name { color: var(--danger); }
-.sbk-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; flex-direction: column; line-height: 1.15; }
+.sbk-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.15; }
+.sbk-name small { display: block; overflow: hidden; text-overflow: ellipsis; }
 .sbk-name small, .sbk-title small { color: var(--dim); font-size: var(--fs-tiny); }
 .sbk-fmt { font: var(--fs-tiny) var(--mono); color: var(--accent-2); }
 .sbk-r { text-align: right; }
@@ -62,7 +63,7 @@
 /* Narrow (the browser's default width): name and action only; format, size and licence are in
    the detail pane. */
 @container (max-width: 380px) {
-  .sbk-head, .sbk-row { grid-template-columns: minmax(40px, 1fr) 64px; }
+  .sbk-head, .sbk-row { grid-template-columns: minmax(40px, 1fr) auto; }
   .sbk-head span:nth-child(2), .sbk-head span:nth-child(3), .sbk-head span:nth-child(4),
   .sbk-row > span:nth-child(2), .sbk-row > span:nth-child(3), .sbk-row > span:nth-child(4) { display: none; }
   .sbk-act button { padding: 0 6px; }

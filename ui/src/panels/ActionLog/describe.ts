@@ -152,6 +152,30 @@ const markerName = (id: unknown, ctx: Context): string => {
 
 const AUTOMATION_MODES: Record<string, string> = { off: "Off", read: "Read", touch: "Touch", latch: "Latch", write: "Write", trim: "Trim" };
 
+/** What a device plays or holds besides its knobs: samples, kits, zones, patterns. */
+function describeData(dev: string, key: string, value: string): string {
+  const [kind, which = ""] = key.split(/\.(.*)/s);
+  const sound = quote(soundName(value));
+  switch (kind) {
+    case "sample":
+    case "folder":
+    case "sfz":
+    case "sf2":
+      return value ? `Loaded ${sound} on ${dev}` : `Took the sound off ${dev}`;
+    case "kit":
+      return value ? `Loaded the kit ${sound} on ${dev}` : `Took the kit off ${dev}`;
+    case "pad":
+      return value ? `Put ${sound} on pad ${which} of ${dev}` : `Cleared pad ${which} of ${dev}`;
+    case "zone":
+    case "region":
+      return value ? `Mapped ${sound} on ${dev}` : `Removed a zone from ${dev}`;
+    case "pattern":
+      return `Changed pattern ${which} of ${dev}`.replace("  ", " ");
+    default:
+      return value && value.length < 40 ? `${dev} ${humanise(kind).toLowerCase()} → ${quote(basename(value))}` : `Changed the ${humanise(kind).toLowerCase()} of ${dev}`;
+  }
+}
+
 /** One command in words. */
 export function describeCommand(c: Command, ctx: Context): string {
   const f = c as Record<string, unknown>;
@@ -257,10 +281,8 @@ export function describeCommand(c: Command, ctx: Context): string {
     }
     case "set_bypass":
       return `${onOff(f.bypass, "Bypassed", "Enabled")} ${dev()}`;
-    case "set_device_data": {
-      const v = str(f.value) ?? "";
-      return v ? `${dev()} ${str(f.key)} → ${quote(basename(v))}` : `${dev()}: cleared ${str(f.key)}`;
-    }
+    case "set_device_data":
+      return describeData(dev(), str(f.key) ?? "", str(f.value) ?? "");
     case "add_midi_clip":
       return `Added a MIDI clip on ${track()} at ${where(num(f.start) ?? 0, ctx)} (${span(num(f.length) ?? 0, ctx)})`;
     case "add_audio_clip":
@@ -575,6 +597,50 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
       return `Input monitoring ${d.on === false ? "off" : "on"}`;
     case "audio_settings":
       return "Changed the audio settings";
+    case "audio_output":
+      return `Audio output → ${str(d.device) ?? "the system's"}`;
+    case "audio_backend":
+      return `Audio system → ${str(d.host) ?? "default"}`;
+    case "profile":
+      return str(d.to) ? `Performance → ${humanise(str(d.to)!)}` : "Changed the performance setting";
+    case "midi_connect":
+      return `Connected ${quote(str(d.port) ?? "a MIDI port")}`;
+    case "controller_assign":
+      return str(d.script) ? `Set ${quote(str(d.port) ?? "a controller")} to use ${quote(str(d.script)!)}` : `Changed the script of ${quote(str(d.port) ?? "a controller")}`;
+    case "controller_velocity":
+      return `Changed how ${quote(str(d.port) ?? "a controller")} feels the keys`;
+    case "controller_script_save":
+      return `Saved the controller script ${quote(str(d.id) ?? "?")}`;
+    case "plugin_editor_opened":
+      return `Opened the window of ${deviceName(d.device, ctx)}`;
+    case "plugin_preset_saved":
+      return `Saved preset ${quote(str(d.preset) ?? "?")} of ${deviceName(d.device, ctx)}`;
+    case "load_vst3_preset":
+      return `Loaded preset ${quote(str(d.preset) ?? "?")} on ${deviceName(d.device, ctx)}`;
+    case "reload_plugin":
+      return `Restarted ${deviceName(d.device, ctx)}`;
+    case "track_preset_load":
+      return `Added a track from ${quote(str(d.preset) ?? "a preset")}`;
+    case "unused_audio_removed": {
+      const n = Array.isArray(d.paths) ? d.paths.length : undefined;
+      return n ? `Deleted ${plural(n, "unused audio file")}` : "Deleted unused audio files";
+    }
+    case "export_dawproject":
+      return "Exported a DAWproject";
+    case "export_musicxml":
+      return "Exported the score";
+    case "soundbank_added":
+      return `Added the soundbank ${quote(str(d.name) ?? str(d.id) ?? "?")}`;
+    case "soundbank_download":
+      return `Started to download the soundbank ${quote(str(d.id) ?? "?")}`;
+    case "soundbank_removed":
+      return `Removed the soundbank ${quote(str(d.id) ?? "?")}`;
+    case "analysis":
+      return num(d.bpm) !== undefined ? `Measured a tempo of ${trimNum(Math.round(num(d.bpm)! * 10) / 10)} BPM` : "Analysed the sound";
+    case "agent_request_handled":
+      return str(d.reply) ? `Answered: ${quote(str(d.reply)!)}` : "Answered a request";
+    case "taste_corrected":
+      return "Corrected the taste profile";
     case "feedback":
       return `Said ${quote(str(d.text) ?? "")}`;
     default:
@@ -653,7 +719,7 @@ export function matches(e: ActionEntry, line: string, f: Filter): boolean {
 export function repeatKey(e: ActionEntry): string {
   const c = (e.command ?? {}) as Record<string, unknown>;
   const params = e.command?.type === "set_params" ? Object.keys((c.params ?? {}) as object).sort().join(",") : "";
-  return [e.actor.kind, e.actor.name, e.action, e.command?.type ?? e.what ?? "", c.track, c.clip, c.device, c.param, c.note, c.kind, c.name, params].join("|");
+  return [e.actor.kind, e.actor.name, e.action, e.command?.type ?? e.what ?? "", c.track, c.clip, c.device, c.param, c.key, c.note, c.kind, c.name, params].join("|");
 }
 
 export interface Row {

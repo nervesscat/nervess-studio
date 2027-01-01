@@ -54,6 +54,15 @@ suite("action log descriptions", () => {
     expect(describeCommand({ type: "brand_new_thing" }, ctx)).toBe("Brand new thing");
   });
 
+  it("says what was put on a device, not the key it is stored under", () => {
+    const data = (key: string, value: string) => describeCommand({ type: "set_device_data", device: 7, key, value }, ctx);
+    expect(data("zone.s041", "60 48 96 /s/Kick 01-85ba00eea5af0028.wav")).toBe("Mapped “Kick 01” on Mono");
+    expect(data("pad.3", "/k/Snare.wav")).toBe("Put “Snare” on pad 3 of Mono");
+    expect(data("pad.3", "")).toBe("Cleared pad 3 of Mono");
+    expect(data("kit", "/kits/909")).toBe("Loaded the kit “909” on Mono");
+    expect(describe(entry(1, { action: "event", what: "profile", detail: { from: "balanced", to: "low_latency" } }), ctx)).toBe("Performance → Low latency");
+  });
+
   it("describes clip and time edits in words", () => {
     expect(describeCommand({ type: "transform_notes", clip: 3, notes: [], transform: { op: "transpose", semitones: 12 } }, ctx)).toBe(
       "Transposed the notes of “Riff” by 12 semitones",

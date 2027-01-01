@@ -90,12 +90,16 @@ function paramText(deviceId: unknown, param: string, value: number, ctx: Context
   return p ? `${p.name} → ${formatValue(value, p.unit, p.choices)}` : `${param} → ${trimNum(value)}`;
 }
 
-/** What a MIDI mapping drives, in words. */
+/** What a MIDI mapping or an automation lane drives, in words. */
 export function mappingTarget(target: unknown, ctx: Context): string {
   const t = (target && typeof target === "object" ? target : {}) as Record<string, unknown>;
   switch (t.type) {
     case "param":
-      return `${deviceName(t.device, ctx)} ${str(t.param) ?? "?"}`;
+    case "device_param": {
+      const kind = findDevice(t.device, ctx.project)?.device.kind;
+      const param = ctx.devices.find((d) => d.kind === kind)?.params.find((x) => x.id === t.param);
+      return `${deviceName(t.device, ctx)} ${param?.name ?? str(t.param) ?? "?"}`;
+    }
     case "bypass":
       return `${deviceName(t.device, ctx)} bypass`;
     case "track_volume":
@@ -112,10 +116,25 @@ export function mappingTarget(target: unknown, ctx: Context): string {
       return "master volume";
     case "tempo":
       return "tempo";
+    case "send_level":
+      return `${trackName(t.track, ctx)} send to ${trackName(t.target, ctx)}`;
     default:
       return "?";
   }
 }
+
+/** What an automation lane (by id) drives, in words. */
+const laneName = (id: unknown, ctx: Context): string => {
+  const lane = ctx.project?.automation?.find((l) => l.id === id);
+  return lane ? mappingTarget(lane.target, ctx) : "a lane";
+};
+
+const markerName = (id: unknown, ctx: Context): string => {
+  const m = ctx.project?.markers.find((x) => x.id === id);
+  return m ? `marker ${quote(m.name)}` : "a marker";
+};
+
+const AUTOMATION_MODES: Record<string, string> = { off: "Off", read: "Read", touch: "Touch", latch: "Latch", write: "Write", trim: "Trim" };
 
 /** One command in words. */
 export function describeCommand(c: Command, ctx: Context): string {
@@ -324,6 +343,82 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Repeated ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)}`;
     case "move_time":
       return `Moved ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)} to ${where(num(f.to) ?? 0, ctx)}`;
+    case "set_project_info":
+      return "Changed the project's info";
+    case "add_marker":
+      return `Added ${str(f.name) ? `marker ${quote(str(f.name)!)}` : "a marker"} at ${where(num(f.beat) ?? 0, ctx)}`;
+    case "move_marker":
+      return `Moved ${markerName(f.marker, ctx)} to ${where(num(f.beat) ?? 0, ctx)}`;
+    case "rename_marker":
+      return `Renamed a marker to ${quote(str(f.name) ?? "")}`;
+    case "set_marker_color":
+      return `Recoloured ${markerName(f.marker, ctx)}`;
+    case "remove_marker":
+      return "Removed a marker";
+    case "add_tempo_change":
+      return `Tempo → ${trimNum(num(f.bpm) ?? 0)} BPM at ${where(num(f.beat) ?? 0, ctx)}`;
+    case "remove_tempo_change":
+      return `Removed the tempo change at ${where(num(f.beat) ?? 0, ctx)}`;
+    case "duplicate_track":
+      return `Duplicated ${track()}`;
+    case "group_tracks":
+      return `Grouped ${plural(((f.tracks ?? []) as unknown[]).length, "track")}${str(f.name) ? ` as ${quote(str(f.name)!)}` : ""}`;
+    case "set_track_group":
+      return f.group == null ? `Took ${track()} out of its group` : `Put ${track()} in ${trackName(f.group, ctx)}`;
+    case "freeze_track":
+      return `Froze ${track()}`;
+    case "unfreeze_track":
+      return `Unfroze ${track()}`;
+    case "bounce_to_track":
+      return `Bounced ${plural(((f.tracks ?? []) as unknown[]).length, "track")} to audio`;
+    case "set_send":
+      return `${track()} send to ${trackName(f.target, ctx)} → ${formatDb(num(f.level_db) ?? 0)}`;
+    case "remove_send":
+      return `Removed ${track()}'s send to ${trackName(f.target, ctx)}`;
+    case "set_sidechain":
+      return f.source == null ? `${dev()} sidechain off` : `${dev()} sidechain from ${trackName(f.source, ctx)}`;
+    case "move_effect_to_track":
+      return `Moved ${dev()} to ${track()}`;
+    case "trim_clip_start":
+      return `Trimmed the start of ${clip()} to ${where(num(f.start) ?? 0, ctx)}`;
+    case "set_controller_lane":
+      return `Drew a controller lane in ${clip()}`;
+    case "set_audio_clip":
+    case "set_audio_clip_props":
+      return `Changed the gain, fades or start of ${clip()}`;
+    case "set_clip_gain_envelope":
+      return `Drew the gain of ${clip()}`;
+    case "set_audio_pitch":
+      return num(f.transpose) !== undefined ? `Pitched ${clip()} by ${trimNum(num(f.transpose)!)} semitones` : `Changed the pitch of ${clip()}`;
+    case "set_audio_warp":
+      return f.enabled === true ? `Warped ${clip()} to the tempo` : f.enabled === false ? `Stopped warping ${clip()}` : `Changed the warping of ${clip()}`;
+    case "add_warp_marker":
+      return `Added a warp marker in ${clip()}`;
+    case "move_warp_marker":
+      return `Moved a warp marker in ${clip()}`;
+    case "remove_warp_marker":
+      return `Removed a warp marker from ${clip()}`;
+    case "relink_audio":
+      return `Relinked ${quote(basename(str(f.to) ?? ""))}`;
+    case "add_automation_lane":
+      return `Automated ${mappingTarget(f.target, ctx)}`;
+    case "remove_automation_lane":
+      return "Removed an automation lane";
+    case "add_automation_point":
+    case "set_automation_points":
+    case "remove_automation_points":
+    case "thin_automation":
+      return `Edited the automation of ${laneName(f.lane, ctx)}`;
+    case "write_automation":
+      return `Recorded automation of ${mappingTarget(f.target, ctx)}`;
+    case "set_automation_enabled":
+      return `${onOff(f.enabled, "Turned on", "Turned off")} the automation of ${laneName(f.lane, ctx)}`;
+    case "set_automation_mode":
+      return `${track()} automation mode → ${AUTOMATION_MODES[str(f.mode) ?? ""] ?? str(f.mode) ?? "?"}`;
+    case "set_clip_envelope":
+      return `Drew an envelope in ${clip()}`;
+    case "remove_clip_envelope":
+      return `Removed an envelope from ${clip()}`;
     default:
       return humanise(c.type);
   }
@@ -410,6 +505,47 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
       return str(d.path) ? `Exported MIDI ${quote(basename(str(d.path)!))}` : "Exported MIDI";
     case "export_wav":
       return str(d.path) ? `Exported audio ${quote(basename(str(d.path)!))}` : "Exported audio";
+    case "sample_preview":
+      return `Listened to ${quote(str(d.sample) ?? "a sample")}`;
+    case "sample_place":
+      return `Placed ${quote(str(d.sample) ?? "a sample")} at ${where(num(d.at) ?? 0, ctx)}`;
+    case "sample_load":
+      return `Loaded ${quote(str(d.sample) ?? "a sample")} on ${deviceName(d.device, ctx)}`;
+    case "kit_load":
+    case "multisample_load":
+      return `Loaded ${quote(str(d.folder) ?? "a folder")} on ${deviceName(d.device, ctx)}`;
+    case "preset_audition":
+      return `Listened to preset ${quote(str(d.preset) ?? "?")}`;
+    case "midi_place":
+    case "midi_import":
+    case "audio_import":
+    case "project_import":
+    case "dawproject_import":
+      return `Imported ${quote(str(d.file) ?? "a file")}`;
+    case "dawproject_export":
+      return "Exported a DAWproject";
+    case "musicxml_export":
+      return "Exported the score";
+    case "project_open":
+      return str(d.path) ? `Opened ${quote(basename(str(d.path)!))}` : "Opened a demo song";
+    case "project_copy_save":
+      return `Saved a copy as ${quote(basename(str(d.path) ?? ""))}`;
+    case "template_new":
+      return `Started from the template ${quote(str(d.template) ?? "?")}`;
+    case "template_saved":
+      return `Saved the template ${quote(str(d.name) ?? "?")}`;
+    case "version_restore":
+      return "Went back to a previous version";
+    case "unsaved_work_recover":
+      return "Recovered unsaved work";
+    case "media_relink":
+      return `Relinked ${plural(num(d.links) ?? 1, "audio file")}`;
+    case "monitor":
+      return `Input monitoring ${d.on === false ? "off" : "on"}`;
+    case "audio_settings":
+      return "Changed the audio settings";
+    case "feedback":
+      return `Said ${quote(str(d.text) ?? "")}`;
     default:
       return humanise(what);
   }

@@ -142,3 +142,22 @@ suite("agent verdicts", () => {
     expect(ev("agent_rejected")).toBe("Rejected an agent's edits");
   });
 });
+
+suite("automation, markers and samples in words", () => {
+  const withLane = { ...project, markers: [{ id: 5, beat: 8, name: "Verse", color: null }], automation: [{ id: 9, enabled: true, points: [], target: { type: "track_volume", track: 1 } }] } as unknown as Project;
+  const c = { project: withLane, devices };
+  it("says what was automated, grouped, sent and moved", () => {
+    const say = (cmd: object) => describeCommand(cmd as Parameters<typeof describeCommand>[0], c);
+    expect(say({ type: "add_automation_lane", target: { type: "track_pan", track: 1 } })).toBe("Automated Bass pan");
+    expect(say({ type: "add_automation_lane", target: { type: "device_param", device: 7, param: "cutoff" } })).toBe("Automated Mono Cutoff");
+    expect(say({ type: "add_automation_point", lane: 9, point: { beat: 0, value: 1 } })).toBe("Edited the automation of Bass volume");
+    expect(say({ type: "move_marker", marker: 5, beat: 16 })).toBe("Moved marker “Verse” to bar 5");
+    expect(say({ type: "add_tempo_change", beat: 4, bpm: 92.5 })).toBe("Tempo → 92.5 BPM at bar 2");
+    expect(say({ type: "set_send", track: 1, target: null, level_db: -6, pre_fader: false })).toMatch(/^Bass send to Master → -6/);
+  });
+  it("says which sample was heard and placed", () => {
+    const event = (what: string, detail: object) => describe(entry(1, { action: "event", what, detail } as Partial<ActionEntry>), c);
+    expect(event("sample_preview", { sample: "707 Clap" })).toBe("Listened to “707 Clap”");
+    expect(event("sample_place", { sample: "707 Clap", at: 4 })).toBe("Placed “707 Clap” at bar 2");
+  });
+});

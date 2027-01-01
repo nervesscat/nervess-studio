@@ -61,7 +61,7 @@ export function trackMenuOf(track: Track, place: TrackMenuPlace, presets: readon
       if (name)
         void api.trackPresets
           .save({ track: track.id, name, keep_clips: keepClips })
-          .then(() => toast(`Saved “${name}”: Add track from preset, in a track's menu, adds it`, "success"))
+          .then(() => toast(`Saved “${name}”: add it from any track's menu`, "success"))
           .catch(fail);
     },
     presets,

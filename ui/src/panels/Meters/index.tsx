@@ -35,9 +35,9 @@ function colours(el: Element) {
   const v = (name: string, fallback: string) => s.getPropertyValue(name).trim() || fallback;
   return {
     bg: v("--lcd-bg", "#0b0d0f"),
-    line: v("--line", "#2e333b"),
-    dim: v("--dim", "#5f6670"),
-    text: v("--muted", "#8a919c"),
+    line: v("--lcd-line", "#2e333b"),
+    dim: v("--lcd-dim", "#8a919c"),
+    text: v("--lcd-text", "#f1f3f6"),
     low: v("--meter-low", "#4fbf6a"),
     mid: v("--meter-mid", "#e3b341"),
     high: v("--meter-high", "#e0533b"),

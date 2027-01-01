@@ -2,7 +2,7 @@
 .pl-toolbar { gap: 6px; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--text); }
 .pl-toolbar > span:first-child { text-transform: uppercase; letter-spacing: .06em; font-weight: 600; color: var(--muted); }
 .pl-toolbar button { height: 18px; font-size: var(--fs-tiny); }
-.pl-toolbar select { height: 18px; font-size: var(--fs-tiny); padding: 0 2px; }
+.pl-toolbar select { height: 20px; font-size: var(--fs-small); font-weight: 400; }
 .pl-sep { width: 1px; height: 14px; background: var(--line-2); }
 .pl-field { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: var(--fs-tiny); }
 .pl-hint { color: var(--dim); font-size: var(--fs-tiny); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

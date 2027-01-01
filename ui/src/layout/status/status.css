@@ -12,3 +12,4 @@ button.status-seg:hover { background: var(--hover); color: var(--text); }
 .status-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .status-midi-led { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); }
 .status-midi-led.is-lit { background: var(--ok); box-shadow: 0 0 4px var(--ok); }
+.status-profile select { height: 16px; font-size: var(--fs-tiny); }

@@ -153,6 +153,9 @@ button:active { background: var(--panel-3); }
 button:disabled { opacity: .4; cursor: default; }
 button.on, button[aria-pressed="true"] { background: var(--accent-dim); border-color: var(--accent); color: var(--text-bright); }
 input, select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); height: var(--control-h); padding: 0 6px; }
+/* Every dropdown has the same face and the same arrow. */
+select { appearance: none; padding: 0 18px 0 6px; cursor: pointer; background: var(--panel-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%238a919c'/%3E%3C/svg%3E") no-repeat right 5px center; }
+select option { background: var(--panel); color: var(--text); }
 /* A tick box is as tall as it is, not as tall as a text field. */
 input[type="checkbox"], input[type="radio"] { height: auto; margin: 0; }
 input:focus, select:focus { border-color: var(--accent-2); }

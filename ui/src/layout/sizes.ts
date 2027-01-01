@@ -6,7 +6,7 @@ export interface PaneLimits {
 }
 
 export const LIMITS = {
-  browserWidth: { min: 160, max: 480 },
+  browserWidth: { min: 180, max: 480 },
   logWidth: { min: 180, max: 560 },
   bottomHeight: { min: 120, max: 900 },
 } satisfies Record<string, PaneLimits>;

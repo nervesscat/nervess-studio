@@ -23,7 +23,8 @@
 .alog-line { min-width: 0; display: flex; align-items: baseline; white-space: nowrap; }
 .alog-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .alog-repeat { flex: none; margin-left: 5px; font: var(--fs-micro) var(--mono); color: var(--muted); }
-.alog-tools { display: inline-flex; align-items: center; gap: 2px; letter-spacing: 0; }
+.alog-pair { display: inline-flex; gap: 2px; }
+.alog-tools { display: inline-flex; align-items: center; gap: 2px; letter-spacing: 0; flex-wrap: wrap; }
 .alog-btn { height: 16px; min-width: 18px; padding: 0 3px; font-size: var(--fs-small); line-height: 14px; color: var(--muted); background: none; border: 1px solid transparent; }
 .alog-btn:hover:not(:disabled) { color: var(--text); border-color: var(--line); }
 .alog-btn:disabled { opacity: .35; }

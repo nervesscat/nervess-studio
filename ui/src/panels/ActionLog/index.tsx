@@ -395,12 +395,14 @@ export function ActionLog() {
               Forget…
             </button>
           )}
-          <button className="alog-btn" title={tip(undoText("Undo", project?.undo_label), "Undo")} disabled={project?.can_undo === false} aria-label="Undo" onClick={() => void undo()}>
-            <Icon name="undo" size={12} />
-          </button>
-          <button className="alog-btn" title={tip(undoText("Redo", project?.redo_label), "Redo")} disabled={project?.can_redo === false} aria-label="Redo" onClick={() => void redo()}>
-            <Icon name="redo" size={12} />
-          </button>
+          <span className="alog-pair">
+            <button className="alog-btn" title={tip(undoText("Undo", project?.undo_label), "Undo")} disabled={project?.can_undo === false} aria-label="Undo" onClick={() => void undo()}>
+              <Icon name="undo" size={12} />
+            </button>
+            <button className="alog-btn" title={tip(undoText("Redo", project?.redo_label), "Redo")} disabled={project?.can_redo === false} aria-label="Redo" onClick={() => void redo()}>
+              <Icon name="redo" size={12} />
+            </button>
+          </span>
           {view === "log" && (
             <button
               className="alog-btn"

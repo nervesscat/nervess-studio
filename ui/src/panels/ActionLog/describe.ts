@@ -505,6 +505,21 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
       return str(d.path) ? `Exported MIDI ${quote(basename(str(d.path)!))}` : "Exported MIDI";
     case "export_wav":
       return str(d.path) ? `Exported audio ${quote(basename(str(d.path)!))}` : "Exported audio";
+    case "record_start":
+      return "Started recording";
+    case "recording":
+      return "Stopped recording";
+    case "agent_request":
+      return str(d.text) ? `Asked the agent ${quote(str(d.text)!)}` : "Asked the agent";
+    case "version_restored":
+    case "project_reverted":
+      return what === "project_reverted" ? "Went back to the saved project" : "Went back to a previous version";
+    case "unsaved_work_recovered":
+      return "Recovered unsaved work";
+    case "unsaved_work_discarded":
+      return "Discarded an autosave";
+    case "project_copy_saved":
+      return str(d.path) ? `Saved a copy as ${quote(basename(str(d.path)!))}` : "Saved a copy";
     case "sample_preview":
       return `Listened to ${quote(str(d.sample) ?? "a sample")}`;
     case "sample_place":

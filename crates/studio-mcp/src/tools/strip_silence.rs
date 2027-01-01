@@ -72,6 +72,15 @@ fn strip_silence(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         })
         .collect();
     let end = clip.start + clip.length;
+    // Where the clip's own fades reach to: what is kept of them stays.
+    let (in_to, out_from) = match &clip.content {
+        studio_core::ClipContent::Audio {
+            fade_in_beats,
+            fade_out_beats,
+            ..
+        } => (clip.start + fade_in_beats, end - fade_out_beats),
+        _ => (clip.start, end),
+    };
     let mut cuts: Vec<Beats> = keep
         .iter()
         .flat_map(|(a, b)| [*a, *b])
@@ -98,8 +107,9 @@ fn strip_silence(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         if keep.iter().any(|(ka, kb)| mid > *ka && mid < *kb) {
             let p = plan.project();
             let beats = |t: Beats| p.seconds_to_beats(p.beats_to_seconds(t) + fade) - t;
-            let (fi, fo) = (beats(a).min((b - a) / 2.0), beats(b).min((b - a) / 2.0));
-            if fade > 0.0 {
+            let fi = beats(a).min((b - a) / 2.0).max((in_to - a).min(b - a));
+            let fo = beats(b).min((b - a) / 2.0).max((b - out_from).min(b - a));
+            if fi > 0.0 || fo > 0.0 {
                 plan.push(Command::SetAudioClip {
                     clip: id,
                     offset_seconds: None,
@@ -178,6 +188,30 @@ mod tests {
         }
         s.ok("undo", json!({}));
         assert_eq!(s.project().clips.len(), 1);
+
+        // The clip's own fades stay where they were: one of 1 beat still ends at beat 1.
+        s.ok(
+            "execute",
+            json!({ "commands": [{ "type": "set_audio_clip", "clip": c, "fade_in_beats": 1.0, "fade_out_beats": 1.5 }] }),
+        );
+        s.ok("strip_silence", json!({ "clip": c }));
+        let p = s.project();
+        for k in &p.clips {
+            let studio_core::ClipContent::Audio {
+                fade_in_beats: fi,
+                fade_out_beats: fo,
+                ..
+            } = &k.content
+            else {
+                panic!()
+            };
+            if k.start < 1.0 {
+                assert!((k.start + fi - 1.0).abs() < 1e-3, "{k:?}");
+            } else {
+                assert!((k.start + k.length - fo - 2.5).abs() < 1e-3, "{k:?}");
+            }
+        }
+        s.ok("undo", json!({}));
         assert!(s
             .call("strip_silence", json!({ "clip": c, "threshold_db": 0 }))
             .is_err());

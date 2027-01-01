@@ -8,6 +8,7 @@ import { shouldAskToRecover } from "../Transport/unsaved";
 import { byGenre, isBlank, setStartPageEnabled, startPageEnabled } from "./model";
 import "./start.css";
 import { DialogClose } from "../../components";
+import { twinHint } from "../../lib/recent";
 import { when } from "../../lib/when";
 
 /** The start page: recent projects (thumbnail, tempo, length), a new project blank or from a
@@ -94,7 +95,10 @@ export function StartPage() {
               >
                 <ProjectThumb rows={r.summary?.thumbnail ?? []} width={88} height={34} />
                 <span className="sp-card-text">
-                  <span className="sp-name">{r.name}</span>
+                  <span className="sp-name">
+                    {r.name}
+                    {twinHint(r, data.recent) && <span className="sp-file">{twinHint(r, data.recent)}</span>}
+                  </span>
                   <span className="sp-meta">
                     {r.summary
                       ? `${Math.round(r.summary.tempo_bpm * 10) / 10} bpm · ${clock(r.summary.duration_secs)} · ${r.summary.tracks} ${r.summary.tracks === 1 ? "track" : "tracks"}`

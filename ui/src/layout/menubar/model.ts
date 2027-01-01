@@ -6,6 +6,7 @@
 import { SEPARATOR, tidyEntries, type MenuEntry, type MenuItem } from "../../overlays/ContextMenu/menu";
 import { HELP_LINKS, manualUrl } from "./help";
 import { undoText } from "../../lib/undoLabel";
+import { twinHint } from "../../lib/recent";
 import { TABS } from "../BottomArea";
 
 /** A shortcut as the bar needs it: what it is called, its keys in effect, and how to run it. */
@@ -143,7 +144,7 @@ export function buildMenus(
         "Open project…",
         state.recent.length > 0 && SEPARATOR,
         state.recent.length > 0 && { label: "Recent projects", disabled: true },
-        ...state.recent.slice(0, 8).map((r): MenuItem => ({ label: r.name, run: () => actions.openRecent(r.path) })),
+        ...state.recent.slice(0, 8).map((r): MenuItem => ({ label: r.name, keys: twinHint(r, state.recent), run: () => actions.openRecent(r.path) })),
         SEPARATOR,
         sc("Save project", { label: state.dirty ? "Save project ●" : "Save project", disabled: noProject }),
         "Save as…",

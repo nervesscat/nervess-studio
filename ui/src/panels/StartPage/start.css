@@ -7,6 +7,7 @@
 .sp-new { grid-template-columns: 1fr; }
 .sp-card-text { display: flex; flex-direction: column; min-width: 0; }
 .sp-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-file { margin-left: 8px; color: var(--muted); font-weight: 400; font-size: var(--fs-tiny); }
 .sp-meta, .sp-when { color: var(--muted); font-size: var(--fs-tiny); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-link { align-self: flex-start; border: 0; background: transparent; color: var(--accent); padding: 2px 0; }
 .sp-auto { display: flex; align-items: center; gap: 6px; margin-right: auto; color: var(--muted); }

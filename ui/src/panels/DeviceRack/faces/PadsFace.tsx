@@ -1,5 +1,4 @@
-import { useMemo, useRef, useState } from "react";
-import { api } from "../../../api/client";
+import { useMemo, useState } from "react";
 import type { Id, ParamInfo } from "../../../api/types";
 import { ParamControl, Segmented } from "../../../components";
 import { useStudio } from "../../../store";
@@ -9,6 +8,7 @@ import { DrumFace } from "./DrumFace";
 import { PatternGrid } from "./PatternGrid";
 import { isSourceDrag, readDrop, resolveDrop } from "./drop";
 import { baseName, chokeLabel, dataCommand, dropCommands, mpcOrder, padGlobals, padSource, samplerPads, type SamplerPad } from "./pads";
+import { PlayPad, usePadPlay } from "./PlayPad";
 import type { FaceProps } from "./types";
 
 /** Pads or steps, and the selected pad, per device: UI state only. */
@@ -36,7 +36,6 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer
   const pads = useMemo(() => samplerPads(info.params, padNotes), [info.params, padNotes]);
   const globals = useMemo(() => padGlobals(info.params), [info.params]);
   const [over, setOver] = useState<number | "kit" | null>(null);
-  const held = useRef<number | null>(null);
   const data = device.data ?? {};
   // A device with its own sequencer edits its patterns on a tab of their own; Steps is the
   // track's MIDI pattern clip.
@@ -45,14 +44,7 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer
 
   const control = (p: ParamInfo) => <ParamControl key={p.id} param={p} value={value(p)} size={24} usual={usual?.(p)} onCommit={(v) => set(p, v)} />;
 
-  const play = (note: number, on: boolean) => {
-    if (!track) return;
-    const prev = held.current;
-    if (!on && prev !== note) return;
-    if (on && prev !== null) api.audition(track.id, prev, false).catch(() => {});
-    held.current = on ? note : null;
-    api.audition(track.id, note, on).catch(() => {});
-  };
+  const play = usePadPlay(track?.id);
 
   const drop = (e: React.DragEvent, n: number | "kit") => {
     setOver(null);
@@ -87,35 +79,14 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer
         onDragLeave={() => over === p.n && setOver(null)}
         onDrop={(e) => drop(e, p.n)}
       >
-        <button
-          type="button"
+        <PlayPad
           className="fx-pad-hit"
           aria-label={`Pad ${p.n}, ${src.label}, ${pitchName(p.note)}`}
           aria-pressed={p.n === selected?.n}
           title={`${own || src.label}\nPress to play and select. Drop a sample here to load it.`}
-          onPointerDown={(e) => {
-            if (e.button !== 0) return;
-            setView({ pad: p.n });
-            play(p.note, true);
-          }}
-          onPointerUp={() => play(p.note, false)}
-          onPointerLeave={() => play(p.note, false)}
-          onKeyDown={(e) => {
-            if ((e.key === " " || e.key === "Enter") && !e.repeat) {
-              // Handled here so the global Space (play) never sees it.
-              e.preventDefault();
-              e.stopPropagation();
-              setView({ pad: p.n });
-              play(p.note, true);
-            }
-          }}
-          onKeyUp={(e) => {
-            if (e.key === " " || e.key === "Enter") {
-              e.preventDefault();
-              e.stopPropagation();
-              play(p.note, false);
-            }
-          }}
+          note={p.note}
+          play={play}
+          onPress={() => setView({ pad: p.n })}
         >
           <span className="fx-pad-top">
             <span className="fx-pad-num">{p.n}</span>
@@ -123,7 +94,7 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer
             {choke && choke !== "None" && <span className="fx-pad-choke" title={`Choke group ${choke}`}>⊘{choke}</span>}
           </span>
           <span className="fx-pad-name">{src.label}</span>
-        </button>
+        </PlayPad>
         {own && (
           <button type="button" className="fx-pad-clear" title={`Clear pad ${p.n} (back to ${data.kit ? "the kit" : "its Sound"})`} onClick={() => void run(dataCommand(device.id, `pad.${p.n}`, ""))}>
             ✕

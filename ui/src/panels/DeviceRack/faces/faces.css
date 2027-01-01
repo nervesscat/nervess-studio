@@ -82,9 +82,12 @@
 .fx-drums-grid { display: grid; grid-template-columns: auto repeat(16, 18px); gap: 2px 2px; align-items: center; }
 .fx-drums-row { display: contents; }
 .fx-drums-pad { display: flex; align-items: center; gap: 4px; padding-right: 6px; }
-.fx-drums-name { width: 76px; padding: 0; border: 0; background: none; color: var(--text); font: 600 var(--fs-tiny) var(--font); text-align: left; text-transform: uppercase; letter-spacing: .04em; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fx-drums-name:disabled { cursor: default; color: var(--muted); }
-.fx-drums-name:not(:disabled):hover { color: var(--danger); }
+.fx-drums-head { flex: none; width: 76px; display: flex; align-items: center; }
+.fx-drums-pad:not(:hover) > .fx-drums-head > .fx-pad-clear:not(:focus-visible) { opacity: 0; }
+.fx-drums-name { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: 600 var(--fs-tiny) var(--font); text-align: left; text-transform: uppercase; letter-spacing: .04em; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+span.fx-drums-name { cursor: default; color: var(--muted); }
+:is(button.fx-drums-name, .fx-pattern-pad):hover { color: var(--text-bright); }
+:is(button.fx-drums-name, .fx-pattern-pad):active { color: var(--accent); }
 .fx-drums-knobs { display: flex; gap: 2px; align-items: end; }
 .fx-drums-knobs .w-param-label { max-width: 40px; }
 .fx-step { display: block; width: 18px; height: 22px; padding: 0; border: 1px solid var(--line-2); border-radius: 2px; background: var(--panel-2); cursor: pointer; }
@@ -174,5 +177,5 @@
 .fx-pattern { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .fx-pattern-len { flex-direction: row; align-items: center; gap: 4px; }
 .fx-pattern-grid .fx-drums-pad { justify-content: space-between; width: 120px; }
-.fx-pattern-pad { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--fs-tiny) var(--font); color: var(--text); }
+.fx-pattern-pad { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--fs-tiny) var(--font); color: var(--text); }
 .fx-pattern-grid .fx-pad-note { font: var(--fs-micro) var(--mono); color: var(--muted); }

@@ -6,6 +6,7 @@ import { pitchName } from "../../PianoRoll/geometry";
 import type { FaceHint } from "./detect";
 import { MAX_STEPS, padSteps, patternLength, setLength, setStep, stepValue, toggled } from "./drumPattern";
 import { dataCommand, padSource, type SamplerPad } from "./pads";
+import { PlayPad, usePadPlay } from "./PlayPad";
 import type { FaceProps } from "./types";
 
 const PAGE = 16;
@@ -17,6 +18,7 @@ const PAGE = 16;
  */
 export function PatternGrid({ device, info, value, set, pads, sequencer }: Pick<FaceProps, "device" | "info" | "value" | "set"> & { pads: SamplerPad[]; sequencer: NonNullable<FaceHint["sequencer"]> }) {
   const run = useStudio((s) => s.run);
+  const play = usePadPlay(useStudio((s) => s.project?.tracks.find((t) => t.instrument?.id === device.id)?.id));
   const param: ParamInfo | undefined = info.params.find((p) => p.id === sequencer.param && p.unit === "choice");
   const names = param?.choices ?? ["A"];
   const playing = param ? Math.round(value(param)) : 0;
@@ -57,9 +59,9 @@ export function PatternGrid({ device, info, value, set, pads, sequencer }: Pick<
           return (
             <div key={p.n} className="fx-drums-row" role="row">
               <div className="fx-drums-pad" role="rowheader">
-                <span className="fx-pattern-pad" title={`${p.group}: ${label}`}>
+                <PlayPad className="fx-pattern-pad" title={`${p.group}: ${label}. Press to play.`} note={p.note} play={play}>
                   <span className="fx-pad-num">{p.n}</span> {label}
-                </span>
+                </PlayPad>
                 <span className="fx-pad-note">{pitchName(p.note)}</span>
               </div>
               {Array.from({ length: PAGE }, (_, i) => {

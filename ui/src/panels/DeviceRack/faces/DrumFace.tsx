@@ -4,6 +4,7 @@ import { ParamControl, Segmented, noteEventThrottled, onFrame } from "../../../c
 import { beatsPerBar } from "../../../lib/time";
 import { currentBeat, useStudio } from "../../../store";
 import type { FaceHint } from "./detect";
+import { PlayPad, usePadPlay } from "./PlayPad";
 import { ACCENT, PAGE, VELOCITY, accentStep, clearRow, drumLayout, newPatternStart, padRow, patternClip, playStep, stepCount, toggleStep, type Pad } from "./steps";
 import type { FaceProps } from "./types";
 
@@ -26,7 +27,7 @@ function usePlayStep(clip: Clip | null): number {
  * A drum machine's face: one row per sound, its knobs on the left and sixteen steps of the
  * track's pattern clip on the right. A step is a sixteenth note of the sound's note; clicking
  * writes or clears it (one command), Shift-click or A accents it. Arrow keys move between
- * steps, Space/Enter toggles. Without a pattern clip the grid offers to make one.
+ * steps, Space/Enter toggles. A sound's name plays it, the ✕ beside it clears its row. Without a pattern clip the grid offers to make one.
  */
 export function DrumFace({ device, info, value, set, usual, control: rackControl, pads: padNotes = {} }: FaceProps & { pads?: FaceHint["pads"] }) {
   const run = useStudio((s) => s.run);
@@ -41,6 +42,7 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
   const [pageWanted, setPage] = useState(0);
   const page = Math.min(pageWanted, pages - 1);
   const playing = usePlayStep(clip);
+  const play = usePadPlay(track?.id);
   const [focus, setFocus] = useState<[number, number]>([0, 0]);
   const grid = useRef<HTMLDivElement>(null);
   const rows = layout.pads.filter((p) => p.note !== null);
@@ -118,18 +120,28 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
             return (
               <div key={pad.name} className="fx-drums-row" role="row">
                 <div className="fx-drums-pad" role="rowheader">
-                  <button
-                    type="button"
-                    className="fx-drums-name"
-                    title={row ? `Clear ${pad.name} on this bar` : pad.name}
-                    disabled={!row}
-                    onClick={() => {
-                      const cmd = clip && clearRow(clip, pad, page);
-                      if (cmd) void run(cmd);
-                    }}
-                  >
-                    {pad.name}
-                  </button>
+                  <div className="fx-drums-head">
+                    {pad.note === null || !track ? (
+                      <span className="fx-drums-name">{pad.name}</span>
+                    ) : (
+                      <PlayPad className="fx-drums-name" title={`Play ${pad.name}`} note={pad.note} play={play}>
+                        {pad.name}
+                      </PlayPad>
+                    )}
+                    {clip && row && clearRow(clip, pad, page) && (
+                      <button
+                        type="button"
+                        className="fx-pad-clear"
+                        title={`Clear ${pad.name} on this bar`}
+                        onClick={() => {
+                          const cmd = clearRow(clip, pad, page);
+                          if (cmd) void run(cmd);
+                        }}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
                   <div className="fx-drums-knobs">{pad.params.map(control)}</div>
                 </div>
                 {!row && <span className="fx-drums-empty" role="gridcell" />}

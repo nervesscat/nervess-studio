@@ -39,6 +39,18 @@ test("drum machine face: a step grid that writes the pattern clip", async ({ stu
   await page.keyboard.press("a");
   await expectProject(request, (p) => (p.clips.find((c) => c.id === clip.id)!.content as { notes: { pitch: number; velocity: number }[] }).notes.some((n) => n.pitch === 42 && n.velocity === 1), "hat accented");
 
+  // A sound's name plays it and leaves its steps alone; the ✕ beside it clears them.
+  const kicksNow = async () => (await project(request)).clips.find((c) => c.id === clip.id)!.content as { notes: { pitch: number }[] };
+  const played = page.waitForRequest(/audition/);
+  await grid.getByRole("button", { name: "Kick", exact: true }).click();
+  await played;
+  expect((await kicksNow()).notes.filter((n) => n.pitch === 36)).toHaveLength(4);
+  await grid.getByTitle("Clear Kick on this bar").click();
+  await expect.poll(async () => (await kicksNow()).notes.filter((n) => n.pitch === 36).length).toBe(0);
+  await expect(grid.getByTitle("Clear Kick on this bar")).toHaveCount(0);
+  await request.post("/api/undo");
+  await expect(grid.getByTitle("Clear Kick on this bar")).toHaveCount(1);
+
   // A second click clears a step; one undo brings it back.
   await grid.getByRole("button", { name: "Kick step 5", exact: true }).click();
   await expectProject(request, (p) => (p.clips.find((c) => c.id === clip.id)!.content as { notes: { pitch: number }[] }).notes.filter((n) => n.pitch === 36).length === 3, "kick cleared");

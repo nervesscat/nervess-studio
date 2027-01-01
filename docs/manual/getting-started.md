@@ -162,7 +162,8 @@ piano (A W S E D… from C; Z / X octave, C / V velocity), with any build.
    instruments: a new track appears with it. Press **F6** for the [Device rack](device-rack.md):
    the drum machine shows a step grid, one row per sound. Click **New pattern** if the grid offers
    it, then click steps: kick on 1, 5, 9, 13; snare on 5 and 13; closed hats on every other
-   step. Shift-click a step to accent it. Step through kits with ‹ › next to the preset name.
+   step. Shift-click a step to accent it. Click a sound's name to hear it; the ✕ beside it clears
+   its steps on this bar. Step through kits with ‹ › next to the preset name.
 4. **Loop and play.** Press **Space**. Ctrl+L loops; drag along the top of the ruler to draw the loop region.
 5. **Bass.** Double-click **Acid** (or **Mono**) in the browser. Double-click the new track's
    lane in the [Playlist](playlist.md) to make a clip, double-click the clip to open the

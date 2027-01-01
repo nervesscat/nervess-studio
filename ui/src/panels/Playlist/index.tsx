@@ -57,6 +57,7 @@ import { AutomationLanes } from "../../automation/AutomationLanes";
 import { AutomationAddHeader, AutomationLaneHeader } from "./AutomationHeader";
 import { describeTarget, displayRows, dragCurve, hitPoint, segmentAt, laneCounts, movePoint, tidyPoint, valueToY, yToValue, type LaneRange } from "./automation";
 import { drawAutomation, type AutomationDraw } from "./drawAutomation";
+import { focusArea } from "../../layout/focus";
 import "./playlist.css";
 import { tip, useShortcutTips } from "../../shortcuts/tip";
 import { Icon } from "../../components/Icon";
@@ -111,6 +112,12 @@ function loadView(): View {
     /* no storage */
   }
   return v;
+}
+
+/** Opens a clip in its editor, which takes the keys: Ctrl+A then selects its notes, not every clip. */
+function openClip(id: number) {
+  useStudio.getState().openClip(id);
+  requestAnimationFrame(() => focusArea("pianoroll"));
 }
 
 const firstIds = (created: number[][]) => created.map((o) => o[0]).filter((id): id is number => id !== undefined);
@@ -693,7 +700,7 @@ export function Playlist() {
     if (display[yToRow(y, view)]?.kind !== "track") return;
     const hit = hitClip(clips, rowOf, x, y, view);
     if (hit) {
-      useStudio.getState().openClip(hit.clip.id);
+      openClip(hit.clip.id);
       return;
     }
     const t = tracks[yToRow(y, view)];
@@ -738,7 +745,7 @@ export function Playlist() {
       const targets = clips.filter((c) => ids.includes(c.id));
       const deps = {
         run: (...c: Command[]) => void run(...c),
-        open: useStudio.getState().openClip,
+        open: openClip,
         ask: askText,
         split: () => void split(targets),
         copy: () => copySelected(targets),
@@ -1153,7 +1160,7 @@ export function Playlist() {
       "Nudge clips right": () => nudge(1),
       "Open clip in piano roll": () => {
         const id = useStudio.getState().selectedClip;
-        if (id !== null) useStudio.getState().openClip(id);
+        if (id !== null) openClip(id);
       },
       "Zoom in": () => zoomBy(1.25),
       "Zoom out": () => zoomBy(0.8),

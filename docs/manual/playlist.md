@@ -50,7 +50,7 @@ Each track header:
 | Drag a clip | Move the selection in time and across tracks, on the snap grid (Alt: free). |
 | Ctrl-drag | Copy the selection. |
 | Drag the right edge | Resize the selected clips. |
-| Double-click a clip | Open it in the [piano roll](piano-roll.md) (Enter does the same). |
+| Double-click a clip | Open it in the [piano roll](piano-roll.md), which then takes the keys (Enter does the same). |
 | Right-click a clip | Delete it (or the whole selection if it is selected). |
 
 Keys while the playlist has focus:

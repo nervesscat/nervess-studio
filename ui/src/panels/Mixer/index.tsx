@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "re
 import type { Command, Id, PanLaw, Project } from "../../api/types";
 import { Select, Toggle, useShared } from "../../components";
 import { useShortcuts } from "../../shortcuts";
+import { renameTrack } from "../Playlist/renameSelected";
 import { bindKeys, MIXER_KEYS } from "../../shortcuts/keymap";
 import { useStudio } from "../../store";
 import {
@@ -185,6 +186,7 @@ export function Mixer() {
     ...bindKeys(MIXER_KEYS, {
       "Mute the selected track": () => project && selectedTrack !== null && void run(...muteCommands(project, selectedTrack, "single")),
       "Solo the selected track": () => project && selectedTrack !== null && solo(project, selectedTrack, "single"),
+      "Rename the selected track": () => selectedTrack !== null && void renameTrack(selectedTrack),
       "Previous track": () => step(-1),
       "Next track": () => step(1),
       "Store the console as a new scene": () => project && void run({ type: "save_mixer_scene", name: null, scene: null }),

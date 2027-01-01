@@ -127,7 +127,7 @@ How keys resolve:
 | Ctrl+L | Loop the selected clips (else loop on / off) |
 | Insert, N | New clip at the playhead (on the selected track) |
 | Ctrl+E | Split selected clips at the playhead |
-| F2 | Rename clip |
+| F2 | Rename the selected clip or track |
 | ↑ | Previous track (*repeat*) |
 | ↓ | Next track (*repeat*) |
 | M | Mute selected track |
@@ -217,6 +217,7 @@ How keys resolve:
 | --- | --- |
 | M | Mute the selected track |
 | S | Solo the selected track |
+| F2 | Rename the selected track |
 | ← | Previous track (*repeat*) |
 | → | Next track (*repeat*) |
 | Shift+0 | Store the console as a new scene |

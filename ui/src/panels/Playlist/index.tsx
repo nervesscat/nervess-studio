@@ -44,6 +44,7 @@ import { fadeDrag, fadeOf, hitFadeHandle } from "./fades";
 import { fadeCommand, type FadeEdge } from "../AudioClip/geometry";
 import { openContextMenu, SEPARATOR } from "../../overlays/ContextMenu";
 import { anotherSong } from "../../layout/songView";
+import { renameSelected } from "./renameSelected";
 import { notePlaylistScroll, playlistScrollIn } from "../../layout/songPlace";
 import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
 import { RecordingBlocks } from "./RecordingBlocks";
@@ -1188,12 +1189,6 @@ export function Playlist() {
     }
     await runThenSelect(sel.map((c) => splitCommand(c, at)), firstIds);
   };
-  const renameClip = async () => {
-    const c = clips.find((x) => x.id === useStudio.getState().selectedClip);
-    if (!c) return;
-    const name = (await askText("Clip name", c.name, "Rename"))?.trim();
-    if (name && name !== c.name) void run({ type: "rename_clip", clip: c.id, name });
-  };
   const stepTrack = (dir: 1 | -1) => {
     const shownTracks = rows.map((r) => r.track);
     if (!shownTracks.length) return;
@@ -1295,7 +1290,7 @@ export function Playlist() {
       },
       "New clip at the playhead (on the selected track)": newClipAtPlayhead,
       "Split selected clips at the playhead": () => void split(),
-      "Rename clip": renameClip,
+      "Rename the selected clip or track": () => void renameSelected(),
       "Previous track": () => stepTrack(-1),
       "Next track": () => stepTrack(1),
       "Group the selected track (or the selected clips' tracks)": () => void groupSelected(),

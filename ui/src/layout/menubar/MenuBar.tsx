@@ -28,7 +28,7 @@ function currentShortcuts(): MenuShortcut[] {
     const keys = Array.isArray(def.keys) ? def.keys : [def.keys];
     out.set(def.label, { label: def.label, keys, run: () => def.run(new KeyboardEvent("keydown")) });
   }
-  return editShortcuts([...out.values()], lastArea(), useStudio.getState().selectedClips.length > 0);
+  return editShortcuts([...out.values()], lastArea(), useStudio.getState().selectedClips.length > 0, useStudio.getState().selectedTrack !== null);
 }
 
 const st = () => useStudio.getState();

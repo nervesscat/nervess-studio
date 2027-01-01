@@ -64,7 +64,7 @@ export const canFreeze = (track: Track) => track.kind === "instrument" || track.
 export function trackMenu(track: Track, index: number, count: number, d: TrackMenuDeps): MenuEntry[] {
   const id = track.id;
   return tidyEntries([
-    { label: "Rename", keys: "dbl-click", run: d.rename },
+    { label: "Rename", keys: "F2", run: d.rename },
     d.duplicate && { label: "Duplicate track", keys: d.duplicateKeys, run: d.duplicate },
     track.instrument && { label: "Open instrument", run: () => d.openDevice(track.instrument!.id) },
     SEPARATOR,

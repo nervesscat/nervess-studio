@@ -106,16 +106,18 @@ const EDITS: readonly [clips: string, notes: string][] = [
   ["Delete clips", "Delete notes"],
   ["Select all clips", "Select all notes"],
 ];
-const NEED_CLIPS = ["Cut clips", "Copy clips", "Duplicate clips after themselves", "Delete clips", "Split selected clips at the playhead", "Rename clip"];
+const NEED_CLIPS = ["Cut clips", "Copy clips", "Duplicate clips after themselves", "Delete clips", "Split selected clips at the playhead"];
+const RENAME = "Rename the selected clip or track";
 
 /**
  * The shortcuts as the Edit menu means them: while the piano roll is in use, Cut, Copy, Delete and
  * the like are its notes', as its keys are; with no clip selected, what needs one is left out
  * (and shows greyed).
  */
-export function editShortcuts(all: readonly MenuShortcut[], area: string | null, clipSelected: boolean): MenuShortcut[] {
+export function editShortcuts(all: readonly MenuShortcut[], area: string | null, clipSelected: boolean, trackSelected = false): MenuShortcut[] {
   const of = new Map(all.map((s) => [s.label, s]));
   for (const label of NEED_CLIPS) if (!clipSelected) of.delete(label);
+  if (!clipSelected && !trackSelected) of.delete(RENAME);
   if (area === "pianoroll")
     for (const [clips, notes] of EDITS) {
       const s = of.get(notes);
@@ -189,7 +191,7 @@ export function buildMenus(
         SEPARATOR,
         sc("Select all clips", { label: "Select all" }),
         sc("Split selected clips at the playhead", { label: "Split at playhead" }),
-        sc("Rename clip", { label: "Rename clip" }),
+        sc(RENAME, { label: "Rename…" }),
         SEPARATOR,
         sc("Search devices and presets", { label: "Find device or preset…" }),
         "Command palette",

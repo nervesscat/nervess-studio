@@ -42,6 +42,7 @@ const RENAMED: Record<string, string> = {
   "global:Layout: edit": "global:Workspace: Edit",
   "global:Layout: mix": "global:Workspace: Mix",
   "global:Layout: sound design": "global:Workspace: Sound design",
+  "playlist:Rename clip": "playlist:Rename the selected clip or track",
   "global:Routing matrix": "global:Routing",
 };
 

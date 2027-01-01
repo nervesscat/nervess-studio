@@ -175,7 +175,7 @@ export const PLAYLIST_KEYS = {
     { keys: "Ctrl+L", label: "Loop the selected clips (else loop on / off)" },
     { keys: ["Insert", "N"], label: "New clip at the playhead (on the selected track)" },
     { keys: "Ctrl+E", label: "Split selected clips at the playhead" },
-    { keys: "F2", label: "Rename clip" },
+    { keys: "F2", label: "Rename the selected clip or track" },
     { keys: "ArrowUp", label: "Previous track", repeat: true },
     { keys: "ArrowDown", label: "Next track", repeat: true },
     { keys: "Ctrl+G", label: "Group the selected track (or the selected clips' tracks)", group: "Tracks" },
@@ -256,6 +256,7 @@ export const MIXER_KEYS = {
   defs: [
     { keys: "M", label: "Mute the selected track" },
     { keys: "S", label: "Solo the selected track" },
+    { keys: "F2", label: "Rename the selected track" },
     { keys: "ArrowLeft", label: "Previous track", repeat: true },
     { keys: "ArrowRight", label: "Next track", repeat: true },
     { keys: "Shift+0", label: "Store the console as a new scene" },

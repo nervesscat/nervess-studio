@@ -124,6 +124,11 @@ const MIX_LABELS: Record<string, string> = {
   reverb: "Reverb amount",
 };
 
+/** A fact's words with its devices by name: "fx.eq > fx.delay" reads "Parametric EQ → Delay". */
+export function withNames(text: string, names: ReadonlyMap<string, string>): string {
+  return text.replace(/\b(?:synth|fx)\.[\w-]+/g, (k) => names.get(k) ?? k).replace(/ > /g, " → ");
+}
+
 /** A fact's key as a label: "param:synth.mono/cutoff" → "synth.mono › cutoff". */
 export function keyLabel(key: string, names: ReadonlyMap<string, string> = new Map()): string {
   const [area, rest = ""] = key.includes(":") ? [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)] : [key, ""];

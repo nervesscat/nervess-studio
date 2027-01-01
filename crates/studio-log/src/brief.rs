@@ -180,9 +180,9 @@ pub fn brief_with_devices(p: &TasteProfile, c: &Corrections, defaults: Defaults)
             "every track centred".to_owned()
         } else {
             format!(
-                "{} of tracks off centre, |pan| up to {}",
+                "{} of tracks off centre, panned up to {}",
                 pct(m.panned_share),
-                num(s.max)
+                pct(s.max)
             )
         };
         facts.push(f);
@@ -812,7 +812,7 @@ mod tests {
         let w = brief(&p, &Corrections::default());
         assert_eq!(
             w.get("mix:width").unwrap().text,
-            "33% of tracks off centre, |pan| up to 0.5"
+            "33% of tracks off centre, panned up to 50%"
         );
         p.mix.pan_abs = Stats::of(&[0.0]);
         p.mix.panned_share = 0.0;

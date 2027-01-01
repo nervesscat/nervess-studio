@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { genres, grouped, keyLabel, parsePinValue, pinnable, scopeQuery, type Fact } from "./model";
+import { genres, grouped, keyLabel, parsePinValue, pinnable, scopeQuery, withNames, type Fact } from "./model";
 
 const fact = (key: string): Fact => ({ key, value: 1, text: "", evidence: 1, confidence: "low" });
 
@@ -9,6 +9,12 @@ describe("taste panel model", () => {
     expect(g.map((x) => x.id)).toEqual(["project", "mix", "sounds", "agents", "other"]);
     expect(g[2].facts.map((f) => f.key)).toEqual(["param:fx.delay/mix", "device:fx.delay"]);
     expect(grouped([])).toEqual([]);
+  });
+
+  it("names the devices in a fact's words", () => {
+    const names = new Map([["fx.eq", "Parametric EQ"], ["synth.poly", "Poly"]]);
+    expect(withNames("synth.poly > fx.eq, -3 dB, F4–F6", names)).toBe("Poly → Parametric EQ, -3 dB, F4–F6");
+    expect(withNames("fx.gone on 2 tracks", names)).toBe("fx.gone on 2 tracks");
   });
 
   it("labels keys with device names", () => {

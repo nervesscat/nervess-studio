@@ -14,6 +14,7 @@ import {
   pinnable,
   type Change,
   type Explanation,
+  withNames,
   type Fact,
   type ScopeChoice,
   type TasteBrief,
@@ -172,9 +173,9 @@ export function Taste() {
             {g.facts.map((f) => (
               <FactRow
                 key={f.key}
-                fact={f}
+                fact={{ ...f, text: withNames(f.text, names) }}
                 label={keyLabel(f.key, names)}
-                open={open?.key === f.key ? open.why : undefined}
+                open={open?.key === f.key ? open.why && nameWhy(open.why, names) : undefined}
                 pinning={pinning?.key === f.key ? pinning : null}
                 onWhy={() => toggleWhy(f.key)}
                 onPin={() => setPinning({ key: f.key, text: String(f.value), note: "" })}
@@ -207,6 +208,12 @@ export function Taste() {
     </div>
   );
 }
+
+const nameWhy = (why: Explanation, names: ReadonlyMap<string, string>): Explanation => ({
+  ...why,
+  learnt: why.learnt && { ...why.learnt, text: withNames(why.learnt.text, names) },
+  because: why.because.map((b) => withNames(b, names)),
+});
 
 interface FactRowProps {
   fact: Fact;

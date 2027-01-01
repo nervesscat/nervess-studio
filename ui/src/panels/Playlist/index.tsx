@@ -103,7 +103,8 @@ type Preview =
   | { kind: "marquee"; rect: Rect }
   | { kind: "loop"; region: [number, number] | null }
   | { kind: "reorder"; track: Id; to: number }
-  | { kind: "drop"; row: number }
+  /** `at`: the beat a sample or a file would start on (a device has none), `y` where it is held. */
+  | { kind: "drop"; row: number; at?: number; y?: number }
   | { kind: "marker"; id: Id; beat: number }
   | { kind: "auto"; lane: Id; points: AutomationPoint[]; hot: number }
   | null;
@@ -1098,13 +1099,28 @@ export function Playlist() {
     const row = yToRow(clientY - top, view);
     return row >= 0 && row < tracks.length ? row : tracks.length;
   };
+  /** Where a sample or a file held there goes: the beat, and the row of its audio track, else a new one's. */
+  const dropSpot = (e: React.DragEvent) => {
+    const box = wrapRef.current?.getBoundingClientRect();
+    const beat = Math.max(0, xToBeat(e.clientX - (box?.left ?? 0), view));
+    const step = stepFor(e.altKey);
+    const items = [...e.dataTransfer.items].filter((i) => i.kind === "file");
+    const midi = items.length > 0 && items.every((i) => /midi/i.test(i.type));
+    const row = dropRowAt(e.clientY);
+    return {
+      row: !midi && tracks[row]?.kind === "audio" ? row : tracks.length,
+      at: midi ? snapAt(beat, bar, "floor") : step > 0 ? snapAt(beat, step, "floor") : beat,
+      y: e.clientY - (box?.top ?? 0),
+    };
+  };
   const onDragOver = (e: React.DragEvent) => {
     // Files from the desktop (MIDI, WAV) or a device from the browser.
     if (!isFileDrag(e.dataTransfer) && !isDeviceDrag(e.dataTransfer) && !isSampleDrag(e.dataTransfer)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
-    const row = dropRowAt(e.clientY);
-    if (previewRef.current?.kind !== "drop" || previewRef.current.row !== row) setPreview({ kind: "drop", row });
+    const drop = isDeviceDrag(e.dataTransfer) ? { row: dropRowAt(e.clientY), at: undefined, y: undefined } : dropSpot(e);
+    const was = previewRef.current;
+    if (was?.kind !== "drop" || was.row !== drop.row || was.at !== drop.at || Math.abs((was.y ?? 0) - (drop.y ?? 0)) > 8) setPreview({ kind: "drop", ...drop });
   };
   const onDragLeave = (e: React.DragEvent) => {
     if (!e.currentTarget.contains(e.relatedTarget as Node | null) && previewRef.current?.kind === "drop") setPreview(null);
@@ -1619,6 +1635,19 @@ export function Playlist() {
               </div>
             )}
             <RecordingBlocks tracks={tracks} view={view} height={size.h} />
+            {preview?.kind === "drop" && preview.at !== undefined && (
+              <div
+                className="pl-drop-at"
+                style={{
+                  left: beatToX(preview.at, view),
+                  ...(preview.row < tracks.length ? { top: rowTop(preview.row, view), height: view.trackH } : { top: 0, bottom: 0 }),
+                }}
+              >
+                <span style={{ top: preview.row < tracks.length ? 4 : Math.max(4, Math.min(size.h - 24, (preview.y ?? 0) - 26)) }}>
+                  {formatPositionIn(meterBars, preview.at).replace(/:0+$/, "")} · {tracks[preview.row]?.name ?? "new track"}
+                </span>
+              </div>
+            )}
           </div>
           <SongOverview
             width={size.w}

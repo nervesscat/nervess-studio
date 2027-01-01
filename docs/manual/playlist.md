@@ -158,3 +158,5 @@ pointer position and the transport's position follow the meter changes.
 - **From your desktop**: drop `.mid` files (imported as new tracks at the bar under the pointer)
   or `.wav` files (placed as audio clips on the snap grid: on the audio track under the pointer,
   otherwise each on a new audio track). See [Files](files.md#audio-import).
+- While a sample or a file is held over the playlist, a line shows the position and the track it
+  would land on.

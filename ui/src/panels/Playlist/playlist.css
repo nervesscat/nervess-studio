@@ -66,6 +66,8 @@
 .pl-rec-block { position: absolute; left: 0; right: 0; padding: 1px 4px; overflow: hidden; white-space: nowrap; font: 600 10px/13px var(--font); color: #fff; background: linear-gradient(var(--danger) 15px, color-mix(in srgb, var(--danger) 45%, transparent) 15px); border: 1px solid var(--danger); border-radius: 2px; }
 .pl-playhead { position: absolute; top: 0; bottom: 27px; left: 0; width: 1px; background: var(--accent); pointer-events: none; box-shadow: 0 0 4px rgba(224, 160, 48, .6); will-change: transform; }
 .pl-playhead::before { content: ""; position: absolute; top: 0; left: -5px; border: 5px solid transparent; border-top: 7px solid var(--accent); }
+.pl-drop-at { position: absolute; width: 0; border-left: 2px solid var(--accent); pointer-events: none; }
+.pl-drop-at span { position: absolute; left: 6px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; background: var(--accent); color: var(--on-accent); border-radius: var(--radius); font-size: var(--fs-small); font-weight: 600; }
 .pl-drop-new { display: flex; align-items: center; justify-content: center; border: 1px dashed var(--accent); color: var(--accent-text); font-size: var(--fs-small); margin: 2px; }
 .pl-pos { min-width: 64px; color: var(--muted); font-size: var(--fs-tiny); }
 .pl-track-dev.has-device { cursor: pointer; }

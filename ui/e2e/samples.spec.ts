@@ -56,3 +56,26 @@ test("lists stored samples in the browser and places them on the playlist", asyn
   await expect(samples.locator(".br-sample")).toHaveCount(1);
   await shot(page, testInfo, "samples");
 });
+
+test("a sample held over the playlist shows the bar and the track it would land on", async ({ studio: page, request }) => {
+  const add = (name: string, kind: string) => request.post("/api/commands", { data: { commands: [{ type: "add_track", name, kind, color: null, index: null }] } });
+  await add("Keys", "instrument");
+  await add("Vocals", "audio");
+  await expect(page.getByText("2 tracks · 0 clips")).toBeVisible();
+  const lanes = page.getByTestId("playlist-lanes");
+  const box = (await lanes.boundingBox())!;
+  const px = Number(await lanes.getAttribute("data-px-per-beat"));
+  const th = Number(await lanes.getAttribute("data-track-h"));
+  const dataTransfer = await page.evaluateHandle(() => {
+    const d = new DataTransfer();
+    d.setData("application/x-nervess-sample", "{}");
+    return d;
+  });
+  const over = (beat: number, row: number) => lanes.dispatchEvent("dragover", { dataTransfer, clientX: box.x + beat * px + 2, clientY: box.y + (row + 0.5) * th });
+  const mark = page.locator(".pl-drop-at");
+  await over(8, 1);
+  await expect(mark).toHaveText("3:1 · Vocals");
+  // A synth's track cannot hold it: it makes its own.
+  await over(8, 0);
+  await expect(mark).toHaveText("3:1 · new track");
+});

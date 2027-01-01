@@ -21,6 +21,10 @@ export interface NumberDragProps {
   onCommit: (value: number) => void;
 }
 
+/** How long after a run of wheel or key steps the value is sent, and how long it shows unconfirmed. */
+const SETTLE_MS = 250;
+const HOLD_MS = 1500;
+
 const HOW = "Drag, wheel or double-click to type";
 
 /** A number you drag up/down, wheel, or double-click to type (Enter commits, Esc cancels). */
@@ -35,28 +39,51 @@ export function NumberDrag(props: NumberDragProps) {
   const cb = useRef(props);
   cb.current = props;
 
-  // What the last key or wheel step sent: the next one starts there, not at the value before it.
-  const sent = useRef<{ value: number; at: number } | null>(null);
-  useEffect(() => {
-    if (!drag.current) setLocal(null);
-    if (sent.current && Math.abs(sent.current.value - value) < 1e-9) sent.current = null;
-  }, [value]);
+  // Wheel and arrow keys: every step shows at once, and the run of them is one edit, sent when it
+  // settles (as the knobs do): one undo takes it back. It goes to what the field showed when the
+  // run began, also when the field is gone or shows something else by then.
+  const pending = useRef<{ value: number; from: number; commit: (value: number) => void } | null>(null);
+  const sent = useRef<number | null>(null);
+  const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(hold.current), []);
+  const send = () => {
+    clearTimeout(settle.current);
+    const p = pending.current;
+    pending.current = null;
+    if (!p || p.value === p.from) return setLocal(null);
+    sent.current = p.value;
+    p.commit(p.value);
+  };
+  useEffect(() => {
+    if (drag.current) return;
+    // The studio's answer to the run before this one: the steps since then still stand.
+    const answer = sent.current !== null && Math.abs(sent.current - value) < 1e-6;
+    if (pending.current && !answer) send();
+    if (!pending.current) setLocal(null);
+    sent.current = null;
+  }, [value]);
+  useEffect(
+    () => () => {
+      if (pending.current) send();
+      clearTimeout(hold.current);
+    },
+    [],
+  );
   const stepBy = (by: number) => {
-    const s = sent.current;
-    const from = s && performance.now() - s.at < 600 ? s.value : cb.current.value;
+    const from = pending.current?.value ?? local ?? cb.current.value;
     const v = fit(from + by);
     if (v === from) return;
-    sent.current = { value: v, at: performance.now() };
+    pending.current = { from: cb.current.value, commit: cb.current.onCommit, ...pending.current, value: v };
     setLocal(v);
+    cb.current.onChange?.(v);
+    clearTimeout(settle.current);
+    settle.current = setTimeout(send, SETTLE_MS);
     // A step the studio refuses leaves the value as it was: show that again.
     clearTimeout(hold.current);
-    hold.current = setTimeout(() => !drag.current && setLocal(null), 1500);
-    cb.current.onCommit(v);
+    hold.current = setTimeout(() => !drag.current && !pending.current && setLocal(null), HOLD_MS);
   };
 
-  // Wheel: one step per notch, committed straight away (it is discrete already).
+  // Wheel: one step per notch.
   useEffect(() => {
     const node = el.current;
     if (!node) return;

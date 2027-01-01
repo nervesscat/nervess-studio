@@ -41,6 +41,8 @@ export function useDragValue(o: DragValueOptions) {
   }, [o.value]);
   useEffect(
     () => () => {
+      // Gone before a wheel or key burst settled: what was set still counts.
+      if (pending.current !== null) opts.current.onCommit(pending.current);
       clearTimeout(settle.current);
       clearTimeout(hold.current);
     },

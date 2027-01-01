@@ -1,7 +1,7 @@
 // The rest of the transport bar: time signature (typed numerator, picked denominator) and the
 // position display following it, tap tempo, the master volume knob, and the record button.
 
-import { expect, expectProject, test } from "./fixtures";
+import { expect, expectProject, project, test } from "./fixtures";
 
 test("transport: 7/8 from the bar, positions in 7/8, tap tempo, master knob, record button", async ({ studio: page, request }) => {
   const tp = page.locator(".tp");
@@ -55,4 +55,17 @@ test("transport: 7/8 from the bar, positions in 7/8, tap tempo, master knob, rec
   await page.locator(`[data-testid="track-header"][data-track-id="${track}"]`).getByTitle("Record arm").click();
   await expectProject(request, (p) => p.tracks.some((t) => t.id === track && t.armed), "the track is armed");
   await expect(rec).toHaveAttribute("title", /^Record on 1 armed track/);
+});
+
+test("a run of wheel steps on the tempo is one edit, and one undo takes it back", async ({ studio: page, request }) => {
+  const before = (await project(request)).tempo_bpm;
+  const steps = async () => ((await (await request.get("/api/history")).json()) as { position: number }).position;
+  const at = await steps();
+  const box = (await page.locator(".tp .w-number").first().boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let i = 0; i < 5; i++) await page.mouse.wheel(0, -100);
+  await expectProject(request, (p) => p.tempo_bpm > before, "the tempo went up");
+  expect(await steps()).toBe(at + 1);
+  await page.keyboard.press("Control+z");
+  await expectProject(request, (p) => p.tempo_bpm === before, "back where it was");
 });

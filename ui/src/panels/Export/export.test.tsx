@@ -256,6 +256,7 @@ describe("export report", () => {
   it("done shows the loudness numbers, the sparkline and the platforms", () => {
     const html = renderToStaticMarkup(<ResultView files={[exported({ track: 2, name: "Bass", path: "/s/02 Bass.wav" }), exported()]} />);
     expect(html).toContain("Mix");
+    expect(html).toContain("Copy path");
     expect(html).toContain("-14.0 LUFS");
     expect(html).toContain("-11.4 LUFS");
     expect(html).toContain("5.3 LU");

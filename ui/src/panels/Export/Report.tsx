@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ExportProgress, Exported, LoudnessReport } from "../../api/types";
 
 const num = (v: number | null | undefined, unit: string, digits = 1) =>
@@ -150,6 +150,28 @@ export function LoudnessView({ report, target }: { report: LoudnessReport; targe
   );
 }
 
+/** Puts the file's whole path on the clipboard, to open it in a player or attach it somewhere. */
+function CopyPath({ path }: { path: string }) {
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    if (!said) return;
+    const t = setTimeout(() => setSaid(""), 1800);
+    return () => clearTimeout(t);
+  }, [said]);
+  return (
+    <button
+      className="exd-copy"
+      title={`Copy the file's path: ${path}`}
+      onClick={() => {
+        const copied = navigator.clipboard?.writeText(path) ?? Promise.reject();
+        copied.then(() => setSaid("Copied"), () => setSaid("Could not copy"));
+      }}
+    >
+      {said || "Copy path"}
+    </button>
+  );
+}
+
 /** What a finished job wrote: each file, and the loudness report of the one picked (the mix first). */
 export function ResultView({ files, target }: { files: Exported[]; target?: number | null }) {
   const first = Math.max(0, files.findIndex((f) => f.track === null));
@@ -178,6 +200,7 @@ export function ResultView({ files, target }: { files: Exported[]; target?: numb
         {Math.abs(file.gain_db) >= 0.05 && <span className="mono">gain {fmtSigned(file.gain_db)}</span>}
         {file.limited_db > 0.05 && <span className="mono warn">limited {file.limited_db.toFixed(1)} dB</span>}
         {file.short_of_target && <span className="warn">short of the loudness target (the ceiling stopped it)</span>}
+        <CopyPath key={file.path} path={file.path} />
       </div>
       <LoudnessView report={file.loudness} target={target} />
     </div>

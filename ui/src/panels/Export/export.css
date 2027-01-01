@@ -52,7 +52,8 @@
 .exd-fpath { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
 /* Left to right, as .fd-path: or the path's leading "/" lands after the file name. */
 .exd-file::before, .exd-file::after, .exd-fpath::before, .exd-fpath::after { content: "\200E"; }
-.exd-fileinfo { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--fs-tiny); color: var(--muted); }
+.exd-copy { margin-left: auto; height: 18px; min-width: 76px; font-size: var(--fs-tiny); }
+.exd-fileinfo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: var(--fs-tiny); color: var(--muted); }
 .exd .warn { color: var(--warn); }
 
 .exd-loud { display: flex; flex-direction: column; gap: 8px; }

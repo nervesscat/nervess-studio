@@ -41,6 +41,7 @@
 .ask-question { z-index: 90; }
 .ask-small { width: min(400px, 94vw); }
 .ask-body { display: flex; flex-direction: column; gap: 8px; padding: 12px; overflow-wrap: anywhere; }
+.ask-error { color: var(--danger); font-size: var(--fs-small); overflow-wrap: anywhere; }
 .ask-hint { color: var(--muted); font-size: var(--fs-small); }
 .ask-body .ask-title { font-size: var(--fs); line-height: 1.4; }
 button.is-danger { background: var(--danger); border-color: var(--danger); color: #fff; }

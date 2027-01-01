@@ -7,7 +7,6 @@ import { useMemo, useRef, useState } from "react";
 import type { Command, MeterChange, TempoChange } from "../../api/types";
 import { meterRuns, snapToBar } from "../../lib/meter";
 import type { TimeSig } from "../../lib/time";
-import { useStudio } from "../../store";
 import { beatToX, xToBeat, type View } from "./geometry";
 import { flags, label, moveCommands, parseEntry, removeCommand, setCommand, TEMPO_H, type Flag } from "./tempoLane";
 import { askText } from "../../overlays/questions";
@@ -38,11 +37,10 @@ export function TempoLane({ bpm, sig, tempos, meters, view, width, run }: Props)
   };
 
   const ask = async (title: string, value: string) => {
-    const text = await askText(title, value, "Set", "Beats per minute such as 92.5, or a time signature such as 7/8");
-    if (text === null) return null;
-    const entry = parseEntry(text);
-    if (!entry) useStudio.getState().setError(`“${text}” is not a tempo (20..999) or a time signature like 7/8`);
-    return entry;
+    const text = await askText(title, value, "Set", "Beats per minute such as 92.5, or a time signature such as 7/8", (typed) => {
+      if (!parseEntry(typed)) throw new Error("Type a tempo from 20 to 999, or a time signature like 7/8");
+    });
+    return text === null ? null : parseEntry(text);
   };
 
   const add = async (e: React.MouseEvent) => {

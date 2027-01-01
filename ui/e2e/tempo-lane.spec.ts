@@ -42,3 +42,16 @@ test("adds, moves, edits and removes tempo and meter changes", async ({ studio: 
   await expect(lane.locator('[data-flag="7/8"]')).toBeVisible();
   await shot(page, testInfo, "tempo-lane");
 });
+
+test("a tempo that cannot be read stays to be corrected", async ({ studio: page, request }) => {
+  await page.getByTestId("tempo-lane").dblclick({ position: { x: 300, y: 8 } });
+  const ask = page.getByTestId("ask");
+  await ask.getByRole("textbox").fill("fast");
+  await page.keyboard.press("Enter");
+  await expect(ask.getByRole("alert")).toContainText("20 to 999");
+  await expect(ask.getByRole("textbox")).toHaveValue("fast");
+  await ask.getByRole("textbox").fill("96");
+  await page.keyboard.press("Enter");
+  await expect(ask).toHaveCount(0);
+  await expectProject(request, (p) => p.tempo_changes?.some((t) => t.bpm === 96), "96 BPM from that bar");
+});

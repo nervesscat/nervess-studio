@@ -42,14 +42,8 @@ export function FolderBrowser({
   }, [dir, onDir]);
 
   const newFolder = async () => {
-    const name = await askText("New folder name", "", "Create");
-    if (!name?.trim() || !listing) return;
-    try {
-      const l = await api.files.makeFolder(`${listing.dir}/${name.trim()}`);
-      onDir(l.dir);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
+    if (!listing) return;
+    await askText("New folder name", "", "Create", undefined, async (name) => onDir((await api.files.makeFolder(`${listing.dir}/${name.trim()}`)).dir));
   };
 
   return (

@@ -239,15 +239,11 @@ export function SampleBrowser() {
   };
 
   const addPlace = async () => {
-    const path = await askText("Add a folder of samples", "~/Music", "Add", "Its full path");
-    if (!path) return;
-    try {
+    await askText("Add a folder of samples", "~/Music", "Add", "Its full path", async (path) => {
       const p = await browserApi.addPlace(path);
       setPlaces((ps) => [...ps, p]);
       setView({ kind: "place", place: p.name });
-    } catch (e) {
-      useStudio.getState().setError(e instanceof Error ? e.message : String(e));
-    }
+    });
   };
 
   const removePlace = async (name: string) => {

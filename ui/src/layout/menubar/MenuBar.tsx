@@ -62,15 +62,11 @@ const actions: MenuActions = {
   startPage: () => st().setDialog("start"),
   projectInfo: () => st().setDialog("info"),
   saveCopy: async () => {
-    const name = await askText("Save a copy as", `${st().project?.name ?? "Untitled"} copy`, "Save", "A name goes in the projects folder; a full path goes where it says");
-    if (!name?.trim()) return;
-    try {
+    await askText("Save a copy as", `${st().project?.name ?? "Untitled"} copy`, "Save", "A name goes in the projects folder; a full path goes where it says", async (name) => {
       const { path } = await api.files.saveCopy(name.trim());
       st().note("project_copy_save", { path });
       toast(`Copy saved: ${path}`, "info");
-    } catch (e) {
-      fail(e);
-    }
+    });
   },
   revert: async () => {
     const p = st().project;

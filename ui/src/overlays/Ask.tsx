@@ -11,6 +11,8 @@ export function Ask() {
 function AskSheet({ q }: { q: NonNullable<ReturnType<typeof useAsk.getState>["question"]> }) {
   const typed = q.value !== undefined;
   const [text, setText] = useState(q.value ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const yes = useRef<HTMLButtonElement>(null);
 
@@ -24,6 +26,21 @@ function AskSheet({ q }: { q: NonNullable<ReturnType<typeof useAsk.getState>["qu
     };
   }, []);
 
+  const submit = async () => {
+    if (busy || (typed && !text.trim())) return;
+    if (!q.attempt) return q.answer(text);
+    setBusy(true);
+    try {
+      await q.attempt(text);
+      q.answer(text);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+      input.current?.focus();
+      input.current?.select();
+    }
+  };
+
   return (
     <div className="overlay ask-overlay ask-question" onPointerDown={() => q.answer(null)}>
       <form
@@ -34,7 +51,7 @@ function AskSheet({ q }: { q: NonNullable<ReturnType<typeof useAsk.getState>["qu
         onPointerDown={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!typed || text.trim()) q.answer(text);
+          void submit();
         }}
         onKeyDown={(e) => {
           e.stopPropagation();
@@ -46,13 +63,29 @@ function AskSheet({ q }: { q: NonNullable<ReturnType<typeof useAsk.getState>["qu
         <div className="ask-body">
           <div className="ask-title">{q.title}</div>
           {q.hint && <div className="ask-hint">{q.hint}</div>}
-          {typed && <input ref={input} aria-label={q.title} value={text} onChange={(e) => setText(e.target.value)} />}
+          {typed && (
+            <input
+              ref={input}
+              aria-label={q.title}
+              aria-invalid={error !== null}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                setError(null);
+              }}
+            />
+          )}
+          {error && (
+            <div className="ask-error" role="alert">
+              {error}
+            </div>
+          )}
         </div>
         <div className="fd-foot">
           <button type="button" onClick={() => q.answer(null)}>
             Cancel
           </button>
-          <button ref={yes} type="submit" className={q.danger ? "is-danger" : "on"} disabled={typed && !text.trim()}>
+          <button ref={yes} type="submit" className={q.danger ? "is-danger" : "on"} disabled={busy || (typed && !text.trim())}>
             {q.action}
           </button>
         </div>

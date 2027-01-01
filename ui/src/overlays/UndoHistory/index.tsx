@@ -128,7 +128,7 @@ export function UndoHistory() {
                 >
                   <span className="uh-mark">{r.state === "current" ? "▶" : ""}</span>
                   <span className="uh-text">{base ? (stack.fromLoad ? "Original project" : "Earlier history (past the undo limit)") : stepText(r.step!, ctx)}</span>
-                  {e && <span className={`uh-actor is-${e.actor.kind}`}>{e.actor.kind === "agent" ? e.actor.name : e.source}</span>}
+                  {e && <span className={`uh-actor is-${e.actor.kind}`}>{e.actor.kind === "human" ? "you" : e.actor.name}</span>}
                   {e && <span className="uh-time">{clock(e.at_ms, true)}</span>}
                 </div>
               );

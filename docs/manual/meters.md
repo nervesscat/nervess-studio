@@ -26,7 +26,7 @@ Open it with the **Meters** tab of the editor area, or Alt+M (again: hide the ed
 
 | Part | Use |
 | --- | --- |
-| **Loudness** | **Momentary** (400 ms), **Short-term** (3 s) and **Integrated** since reset, in LUFS; **True peak** in dBTP. **Reset** starts the integrated loudness and the true peak afresh. |
+| **Loudness** | **Momentary** (400 ms), **Short-term** (3 s) and **Integrated** since reset, in LUFS; **True peak** in dBTP. **Reset** starts the integrated loudness and the true peak afresh; they stay on screen after a stop, and the mixer shows the same integrated figure. Opening another song starts them afresh too. |
 | **Correlation** | −1 (out of phase) to +1 (mono); 0 is unrelated, wide stereo. The bar runs from the centre; red left of centre, green well right of it. The figure is shown next to the title. |
 | **Balance** | `C`, or `L 12` / `R 40`: how far the master leans to one side. |
 | **Width** | 0–100 %. |

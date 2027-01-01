@@ -14,6 +14,7 @@ import {
   fmtWidth,
   holdPeaks,
   readMaster,
+  sinceReset,
   spectrumHeights,
   SPECTRUM_MIN_DB,
 } from "./helpers";
@@ -100,5 +101,13 @@ describe("meters panel helpers", () => {
     const same = holdPeaks(h, [0.1, 0.1]);
     expect(same).toBe(h);
     expect(holdPeaks(emptyHold(), [0, 0])).toEqual(emptyHold());
+  });
+
+  it("keeps what counts since the reset once the sound has stopped", () => {
+    const kept = { momentary: -17, short_term: -16, integrated: -16.2, true_peak: -1, range: 4.5 };
+    expect(sinceReset(null, kept)).toEqual({ integrated: -16.2, true_peak: -1, range: 4.5 });
+    expect(sinceReset(null, null)).toEqual({ integrated: null, true_peak: null, range: null });
+    const now = { peak: [0.5, 0.5] as [number, number], rms: null, analysis: null, loudness: { ...kept, integrated: -15 } };
+    expect(sinceReset(now, kept).integrated).toBe(-15);
   });
 });

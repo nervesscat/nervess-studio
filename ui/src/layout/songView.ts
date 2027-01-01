@@ -1,6 +1,7 @@
 // What is folded and unfolded in a song, kept with that song: the folded groups and the tracks whose
 // automation shows. Both are lists of track ids, which mean other tracks in another song.
 
+import { api } from "../api/client";
 import type { Id, Project } from "../api/types";
 import { useStudio } from "../store";
 import { MAX_PROJECTS, projectKey } from "./workspaces";
@@ -63,6 +64,8 @@ export function installSongView(): () => void {
       if (!prev.project) return first(s.project);
       if (anotherSong(prev.project, s.project)) {
         const key = keyOf(s.project);
+        // The loudness measured so far was the other song's.
+        void api.resetLoudness().catch(() => undefined);
         // The selection is ids too.
         s.select({ selectedTrack: null, selectedClip: null, selectedClips: [], selectedDevice: null });
         return show((s.project.file?.path && readAll().find((e) => e.key === key)) || NONE);

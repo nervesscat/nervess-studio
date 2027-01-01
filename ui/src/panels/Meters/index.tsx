@@ -18,6 +18,7 @@ import {
   LEVEL_TICKS,
   LOUDNESS_SLOTS,
   readMaster,
+  sinceReset,
   SPECTRUM_MAX_DB,
   SPECTRUM_MIN_DB,
   spectrumHeights,
@@ -193,17 +194,19 @@ export function Correlation() {
 /** One bar per third-octave band of the master. */
 function Spectrum() {
   const bars = useRef<number[]>([]);
+  const last = useRef(0);
   // The studio analyses the spectrum only while it is on screen (in the lighter profiles).
   useEffect(() => {
     setSpectrumViewed(true);
     return () => setSpectrumViewed(false);
   }, []);
-  const ref = useCanvas((ctx, w, h, dpr, _now, col) => {
+  const ref = useCanvas((ctx, w, h, dpr, now, col) => {
     const n = SPECTRUM_BANDS_HZ.length;
     const heights = spectrumHeights(latest()?.analysis?.bands, n);
     const range = SPECTRUM_MAX_DB - SPECTRUM_MIN_DB;
-    // Fall in dB terms: 24 dB/s at ~60 frames a second.
-    const step = 24 / 60 / range;
+    // 24 dB a second, as the level bars fall, however many frames that is.
+    const step = (24 * (last.current ? Math.min(0.1, (now - last.current) / 1000) : 0)) / range;
+    last.current = now;
     bars.current = heights.map((t, i) => Math.max(t, (bars.current[i] ?? 0) - step));
     ctx.fillStyle = col.bg;
     ctx.fillRect(0, 0, w, h);
@@ -289,7 +292,9 @@ export function Meters() {
       bal: fmtBalance(a?.balance),
       width: fmtWidth(a?.width),
     };
-    for (const s of LOUDNESS_SLOTS) out[s.key] = fmtLufs(m?.loudness?.[s.key]);
+    // Integrated and true peak are read after the song has stopped: they stay until the reset.
+    const heard = { ...m?.loudness, ...sinceReset(m, meters.loudness) };
+    for (const s of LOUDNESS_SLOTS) out[s.key] = fmtLufs(heard[s.key]);
     return out;
   });
 

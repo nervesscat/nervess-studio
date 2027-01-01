@@ -46,6 +46,15 @@ export function readMaster(frame: MeterFrame | null, at: number, now: number): M
   };
 }
 
+/** The loudness figures since the reset (integrated, range, true peak): the last heard, once stopped. */
+export function sinceReset(m: MasterReading | null, kept: LoudnessReadout | null): Pick<LoudnessReadout, "integrated" | "range" | "true_peak"> {
+  const l = m?.loudness ?? kept;
+  return { integrated: l?.integrated ?? null, range: l?.range ?? null, true_peak: l?.true_peak ?? null };
+}
+
+/** A loudness range as text: "7.4", or "—" when there is none. */
+export const fmtLu = (lu: number | null | undefined): string => (lu == null || !Number.isFinite(lu) ? NO_DATA : lu.toFixed(1));
+
 /** A dB figure as fixed text: "-6.0", "+0.4", "-inf", or "—" when there is no figure. */
 export function fmtDb(db: number | null | undefined, digits = 1): string {
   if (db === null || db === undefined || Number.isNaN(db)) return NO_DATA;

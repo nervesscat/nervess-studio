@@ -1,5 +1,6 @@
 import { noteStatus } from "./auth";
 import type {
+  LoudnessReadout,
   SandboxChoice,
   Vst3Presets,
   TrackPreset,
@@ -181,6 +182,8 @@ export const api = {
   /** The master's integrated loudness, range and true peak start afresh. */
   resetLoudness: () => post("/api/loudness/reset").then((r) => {
     if (!r.ok) throw new Error(`loudness reset: ${r.status}`);
+    meters.loudness = null;
+    wakeFrames();
   }),
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
   server: () => fetch("/api/server").then((r) => json<ServerInfo>(r)),
@@ -509,7 +512,12 @@ export function presetParams(p: PresetInfo): Record<string, number> {
  * state: meter widgets read this from `requestAnimationFrame`. `at` is `performance.now()` of the
  * frame; treat a frame older than ~300 ms as silence.
  */
-export const meters: { latest: MeterFrame | null; at: number } = { latest: null, at: 0 };
+export const meters: {
+  latest: MeterFrame | null;
+  at: number;
+  /** The last loudness heard. What counts "since the reset" still holds once the sound stops. */
+  loudness: LoudnessReadout | null;
+} = { latest: null, at: 0, loudness: null };
 
 /** A `{type:"meters"}` socket message as a frame: every field the studio sends, defaults filled. */
 export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
@@ -576,6 +584,7 @@ export function dispatchMessage(msg: ServerMessage, handlers: StudioHandlers) {
       const frame = meterFrameOf(msg);
       meters.latest = frame;
       meters.at = performance.now();
+      if (frame.loudness) meters.loudness = frame.loudness;
       handlers.meters?.(frame);
       break;
     }

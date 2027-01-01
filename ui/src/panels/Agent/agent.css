@@ -7,7 +7,7 @@
 @keyframes agent-pulse { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .agent-dot.is-live { animation: none; } }
 .agent-who { font: var(--fs-tiny) var(--mono); color: var(--accent-2); text-transform: none; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.agent-badge { margin-left: auto; font: 600 var(--fs-micro)/13px var(--font); letter-spacing: .04em; padding: 0 5px; border-radius: 6px; background: var(--accent-2); color: #fff; }
+.agent-badge { flex: none; margin-left: auto; white-space: nowrap; font: 600 var(--fs-micro)/13px var(--font); letter-spacing: .04em; padding: 0 5px; border-radius: 6px; background: var(--accent-2); color: #fff; }
 
 .agent-proposal { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent-2) 10%, var(--panel)); font-size: var(--fs-small); }
 .agent-proposal-text { flex: 1; min-width: 0; line-height: 14px; }
@@ -34,7 +34,7 @@
 .agent-state.is-accepted { color: var(--ok); }
 .agent-state.is-undone { color: var(--danger); }
 .agent-items { list-style: none; margin: 0; padding: 0; }
-.agent-item { display: grid; grid-template-columns: 10px 1fr auto; gap: 5px; align-items: baseline; padding: 1px 6px; font-size: var(--fs-small); line-height: 15px; }
+.agent-item { display: grid; grid-template-columns: 10px 1fr; gap: 5px; align-items: baseline; padding: 1px 6px; font-size: var(--fs-small); line-height: 15px; }
 .agent-item:hover { background: var(--panel-2); }
 .agent-item.is-event .agent-line { color: var(--muted); font-style: italic; }
 .agent-item.is-rejected .agent-line { color: var(--danger); }
@@ -43,7 +43,6 @@
 .agent-mark { font-size: var(--fs-nano); color: var(--dim); text-align: center; }
 .agent-mark.is-on { color: var(--accent-2); }
 .agent-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agent-tool { font: var(--fs-micro) var(--mono); color: var(--muted); max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-more { margin: 0 6px 0 21px; padding: 0; font-size: var(--fs-tiny); color: var(--muted); background: none; border: 0; cursor: pointer; }
 .agent-more:hover { color: var(--text); }
 .agent-connect { display: block; margin-top: 6px; }

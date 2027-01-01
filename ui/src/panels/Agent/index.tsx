@@ -209,13 +209,12 @@ export function AgentPanel() {
                       <li
                         key={it.entry.seq}
                         className={`agent-item is-${it.entry.action}${it.applied === false ? " is-off" : ""}`}
-                        title={`#${it.entry.seq} · ${new Date(it.entry.at_ms).toLocaleTimeString()} · ${it.tool} via ${it.entry.source}${it.entry.error ? `\n${it.entry.error}` : ""}${it.applied === false ? "\nNo longer applied (undone)" : it.applied ? "\nOn the undo stack" : ""}`}
+                        title={`${it.line}\n#${it.entry.seq} · ${new Date(it.entry.at_ms).toLocaleTimeString()} · ${it.tool} via ${it.entry.source}${it.entry.error ? `\n${it.entry.error}` : ""}${it.applied === false ? "\nNo longer applied (undone)" : it.applied ? "\nOn the undo stack" : ""}`}
                       >
                         <span className={`agent-mark${it.applied ? " is-on" : ""}`} aria-label={it.applied ? "applied" : it.applied === false ? "undone" : undefined}>
                           {it.applied === null ? "·" : it.applied ? "●" : "○"}
                         </span>
                         <span className="agent-line">{it.line}</span>
-                        <span className="agent-tool">{it.tool}</span>
                       </li>
                     ))}
                   </ul>

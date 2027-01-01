@@ -147,8 +147,8 @@ describe("export request", () => {
   it("remembers options but not the title or the tracks, and survives broken storage", () => {
     const mem = new Map<string, string>();
     const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
-    saveOptions({ ...DEFAULT_OPTIONS, format: "flac", tracks: [1], meta: { ...DEFAULT_OPTIONS.meta, title: "X", artist: "A" } }, storage);
-    const back = loadOptions(storage);
+    saveOptions({ ...DEFAULT_OPTIONS, format: "flac", tracks: [1], meta: { ...DEFAULT_OPTIONS.meta, title: "X", artist: "A" } }, "/a.nervess", storage);
+    const back = loadOptions("/a.nervess", storage);
     expect(back.format).toBe("flac");
     expect(back.tracks).toBeNull();
     expect(back.meta).toMatchObject({ title: "", artist: "A" });
@@ -160,8 +160,23 @@ describe("export request", () => {
         throw new Error("denied");
       },
     };
-    expect(loadOptions(broken)).toEqual(DEFAULT_OPTIONS);
-    expect(() => saveOptions(DEFAULT_OPTIONS, broken)).not.toThrow();
+    expect(loadOptions("", broken)).toEqual(DEFAULT_OPTIONS);
+    expect(() => saveOptions(DEFAULT_OPTIONS, "", broken)).not.toThrow();
+  });
+});
+
+describe("the options in another song", () => {
+  const data = new Map<string, string>();
+  const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+  it("keep the folder but not the file, which would be written over", () => {
+    const meta = { ...DEFAULT_OPTIONS.meta, artist: "Me", isrc: "AA-BBB-27-00001", track_number: "3" };
+    saveOptions({ ...DEFAULT_OPTIONS, format: "flac", range: "selection", path: "/music/out/beat.flac", meta }, "/beat.nervess", storage);
+    expect(loadOptions("/beat.nervess", storage)).toMatchObject({ path: "/music/out/beat.flac", range: "selection", meta: { isrc: "AA-BBB-27-00001", track_number: "3" } });
+    expect(loadOptions("/other.nervess", storage)).toMatchObject({ path: "/music/out", range: "song", format: "flac", meta: { artist: "Me", isrc: "", track_number: "" } });
+  });
+  it("keep a folder as it is", () => {
+    saveOptions({ ...DEFAULT_OPTIONS, path: "/music/out/" }, "/beat.nervess", storage);
+    expect(loadOptions("/other.nervess", storage).path).toBe("/music/out");
   });
 });
 

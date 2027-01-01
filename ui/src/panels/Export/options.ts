@@ -101,27 +101,42 @@ export const DEFAULT_OPTIONS: ExportOptions = {
 
 const KEY = "nervess.export.v1";
 
-/** What is remembered: everything but what belongs to one project (title, track ids). */
-export function loadOptions(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): ExportOptions {
+/** The song options are remembered for: its file, or its name while it has none. */
+export const songOf = (p: Pick<Project, "name" | "file"> | null): string => p?.file?.path ?? `unsaved:${p?.name ?? ""}`;
+
+/**
+ * What is remembered: everything but what belongs to one project (title, track ids). Of another
+ * song's options its file name, its bars and its codes stay behind too: an export under the same
+ * name would take the place of that song's file.
+ */
+export function loadOptions(song = "", storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): ExportOptions {
   try {
     const raw = storage?.getItem(KEY);
     if (!raw) return DEFAULT_OPTIONS;
-    const saved = JSON.parse(raw) as Partial<ExportOptions>;
+    const { song: of, ...saved } = JSON.parse(raw) as Partial<ExportOptions> & { song?: string };
+    const other =
+      of === song
+        ? {}
+        : {
+            path: folderOf(saved.path ?? ""),
+            range: saved.range === "selection" ? ("song" as const) : (saved.range ?? DEFAULT_OPTIONS.range),
+          };
     return {
       ...DEFAULT_OPTIONS,
       ...saved,
+      ...other,
       tracks: null,
-      meta: { ...EMPTY_META, ...(saved.meta ?? {}), title: "" },
+      meta: { ...EMPTY_META, ...(saved.meta ?? {}), title: "", ...(of === song ? {} : { isrc: "", track_number: "" }) },
     };
   } catch {
     return DEFAULT_OPTIONS;
   }
 }
 
-export function saveOptions(o: ExportOptions, storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage) {
+export function saveOptions(o: ExportOptions, song = "", storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage) {
   try {
     const { tracks: _t, ...rest } = o;
-    storage?.setItem(KEY, JSON.stringify({ ...rest, meta: { ...o.meta, title: "" } }));
+    storage?.setItem(KEY, JSON.stringify({ ...rest, song, meta: { ...o.meta, title: "" } }));
   } catch {
     // Private window or full storage: the options are just not remembered.
   }

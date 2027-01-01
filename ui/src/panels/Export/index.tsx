@@ -13,6 +13,7 @@ import {
   formatById,
   isrcOk,
   loadOptions,
+  songOf,
   LUFS_PRESETS,
   problem,
   SAMPLE_RATES,
@@ -49,7 +50,7 @@ export function ExportDialogBody() {
   const [presets, setPresets] = useState<ExportPreset[]>([]);
   const [o, setO] = useState<ExportOptions>(() => {
     const s = useStudio.getState();
-    const base = loadOptions();
+    const base = loadOptions(songOf(s.project));
     const span = selectionSpan(s.project, s.selectedClips);
     return {
       ...base,
@@ -93,7 +94,7 @@ export function ExportDialogBody() {
 
   const go = () => {
     if (blocked || busy) return;
-    saveOptions(o);
+    saveOptions(o, songOf(project));
     void job.start(buildRequest(o, formats));
   };
   const cancel = () => {

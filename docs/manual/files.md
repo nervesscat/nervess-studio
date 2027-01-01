@@ -82,7 +82,8 @@ and a progress bar with **Cancel**. Closing the dialog leaves it running; reopen
 When it is done the dialog shows each file and, for the one picked (the mix first), its
 loudness: integrated, short-term and momentary max, loudness range, true and sample peak, peak to
 loudness (rest on a figure to see what it says), **Copy path** for the file, a short-term loudness curve, and how each streaming platform would turn it up or down (flagged
-when its true peak would go over the platform's ceiling). The last options are remembered.
+when its true peak would go over the platform's ceiling). The last options are remembered;
+in another song the folder is kept but not the file name, so one song never replaces the other.
 
 Audio clips render with their offset, gain and fades, resampled to the render's rate.
 

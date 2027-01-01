@@ -56,4 +56,12 @@ describe("zoom to fit", () => {
     const w = firstView({ ...view, rows, height: RULER_H + 96 + VEL, keyH: 12 }, [], 4);
     expect((w.topPitch - 0) * w.keyH + w.keyH).toBeCloseTo(96); // the bottom row ends at the grid's bottom
   });
+
+  it("opens a drum clip with rows high enough to read, the lowest hits in sight", () => {
+    const short = { ...view, height: RULER_H + VEL + 95, rows: drumRows([]) } as View;
+    const v = firstView(short, [n(36, 0, 0.25), n(49, 1, 0.25)], 4);
+    expect(v.keyH).toBeGreaterThanOrEqual(11);
+    expect(pitchToY(36, v) + v.keyH).toBeLessThanOrEqual(gridBottom(v) + 0.01);
+    expect(pitchToY(36, v)).toBeGreaterThan(gridBottom(v) - 2 * v.keyH);
+  });
 });

@@ -8,6 +8,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 /** Zoom limits, as the wheel allows them (pixels per beat, pixels per row). */
 export const BEAT_PX = [6, 960] as const;
 export const KEY_H = [5, 36] as const;
+/** The lowest a row with a name on it opens with. */
+const NAMED_ROW_H = 11;
 
 /**
  * The view that frames `notes` (none: the clip's `length` and the pitches around C4): their time
@@ -46,6 +48,11 @@ export function firstView(v: View, notes: readonly Note[], length: number, strip
   if (!used.length) return { ...v, beatPx, topPitch: v.rows ? height / v.keyH - 1 : 60 + height / v.keyH / 2 };
   const lo = Math.min(...used);
   const hi = Math.max(...used);
-  const keyH = clamp(Math.floor(height / (hi - lo + 2)), Math.min(KEY_H[0], v.keyH), v.keyH);
-  return { ...v, beatPx, keyH, topPitch: (lo + hi - 1) / 2 + height / keyH / 2 + strip / keyH };
+  // Named rows (the drum map) stay high enough to read their names; what does not fit then is
+  // cut at the top, as the kick and snare are at the bottom.
+  const least = v.rows ? NAMED_ROW_H : KEY_H[0];
+  const keyH = clamp(Math.floor(height / (hi - lo + 2)), Math.min(least, v.keyH), v.keyH);
+  const shown = height / keyH;
+  if (v.rows && shown < hi - lo + 1) return { ...v, beatPx, keyH, topPitch: lo - 1 + shown };
+  return { ...v, beatPx, keyH, topPitch: (lo + hi - 1) / 2 + shown / 2 + strip / keyH };
 }

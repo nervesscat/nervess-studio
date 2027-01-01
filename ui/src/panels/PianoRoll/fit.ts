@@ -1,7 +1,7 @@
 // Zoom to fit: the view that shows the given notes (or the clip) whole, with a little room.
 
 import type { Note } from "../../api/types";
-import { gridBottom, KEYS_W, RULER_H, type View } from "./geometry";
+import { gridBottom, KEYS_W, rowOfPitch, RULER_H, type View } from "./geometry";
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -31,4 +31,23 @@ export function fitView(v: View, notes: readonly Note[], length: number, margin 
   // Centre the range in the rows that fit.
   const topPitch = (lo + hi) / 2 + shown / 2;
   return { ...v, beatPx, keyH, scrollBeat: s, topPitch };
+}
+
+/** The smallest rows a clip opens with: note names still fit, and a chord's octave in a short panel. */
+const FIRST_KEY_H = 7;
+
+/**
+ * The view a clip opens with: the whole `length` across, and the notes in sight, with lower rows
+ * when they span more than fit at the usual height. An empty clip opens around C4, or in a folded
+ * view (the drum map) at the bottom, where the kick and snare are.
+ */
+export function firstView(v: View, notes: readonly Note[], length: number): View {
+  const beatPx = clamp((v.width - KEYS_W - 16) / length, 12, 240);
+  const height = gridBottom(v) - RULER_H;
+  const used = notes.map((n) => rowOfPitch(n.pitch, v)).filter((r) => !Number.isNaN(r));
+  if (!used.length) return { ...v, beatPx, topPitch: v.rows ? height / v.keyH - 1 : 60 + height / v.keyH / 2 };
+  const lo = Math.min(...used);
+  const hi = Math.max(...used);
+  const keyH = clamp(Math.floor(height / (hi - lo + 2)), Math.min(FIRST_KEY_H, v.keyH), v.keyH);
+  return { ...v, beatPx, keyH, topPitch: (lo + hi - 1) / 2 + height / keyH / 2 };
 }

@@ -15,7 +15,7 @@ import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
 import { applyLength } from "./lengths";
-import { fitView } from "./fit";
+import { firstView, fitView } from "./fit";
 import { insertSpace, removeSpace, repeatToFill } from "./timeOps";
 import { loopSpan, toggleLoop } from "./loopRange";
 import { selectBy } from "./selectBy";
@@ -296,12 +296,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         let next = { ...v, width, height };
         if (!centred.current && width > 0 && height > 0) {
           centred.current = true;
-          const rows = (g.gridBottom(next) - g.RULER_H) / next.keyH;
-          const pitches = notes.map((n) => n.pitch);
-          const centre = pitches.length ? (Math.min(...pitches) + Math.max(...pitches)) / 2 : 60;
-          const beatPx = clamp((width - g.KEYS_W - 16) / Math.max(clip.length, bar), 12, 240);
-          // Folded: from the top row down.
-          next = { ...next, beatPx, topPitch: next.rows ? g.topRow(next) : centre + rows / 2 };
+          next = firstView(next, notes, Math.max(clip.length, bar));
         }
         return g.clampView(next);
       });

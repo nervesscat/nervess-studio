@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Note } from "../../api/types";
-import { fitView } from "./fit";
+import { firstView, fitView } from "./fit";
+import { drumRows } from "./rows";
 import { beatToX, gridBottom, KEYS_W, pitchToY, RULER_H, type View } from "./geometry";
 
 const view: View = { beatPx: 64, keyH: 12, scrollBeat: 10, topPitch: 100, width: 1000, height: 500 };
+/** The lane under the grid. */
+const VEL = view.height - gridBottom(view);
 const n = (pitch: number, start: number, length: number): Note => ({ id: pitch, pitch, start, length, velocity: 0.8 });
 
 describe("zoom to fit", () => {
@@ -27,5 +30,24 @@ describe("zoom to fit", () => {
     const folded = fitView({ ...view, rows: { pitches: [36, 38] } as unknown as View["rows"] }, [n(36, 0, 4)], 4);
     expect(folded.keyH).toBe(view.keyH);
     expect(folded.topPitch).toBe(view.topPitch);
+  });
+
+  it("opens a clip on its notes, with lower rows when they span more than fits", () => {
+    const at = (w: View, row: number) => (w.topPitch - row) * w.keyH; // from the grid's top
+    const short: View = { ...view, height: RULER_H + 96 + VEL, keyH: 12 };
+    const near = firstView(short, [n(60, 0, 1), n(64, 1, 1)], 4);
+    expect(near.keyH).toBe(12);
+    const wide = firstView(short, [n(60, 0, 1), n(71, 2, 1)], 4);
+    expect(wide.keyH).toBe(7);
+    for (const [w, lo, hi] of [[near, 60, 64], [wide, 60, 71]] as const) {
+      expect(at(w, hi)).toBeGreaterThanOrEqual(0);
+      expect(at(w, lo) + w.keyH).toBeLessThanOrEqual(96);
+    }
+  });
+
+  it("opens an empty drum clip at the kick", () => {
+    const rows = drumRows([]);
+    const w = firstView({ ...view, rows, height: RULER_H + 96 + VEL, keyH: 12 }, [], 4);
+    expect((w.topPitch - 0) * w.keyH + w.keyH).toBeCloseTo(96); // the bottom row ends at the grid's bottom
   });
 });

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Clip, ParamInfo } from "../../../api/types";
 import { ParamControl, Segmented, noteEventThrottled, onFrame } from "../../../components";
+import { barAt, meterRuns } from "../../../lib/meter";
 import { beatsPerBar } from "../../../lib/time";
 import { currentBeat, useStudio } from "../../../store";
 import type { FaceHint } from "./detect";
@@ -37,6 +38,9 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
   const layout = useMemo(() => drumLayout(info.params, padNotes), [info.params, padNotes]);
   const track = project?.tracks.find((t) => t.instrument?.id === device.id) ?? null;
   const clip = project && track ? patternClip(project.clips, track.id, selectedClip) : null;
+  // With several clips on the track, which one is open: its bar on the ruler.
+  const several = !!clip && !!project && project.clips.filter((c) => c.track === clip.track && c.content.type === "midi").length > 1;
+  const place = several ? barAt(meterRuns(project.time_signature, project.meter_changes), clip.start).bar : null;
   const steps = clip ? stepCount(clip) : PAGE;
   const pages = Math.ceil(steps / PAGE);
   const [pageWanted, setPage] = useState(0);
@@ -106,6 +110,7 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
       <div className="fx-drums-main">
         <div className="fx-drums-bar">
           <span className="fx-drums-clip">{clip ? clip.name || "Pattern" : "No pattern clip"}</span>
+          {place !== null && <span>at bar {place}</span>}
           {pages > 1 && <Segmented value={page} options={Array.from({ length: pages }, (_, i) => String(i + 1))} label="Bar" onChange={setPage} />}
           {!clip && track && (
             <button type="button" className="rack-btn fx-drums-new" onClick={() => void newPattern()}>

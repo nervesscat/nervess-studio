@@ -66,6 +66,9 @@ Left to right: connection dot and **Connected** / **Offline: reconnecting…** (
 counts; the selected track's name; how many clips are selected. On the right, **F1 shortcuts**
 opens the keyboard map and **Ctrl+K palette** the command palette.
 
+While an export runs with its dialog hidden, the bar shows how far it is; click it to open the dialog
+again. A message says when the export is done.
+
 ## Command palette
 
 Ctrl+K or Ctrl+Shift+P (also from the status bar). Type to fuzzy-search; ↑/↓ move, Enter runs,

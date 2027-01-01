@@ -1,3 +1,4 @@
+import { ExportStatus } from "./status/ExportStatus";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { formatCombo } from "../shortcuts";
 import { useStudio } from "../store";
@@ -62,6 +63,7 @@ export function StatusBar() {
         </>
       )}
       <span className="tabbar-fill" />
+      <ExportStatus />
       {project && (
         <button
           className={`status-seg status-save is-${save}`}

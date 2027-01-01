@@ -102,6 +102,7 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
 .help-foot > span { display: inline-flex; align-items: center; gap: 4px; }
 
 /* Status line hints */
+.status-export { color: var(--accent); background: none; border: 0; height: auto; padding: 0; font-size: inherit; font-variant-numeric: tabular-nums; }
 .status-hint { color: var(--dim); background: none; border: 0; height: auto; padding: 0; font-size: inherit; display: inline-flex; align-items: center; gap: 4px; }
 .status-hint:hover { color: var(--text); background: none; }
 .status-hint kbd { font-size: var(--fs-micro); padding: 0 2px; line-height: 12px; }

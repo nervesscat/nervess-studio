@@ -32,7 +32,7 @@ describe("rack keyboard", () => {
     } as DeviceInfoWithPresets;
     const step = presetStep(dev(2, "fx.x", { mix: 0 }), info, 1);
     expect(step?.preset).toBe("Wet");
-    expect(step?.command).toMatchObject({ type: "set_params", device: 2 });
+    expect(step?.commands).toMatchObject([{ type: "set_params", device: 2 }]);
     expect(presetStep(dev(2), undefined, 1)).toBeNull();
   });
 });

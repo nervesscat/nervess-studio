@@ -27,6 +27,7 @@ import { Ask } from "./overlays/Ask";
 import { AskAgent } from "./overlays/AskAgent";
 import { ConnectAgent } from "./overlays/ConnectAgent";
 import { keepFocus } from "./layout/focus";
+import { loadUserPresets } from "./lib/userPresets";
 import { installSongView } from "./layout/songView";
 import { Preferences } from "./overlays/Preferences";
 import { Toasts } from "./overlays/Toasts";
@@ -60,7 +61,10 @@ export function App() {
       connection: (connected) => {
         s.setConnected(connected);
         // Ask again on every (re)connect: the studio may have been restarted or upgraded.
-        if (connected) void s.loadIo();
+        if (connected) {
+          void s.loadIo();
+          void loadUserPresets();
+        }
       },
       shutdown: () => toast("The studio is stopping (unsaved changes were autosaved); reconnecting when it is back", "info"),
     });

@@ -18,7 +18,8 @@ import { SidechainPicker } from "./SidechainPicker";
 import { Sf2PresetField } from "./Sf2PresetField";
 import { PluginCrashStrip, PluginSandboxSwitch } from "./PluginCrash";
 import { Vst3PresetPicker } from "./Vst3Presets";
-import { abCopyAToB, abSwitch, defaultsOf, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { abCopyAToB, abSwitch, defaultsOf, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetCommands, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset, type Preset } from "./helpers";
+import { loadUserPresets, useUserPresets } from "../../lib/userPresets";
 import { Icon } from "../../components/Icon";
 
 export interface DeviceCardProps {
@@ -107,7 +108,10 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
     pressed.current = false;
   }, [selected]);
 
+  // Saved ones come and go.
+  useUserPresets((s) => s.list);
   const presets = presetsOf(info);
+  const yours = presets.filter((p) => p.data);
   const current = info ? matchingPreset(device, info) : "";
   const isEffect = role === "effect";
   const hosted = isHostedKind(device.kind);
@@ -126,9 +130,16 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
   const applyPreset = (name: string, how: "preset_load" | "preset_browse" = "preset_load") => {
     if (!info) return;
     const preset = name === "" ? null : presets.find((p) => p.name === name) ?? null;
-    moveTo(presetValues(info, preset));
+    const cmds = presetCommands(device, info, preset);
+    if (cmds.length) void run(...cmds);
     if (preset) noteEvent(how, how === "preset_load" ? { device: device.id, kind: device.kind, preset: preset.name } : { kind: device.kind, preset: preset.name });
   };
+
+  const option = (p: Preset) => (
+    <option key={p.name} value={p.name}>
+      {p.name}
+    </option>
+  );
 
   return (
     <div
@@ -212,15 +223,13 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
               value={current}
               title="Presets"
               aria-label={`${device.name} preset`}
+              onFocus={() => void loadUserPresets()}
               onChange={(e) => applyPreset(e.target.value)}
               onKeyDown={(e) => e.stopPropagation()}
             >
               <option value="">{current || !info?.params.some((p) => isChanged(device, p)) ? "Init" : "— edited —"}</option>
-              {presets.map((p) => (
-                <option key={p.name} value={p.name}>
-                  {p.name}
-                </option>
-              ))}
+              {yours.length > 0 && <optgroup label="Yours">{yours.map(option)}</optgroup>}
+              {yours.length > 0 ? <optgroup label="Factory">{presets.filter((p) => !p.data).map(option)}</optgroup> : presets.map(option)}
             </select>
             <button className="rack-btn" title="Next preset" onClick={() => applyPreset(stepPreset(presets, current, 1)?.name ?? "", "preset_browse")}>
               <Icon name="chevronRight" size={12} />

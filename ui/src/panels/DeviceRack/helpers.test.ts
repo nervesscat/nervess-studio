@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Device, DeviceInfo, ParamInfo, Project } from "../../api/types";
-import { abCopyAToB, abSwitch, byCategory, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, ownerOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { abCopyAToB, abSwitch, byCategory, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, ownerOf, presetCommands, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { useUserPresets } from "../../lib/userPresets";
 
 const param = (id: string, group: string, def = 0.5): ParamInfo => ({ id, name: id, min: 0, max: 1, default: def, unit: "normal", choices: [], group });
 
@@ -121,5 +122,28 @@ describe("isHostedKind", () => {
     expect(isHostedKind("vst3:0123456789ABCDEF0123456789ABCDEF")).toBe(true);
     expect(isHostedKind("synth.basic")).toBe(false);
     expect(isHostedKind("clap:")).toBe(false);
+  });
+});
+
+describe("saved presets in a device's own list", () => {
+  const info = { kind: "fx.x", name: "X", params: [{ id: "mix", name: "Mix", group: "", min: 0, max: 1, default: 0.5, unit: "normal", choices: [] }], presets: [{ name: "Dry", tags: [], params: { mix: 0 } }, { name: "Wet", tags: [], params: { mix: 1 } }] } as unknown as DeviceInfo;
+  const dev = (params: Record<string, number>, data: Record<string, string> = {}) => ({ id: 4, kind: "fx.x", name: "X", params, data, bypass: false });
+  const saved = (name: string, mix: number, data: Record<string, string> = {}) => ({ name, kind: "fx.x", tags: [], category: "", params: { mix }, data, created: 0, modified: 0, favourite: false });
+
+  it("come first, take the place of a factory one with their name, and load with their samples", () => {
+    useUserPresets.setState({ list: [saved("Mine", 0.3, { kit: "/a" }), saved("Wet", 0.9), { ...saved("Other", 0), kind: "fx.y" }] });
+    try {
+      const all = presetsOf(info);
+      expect(all.map((p) => p.name)).toEqual(["Mine", "Wet", "Dry"]);
+      expect(presetCommands(dev({ mix: 0.3 }, { old: "/b" }), info, all[0])).toEqual([
+        { type: "set_device_data", device: 4, key: "kit", value: "/a" },
+        { type: "set_device_data", device: 4, key: "old", value: "" },
+      ]);
+      expect(matchingPreset(dev({ mix: 0.3 }), info)).toBe("");
+      expect(matchingPreset(dev({ mix: 0.3 }, { kit: "/a" }), info)).toBe("Mine");
+      expect(matchingPreset(dev({ mix: 0.9 }), info)).toBe("Wet");
+    } finally {
+      useUserPresets.setState({ list: [] });
+    }
   });
 });

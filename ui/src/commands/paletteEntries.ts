@@ -3,7 +3,7 @@
 // presets. Pure: each entry says what to do (`act`), and the palette runs it.
 
 import type { AdjectiveId, AdjectiveTarget, Device, DeviceInfoWithPresets, Id, Project, TrackKind } from "../api/types";
-import { presetsOf, presetValues, setParamsCommand } from "../panels/DeviceRack/helpers";
+import { factoryPresetsOf, presetCommands, presetsOf } from "../panels/DeviceRack/helpers";
 import type { Command } from "../api/types";
 
 export type PaletteAct =
@@ -43,7 +43,7 @@ export function devicePresetEntries(devices: readonly DeviceInfoWithPresets[]): 
   const out: PaletteEntry[] = [];
   for (const d of devices) {
     const role = d.role === "instrument" ? "instrument" : "effect";
-    for (const p of presetsOf(d)) {
+    for (const p of factoryPresetsOf(d)) {
       out.push({
         id: `devpre:${d.kind}:${p.name}`,
         label: `Add ${role}: ${d.name} — ${p.name}`,
@@ -76,13 +76,13 @@ export function selectedPresetEntries(
   if (!device || !info) return [];
   const out: PaletteEntry[] = [];
   for (const p of presetsOf(info)) {
-    const cmd = setParamsCommand(device, info, presetValues(info, p));
-    if (!cmd) continue; // already there
+    const commands = presetCommands(device, info, p);
+    if (!commands.length) continue; // already there
     out.push({
       id: `pre:${device.id}:${p.name}`,
       label: `Preset (${device.name || info.name}): ${p.name}`,
       group: "Selected device",
-      act: { do: "run", commands: [cmd], taste: { what: "preset_load", detail: { device: device.id, kind: device.kind, preset: p.name } } },
+      act: { do: "run", commands, taste: { what: "preset_load", detail: { device: device.id, kind: device.kind, preset: p.name } } },
     });
   }
   return out;

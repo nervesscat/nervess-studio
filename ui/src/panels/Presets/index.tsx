@@ -7,6 +7,7 @@ import { presetParams } from "../../lib/devices";
 import { beatsPerBar } from "../../lib/time";
 import { transportNow, useStudio } from "../../store";
 import { ownerOf } from "../DeviceRack/helpers";
+import { loadUserPresets } from "../../lib/userPresets";
 import { FormDialog, type FormDialogProps } from "./FormDialog";
 import {
   NO_FILTER,
@@ -199,6 +200,9 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
     }
     await st.undo();
   };
+
+  // The device's own list, in the rack and the mixer, has them too.
+  useEffect(() => void loadUserPresets(), [user]);
 
   const savePresetDialog = () => {
     if (!target) return;

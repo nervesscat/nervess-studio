@@ -28,7 +28,7 @@ Header, left to right:
 | Fold | Collapse / expand the card. |
 | Name | Hover for the device's description. |
 | ⇄ (instruments) | Replace the instrument with another kind. |
-| ‹ preset menu › | Step to the previous / next preset, or pick one. The menu shows the preset the current settings match, if any. |
+| ‹ preset menu › | Step to the previous / next preset, or pick one: the ones you saved are on top. The menu shows the preset the current settings match, if any. |
 | Randomise | Random settings (output levels are kept). |
 | Copy / Paste settings | Paste works on a device of the same kind. |
 | Move left / right | Reorder effects. |

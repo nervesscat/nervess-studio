@@ -51,7 +51,7 @@ export function DeviceRack() {
   const preset = (dir: 1 | -1) => {
     const step = current && presetStep(current, devices.find((d) => d.kind === current.kind), dir);
     if (!step || !current) return;
-    void run(step.command);
+    void run(...step.commands);
     noteEvent("preset_browse", { kind: current.kind, preset: step.preset });
   };
   useShortcuts(

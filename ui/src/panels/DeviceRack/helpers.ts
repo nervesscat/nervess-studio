@@ -1,12 +1,15 @@
 // Pure helpers for the device rack: where a device lives, grouped params, presets as commands.
 
 import type { Command, Device, DeviceInfo, DeviceInfoWithPresets, Id, ParamInfo, Project } from "../../api/types";
+import { userPresetsOf } from "../../lib/userPresets";
 
 /** A preset with its params as a map (the API may send `[id, value]` pairs). */
 export interface Preset {
   name: string;
   tags: string[];
   params: Record<string, number>;
+  /** One the user saved: with what the device held besides its knobs. */
+  data?: Record<string, string>;
 }
 
 /** The chain a rack shows: a track's, or the master bus (`track: null`). */
@@ -64,7 +67,16 @@ export function groupParams(params: readonly ParamInfo[]): ParamGroup[] {
 
 export const paramValue = (device: Device, p: ParamInfo): number => device.params[p.id] ?? p.default;
 
+/** The device's presets: the user's own first, then the factory's. */
 export function presetsOf(info: DeviceInfo | undefined): Preset[] {
+  if (!info) return [];
+  const yours = userPresetsOf(info.kind).map((p) => ({ name: p.name, tags: p.tags, params: p.params, data: p.data }));
+  const taken = new Set(yours.map((p) => p.name));
+  // A factory preset with the name of one of yours steps aside, so a name means one sound.
+  return [...yours, ...factoryPresetsOf(info).filter((p) => !taken.has(p.name))];
+}
+
+export function factoryPresetsOf(info: DeviceInfo | undefined): Preset[] {
   return ((info as DeviceInfoWithPresets | undefined)?.presets ?? []).map((p) => ({
     name: p.name,
     tags: p.tags ?? [],
@@ -91,11 +103,23 @@ export function setParamsCommand(device: Device, info: DeviceInfo, target: Recor
   return Object.keys(params).length ? { type: "set_params", device: device.id, params } : null;
 }
 
+/** What loads a preset (null: the defaults) on a device, as few commands as it takes. */
+export function presetCommands(device: Device, info: DeviceInfo, preset: Preset | null): Command[] {
+  const params = setParamsCommand(device, info, presetValues(info, preset));
+  const out: Command[] = params ? [params] : [];
+  if (preset?.data) {
+    const now = device.data ?? {};
+    for (const [key, value] of Object.entries(preset.data)) if (now[key] !== value) out.push({ type: "set_device_data", device: device.id, key, value });
+    for (const key of Object.keys(now)) if (now[key] !== "" && !(key in preset.data)) out.push({ type: "set_device_data", device: device.id, key, value: "" });
+  }
+  return out;
+}
+
 /** The preset the device's params match exactly, if any ("" when edited or none). */
 export function matchingPreset(device: Device, info: DeviceInfo): string {
   for (const pr of presetsOf(info)) {
     const v = presetValues(info, pr);
-    if (info.params.every((p) => same(v[p.id], paramValue(device, p)))) return pr.name;
+    if (info.params.every((p) => same(v[p.id], paramValue(device, p))) && (!pr.data || presetCommands(device, info, pr).length === 0)) return pr.name;
   }
   return "";
 }

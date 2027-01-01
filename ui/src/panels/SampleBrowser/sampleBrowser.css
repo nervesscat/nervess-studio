@@ -29,8 +29,9 @@
 .sb-row.is-cursor { background: var(--sel); }
 .sb-list:focus .sb-row.is-cursor { box-shadow: inset 2px 0 0 var(--accent-2); }
 .sb-row.playing .sb-name { color: var(--accent); }
-.sb-fav { background: none; border: none; padding: 0; color: var(--dim); cursor: pointer; font-size: 11px; line-height: 1; }
-.sb-fav.on { color: var(--accent); }
+.sb-fav { background: none; border: none; padding: 0; height: 18px; color: var(--dim); cursor: pointer; font-size: 11px; line-height: 1; }
+/* The shared look of a lit button would box it, taller than the row. */
+.sb-fav.on { background: none; color: var(--accent); }
 .sb-icon { font: 700 9px/12px var(--mono); text-align: center; border-radius: 2px; color: var(--on-accent); }
 .sb-icon.loop { background: var(--accent-2); }
 .sb-icon.shot { background: var(--ok); }

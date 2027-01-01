@@ -6,7 +6,7 @@ import { toast } from "../../overlays/toasts";
 import { runShortcut } from "../../shortcuts";
 import { namesIn } from "../ActionLog/names";
 import { relTime } from "../ActionLog/nav";
-import { pendingTurn, plural, review, turns, verdictDetail, type Review, type Turn } from "./turns";
+import { otherSong, pendingTurn, plural, review, turns, verdictDetail, type Review, type Turn } from "./turns";
 import "./agent.css";
 import { clock, stamp } from "../../lib/when";
 
@@ -190,6 +190,7 @@ export function AgentPanel() {
             {list.slice(0, TURNS_SHOWN).map((t) => {
               const r = reviews.get(t.id)!;
               const all = expanded.has(t.id);
+              const elsewhere = otherSong(t, project?.file?.path);
               const items = all ? t.items : t.items.slice(0, ITEMS_SHOWN);
               return (
                 <section key={t.id} className={`agent-turn is-${r.state}`} aria-label={`${t.agent}, ${plural(t.edits, "edit")}`}>
@@ -199,8 +200,11 @@ export function AgentPanel() {
                     <span className="agent-sum">
                       {t.edits ? t.applied === t.edits ? plural(t.edits, "edit") : `${t.applied} of ${plural(t.edits, "edit")} left` : plural(t.items.length, "action")}
                     </span>
-                    <span className={`agent-state is-${r.state}`} title={r.reason}>
-                      {STATE_LABEL[r.state]}
+                    <span
+                      className={`agent-state is-${r.state}`}
+                      title={elsewhere ? `Made in another song, “${elsewhere}”: this song does not have these edits` : r.reason}
+                    >
+                      {elsewhere ? `in ${elsewhere}` : STATE_LABEL[r.state]}
                     </span>
                     {t.edits > 0 && r.state !== "pending" && r.state !== "undone" && r.state !== "earlier" && (
                       <button type="button" className="agent-btn" disabled title={r.reason} aria-label={`Reject: ${r.reason}`}>

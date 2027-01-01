@@ -31,7 +31,7 @@
 .agent-time, .agent-sum { font: var(--fs-micro) var(--mono); color: var(--muted); white-space: nowrap; }
 .agent-time { flex: none; }
 .agent-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.agent-state { flex: none; margin-left: auto; font: var(--fs-micro) var(--mono); color: var(--muted); }
+.agent-state { flex: 0 1 auto; min-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: auto; font: var(--fs-micro) var(--mono); color: var(--muted); }
 .agent-state.is-pending { color: var(--accent-2); }
 .agent-state.is-accepted { color: var(--ok); }
 .agent-state.is-undone { color: var(--danger); }

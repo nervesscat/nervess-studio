@@ -34,6 +34,8 @@ export interface Turn {
   edits: number;
   /** Of those, how many are applied now. */
   applied: number;
+  /** The song file it worked on (null: one not saved yet); undefined when the log read in does not say. */
+  song: string | null | undefined;
 }
 
 /** What the studio was asked for, in its own vocabulary. */
@@ -65,13 +67,15 @@ export function turns(entries: readonly ActionEntry[], ctx: Context, gapMs = TUR
   const applied = appliedSeqs(sorted);
   const out: Turn[] = [];
   let open: Turn | null = null;
+  let song: string | null | undefined;
   for (const e of sorted) {
+    if (e.action === "event" && NAMES_SONG.has(e.what ?? "")) song = (e.detail as { path?: string | null } | null)?.path ?? null;
     if (e.actor.kind !== "agent") {
       if (breaksTurn(e)) open = null;
       continue;
     }
     if (!open || open.agent !== e.actor.name || e.at_ms - open.lastMs > gapMs) {
-      open = { id: e.seq, agent: e.actor.name, source: e.source, items: [], firstMs: e.at_ms, lastMs: e.at_ms, lastSeq: e.seq, edits: 0, applied: 0 };
+      open = { id: e.seq, agent: e.actor.name, source: e.source, items: [], firstMs: e.at_ms, lastMs: e.at_ms, lastSeq: e.seq, edits: 0, applied: 0, song };
       out.push(open);
     }
     const isEdit = e.action === "command";
@@ -84,6 +88,15 @@ export function turns(entries: readonly ActionEntry[], ctx: Context, gapMs = TUR
     if (on) open.applied++;
   }
   return out.reverse();
+}
+
+/** Events that say which song file is open from there on. */
+const NAMES_SONG = new Set([...RESET_EVENTS, "project_saved"]);
+
+/** Whose turn it was, when that is not the song open now: its file's name, or null. */
+export function otherSong(t: Pick<Turn, "song">, open: string | null | undefined): string | null {
+  if (t.song === undefined || (t.song ?? null) === (open ?? null)) return null;
+  return t.song === null ? "a song not saved" : t.song.split(/[\\/]/).pop()!.replace(/\.nervess$/i, "");
 }
 
 const isReset = (e: ActionEntry) => e.action === "event" && RESET_EVENTS.includes(e.what ?? "");

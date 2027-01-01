@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActionEntry, Command } from "../../api/types";
-import { pendingTurn, review, turns, verdictDetail } from "./turns";
+import { otherSong, pendingTurn, review, turns, verdictDetail } from "./turns";
 
 const ctx = { project: null, devices: [] };
 let seq = 0;
@@ -124,5 +124,14 @@ describe("review", () => {
     const tq = turns(quiet, ctx);
     expect(review(quiet, tq, 0).get(tq[0].id)?.state).toBe("none");
     expect(pendingTurn(tq, review(quiet, tq, 0))).toBeUndefined();
+  });
+});
+
+describe("turns made in another song", () => {
+  it("know their song, and say so only when it is not the one open", () => {
+    reset();
+    const opened = (path: string | null) => e(human, "event", { what: "project_loaded", detail: { path } });
+    const t = turns([e(agent(), "command"), opened("/s/beat.nervess"), e(agent(), "command"), opened(null), e(agent(), "command"), opened("/s/neon.nervess"), e(agent(), "command")], ctx);
+    expect(t.map((x) => otherSong(x, "/s/neon.nervess"))).toEqual([null, "a song not saved", "beat", null]);
   });
 });

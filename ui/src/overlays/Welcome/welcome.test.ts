@@ -77,6 +77,9 @@ describe("tour", () => {
     const low = cardPosition({ left: 700, top: 400, width: 100, height: 200 }, view);
     expect(low.top).toBe(400 - 10 - 150);
     expect(low.left).toBe(800 - 320 - 8);
+    // A tall panel at a side: the card goes beside it, not over it.
+    expect(cardPosition({ left: 0, top: 60, width: 230, height: 540 }, view).left).toBe(240);
+    expect(cardPosition({ left: 560, top: 60, width: 240, height: 540 }, view).left).toBe(560 - 10 - 320);
     // The whole window: inside it.
     expect(cardPosition({ left: 0, top: 0, width: 800, height: 600 }, view).top).toBe(8);
   });

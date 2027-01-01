@@ -72,7 +72,7 @@ export function spotlight(r: Box, view: { width: number; height: number }, pad =
   return { left, top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
 }
 
-/** Where the step's card goes: below the highlight when there is room, else above, else inside it. */
+/** Where the step's card goes: below the highlight when there is room, else above, else beside it, else inside it. */
 export function cardPosition(
   s: Box,
   view: { width: number; height: number },
@@ -82,5 +82,8 @@ export function cardPosition(
   const left = Math.min(Math.max(8, s.left), Math.max(8, view.width - card.width - 8));
   if (s.top + s.height + gap + card.height <= view.height) return { left, top: s.top + s.height + gap };
   if (s.top - gap - card.height >= 0) return { left, top: s.top - gap - card.height };
-  return { left, top: Math.max(8, s.top + 8) };
+  const top = Math.max(8, s.top + 8);
+  if (s.left + s.width + gap + card.width <= view.width) return { left: s.left + s.width + gap, top };
+  if (s.left - gap - card.width >= 0) return { left: s.left - gap - card.width, top };
+  return { left, top };
 }

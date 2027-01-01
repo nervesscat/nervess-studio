@@ -161,11 +161,11 @@ function TrackHeaderView({
           <div className="pl-track-line">
             <span
               className={`pl-track-dev${track.instrument ? " has-device" : ""}`}
-              title={track.instrument ? `${track.instrument.kind}: click to open in the device rack` : ""}
+              title={track.instrument ? `${slotName(track.instrument, devices)}: click to open in the device rack` : ""}
               onClick={() => track.instrument && openDevice(track.instrument.id)}
             >
               {isGroup
-                ? `Group · ${childCount} ${childCount === 1 ? "track" : "tracks"}${collapsed ? " (folded)" : ""}`
+                ? `${childCount} ${childCount === 1 ? "track" : "tracks"}`
                 : track.kind === "audio"
                   ? "Audio"
                   : track.kind === "return"

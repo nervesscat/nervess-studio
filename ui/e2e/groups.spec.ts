@@ -11,7 +11,7 @@ test("groups a track with Ctrl+G, drags another in, folds and ungroups", async (
   let p = await expectProject(request, (p) => p.tracks.some((t) => t.kind === "group"), "a group track");
   const group = p.tracks.find((t) => t.kind === "group")!;
   expect(p.tracks.find((t) => t.id === a.id)?.group).toBe(group.id);
-  await expect(page.locator(header(group.id))).toContainText("Group · 1 track");
+  await expect(page.locator(header(group.id))).toContainText("1 track");
 
   // Drag the second track's header up onto the first: it joins the group.
   // Grab by the name (the header's buttons and knobs never start a drag; where they sit

@@ -22,6 +22,8 @@ export interface LaneEditorProps {
   scrollX: number;
   /** The snap step for a gesture (0: off); Alt asks for free placement. */
   step: (alt: boolean) => number;
+  /** How a beat goes to that step (default: counted from the song's start). */
+  snap?: (beat: number, step: number) => number;
   run: (...c: Command[]) => unknown;
   /** Told when the selected range changes (null: none). */
   onRange?: (range: { from: Beats; to: Beats } | null) => void;
@@ -40,7 +42,7 @@ type Drag =
  * pointer), Shift-drag selects a range that Delete clears and Ctrl+C / Ctrl+X / Ctrl+V copy,
  * cut and paste. Each gesture is one command.
  */
-export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, step, run, onRange }: LaneEditorProps) {
+export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, step, snap: toGrid = snapTo, run, onRange }: LaneEditorProps) {
   const svg = useRef<SVGSVGElement>(null);
   const head = useRef<SVGLineElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -63,7 +65,7 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
   };
   const snap = (b: Beats, alt: boolean) => {
     const s = step(alt);
-    return Math.max(0, s > 0 ? snapTo(b, s) : b);
+    return Math.max(0, s > 0 ? toGrid(b, s) : b);
   };
 
   // The playhead, moved every frame without a render.

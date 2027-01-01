@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { browserApi } from "../../api/browser";
 import type { BrowserEntry, BrowserPlace, BrowserQuery, BrowserStatus } from "../../api/types";
-import { beatsPerBar, snapTo } from "../../lib/time";
+import { barAt, barLength, barOf, meterRuns } from "../../lib/meter";
 import { currentBeat, useStudio } from "../../store";
 import { placeSample, setSamplePayload } from "../Browser/samples";
 import { ALL_KEYS, listStep, tempoRange, fmtBpm, fmtSeconds, previewPlan, queryFor, secondsToNextBar, splitTags, subfolders, type View } from "./model";
@@ -160,8 +160,8 @@ export function SampleBrowser() {
           ? { rate: 1, preservePitch: true, loop: false, label: "" }
           : previewPlan(e, bpm, { tempo: settings.sync, key: settings.keySync, projectKey: settings.projectKey });
       // A synced loop joins a playing transport on its next bar.
-      const bar = beatsPerBar(st.project?.time_signature ?? [4, 4]);
-      const delay = st.transport.playing && settings.sync && e.loop && e.bpm ? secondsToNextBar(currentBeat(), bpm, bar) : 0;
+      const bars = meterRuns(st.project?.time_signature ?? [4, 4], st.project?.meter_changes);
+      const delay = st.transport.playing && settings.sync && e.loop && e.bpm ? secondsToNextBar(barAt(bars, currentBeat()).into, bpm, barLength(bars, currentBeat())) : 0;
       preview(e.path, browserApi.audioUrl(e.path), plan, delay, settings.volume);
       st.note("sample_preview", { sample: e.name, place: e.place, bpm: e.bpm ?? null, key: e.key ?? null, synced: plan.label || null });
     },
@@ -178,8 +178,7 @@ export function SampleBrowser() {
   const place = (e: BrowserEntry) => {
     const st = useStudio.getState();
     const track = st.project?.tracks.find((t) => t.id === st.selectedTrack) ?? null;
-    const bar = beatsPerBar(st.project?.time_signature ?? [4, 4]);
-    void placeSample({ path: e.path, name: e.name, seconds: e.seconds }, snapTo(currentBeat(), bar, "floor"), track);
+    void placeSample({ path: e.path, name: e.name, seconds: e.seconds }, barOf(st.project, currentBeat()), track);
     void browserApi.touchRecent(e.path).catch(() => {});
   };
 

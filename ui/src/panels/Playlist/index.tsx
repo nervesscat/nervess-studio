@@ -50,7 +50,7 @@ import { ArrangerLane } from "./ArrangerLane";
 import { ARRANGER_H } from "./arranger";
 import { TempoLane } from "./TempoLane";
 import { rippleDelete, rippleResize } from "./ripple";
-import { formatPositionIn, meterRuns } from "../../lib/meter";
+import { barLength, formatPositionIn, meterRuns, snapInMeter } from "../../lib/meter";
 import { TEMPO_H } from "./tempoLane";
 import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommands } from "./groups";
 import { TrackHeader } from "./TrackHeader";
@@ -216,6 +216,9 @@ export function Playlist() {
   // Repaint when an audio clip's peaks arrive.
   const peaksVersion = useSyncExternalStore(subscribePeaks, peaksVersionNow);
   const bar = beatsPerBar(sig);
+  const meterBars = useMemo(() => meterRuns(sig, meters), [sig, meters]);
+  /** To the grid as drawn: after a meter change its lines are counted from there. */
+  const snapAt = (beat: number, step: number, mode?: "round" | "floor" | "ceil") => snapInMeter(meterBars, beat, step, mode);
   const loop = project?.loop_region ?? null;
   const markers = useMemo(() => project?.markers ?? [], [project?.markers]);
   const shownMarkers = useMemo(
@@ -360,9 +363,9 @@ export function Playlist() {
         out.push({ ...base, ghost: !preview.copy });
         out.push({ ...base, start: c.start + preview.dBeats, row: row + preview.dRows });
       } else if (preview.kind === "resize") {
-        out.push({ ...base, length: resizeLength(c.start, c.length, preview.dBeats, preview.step) });
+        out.push({ ...base, length: resizeLength(c.start, c.length, preview.dBeats, preview.step, snapAt) });
       } else if (preview.kind === "trim") {
-        const start = trimStart(c.start, c.length, preview.dBeats, preview.step);
+        const start = trimStart(c.start, c.length, preview.dBeats, preview.step, snapAt);
         out.push({ ...base, start, length: c.start + c.length - start, shift: start - c.start });
       } else out.push(base);
     }
@@ -537,7 +540,7 @@ export function Playlist() {
       // A click on the lane adds a point there (on the snap grid; Alt for free).
       const step = stepFor(e.altKey);
       const raw = Math.max(0, xToBeat(x, view));
-      const point = tidyPoint({ beat: step > 0 ? snapTo(raw, step) : raw, value: al.toValue(y) }, al.range);
+      const point = tidyPoint({ beat: step > 0 ? snapAt(raw, step) : raw, value: al.toValue(y) }, al.range);
       void run({ type: "add_automation_point", lane: al.lane.id, point });
       return;
     }
@@ -604,7 +607,7 @@ export function Playlist() {
       if (!al) return;
       const step = stepFor(e.altKey);
       const raw = Math.max(0, xToBeat(x, view));
-      const beat = step > 0 ? snapTo(raw, step) : raw;
+      const beat = step > 0 ? snapAt(raw, step) : raw;
       // Shift keeps the point's beat: only its value changes.
       const b = e.shiftKey ? g.lane.points[g.index].beat : beat;
       g.moved = true;
@@ -635,6 +638,7 @@ export function Playlist() {
         yToRow(y, view) - yToRow(g.y0, view),
         stepFor(e.altKey),
         tracks.length,
+        snapAt,
       );
       setPreview({ kind: "move", ...d, copy: g.copy });
       e.currentTarget.style.cursor = g.copy ? "copy" : "grabbing";
@@ -715,7 +719,7 @@ export function Playlist() {
       }
     } else if (g.kind === "trim" && p?.kind === "trim") {
       const cmds = sel
-        .map((c) => ({ c, start: trimStart(c.start, c.length, p.dBeats, p.step) }))
+        .map((c) => ({ c, start: trimStart(c.start, c.length, p.dBeats, p.step, snapAt) }))
         .filter(({ c, start }) => start !== c.start)
         .map(({ c, start }): Command => ({ type: "trim_clip_start", clip: c.id, start }));
       if (cmds.length) void run(...cmds);
@@ -726,7 +730,7 @@ export function Playlist() {
       if (p.beats !== fadeOf(g.grabbed, g.edge)) void run(fadeCommand(g.grabbed.id, g.edge, p.beats));
     } else if (g.kind === "resize" && p?.kind === "resize") {
       const sized = sel
-        .map((c) => ({ c, length: resizeLength(c.start, c.length, p.dBeats, p.step) }))
+        .map((c) => ({ c, length: resizeLength(c.start, c.length, p.dBeats, p.step, snapAt) }))
         .filter(({ c, length }) => length !== c.length);
       const cmds = ripple
         ? rippleResize(clips, new Map(sized.map(({ c, length }) => [c.id, length])))
@@ -757,11 +761,11 @@ export function Playlist() {
     }
     const t = tracks[yToRow(y, view)];
     if (!t || t.kind !== "instrument") return;
-    newClipAt(t.id, Math.max(0, snapTo(xToBeat(x, view), bar, "floor")));
+    newClipAt(t.id, Math.max(0, snapAt(xToBeat(x, view), bar, "floor")));
   };
 
   const newClipAt = (track: Id, start: number) =>
-    void run({ type: "add_midi_clip", track, start, length: bar, name: null }).then((created) => {
+    void run({ type: "add_midi_clip", track, start, length: barLength(meterBars, start), name: null }).then((created) => {
       const id = created[0]?.[0];
       if (id !== undefined) select({ selectedClips: [id], selectedClip: id, selectedTrack: track });
     });
@@ -773,7 +777,7 @@ export function Playlist() {
     const sel = useStudio.getState().selectedTrack;
     const t = tracks.find((t) => t.id === sel && t.kind === "instrument") ?? tracks.find((t) => t.kind === "instrument");
     if (!t) return;
-    newClipAt(t.id, Math.max(0, snapTo(currentBeat(), bar, "floor")));
+    newClipAt(t.id, Math.max(0, snapAt(currentBeat(), bar, "floor")));
   };
 
   /** What can go where nothing is yet: on a track, or below the last one. */
@@ -789,13 +793,13 @@ export function Playlist() {
     }
     const t = row.track;
     const beat = Math.max(0, xToBeat(x, view));
-    const at = snapTo(beat, snapStep(snap, sig, view.pxPerBeat) || 1, "floor");
+    const at = snapAt(beat, snapStep(snap, sig, view.pxPerBeat) || 1, "floor");
     const own = clips.filter((c) => c.track === t.id).map((c) => c.id);
     openContextMenu(
       e.clientX,
       e.clientY,
       laneMenu({
-        newClip: t.kind === "instrument" ? () => newClipAt(t.id, snapTo(beat, bar, "floor")) : undefined,
+        newClip: t.kind === "instrument" ? () => newClipAt(t.id, snapAt(beat, bar, "floor")) : undefined,
         paste: clipboard.length ? () => void paste(at, t.id) : undefined,
         play: () => {
           const s = useStudio.getState();
@@ -838,7 +842,7 @@ export function Playlist() {
         audioTool: ((tool, args) => void runAudioTool(tool, args)) as RunAudioTool,
         bpm,
       };
-      const menu = clipMenu(hit.clip, targets, currentBeat(), bar, deps);
+      const menu = clipMenu(hit.clip, targets, currentBeat(), barLength(meterBars, hit.clip.start), deps);
       return openContextMenu(
         e.clientX,
         e.clientY,
@@ -864,7 +868,7 @@ export function Playlist() {
       if (e.ctrlKey || e.metaKey) loopSection(m ? m.beat : beat);
       else if (m && e.shiftKey) void run({ type: "set_marker_color", marker: m.id, color: nextMarkerColor(m.color) });
       else if (m) gesture.current = { kind: "marker", marker: m, x0: x, moved: false };
-      else void useStudio.getState().seek(step > 0 ? snapTo(beat, step, "floor") : beat);
+      else void useStudio.getState().seek(step > 0 ? snapAt(beat, step, "floor") : beat);
       return;
     }
     if (y < LOOP_STRIP + 2) {
@@ -876,11 +880,11 @@ export function Playlist() {
         else if (Math.abs(x - x1) <= 5) gesture.current = { kind: "loop-edge", edge: 1, region: loop };
         else if (x > x0 && x < x1) gesture.current = { kind: "loop-move", b0: beat, region: loop };
       }
-      if (!gesture.current) gesture.current = { kind: "loop", anchor: step > 0 ? snapTo(beat, step) : beat };
+      if (!gesture.current) gesture.current = { kind: "loop", anchor: step > 0 ? snapAt(beat, step) : beat };
       return;
     }
     gesture.current = { kind: "seek" };
-    const to = step > 0 ? snapTo(beat, step, "floor") : beat;
+    const to = step > 0 ? snapAt(beat, step, "floor") : beat;
     void useStudio.getState().seek(to);
   };
 
@@ -896,7 +900,7 @@ export function Playlist() {
     if (g?.kind === "marker") {
       if (!g.moved && Math.abs(x - g.x0) < 4) return;
       g.moved = true;
-      const to = Math.max(0, step > 0 ? snapTo(beat, step) : beat);
+      const to = Math.max(0, step > 0 ? snapAt(beat, step) : beat);
       setPreview({ kind: "marker", id: g.marker.id, beat: to });
       e.currentTarget.style.cursor = "grabbing";
       return;
@@ -910,14 +914,14 @@ export function Playlist() {
       e.currentTarget.style.cursor = cursor;
       return;
     }
-    if (g.kind === "loop") setPreview({ kind: "loop", region: loopFrom(g.anchor, beat, step) });
+    if (g.kind === "loop") setPreview({ kind: "loop", region: loopFrom(g.anchor, beat, step, snapAt) });
     else if (g.kind === "loop-move") {
       let d = beat - g.b0;
-      if (step > 0) d = snapTo(g.region[0] + d, step) - g.region[0];
+      if (step > 0) d = snapAt(g.region[0] + d, step) - g.region[0];
       d = Math.max(-g.region[0], d);
       setPreview({ kind: "loop", region: [g.region[0] + d, g.region[1] + d] });
     } else if (g.kind === "loop-edge") {
-      setPreview({ kind: "loop", region: loopFrom(g.region[1 - g.edge], beat, step) });
+      setPreview({ kind: "loop", region: loopFrom(g.region[1 - g.edge], beat, step, snapAt) });
     }
   };
 
@@ -946,7 +950,7 @@ export function Playlist() {
       else {
         const beat = Math.max(0, xToBeat(x, view));
         const step = stepFor(e.altKey);
-        addMarker(step > 0 ? snapTo(beat, step, "floor") : beat);
+        addMarker(step > 0 ? snapAt(beat, step, "floor") : beat);
       }
       return;
     }
@@ -990,7 +994,7 @@ export function Playlist() {
     const r = timeRange();
     if (op === "insert") {
       // A gap as long as the loop region at its start, else one bar at the playhead (on the bar).
-      const [at, length] = r && loop ? [r[0], r[1] - r[0]] : [snapTo(currentBeat(), bar, "floor"), bar];
+      const [at, length] = r && loop ? [r[0], r[1] - r[0]] : [snapAt(currentBeat(), bar, "floor"), barLength(meterBars, currentBeat())];
       void run({ type: "insert_time", at, length });
       return;
     }
@@ -1053,8 +1057,8 @@ export function Playlist() {
       const step = stepFor(e.altKey);
       void importFiles([...e.dataTransfer.files], {
         // MIDI files land on the bar; samples on the snap grid of the lane they are dropped on.
-        midiAt: snapTo(beat, bar, "floor"),
-        audioAt: step > 0 ? snapTo(beat, step, "floor") : beat,
+        midiAt: snapAt(beat, bar, "floor"),
+        audioAt: step > 0 ? snapAt(beat, step, "floor") : beat,
         track: tracks[dropRowAt(e.clientY)] ?? null,
       });
       return;
@@ -1066,7 +1070,7 @@ export function Playlist() {
       const left = wrapRef.current?.getBoundingClientRect().left ?? 0;
       const beat = Math.max(0, xToBeat(e.clientX - left, view));
       const step = stepFor(e.altKey);
-      void placeSample(sample, step > 0 ? snapTo(beat, step, "floor") : beat, tracks[dropRowAt(e.clientY)] ?? null);
+      void placeSample(sample, step > 0 ? snapAt(beat, step, "floor") : beat, tracks[dropRowAt(e.clientY)] ?? null);
       return;
     }
     const payload = readDevicePayload(e.dataTransfer);
@@ -1113,7 +1117,8 @@ export function Playlist() {
     if (!sel.length) return;
     const start = Math.min(...sel.map((c) => c.start));
     const end = Math.max(...sel.map((c) => c.start + c.length));
-    const span = snapTo(end - start, bar, "ceil") || bar;
+    const len = barLength(meterBars, start);
+    const span = snapTo(end - start, len, "ceil") || len;
     await runThenSelect(
       sel.map((c): Command => ({ type: "duplicate_clip", clip: c.id, start: c.start + span })),
       firstIds,
@@ -1128,7 +1133,7 @@ export function Playlist() {
     removeClips(list.map((c) => c.id));
   };
   /** At the playhead (on the grid), onto the selected track when the copy came from one other track. */
-  const paste = async (at = snapTo(currentBeat(), snapStep(snap, sig, view.pxPerBeat) || 1, "floor"), onto = selectedTrack) => {
+  const paste = async (at = snapAt(currentBeat(), snapStep(snap, sig, view.pxPerBeat) || 1, "floor"), onto = selectedTrack) => {
     if (!clipboard.length) return;
     const plan = pastePlan(clipboard, at, clips, allTracks, pasteTarget(clipboard, onto, allTracks));
     if (!plan.first.length) {
@@ -1155,7 +1160,7 @@ export function Playlist() {
     void run(...sel.map((c): Command => ({ type: "move_clip", clip: c.id, start: c.start + dir * step, track: null })));
   };
   const split = async (list = selectedList()) => {
-    const at = snapTo(currentBeat(), snapStep(snap, sig, view.pxPerBeat), "round");
+    const at = snapAt(currentBeat(), snapStep(snap, sig, view.pxPerBeat), "round");
     const sel = list.filter((c) => canSplit(c, at));
     if (!sel.length) {
       useStudio.getState().setError("Put the playhead inside a selected clip to split it");
@@ -1284,7 +1289,7 @@ export function Playlist() {
       "Solo selected track": () => toggleTrack("solo"),
       "Add a marker at the playhead": () => {
         const step = snapStep(snap, sig, view.pxPerBeat);
-        addMarker(step > 0 ? snapTo(currentBeat(), step, "floor") : currentBeat());
+        addMarker(step > 0 ? snapAt(currentBeat(), step, "floor") : currentBeat());
       },
       "Insert time: a gap the loop's length at its start (else a bar at the playhead)": () => editTime("insert"),
       "Remove time: the loop region (else the section at the playhead)": () => editTime("remove"),
@@ -1372,7 +1377,7 @@ export function Playlist() {
           Split
         </button>
         <span className="pl-pos mono" title="Position under the pointer">
-          {hoverBeat !== null ? formatPositionIn(meterRuns(sig, meters), hoverBeat) : ""}
+          {hoverBeat !== null ? formatPositionIn(meterBars, hoverBeat) : ""}
         </span>
         <span className="tabbar-fill" />
         {selectedClips.length > 0 && <span className="pl-hint">{selectedClips.length} selected</span>}
@@ -1568,7 +1573,7 @@ export function Playlist() {
           <div className="pl-playhead" ref={playheadRef} />
         </div>
       </div>
-      <AutomationLanes headerW={HEADER_W} width={size.w} pxPerBeat={view.pxPerBeat} scrollX={view.scrollX} step={stepFor} />
+      <AutomationLanes headerW={HEADER_W} width={size.w} pxPerBeat={view.pxPerBeat} scrollX={view.scrollX} step={stepFor} snap={snapAt} />
     </div>
   );
 }

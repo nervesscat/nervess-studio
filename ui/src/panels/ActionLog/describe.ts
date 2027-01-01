@@ -1,6 +1,7 @@
 // Readable action-log lines: every command (and undo, redo, taste event) in words, with names
 // from the current project and parameter names and units from the device descriptions.
 
+import { barAt, barLength, meterRuns } from "../../lib/meter";
 import type { ActionEntry, Command, Device, DeviceInfo, Id, Project } from "../../api/types";
 import { formatDb, formatPan, formatValue } from "../../components/scale";
 import { haystack, matchesQuery } from "./search";
@@ -40,24 +41,18 @@ export const humanise = (s: string): string => {
   return t ? t[0].toUpperCase() + t.slice(1) : s;
 };
 
-function barBeats(ctx: Context): number {
-  const [n, d] = ctx.project?.time_signature ?? [4, 4];
-  return (n * 4) / d;
-}
+const bars = (ctx: Context) => meterRuns(ctx.project?.time_signature ?? [4, 4], ctx.project?.meter_changes);
 
 /** Beats → "bar 3" or "bar 3 beat 2" (1-based). */
 export function where(beats: number, ctx: Context): string {
-  const bb = barBeats(ctx);
-  const bar = Math.floor(beats / bb + 1e-9);
-  const beat = beats - bar * bb;
-  return Math.abs(beat) < 1e-6 ? `bar ${bar + 1}` : `bar ${bar + 1} beat ${trimNum(beat + 1)}`;
+  const { bar, into } = barAt(bars(ctx), beats);
+  return Math.abs(into) < 1e-6 ? `bar ${bar}` : `bar ${bar} beat ${trimNum(into + 1)}`;
 }
 
-/** Beats → "2 bars" / "6 beats". */
-function span(beats: number, ctx: Context): string {
-  const bb = barBeats(ctx);
-  const bars = beats / bb;
-  return Number.isInteger(Math.round(bars * 1e6) / 1e6) ? plural(Math.round(bars), "bar") : plural(Number(trimNum(beats)), "beat");
+/** Beats → "2 bars" / "6 beats", in bars of the meter at `at`. */
+function span(beats: number, ctx: Context, at = 0): string {
+  const n = beats / barLength(bars(ctx), at);
+  return Number.isInteger(Math.round(n * 1e6) / 1e6) ? plural(Math.round(n), "bar") : plural(Number(trimNum(beats)), "beat");
 }
 
 /** Whether the entry being described is of another song: what the open one holds says nothing about it. */
@@ -289,7 +284,7 @@ export function describeCommand(c: Command, ctx: Context): string {
     case "set_device_data":
       return describeData(dev(), str(f.key) ?? "", str(f.value) ?? "");
     case "add_midi_clip":
-      return `Added a MIDI clip on ${track()} at ${where(num(f.start) ?? 0, ctx)} (${span(num(f.length) ?? 0, ctx)})`;
+      return `Added a MIDI clip on ${track()} at ${where(num(f.start) ?? 0, ctx)} (${span(num(f.length) ?? 0, ctx, num(f.start))})`;
     case "add_audio_clip":
       return `Added audio ${quote(str(f.name) || soundName(str(f.source) ?? ""))} on ${track()} at ${where(num(f.start) ?? 0, ctx)}`;
     case "move_clip":
@@ -332,7 +327,7 @@ export function describeCommand(c: Command, ctx: Context): string {
     }
     case "record_audio": {
       const takes = ((f.takes ?? []) as unknown[]).length;
-      return `Recorded audio on ${track()} at ${where(num(f.start) ?? 0, ctx)} (${span(num(f.length) ?? 0, ctx)}${takes > 1 ? `, ${plural(takes, "take")}` : ""})`;
+      return `Recorded audio on ${track()} at ${where(num(f.start) ?? 0, ctx)} (${span(num(f.length) ?? 0, ctx, num(f.start))}${takes > 1 ? `, ${plural(takes, "take")}` : ""})`;
     }
     case "select_take":
       return `Picked a take of ${clip()}`;
@@ -381,7 +376,7 @@ export function describeCommand(c: Command, ctx: Context): string {
     case "copy_range":
       return `Copied ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)} of ${plural(((f.tracks ?? []) as unknown[]).length, "track")} to ${where(num(f.to) ?? 0, ctx)}`;
     case "insert_time":
-      return `Inserted ${span(num(f.length) ?? 0, ctx)} at ${where(num(f.at) ?? 0, ctx)}`;
+      return `Inserted ${span(num(f.length) ?? 0, ctx, num(f.at))} at ${where(num(f.at) ?? 0, ctx)}`;
     case "remove_time":
       return `Removed time from ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)}`;
     case "duplicate_time":
@@ -502,7 +497,7 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
     case "metronome":
       return d.enabled === false ? "Metronome off" : "Metronome on";
     case "stop":
-      return beats !== undefined ? `Stopped at ${where(beats, ctx)}` : "Stopped";
+      return beats !== undefined ? `Stopped at ${where(Math.floor(beats + 1e-6), ctx)}` : "Stopped";
     case "seek":
       return beats !== undefined ? `Jumped to ${where(beats, ctx)}` : "Jumped";
     case "loop":

@@ -41,6 +41,13 @@ const entry = (seq: number, e: Partial<ActionEntry>): ActionEntry => ({
 });
 
 suite("action log descriptions", () => {
+  it("counts bars through the meter changes, as the ruler does", () => {
+    const waltz = { project: { ...project, meter_changes: [{ beat: 12, numerator: 3, denominator: 4 }] } as Project, devices };
+    expect(describeCommand({ type: "move_clip", clip: 3, start: 24, track: null }, waltz)).toBe("Moved “Riff” to bar 8");
+    expect(describeCommand({ type: "add_midi_clip", track: 1, start: 18, length: 3, name: null }, waltz)).toBe("Added a MIDI clip on Bass at bar 6 (1 bar)");
+    expect(describe(entry(1, { action: "event", what: "stop", detail: { beats: 15.538 } }), waltz)).toBe("Stopped at bar 5");
+  });
+
   it("a recording says what was recorded: notes, a take, or how many takes", () => {
     const rec = (mode: string, ...takes: number[]) =>
       describeCommand({ type: "record_midi", track: 1, start: 0, length: 4, mode, takes: takes.map((n) => Array(n).fill({ pitch: 60 })) } as never, ctx);

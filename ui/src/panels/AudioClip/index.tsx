@@ -2,6 +2,7 @@
 // envelope, edited by dragging, plus reverse / normalize / DC removal and split. Every edit is
 // one command (or one batch) on pointer-up, never one per pointer move.
 
+import { sigAt } from "../../lib/meter";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Clip, FadeCurve, GainPoint, WarpMarker } from "../../api/types";
 import { onFrame } from "../../components";
@@ -59,7 +60,8 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   const track = project.tracks.find((t) => t.id === clip.track);
   const color = track?.color ?? "#4ea1d3";
   const bpm = project.tempo_bpm || 120;
-  const bar = beatsPerBar(project.time_signature);
+  const sig = sigAt(project, clip.start);
+  const bar = beatsPerBar(sig);
 
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -474,7 +476,7 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
           enabled={warp.enabled}
           bpm={bpm}
           view={view}
-          grid={snapStep("auto", project.time_signature, view.pxPerBeat)}
+          grid={snapStep("auto", sig, view.pxPerBeat)}
           color={color}
           onPreview={setWarpPreview}
           run={run}

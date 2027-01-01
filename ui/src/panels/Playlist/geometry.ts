@@ -80,11 +80,14 @@ export function yToGain(r: Rect, y: number): number {
   return Math.round((GAIN_MIN_DB + t * (GAIN_MAX_DB - GAIN_MIN_DB)) * 10) / 10;
 }
 
+/** How a beat goes to the grid: `snapTo`, or `snapInMeter` where the meter changes. */
+export type Snap = (beat: number, step: number, mode?: "round" | "floor" | "ceil") => number;
+
 /** Where a start-trim drag puts a clip's start: snapped, at least a step (or a 16th) before the end. */
-export function trimStart(start: number, length: number, dBeats: number, step: number): number {
+export function trimStart(start: number, length: number, dBeats: number, step: number, snap: Snap = snapTo): number {
   const end = start + length;
   const raw = start + dBeats;
-  const s = step > 0 ? snapTo(raw, step) : raw;
+  const s = step > 0 ? snap(raw, step) : raw;
   const min = step > 0 ? step : 0.25;
   return roundBeats(Math.max(0, Math.min(s, end - min)));
 }
@@ -171,9 +174,10 @@ export function moveDelta(
   dyRows: number,
   step: number,
   rows: number,
+  snap: Snap = snapTo,
 ): MoveResult {
   let target = grabbed.start + dxBeats;
-  if (step > 0) target = snapTo(target, step);
+  if (step > 0) target = snap(target, step);
   let dBeats = roundBeats(target - grabbed.start);
   const earliest = Math.min(...selection.map((s) => s.start));
   if (earliest + dBeats < 0) dBeats = -earliest;
@@ -184,9 +188,9 @@ export function moveDelta(
 }
 
 /** A resize drag of the right edge: the end snaps to the grid, at least one step (or 1/16) long. */
-export function resizeLength(start: number, length: number, dxBeats: number, step: number): number {
+export function resizeLength(start: number, length: number, dxBeats: number, step: number, snap: Snap = snapTo): number {
   let end = start + length + dxBeats;
-  if (step > 0) end = snapTo(end, step);
+  if (step > 0) end = snap(end, step);
   const min = step > 0 ? step : 0.0625;
   return roundBeats(Math.max(min, end - start));
 }
@@ -199,12 +203,12 @@ export function songEnd(clips: readonly Clip[], loop: [number, number] | null): 
 }
 
 /** A loop region from two beats in any order, snapped; null when it would be empty. */
-export function loopFrom(a: number, b: number, step: number): [number, number] | null {
+export function loopFrom(a: number, b: number, step: number, snap: Snap = snapTo): [number, number] | null {
   let lo = Math.min(a, b);
   let hi = Math.max(a, b);
   if (step > 0) {
-    lo = snapTo(lo, step, "floor");
-    hi = snapTo(hi, step, "ceil");
+    lo = snap(lo, step, "floor");
+    hi = snap(hi, step, "ceil");
   }
   lo = Math.max(0, roundBeats(lo));
   hi = roundBeats(hi);

@@ -9,17 +9,6 @@ export function nudgeTempo(bpm: number, delta: number): number {
   return Math.min(TEMPO_MAX, Math.max(TEMPO_MIN, t));
 }
 
-/**
- * The bar line before (`dir` −1) or after (+1) `beat`. On a bar line it moves a whole bar, so
- * repeated presses walk bar by bar; it never goes below 0.
- */
-export function stepBar(beat: number, bar: number, dir: -1 | 1): number {
-  if (bar <= 0) return Math.max(0, beat);
-  const eps = 1e-6;
-  const n = dir < 0 ? Math.ceil(beat / bar - eps) - 1 : Math.floor(beat / bar + eps) + 1;
-  return Math.max(0, n * bar);
-}
-
 /** Where the song ends: the last clip end, or the loop end if that is later. */
 export function songEndBeat(clips: readonly { start: number; length: number }[], loop: [number, number] | null | undefined): number {
   let end = loop ? loop[1] : 0;

@@ -20,6 +20,7 @@ export interface AutomationLanesProps {
   pxPerBeat: number;
   scrollX: number;
   step: (alt: boolean) => number;
+  snap?: (beat: number, step: number) => number;
 }
 
 /**
@@ -27,7 +28,7 @@ export interface AutomationLanesProps {
  * every lane the track has, plus any target picked from "+ Automate…". A lane starts with its first
  * point; until then it shows the target's own value as a dashed line.
  */
-export function AutomationLanes({ headerW, width, pxPerBeat, scrollX, step }: AutomationLanesProps) {
+export function AutomationLanes({ headerW, width, pxPerBeat, scrollX, step, snap }: AutomationLanesProps) {
   const project = useStudio((s) => s.project);
   const devices = useStudio((s) => s.devices);
   const selectedTrack = useStudio((s) => s.selectedTrack);
@@ -136,7 +137,7 @@ export function AutomationLanes({ headerW, width, pxPerBeat, scrollX, step }: Au
                     </button>
                   </span>
                 </div>
-                <LaneEditor lane={lane} target={t} width={width} height={LANE_H} pxPerBeat={pxPerBeat} scrollX={scrollX} step={step} run={exec} onRange={(r) => setRanges((m) => (m[t.key] === r ? m : { ...m, [t.key]: r }))} />
+                <LaneEditor lane={lane} target={t} width={width} height={LANE_H} pxPerBeat={pxPerBeat} scrollX={scrollX} step={step} snap={snap} run={exec} onRange={(r) => setRanges((m) => (m[t.key] === r ? m : { ...m, [t.key]: r }))} />
               </div>
             );
           })}

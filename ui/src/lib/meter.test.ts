@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { barAt, barStart, formatPositionIn, gridLines, meterAt, meterRuns, parsePositionIn, snapToBar } from "./meter";
+import { barAt, barStart, formatPositionIn, gridLines, meterAt, meterRuns, parsePositionIn, snapInMeter, snapToBar, stepBarIn } from "./meter";
 
 // 2 bars of 4/4, then 7/8 (3.5 beats a bar) from beat 8, then 3/4 from beat 15.
 const runs = meterRuns([4, 4], [
@@ -8,6 +8,32 @@ const runs = meterRuns([4, 4], [
 ]);
 
 describe("meter", () => {
+  it("steps the playhead bar by bar", () => {
+    expect(stepBarIn(meterRuns([4, 4]), 0, 1)).toBe(4);
+    expect(stepBarIn(meterRuns([4, 4]), 4, 1)).toBe(8);
+    expect(stepBarIn(meterRuns([4, 4]), 5.5, 1)).toBe(8);
+    expect(stepBarIn(meterRuns([4, 4]), 5.5, -1)).toBe(4);
+    expect(stepBarIn(meterRuns([4, 4]), 4, -1)).toBe(0);
+    expect(stepBarIn(meterRuns([4, 4]), 0, -1)).toBe(0);
+    expect(stepBarIn(meterRuns([4, 4]), 7.9999999, 1)).toBe(12);
+    expect(stepBarIn(meterRuns([3, 4]), 3, -1)).toBe(0);
+    // Through the changes: 4/4, 7/8 from beat 8, 3/4 from beat 15.
+    expect(stepBarIn(runs, 8, 1)).toBe(11.5);
+    expect(stepBarIn(runs, 15, 1)).toBe(18);
+    expect(stepBarIn(runs, 15, -1)).toBe(11.5);
+  });
+
+  it("snaps to the lines of the meter in force, counted from its change", () => {
+    // A bar: 4 beats at first, 3.5 from beat 8, 3 from beat 15.
+    expect([5, 10, 12, 19].map((b) => snapInMeter(runs, b, 4, "floor"))).toEqual([4, 8, 11.5, 18]);
+    expect(snapInMeter(runs, 14, 4)).toBe(15);
+    expect(snapInMeter(runs, 17, 4, "ceil")).toBe(18);
+    // A beat is an eighth in 7/8.
+    expect(snapInMeter(runs, 9.2, 1, "floor")).toBe(9);
+    expect(snapInMeter(runs, 9.6, 1, "floor")).toBe(9.5);
+    expect(snapInMeter(runs, 9.7, 0)).toBe(9.7);
+  });
+
   it("counts bars through the meter changes as the core does", () => {
     expect(runs.map((r) => [r.at, r.len, r.firstBar])).toEqual([
       [0, 4, 1],

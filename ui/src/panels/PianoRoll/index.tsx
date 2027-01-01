@@ -1,3 +1,4 @@
+import { sigAt } from "../../lib/meter";
 import { noteMenu, type NoteActions, type TimeOp } from "./menus";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -143,7 +144,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   const notes = clip.content.type === "midi" ? clip.content.notes : [];
   const track = project.tracks.find((t) => t.id === clip.track);
   const color = track?.color ?? "#4ea1d3";
-  const ts = project.time_signature;
+  // The meter where the clip is: after a change to 3/4 its bars have three beats.
+  const ts = sigAt(project, clip.start);
   const bar = g.barBeats(ts);
   const grid = g.gridOf(prefs.snap, ts);
 

@@ -3,7 +3,7 @@
 // bar where it is. Pure.
 
 import type { MeterChange } from "../api/types";
-import { beatsPerBar, parsePosition, roundBeats, toPosition, type TimeSig } from "./time";
+import { beatsPerBar, parsePosition, roundBeats, sigBeat, snapTo, toPosition, type TimeSig } from "./time";
 
 /** A stretch of one meter: from `at` (to the next run), bars `len` beats long, the first `firstBar`. */
 export interface MeterRun {
@@ -59,6 +59,42 @@ export function snapToBar(runs: readonly MeterRun[], beat: number, round = false
   const next = barStart(runs, bar + 1);
   return into > (next - start) / 2 ? next : start;
 }
+
+/**
+ * `snapTo` on the grid the ruler draws. `step` is a step of the start meter (`snapStep`): a bar of 4/4
+ * is a bar of 3/4 after a change to it, and the lines are counted from the change.
+ */
+export function snapInMeter(runs: readonly MeterRun[], beat: number, step: number, mode: "round" | "floor" | "ceil" = "round"): number {
+  if (!(step > 0) || runs.length < 2) return snapTo(beat, step, mode);
+  const r = runAt(runs, beat);
+  const first = runs[0];
+  const own = step >= first.len - EPS ? (step / first.len) * r.len : (step / sigBeat(first.sig)) * sigBeat(r.sig);
+  const to = r.at + snapTo(beat - r.at, own, mode);
+  const next = runs[runs.indexOf(r) + 1];
+  return roundBeats(next ? Math.min(to, next.at) : to);
+}
+
+/** The length of the bar `beat` is in. */
+export const barLength = (runs: readonly MeterRun[], beat: number): number => runAt(runs, beat).len;
+
+type Song = { time_signature: TimeSig; meter_changes?: readonly MeterChange[] };
+
+/** The song's meter at `beat`. */
+export const sigAt = (song: Song, beat: number): TimeSig => meterAt(meterRuns(song.time_signature, song.meter_changes), beat);
+
+/**
+ * The bar line before (`dir` −1) or after (+1) `beat`. On a bar line it moves a whole bar, so
+ * repeated presses walk bar by bar; it never goes below 0.
+ */
+export function stepBarIn(runs: readonly MeterRun[], beat: number, dir: -1 | 1): number {
+  // A hair before a line counts as on it.
+  const { bar, into } = barAt(runs, beat + 1e-6);
+  return barStart(runs, dir > 0 ? bar + 1 : into > 2e-6 ? bar : Math.max(1, bar - 1));
+}
+
+/** The start of the bar `beat` is in, through the song's meter changes. */
+export const barOf = (song: Song | null, beat: number): number =>
+  song ? snapToBar(meterRuns(song.time_signature, song.meter_changes), beat) : 0;
 
 export interface GridLine {
   beat: number;

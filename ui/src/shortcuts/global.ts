@@ -1,16 +1,16 @@
+import { meterRuns, stepBarIn } from "../lib/meter";
 import type { Command } from "../api/types";
 import { cycleArea, focusArea } from "../layout/focus";
 import { layoutPatch, type LayoutPreset } from "../layout/presets";
 import { applyWorkspace } from "../layout/workspaceController";
 import { toggleDock } from "../layout/dock";
 import { nextTheme } from "../layout/theme";
-import { beatsPerBar } from "../lib/time";
 import { tempoAt, tempoCommand } from "../lib/tempoHere";
 import { newProject, openImport } from "../panels/Transport/actions";
 import { captureMidi } from "../panels/Transport/RecordControls";
 import { currentBeat, DEFAULT_UI, useStudio, type BottomTab } from "../store";
 import { toggleMaximizeEditor } from "../layout/maximize";
-import { nudgeTempo, songEndBeat, stepBar } from "./nudge";
+import { nudgeTempo, songEndBeat } from "./nudge";
 import { openContextMenuForFocus } from "./contextKey";
 import type { Shortcut } from "./registry";
 import { bindKeys, GLOBAL_KEYS } from "./keymap";
@@ -124,8 +124,7 @@ function songEnd(): number {
 
 function stepPlayhead(dir: -1 | 1) {
   const p = st().project;
-  const bar = p ? beatsPerBar(p.time_signature) : 4;
-  void st().seek(stepBar(currentBeat(), bar, dir));
+  void st().seek(stepBarIn(meterRuns(p?.time_signature ?? [4, 4], p?.meter_changes), currentBeat(), dir));
 }
 
 /** The tempo last sent, so held keys keep counting before the project comes back. */

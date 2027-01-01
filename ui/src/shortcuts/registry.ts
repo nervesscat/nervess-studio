@@ -72,6 +72,9 @@ export function onShortcutsChange(l: () => void): () => void {
   return () => listeners.delete(l);
 }
 
+/** A function key alone types nothing: F9 shows the mixer from a search field too, and F5 never reloads the page. */
+const isPanelKey = (e: KeyLike) => /^F\d+$/.test(e.key) && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+
 /**
  * The shortcut a key press means: the innermost focused scope first, then outer ones, then
  * global. `scopes` is innermost first.
@@ -88,7 +91,7 @@ export function resolve(
       if (r.scope !== scope) continue;
       for (let j = 0; j < r.defs.length; j++) {
         const d = r.defs[j];
-        if (inText && !d.inInputs) continue;
+        if (inText && !d.inInputs && !(scope === GLOBAL && isPanelKey(e))) continue;
         if (e.repeat && !d.repeat) continue;
         if (r.combos[j].some((c) => matches(c, e))) return d;
       }

@@ -81,8 +81,8 @@ export const GLOBAL_KEYS = {
     { keys: "Ctrl+O", label: "Open project…", group: "File", inInputs: true },
     { keys: "Ctrl+S", label: "Save project", group: "File", inInputs: true },
     { keys: "Ctrl+Shift+S", label: "Save as…", group: "File", inInputs: true },
-    { keys: "Ctrl+I", label: "Import MIDI, audio or DAWproject…", group: "File" },
-    { keys: "Ctrl+Shift+E", label: "Export…", group: "File" },
+    { keys: "Ctrl+I", label: "Import MIDI, audio or DAWproject…", group: "File", inInputs: true },
+    { keys: "Ctrl+Shift+E", label: "Export…", group: "File", inInputs: true },
 
     // View (FL's F-keys)
     { keys: "F5", label: "Focus playlist", group: "View" },

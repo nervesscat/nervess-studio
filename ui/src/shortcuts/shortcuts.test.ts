@@ -37,6 +37,15 @@ describe("combos", () => {
 });
 
 describe("registry", () => {
+  it("runs a studio-wide function key from a text field, for it types nothing, but not a panel's own", () => {
+    const offs = [registerShortcuts("global", [{ keys: ["F9", "Alt+2"], label: "mixer", run: () => {} }]), registerShortcuts("playlist", [{ keys: "F2", label: "rename", run: () => {} }])];
+    const regs = _registrations();
+    expect(resolve(regs, ["playlist"], ev("F9"), true)?.label).toBe("mixer");
+    expect(resolve(regs, [], ev("2", { alt: true }), true)).toBeNull();
+    expect(resolve(regs, ["playlist"], ev("F2"), true)).toBeNull();
+    for (const off of offs) off();
+  });
+
   it("prefers the focused scope, then global, and skips text fields and repeats", () => {
     const hits: string[] = [];
     const offA = registerShortcuts("global", [

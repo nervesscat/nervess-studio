@@ -19,7 +19,7 @@ How keys resolve:
   by position, so Alt+1 works on any layout.
 - **Global** keys work everywhere. **Panel** keys work while that panel has focus (click it, or
   F5 playlist, F7 piano roll, F9 mixer, F6 rack), and win over a global key with the same combo.
-- In text fields only the keys marked *in fields* fire; everything else types.
+- In text fields only the studio-wide F keys and the keys marked *in fields* fire; everything else types.
 - Keys marked *repeat* keep firing while held.
 `;
 

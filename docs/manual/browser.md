@@ -14,7 +14,7 @@ parameter and preset counts, description), or says where a new device would go.
 
 Type in **Search devices and presets**: every word must match the device's name, kind,
 category or description, or a preset's name or tags. Matching branches open, and matching
-presets are listed under their device. ↓ moves into the list; Enter adds the first match;
+presets are listed under their device. ↓ moves into the list; Enter adds the best match (marked ↵);
 Esc clears the search.
 
 ## Adding a device

@@ -252,7 +252,7 @@ These are handled by the widget itself, so they are not in the keyboard map.
 | Automation point (focused) | ↑ / ↓ (Shift: coarser), ← / →, Delete, Backspace | Change the value, move by a snap step, remove the point |
 | Computer keyboard as piano (⌨ in the transport bar, on) | A W S E D F T G Y H U J K O L P ;, Z / X, C / V | Play notes from C to the E an octave up, octave down / up, velocity down / up (by position, so any layout; text fields and modified keys pass through) |
 | Browser list | ↑ / ↓, ← / →, Enter, Shift+Enter | Move, close/open or go to parent, add, add replacing the instrument ([Browser](browser.md#keys-list-focused)) |
-| Browser search | ↓ / Enter / Esc | Into the list / add the first match / clear |
+| Browser search | ↓ / Enter / Esc | Into the list / add the best match (marked ↵) / clear |
 | Command palette | ↑ / ↓, Enter, Esc | Move, run, close |
 | Keyboard map | Esc, F1 | Clear the filter, then close / close |
 | Knobs, faders | ↑ / ↓ / ← / → (Shift: fine), Enter (knob: type a value) | See [Transport](transport.md#knobs-faders-and-number-fields) |

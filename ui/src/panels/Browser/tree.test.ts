@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DeviceInfoWithPresets } from "../../api/types";
-import { buildRows, parentRow, stepRow } from "./tree";
+import { bestMatch, buildRows, parentRow, stepRow } from "./tree";
 
 const dev = (kind: string, name: string, role: "instrument" | "effect", category: string, presets: string[] = []): DeviceInfoWithPresets => ({
   kind,
@@ -51,6 +51,19 @@ describe("browser tree", () => {
     expect(stepRow(rows, "dev:fx.delay", 5)?.key).toBe("dev:fx.delay");
     expect(stepRow(rows, null, 1)?.key).toBe("sec:instrument");
     expect(parentRow(rows, rows[2])?.key).toBe("cat:instrument:Analog");
+  });
+});
+
+describe("what Enter in the search adds", () => {
+  const fx = [dev("fx.hall", "Hall", "effect", "Reverb", ["Concert Hall"]), dev("fx.plate", "Plate Reverb", "effect", "Reverb", ["Bright Plate"])].map((d) =>
+    d.kind === "fx.hall" ? { ...d, description: "A hall, bigger than a plate" } : d,
+  );
+  const best = (q: string) => bestMatch(buildRows(fx, q, new Set()), q)?.label;
+  it("is the best name, not the first row", () => {
+    expect(best("plate")).toBe("Plate Reverb");
+    expect(best("bright pl")).toBe("Bright Plate");
+    expect(best("bigger")).toBe("Hall");
+    expect(best("zzz")).toBeUndefined();
   });
 });
 

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { DeviceInfoWithPresets } from "../../api/types";
 import { addDevice, defaultTarget, presetParams, setDevicePayload, type DevicePayload } from "../../lib/devices";
 import { useStudio } from "../../store";
-import { buildRows, formatLabel, parentRow, stepRow, type Row } from "./tree";
+import { bestMatch, buildRows, formatLabel, parentRow, stepRow, type Row } from "./tree";
 import { Samples } from "./Samples";
 import { SampleBrowser } from "../SampleBrowser";
 import { Soundbanks } from "../Soundbanks";
@@ -48,6 +48,7 @@ export function Browser() {
   const listRef = useRef<HTMLDivElement>(null);
 
   const rows = useMemo(() => buildRows(devices, query, flipped), [devices, query, flipped]);
+  const best = useMemo(() => (query.trim() ? bestMatch(rows, query) : null), [rows, query]);
   const current = rows.find((r) => r.key === cursor) ?? null;
   const shownInfo: DeviceInfoWithPresets | undefined = current?.info;
 
@@ -193,9 +194,8 @@ export function Browser() {
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown" || e.key === "Enter") {
-              const first = rows.find((r) => r.type === "device" || r.type === "preset");
-              if (first && e.key === "Enter") activate(first, e.shiftKey);
-              else moveTo(first ?? null);
+              if (best && e.key === "Enter") activate(best, e.shiftKey);
+              else moveTo(rows.find((r) => r.type === "device" || r.type === "preset") ?? null);
               listRef.current?.focus();
               e.preventDefault();
             }
@@ -256,6 +256,11 @@ export function Browser() {
               )}
               {r.type === "device" && <span className={`br-icon ${r.role}`}>{r.role === "instrument" ? "♪" : "fx"}</span>}
               <span className="br-label">{r.label}</span>
+              {r === best && (
+                <span className="br-enter" title="Enter in the search field adds this one">
+                  ↵
+                </span>
+              )}
               {r.badge && <span className="br-badge">{r.badge}</span>}
               {r.count !== undefined && r.count > 0 && <span className="br-count">{r.count}</span>}
             </div>

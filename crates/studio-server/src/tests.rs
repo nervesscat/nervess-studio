@@ -494,6 +494,13 @@ async fn inbox_posts_lists_and_shows_replies() {
     assert_eq!(r["id"], 1);
     let (s, _) = call(&app, "POST", "/api/inbox", Some(json!({ "text": " " }))).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
+    // One sent by mistake is taken back, once.
+    let (_, r) = call(&app, "POST", "/api/inbox", Some(json!({ "text": "oops" }))).await;
+    let back = json!({ "id": r["id"] });
+    let (s, _) = call(&app, "POST", "/api/inbox/withdraw", Some(back.clone())).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = call(&app, "POST", "/api/inbox/withdraw", Some(back)).await;
+    assert_eq!(s, StatusCode::CONFLICT);
     let bad_track = json!({ "text": "louder", "track": 42 });
     let (s, _) = call(&app, "POST", "/api/inbox", Some(bad_track)).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
@@ -519,7 +526,12 @@ async fn inbox_posts_lists_and_shows_replies() {
     assert_eq!(list[0]["handled"]["reply"], "Cutoff down.");
     assert_eq!(
         logged_events(&dir),
-        ["agent_request", "agent_request_handled"]
+        [
+            "agent_request",
+            "agent_request",
+            "agent_request_withdrawn",
+            "agent_request_handled"
+        ]
     );
 }
 

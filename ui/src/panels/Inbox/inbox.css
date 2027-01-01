@@ -14,6 +14,8 @@
 .inbox-list { flex: 1; overflow-y: auto; min-height: 0; padding: 0 0 2px; }
 .inbox-row { padding: 2px 6px; font-size: var(--fs-small); line-height: 15px; border-left: 2px solid var(--accent-2); }
 .inbox-row.is-done { border-left-color: transparent; color: var(--muted); }
+.inbox-back { float: right; display: grid; place-items: center; width: 16px; height: 15px; margin: 0 -2px 0 6px; padding: 0; border: 0; border-radius: 2px; background: none; color: var(--dim); cursor: pointer; }
+.inbox-back:hover, .inbox-back:focus-visible { color: var(--text); background: var(--hover); }
 .inbox-meta { margin-right: 5px; font: var(--fs-micro) var(--mono); color: var(--muted); }
 .inbox-reply { display: block; padding-left: 10px; font-style: italic; overflow-wrap: anywhere; }
 .inbox-reply b { font-style: normal; font-weight: 600; color: var(--accent-2); }

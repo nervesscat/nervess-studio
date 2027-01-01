@@ -208,6 +208,8 @@ export const api = {
   inbox: {
     list: () => fetch("/api/inbox").then((r) => json<InboxRequest[]>(r)),
     post: (text: string, track?: number) => post("/api/inbox", { text, track }).then((r) => json<InboxRequest>(r)),
+    /** Takes back a request no agent has handled. */
+    withdraw: (id: number) => post("/api/inbox/withdraw", { id }).then((r) => json<InboxRequest>(r)),
   },
   event: (what: string, detail: unknown = null) => post("/api/event", { what, detail }).then((r) => json<unknown>(r)),
   /** The project's audio files: which are missing, where they went, relinking. */

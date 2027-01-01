@@ -61,12 +61,14 @@ this studio, from any client.
 ## Agent inbox
 
 Requests to agents, in words. Type in *Ask an agent… (Enter)* and press Enter to post (Esc
-clears the box); the menu next to it ties the request to a track, or **Any track**. The title
+leaves the box, the words stay); the menu next to it ties the request to a track, or **Any track**. The title
 counts the **open** requests.
 
 The list shows open requests first, oldest first (the order agents take them), then handled
 ones, newest first, each with its number, track and text. When an agent handles one, its name
 and reply appear under the request, and a toast shows the reply wherever you are looking.
+The **×** on an open request takes it back: it leaves the inbox and its words return to the box, to
+be changed and sent again.
 
 ## Ask the agent
 
@@ -79,8 +81,8 @@ outside) closes; Ctrl+Shift+A again closes it too.
 
 - Accept and Reject are not edits: they are events in the action log. Reject is plain undo, so
   the rejected edits count as undone in what agents learn of your taste.
-- Inbox requests and replies are not edits either: they are `agent_request` and
-  `agent_request_handled` events in the action log, and the inbox is read from the log, so it
+- Inbox requests and replies are not edits either: they are `agent_request`,
+  `agent_request_withdrawn` and `agent_request_handled` events in the action log, and the inbox is read from the log, so it
   survives restarts. Requests and replies are at most 2000 characters.
 
 ## What an agent sees

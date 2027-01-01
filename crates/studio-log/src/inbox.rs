@@ -13,6 +13,9 @@ pub const REQUEST_EVENT: &str = "agent_request";
 /// A request handled: `{id, reply, by}`.
 pub const HANDLED_EVENT: &str = "agent_request_handled";
 
+/// A request taken back before an agent handled it: `{id, text}`.
+pub const WITHDRAWN_EVENT: &str = "agent_request_withdrawn";
+
 /// Every line of a request or reply event has this in its JSON (its `what`).
 const REQUEST_NEEDLE: &[u8] = b"agent_request";
 
@@ -40,7 +43,7 @@ pub struct Handled {
     pub at_ms: u64,
 }
 
-/// Every request in the log, oldest first, with its reply if handled.
+/// Every request in the log but those taken back, oldest first, with its reply if handled.
 pub fn requests(entries: &[Entry]) -> Vec<Request> {
     let mut out: Vec<Request> = Vec::new();
     for e in entries {
@@ -60,6 +63,10 @@ pub fn requests(entries: &[Entry]) -> Vec<Request> {
                 at_ms: e.at_ms,
                 handled: None,
             });
+        } else if what == WITHDRAWN_EVENT {
+            if let Some(i) = out.iter().rposition(|r| r.id == id) {
+                out.remove(i);
+            }
         } else if what == HANDLED_EVENT {
             if let Some(r) = out.iter_mut().rev().find(|r| r.id == id) {
                 let by = match text("by") {
@@ -128,6 +135,28 @@ pub fn post(
         .ok_or_else(|| "the request was not logged".into())
 }
 
+/// Takes request `id` back, if no agent has handled it: it leaves the inbox.
+pub fn withdraw(
+    session: &mut Session,
+    log: &Path,
+    actor: &Actor,
+    source: Source,
+    id: u64,
+) -> Result<Request, String> {
+    writable(log)?;
+    let r = read(log)
+        .into_iter()
+        .rev()
+        .find(|r| r.id == id)
+        .ok_or_else(|| format!("no request {id} in the inbox"))?;
+    if let Some(h) = &r.handled {
+        return Err(format!("request {id} was already handled by {}", h.by));
+    }
+    let detail = json!({ "id": id, "text": r.text });
+    session.note_event(actor, source, WITHDRAWN_EVENT, detail);
+    Ok(r)
+}
+
 /// Marks request `id` handled with a short reply by `actor`.
 pub fn mark_handled(
     session: &mut Session,
@@ -188,5 +217,24 @@ mod tests {
         assert_eq!(all[0].handled.as_ref().unwrap().reply, "cutoff down");
         assert!(all[1].handled.is_none());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_request_can_be_taken_back_until_it_is_handled() {
+        let dir = std::env::temp_dir().join(format!("nervess-withdraw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("actions.jsonl");
+        let log = ActionLog::open(&path).unwrap();
+        let mut s = Session::new(Project::default()).with_sink(Box::new(log));
+        let me = Actor::human();
+        for text in ["darker", "a shaker"] {
+            post(&mut s, &path, &me, Source::Ui, text, None).unwrap();
+        }
+        withdraw(&mut s, &path, &me, Source::Ui, 1).unwrap();
+        assert_eq!(read(&path).iter().map(|r| r.id).collect::<Vec<_>>(), [2]);
+        assert!(withdraw(&mut s, &path, &me, Source::Ui, 1).is_err());
+        mark_handled(&mut s, &path, &Actor::agent("a"), Source::Mcp, 2, "done").unwrap();
+        assert!(withdraw(&mut s, &path, &me, Source::Ui, 2).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

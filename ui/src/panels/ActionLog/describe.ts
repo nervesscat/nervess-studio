@@ -673,6 +673,8 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
       return `Removed the soundbank ${quote(str(d.id) ?? "?")}`;
     case "analysis":
       return num(d.bpm) !== undefined ? `Measured a tempo of ${trimNum(Math.round(num(d.bpm)! * 10) / 10)} BPM` : "Analysed the sound";
+    case "agent_request_withdrawn":
+      return str(d.text) ? `Took back ${quote(str(d.text)!)}` : "Took back a request";
     case "agent_request_handled":
       return str(d.reply) ? `Answered: ${quote(str(d.reply)!)}` : "Answered a request";
     case "taste_corrected":

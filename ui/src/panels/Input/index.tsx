@@ -175,11 +175,15 @@ function AudioInput({ io }: { io: IoStatus }) {
           <Meter getLevel={inputLevel} height={36} width={12} title="Input level" />
         </div>
         <span className="io-label">Latency</span>
-        <div className="io-inline" title="Latency compensation: what was played along to the speakers lands this much earlier">
-          <span className="io-dim">Audio</span>
-          <NumberDrag value={io.settings.audio_offset_ms ?? 0} min={0} max={1000} step={0.5} width={52} format={ms} title="Audio latency compensation (ms)" onCommit={(v) => call(() => api.io.settings({ audio_offset_ms: v }))} />
-          <span className="io-dim">MIDI</span>
-          <NumberDrag value={io.settings.midi_offset_ms ?? 0} min={0} max={1000} step={0.5} width={52} format={ms} title="MIDI latency compensation (ms)" onCommit={(v) => call(() => api.io.settings({ midi_offset_ms: v }))} />
+        <div className="io-inline io-wrap" title="Latency compensation: what was played along to the speakers lands this much earlier">
+          <span className="io-pair">
+            <span className="io-dim">Audio</span>
+            <NumberDrag value={io.settings.audio_offset_ms ?? 0} min={0} max={1000} step={0.5} width={48} format={ms} title="Audio latency compensation (ms)" onCommit={(v) => call(() => api.io.settings({ audio_offset_ms: v }))} />
+          </span>
+          <span className="io-pair">
+            <span className="io-dim">MIDI</span>
+            <NumberDrag value={io.settings.midi_offset_ms ?? 0} min={0} max={1000} step={0.5} width={48} format={ms} title="MIDI latency compensation (ms)" onCommit={(v) => call(() => api.io.settings({ midi_offset_ms: v }))} />
+          </span>
           <span className="io-dim" data-testid="latency-devices" title="What the devices report; recordings move earlier by the input plus the output (the offsets add to that)">
             {latencyText(io.latency)}
           </span>

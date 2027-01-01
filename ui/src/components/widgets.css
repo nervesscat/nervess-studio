@@ -44,7 +44,7 @@
 .w-select option { background: var(--panel); color: var(--text); }
 
 /* ---- NumberDrag ---- */
-.w-number { display: inline-block; min-width: 36px; height: 20px; padding: 0 5px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); color: var(--text); font: var(--fs-small)/18px var(--mono); text-align: right; cursor: ns-resize; outline: none; touch-action: none; }
+.w-number { display: inline-block; min-width: 36px; height: 20px; padding: 0 5px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); color: var(--text); font: var(--fs-small)/18px var(--mono); white-space: nowrap; text-align: right; cursor: ns-resize; outline: none; touch-action: none; }
 .w-number:hover, .w-number:focus-visible { border-color: var(--muted); }
 .w-number.is-active { border-color: var(--accent-2); }
 .w-number.is-editing { cursor: text; border-color: var(--accent-2); user-select: text; }

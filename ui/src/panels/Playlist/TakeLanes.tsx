@@ -1,9 +1,11 @@
 // Take lanes under a track row: one thin lane per take of the open clips, swipe to comp.
 
-import { useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useRef, useState, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent } from "react";
 import type { Clip, Command, Id } from "../../api/types";
+import { openContextMenu } from "../../overlays/ContextMenu/menu";
 import { useStudio } from "../../store";
 import { currentComp, laneTakes, playingComp, swipe, swipeCommand, swipeSpan } from "./comp";
+import { laneMenu, renameTake } from "./takes";
 import { beatToX, noteRange, xToBeat, type View } from "./geometry";
 
 /** Height of one take lane, px. */
@@ -49,8 +51,16 @@ export function TakeLanes({ clips, top, width, view, color, stepFor, onComp }: L
   };
   const lanes = Math.max(0, ...clips.map((c) => laneTakes(c).length));
   const ppb = view.pxPerBeat;
-  const local = (e: RPointerEvent<HTMLDivElement>) => e.clientX - e.currentTarget.getBoundingClientRect().left;
+  const local = (e: RMouseEvent<HTMLDivElement>) => e.clientX - e.currentTarget.getBoundingClientRect().left;
 
+  const menu = (lane: number) => (e: RMouseEvent<HTMLDivElement>) => {
+    const beat = xToBeat(local(e), view);
+    const clip = clips.find((c) => laneTakes(c)[lane] && beat >= c.start && beat <= c.start + c.length);
+    if (!clip) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openContextMenu(e.clientX, e.clientY, laneMenu(clip, laneTakes(clip)[lane]));
+  };
   const down = (lane: number) => (e: RPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     const x = local(e);
@@ -87,7 +97,8 @@ export function TakeLanes({ clips, top, width, view, color, stepFor, onComp }: L
           onPointerMove={move}
           onPointerUp={up}
           onPointerCancel={() => set(null)}
-          title="Drag across a take to swipe that part into the comp (Alt: off the grid)"
+          onContextMenu={menu(lane)}
+          title="Drag across a take to swipe that part into the comp (Alt: off the grid). Right-click: rename, delete"
         >
           {clips.map((c) => {
             const take = laneTakes(c)[lane];
@@ -153,7 +164,16 @@ export function TakeLaneNames({ clips, onClose }: NamesProps) {
         const playing = clips.some((c) => laneTakes(c)[lane]?.id === c.active_take);
         return (
           <div key={lane} className="pl-take-name-row" style={{ height: LANE_H }}>
-            <button className={`pl-take-name${playing ? " is-playing" : ""}`} title="Play this take over the whole clip" onClick={() => pick(lane)}>
+            <button
+              className={`pl-take-name${playing ? " is-playing" : ""}`}
+              title="Play this take over the whole clip. Double-click: rename. Right-click: menu"
+              onClick={() => pick(lane)}
+              onDoubleClick={() => void renameTake(named, laneTakes(named)[lane])}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                openContextMenu(e.clientX, e.clientY, laneMenu(named, laneTakes(named)[lane]));
+              }}
+            >
               {laneName(named, lane)}
             </button>
             {lane === 0 && (

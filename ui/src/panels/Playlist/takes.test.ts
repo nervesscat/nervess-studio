@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Clip } from "../../api/types";
 import { useStudio } from "../../store";
 import { takeBadge } from "./draw";
-import { takeMenu, toggleSelectedLanes } from "./takes";
+import { laneMenu, takeMenu, toggleSelectedLanes } from "./takes";
 
 const content = { type: "midi" as const, notes: [] };
 const clip: Clip = {
@@ -35,6 +35,15 @@ describe("takes", () => {
     pick("Take 1").run();
     pick("Delete take").run();
     expect(run.mock.calls).toEqual([[{ type: "select_take", clip: 7, take: 20 }], [{ type: "remove_take", clip: 7, take: 21 }]]);
+  });
+
+  it("drops the other takes, and deletes the take whose lane was clicked", () => {
+    const run = vi.fn(async () => []);
+    useStudio.setState({ run });
+    const pick = (items: ReturnType<typeof takeMenu>, label: string) => items.find((i) => typeof i === "object" && "label" in i && i.label.startsWith(label)) as { run: () => void };
+    pick(takeMenu(clip, 1, () => {}), "Keep only").run();
+    pick(laneMenu(clip, clip.takes![0]), "Delete take").run();
+    expect(run.mock.calls).toEqual([[{ type: "flatten_takes", clip: 7 }], [{ type: "remove_take", clip: 7, take: 20 }]]);
   });
 
   it("shows and hides the take lanes", () => {

@@ -1,6 +1,6 @@
 import { deviceMenu } from "./menus";
 import { openContextMenu } from "../../overlays/ContextMenu";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Device, DeviceInfo, Id, ParamInfo } from "../../api/types";
 import { CpuShare, DevicePicker, Learnable, LearnDevice, NumberDrag, Toggle, noteEvent, memoLatest } from "../../components";
 import { api } from "../../api/client";
@@ -65,6 +65,17 @@ let copied: { kind: string; params: Record<string, number> } | null = null;
 /** Re-renders only when its device or info changes (memoLatest): edits elsewhere skip the card. */
 export const DeviceCard = memoLatest(DeviceCardView, "DeviceCard");
 
+/** Scrolls the rack sideways until the card shows: all of it, or its start when it is wider than the rack. */
+function reveal(card: HTMLElement) {
+  const rack = card.parentElement;
+  if (!rack) return;
+  const r = rack.getBoundingClientRect();
+  const c = card.getBoundingClientRect();
+  const pad = 6;
+  if (c.left < r.left + pad || c.width > r.width - 2 * pad) rack.scrollLeft += c.left - r.left - pad;
+  else if (c.right > r.right - pad) rack.scrollLeft += c.right - r.right + pad;
+}
+
 function DeviceCardView({ device, info, role, index = 0, count = 0, selected, onDropDevice, onSwap }: DeviceCardProps) {
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
@@ -86,6 +97,15 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
     setAb(device.id, next);
     if (command) void run(command);
   };
+
+  // Selected from elsewhere (just added, an insert in the mixer, the arrow keys): bring it in view.
+  // A press on the card itself leaves the rack where it is, so nothing moves under the pointer.
+  const card = useRef<HTMLDivElement>(null);
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (selected && !pressed.current && card.current) reveal(card.current);
+    pressed.current = false;
+  }, [selected]);
 
   const presets = presetsOf(info);
   const current = info ? matchingPreset(device, info) : "";
@@ -112,8 +132,13 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
 
   return (
     <div
+      ref={card}
       className={`rack-card${selected ? " is-selected" : ""}${device.bypass ? " is-bypassed" : ""}${dropSide ? ` drop-${dropSide}` : ""}`}
-      onPointerDown={() => !selected && select({ selectedDevice: device.id })}
+      onPointerDown={() => {
+        if (selected) return;
+        pressed.current = true;
+        select({ selectedDevice: device.id });
+      }}
       onDragOver={(e) => {
         // A multisampler takes a SoundFont or SFZ anywhere on its card.
         if (device.kind === "synth.multisampler") {

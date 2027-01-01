@@ -803,7 +803,7 @@ export function describeStep(entries: readonly ActionEntry[], seq: number, comma
 export function repeatKey(e: ActionEntry): string {
   const c = (e.command ?? {}) as Record<string, unknown>;
   const params = e.command?.type === "set_params" ? Object.keys((c.params ?? {}) as object).sort().join(",") : "";
-  return [e.actor.kind, e.actor.name, e.action, e.command?.type ?? e.what ?? "", c.track, c.clip, c.device, c.param, c.key, c.note, c.kind, c.name, params].join("|");
+  return [e.actor.kind, e.actor.name, e.action, e.command?.type ?? e.what ?? "", c.track, c.clip, c.device, c.param, c.key, c.note, c.kind, c.name, params, c.region === null].join("|");
 }
 
 export interface Row {
@@ -817,6 +817,17 @@ export interface Row {
   oldest: ActionEntry;
 }
 
+/** What each of these events notes is an edit the log has as well: a click on S, a loop drawn. */
+const TWINS: Record<string, Command["type"]> = { solo_listen: "set_track_solo", loop: "set_loop_region" };
+
+/** Whether entry `i` only repeats the edit right beside it: one click, noted once for taste and once as the edit. */
+function repeatsEdit(entries: readonly ActionEntry[], i: number): boolean {
+  const e = entries[i];
+  const twin = e.action === "event" ? TWINS[e.what ?? ""] : undefined;
+  if (!twin) return false;
+  return [entries[i - 1], entries[i + 1]].some((n) => n?.action === "command" && n.command?.type === twin && n.actor.name === e.actor.name && Math.abs(n.at_ms - e.at_ms) < 2000);
+}
+
 /**
  * Newest first. What one step did to several notes, clips or tracks is one row, and so are
  * consecutive repeats of an action (showing the newest).
@@ -826,7 +837,7 @@ export function rows(entries: readonly ActionEntry[], ctx: Context, f: Filter): 
   let lastKey = "";
   for (let i = entries.length - 1; i >= 0; i--) {
     const line = describe(entries[i], ctx);
-    if (!matches(entries[i], line, f)) continue;
+    if (!matches(entries[i], line, f) || (f.kinds.has("edit") && repeatsEdit(entries, i))) continue;
     const step = oneAction(entries, i);
     const many = manyKey(entries[i].command);
     i -= step.length - 1;

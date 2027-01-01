@@ -41,6 +41,19 @@ const entry = (seq: number, e: Partial<ActionEntry>): ActionEntry => ({
 });
 
 suite("action log descriptions", () => {
+  it("shows a solo or a loop once, not as the edit and as what was listened to", () => {
+    const log = [
+      entry(1, { command: { type: "set_track_solo", track: 1, solo: true } }),
+      entry(2, { action: "event", what: "solo_listen", detail: { track: 1 } }),
+      entry(3, { action: "event", what: "loop", detail: { enabled: true }, at_ms: 9000 }),
+    ];
+    expect(rows(log, ctx, all).map((r) => r.line)).toEqual(["Loop on (listening)", "Soloed Bass"]);
+    const loop = (seq: number, region: [number, number] | null) => entry(seq, { command: { type: "set_loop_region", region } });
+    expect(rows([loop(1, [0, 4]), loop(2, [0, 8]), loop(3, null)], ctx, all).map((r) => r.line)).toEqual(["Loop off", "Loop bar 1 → bar 3"]);
+    // Asked for the events alone, it is there.
+    expect(rows(log, ctx, { ...all, kinds: new Set(["event"]) }).map((r) => r.line)).toContain("Soloed Bass to listen");
+  });
+
   it("names a VCA and a mixer scene, and a pan law as the mixer does", () => {
     const mix = { project: { ...project, vcas: [{ id: 20, name: "Rhythm" }], scenes: [{ id: 30, name: "Verse mix" }] } as unknown as Project, devices };
     expect(describeCommand({ type: "set_vca_volume", vca: 20, volume_db: -3 }, mix)).toBe("Rhythm volume → -3.0 dB");

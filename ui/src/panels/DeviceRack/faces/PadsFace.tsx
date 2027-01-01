@@ -1,3 +1,4 @@
+import { onAnotherSong } from "../../../lib/anotherSong";
 import { useMemo, useState } from "react";
 import type { Id, ParamInfo } from "../../../api/types";
 import { ParamControl, Segmented } from "../../../components";
@@ -13,6 +14,7 @@ import type { FaceProps } from "./types";
 
 /** Pads or steps, and the selected pad, per device: UI state only. */
 const views = new Map<Id, { tab: number; pad: number }>();
+onAnotherSong(() => views.clear());
 
 /**
  * A pad sampler's face: a 4×4 grid of pads (pad 1 bottom left, MPC style) showing what each

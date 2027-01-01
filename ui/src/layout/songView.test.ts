@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "../api/types";
+import { getAb, setAb } from "../panels/DeviceRack/abStore";
 import { useExportJob } from "../panels/Export/job";
 import { useStudio } from "../store";
-import { installSongView } from "./songView";
+import { anotherSong, installSongView } from "./songView";
 
 const song = (path: string | null, revision = 0, name = path ?? "new") =>
   ({ tracks: [{ id: 1, name, bus: { effects: [] } }], clips: [], master: { effects: [] }, revision, file: { path, dirty: false } }) as unknown as Project;
@@ -45,13 +46,31 @@ describe("what is open in a song stays with the song", () => {
     useExportJob.setState({ job: null, phase: "idle" });
   });
 
+  it("leaves behind the last loop and the devices' A/B slots, which are another song's by id", () => {
+    open({ ...song("/a.nervess"), loop_region: [4, 8] } as unknown as Project);
+    open(song("/a.nervess", 1));
+    expect(useStudio.getState().lastLoop).toEqual([4, 8]);
+    setAb(1, { ...getAb(1), active: "b" } as never);
+    open(song("/b.nervess"));
+    expect(useStudio.getState().lastLoop).toBeNull();
+    expect(getAb(1)).not.toMatchObject({ active: "b" });
+  });
+
   it("stays through a save under a name, and is gone in a new song", () => {
     const p = song(null, 5);
     open(p);
     useStudio.getState().setUi({ automationOpen: [1] });
     open({ ...p, file: { path: "/c.nervess", dirty: false } } as Project);
     expect(ui().automationOpen).toEqual([1]);
-    open(song(null, 0, "other"));
+    open(song(null, 6, "other"));
     expect(ui().automationOpen).toEqual([]);
+  });
+
+  it("tells a new unsaved song from edits of the last one, and from undoing them all", () => {
+    const p = { ...song(null, 5), can_undo: true };
+    const undone = { ...p, tracks: [], revision: 6, can_undo: false, can_redo: true } as unknown as Project;
+    expect(anotherSong(p, { ...p, tracks: [...p.tracks], revision: 6 })).toBe(false);
+    expect(anotherSong(p, undone)).toBe(false);
+    expect(anotherSong(p, { ...undone, can_redo: false })).toBe(true);
   });
 });

@@ -1,3 +1,4 @@
+import { onAnotherSong } from "../../../lib/anotherSong";
 import { useMemo, useState } from "react";
 import type { Id, ParamInfo } from "../../../api/types";
 import { NumberDrag, ParamControl, Select } from "../../../components";
@@ -18,6 +19,7 @@ const WIDTH = 128 * KEY_W;
 
 /** The selected zone's data key per device: UI state only. */
 const selection = new Map<Id, string>();
+onAnotherSong(() => selection.clear());
 
 const LOOP_MODES = ["", "no_loop", "one_shot", "loop_continuous", "loop_sustain"] as const;
 const LOOP_LABELS = ["Sample's own", "No loop", "One shot", "Loop", "Loop while held"];

@@ -3,6 +3,7 @@
 
 import { api } from "../api/client";
 import type { Id, Project } from "../api/types";
+import { dropSongState } from "../lib/anotherSong";
 import { useExportJob } from "../panels/Export/job";
 import { useStudio } from "../store";
 import { MAX_PROJECTS, projectKey } from "./workspaces";
@@ -37,12 +38,13 @@ function save(key: string, { collapsedGroups, automationOpen }: SongView) {
 
 /**
  * Whether `next` is another song than `prev`, not the same one edited or saved under a name:
- * another file with other tracks, or a new unsaved one (its count of edits starts again).
+ * another file with other tracks, or a new unsaved one (its undo history starts again).
  */
 export function anotherSong(prev: Project, next: Project): boolean {
   const [a, b] = [prev.file?.path ?? null, next.file?.path ?? null];
   if (a !== b) return prev.tracks !== next.tracks;
-  return b === null && (next.revision ?? 0) < (prev.revision ?? 0);
+  // An unsaved one after an unsaved one: nothing to undo or redo in it yet, and other tracks.
+  return b === null && !next.can_undo && !next.can_redo && (!!prev.can_undo || !!prev.can_redo || prev.tracks !== next.tracks);
 }
 
 /** Keeps each song's folded groups and open automation, and brings them back with it. Returns the uninstall. */
@@ -69,6 +71,9 @@ export function installSongView(): () => void {
         void api.resetLoudness().catch(() => undefined);
         // What was exported was the other song (one still being written goes on).
         useExportJob.getState().reset();
+        // So was the last loop, and what is kept by the ids of its devices.
+        useStudio.setState({ lastLoop: s.project.loop_region ?? null });
+        dropSongState();
         // The selection is ids too.
         s.select({ selectedTrack: null, selectedClip: null, selectedClips: [], selectedDevice: null });
         return show((s.project.file?.path && readAll().find((e) => e.key === key)) || NONE);

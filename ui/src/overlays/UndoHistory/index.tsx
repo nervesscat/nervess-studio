@@ -4,7 +4,7 @@ import type { History } from "../../api/types";
 import { useStudio } from "../../store";
 import { GLOBAL, useShortcuts } from "../../shortcuts";
 import { bindKeys, UNDO_HISTORY_KEYS } from "../../shortcuts/keymap";
-import { describe, type Context } from "../../panels/ActionLog/describe";
+import { describe, describeMany, manyKey, type Context } from "../../panels/ActionLog/describe";
 import { fromHistory, historyRows, type HistoryRow, type Step } from "./history";
 import "./undohistory.css";
 import { DialogClose } from "../../components";
@@ -14,7 +14,11 @@ import { clock } from "../../lib/when";
 function StepText({ step, ctx }: { step: Step; ctx: Context }) {
   const count = step.count ?? step.entries.length;
   const first = step.entries[0] && describe(step.entries[0], ctx);
-  const what = first && count > 1 ? `${first} + ${count - 1} more` : first;
+  // One action on many notes, clips or tracks reads as one, as in the action log.
+  const key = manyKey(step.entries[0]?.command);
+  const commands = step.entries.flatMap((e) => (e.command && manyKey(e.command) === key ? [e.command] : []));
+  const same = key !== null && count > 1 && commands.length === count;
+  const what = same ? describeMany(commands, ctx) : first && count > 1 ? `${first} + ${count - 1} more` : first;
   if (!step.named) return <>{what ?? step.label ?? ""}</>;
   // A named step says what it did too: "Create track" alone does not tell two of them apart.
   return (

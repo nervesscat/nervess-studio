@@ -5,7 +5,7 @@ import { Select } from "../../components";
 import { useVirtualRows } from "../../components/useVirtualRows";
 import { useStudio } from "../../store";
 import { TasteView } from "./TasteView";
-import { agentNames, describe, rows, stats, targetOf, toJsonl, type Filter, type Kind, type Row } from "./describe";
+import { agentNames, describe, rows, stats, targetOf, toJsonl, type Context, type Filter, type Kind, type Row } from "./describe";
 import { namesIn } from "./names";
 import { moveCursor, relTime, undoIndex, undosBefore } from "./nav";
 import { shownEntries, toJson } from "./search";
@@ -57,6 +57,13 @@ const time = (ms: number) => {
 };
 
 /** Saves text as a file through a temporary link. */
+/** A row's tooltip: its line, and each thing it was done to when one step did it to several. */
+function inWords(r: Row, ctx: Context): string {
+  if (r.entries.length === r.count) return r.line;
+  const each = r.entries.slice(0, 12).map((e) => describe(e, ctx));
+  return [`${r.line}:`, ...each.reverse(), ...(r.entries.length > each.length ? ["…"] : [])].join("\n");
+}
+
 function download(name: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement("a");
@@ -510,7 +517,7 @@ export function ActionLog() {
                   id={`alog-row-${r.entry.seq}`}
                   data-seq={r.entry.seq}
                   className={`alog-row is-${r.entry.action} is-${r.entry.actor.kind}${r.entry.what === "session_start" ? " is-session" : ""}${i === cursor ? " is-cursor" : ""}${marks.has(r.entry.seq) ? " is-marked" : ""}`}
-                  title={`${r.line}\n#${r.entry.seq} · ${r.entry.actor.name} via ${r.entry.source}${r.entry.error ? `\n${r.entry.error}` : ""}\nCtrl/Shift-click: mark as an end of a span to forget`}
+                  title={`${inWords(r, { project, devices, names })}\n#${r.entry.seq} · ${r.entry.actor.name} via ${r.entry.source}${r.entry.error ? `\n${r.entry.error}` : ""}\nCtrl/Shift-click: mark as an end of a span to forget`}
                   onClick={(e) => {
                     setCursorSeq(r.entry.seq);
                     if (e.ctrlKey || e.metaKey || e.shiftKey) toggleMark(r);

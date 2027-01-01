@@ -717,6 +717,44 @@ export function matches(e: ActionEntry, line: string, f: Filter): boolean {
   return !f.text.trim() || matchesQuery(haystack(e, line), f.text);
 }
 
+const NOTE_PARTS = ["pitch", "start", "length", "velocity"] as const;
+const TRACK_SWITCH: Partial<Record<Command["type"], [flag: string, on: string, off: string]>> = {
+  set_track_mute: ["mute", "Muted", "Unmuted"],
+  set_track_solo: ["solo", "Soloed", "Unsoloed"],
+  set_track_armed: ["armed", "Armed", "Disarmed"],
+};
+const CLIP_VERB: Partial<Record<Command["type"], string>> = {
+  move_clip: "Moved",
+  resize_clip: "Resized",
+  trim_clip_start: "Trimmed the start of",
+  duplicate_clip: "Duplicated",
+  remove_clip: "Removed",
+  split_clip: "Split",
+};
+
+/** Commands with the same key in one step are one action on several things: notes of a clip, clips, tracks. */
+export function manyKey(c: Command | undefined): string | null {
+  if (!c) return null;
+  const f = c as Record<string, unknown>;
+  if (c.type === "update_note") return `${c.type}|${f.clip}`;
+  if (CLIP_VERB[c.type]) return c.type;
+  const sw = TRACK_SWITCH[c.type];
+  return sw ? `${c.type}|${!!f[sw[0]]}` : null;
+}
+
+/** Several commands of one `manyKey` in one line: "Edited 16 notes in “Riff”: pitch". */
+export function describeMany(commands: readonly Command[], ctx: Context): string {
+  const c = commands[0];
+  const f = c as Record<string, unknown>;
+  const n = commands.length;
+  if (c.type === "update_note") {
+    const parts = NOTE_PARTS.filter((k) => commands.some((x) => num((x as Record<string, unknown>)[k]) !== undefined));
+    return `Edited ${plural(n, "note")} in ${clipName(f.clip, ctx)}${parts.length ? `: ${parts.join(", ")}` : ""}`;
+  }
+  const sw = TRACK_SWITCH[c.type];
+  return sw ? `${f[sw[0]] ? sw[1] : sw[2]} ${plural(n, "track")}` : `${CLIP_VERB[c.type]} ${plural(n, "clip")}`;
+}
+
 /** Two entries are "the same action again" (a knob tweaked twice) when this key matches. */
 export function repeatKey(e: ActionEntry): string {
   const c = (e.command ?? {}) as Record<string, unknown>;
@@ -727,29 +765,40 @@ export function repeatKey(e: ActionEntry): string {
 export interface Row {
   entry: ActionEntry;
   line: string;
-  /** How many consecutive identical actions this row stands for. */
+  /** How many consecutive identical actions this row stands for (one on several notes or clips is one). */
   count: number;
-  /** Those actions, newest first (`entry` is the first). */
+  /** The entries of those actions, newest first (`entry` is the first). */
   entries: ActionEntry[];
   /** The oldest of those (the entry itself when `count` is 1). */
   oldest: ActionEntry;
 }
 
-/** Newest first, consecutive repeats folded into one row (showing the newest). */
+/**
+ * Newest first. What one step did to several notes, clips or tracks is one row, and so are
+ * consecutive repeats of an action (showing the newest).
+ */
 export function rows(entries: readonly ActionEntry[], ctx: Context, f: Filter): Row[] {
   const out: Row[] = [];
   let lastKey = "";
   for (let i = entries.length - 1; i >= 0; i--) {
-    const e = entries[i];
-    const line = describe(e, ctx);
-    if (!matches(e, line, f)) continue;
-    const key = repeatKey(e);
+    const line = describe(entries[i], ctx);
+    if (!matches(entries[i], line, f)) continue;
+    const step = [entries[i]];
+    const many = entries[i].action === "command" ? manyKey(entries[i].command) : null;
+    while (many && i > 0 && entries[i - 1].action === "command" && sameStep(entries[i - 1], entries[i]) && manyKey(entries[i - 1].command) === many) step.push(entries[--i]);
+    const e = step[0];
+    const key = step.length > 1 ? `${e.actor.name}|${many}|many` : repeatKey(e);
+    const oldest = step[step.length - 1];
     if (out.length && key === lastKey) {
       const r = out[out.length - 1];
       r.count++;
-      r.entries.push(e);
-      r.oldest = e;
-    } else out.push({ entry: e, line, count: 1, entries: [e], oldest: e });
+      r.entries.push(...step);
+      r.oldest = oldest;
+    } else {
+      // The commands in the order they ran: the first one's clip or track leads.
+      const commands = [...step].reverse().flatMap((x) => (x.command ? [x.command] : []));
+      out.push({ entry: e, line: step.length > 1 ? describeMany(commands, ctx) : line, count: 1, entries: step, oldest });
+    }
     lastKey = key;
   }
   return out;

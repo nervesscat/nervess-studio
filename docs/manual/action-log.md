@@ -31,7 +31,8 @@ projects. The panel shows the last 400 entries, refreshed after every project ch
 
 Each row: time, actor (`you` or the agent's name), and the action in words ("Poly Cutoff →
 2.4 kHz", "Added 3 notes to … (C4 E4 G4)"). Consecutive repeats (a knob turned several times) fold
-into one row with `×n`. Hover a row for its sequence number, actor, source and any error.
+into one row with `×n`, and one edit of many notes, clips or tracks is one row too
+("Removed 12 clips"; its tooltip names them). Hover a row for its sequence number, actor, source and any error.
 Click a row to select what it refers to (track, clip or device).
 
 ## Undo and agents

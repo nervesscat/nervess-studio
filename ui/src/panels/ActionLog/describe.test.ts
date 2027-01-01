@@ -27,6 +27,7 @@ const devices = [
   },
 ] as DeviceInfo[];
 const ctx = { project, devices };
+const all: Filter = { actor: "all", kinds: new Set(["edit", "history", "event", "rejected"]), text: "" };
 
 const entry = (seq: number, e: Partial<ActionEntry>): ActionEntry => ({
   seq,
@@ -102,13 +103,25 @@ suite("action log descriptions", () => {
     );
   });
 
+  it("one step on many notes, clips or tracks is one row", () => {
+    const step = (from: number, ...commands: object[]) => commands.map((command, j) => entry(from + j, { command: command as never, joins: j > 0 }));
+    const up = (from: number) => step(from, ...[60, 62, 64].map((pitch, n) => ({ type: "update_note", clip: 3, note: n, pitch })));
+    const log = [...up(1), ...up(4), ...step(7, { type: "remove_clip", clip: 8 }, { type: "remove_clip", clip: 9 }), ...step(9, { type: "remove_clip", clip: 3 })];
+    const r = rows(log, ctx, all);
+    expect(r.map((x) => [x.line, x.count, x.entries.length])).toEqual([
+      ["Removed “Riff”", 1, 1],
+      ["Removed 2 clips", 1, 2],
+      ["Edited 3 notes in “Riff”: pitch", 2, 6],
+    ]);
+    expect(r[2].oldest.seq).toBe(1);
+  });
+
   it("folds repeats, newest first, and filters by actor", () => {
     const tweak = (seq: number, value: number, name = "human") =>
       entry(seq, {
         actor: { kind: name === "human" ? "human" : "agent", name },
         command: { type: "set_param", device: 7, param: "cutoff", value },
       });
-    const all: Filter = { actor: "all", kinds: new Set(["edit", "history", "event", "rejected"]), text: "" };
     const log = [tweak(1, 100), tweak(2, 200), tweak(3, 300), tweak(4, 400, "claude")];
     const r = rows(log, ctx, all);
     expect(r.map((x) => [x.entry.seq, x.count])).toEqual([

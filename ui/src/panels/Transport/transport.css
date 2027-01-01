@@ -81,6 +81,9 @@
 /* Recording */
 .tp-rec.is-count { background: #5a4419; border-color: var(--warn); color: var(--warn); animation: blink .5s infinite; }
 .tp-small { font-size: var(--fs-micro); font-weight: 700; letter-spacing: .04em; min-width: 0; padding: 0 4px; }
+/* On the button's corner: in its line, every note played pushed the transport along. */
+.tp-btn:has(> .tp-count) { position: relative; }
+.tp-count { position: absolute; top: -6px; right: -3px; box-shadow: 0 0 0 1px var(--panel); padding: 0 3px; border-radius: 6px; font: 700 var(--fs-micro)/12px var(--mono); letter-spacing: 0; color: var(--on-accent); background: var(--accent); z-index: 1; }
 .tp-drop { min-width: 12px; padding: 0 2px; font-size: var(--fs-micro); margin-left: -2px; }
 /* Two short lines: on one, switching the keys on pushed the whole bar and cut the song's name. */
 .tp-piano { display: flex; flex-direction: column; font: var(--fs-micro)/1.25 var(--mono); color: var(--accent); min-width: 27px; padding-left: 2px; }

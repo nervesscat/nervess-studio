@@ -82,7 +82,8 @@ export function CaptureButton() {
       disabled={notes === 0 || recording}
       onClick={() => void captureMidi()}
     >
-      CAP{notes > 0 ? ` ${notes}` : ""}
+      CAP
+      {notes > 0 && <sup className="tp-count">{notes > 99 ? "99+" : notes}</sup>}
     </button>
   );
 }

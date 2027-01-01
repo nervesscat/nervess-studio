@@ -1,3 +1,4 @@
+import { isTextTarget } from "../shortcuts/keys";
 import "./focus.css";
 
 /** Moves keyboard focus into a layout area (its `data-scope`), so its shortcuts apply. */
@@ -45,4 +46,31 @@ function currentArea(): string | null {
 export function cycleArea(dir: 1 | -1) {
   const to = nextArea(shownAreas(), currentArea(), dir);
   if (to) focusArea(to);
+}
+
+/**
+ * Keys go on working in the panel used last. The focus is lost with whatever held it: the palette
+ * or a dialog that closes, a menu, a button that goes away. The next key then finds the page
+ * itself, where no panel's keys answer; this puts the focus back first. Not while a dialog is open.
+ */
+export function keepFocus(): () => void {
+  let last: { area: string; el: HTMLElement } | null = null;
+  const onFocus = () => {
+    const area = currentArea();
+    if (area) last = { area, el: document.activeElement as HTMLElement };
+  };
+  const onKey = () => {
+    if (document.activeElement && document.activeElement !== document.body) return;
+    if (!last || !shownAreas().includes(last.area) || document.querySelector('[role="dialog"]')) return;
+    // Back to what had it; the panel itself when that is gone, or was a field (typing does not
+    // start again by itself).
+    if (last.el.isConnected && !isTextTarget(last.el)) last.el.focus({ preventScroll: true });
+    else focusArea(last.area);
+  };
+  window.addEventListener("focusin", onFocus);
+  window.addEventListener("keydown", onKey, true);
+  return () => {
+    window.removeEventListener("focusin", onFocus);
+    window.removeEventListener("keydown", onKey, true);
+  };
 }

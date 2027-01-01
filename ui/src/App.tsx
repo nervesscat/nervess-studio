@@ -26,6 +26,7 @@ import { ContextMenuHost } from "./overlays/ContextMenu";
 import { Ask } from "./overlays/Ask";
 import { AskAgent } from "./overlays/AskAgent";
 import { ConnectAgent } from "./overlays/ConnectAgent";
+import { keepFocus } from "./layout/focus";
 import { Preferences } from "./overlays/Preferences";
 import { Toasts } from "./overlays/Toasts";
 import { toast } from "./overlays/toasts";
@@ -63,6 +64,7 @@ export function App() {
       shutdown: () => toast("The studio is stopping (unsaved changes were autosaved); reconnecting when it is back", "info"),
     });
     const uninstall = installShortcuts();
+    const unkeep = keepFocus();
     const unregister = registerShortcuts("global", globalShortcuts());
     // Every registered shortcut, the panels' too, so the native Track and Insert menus reach them.
     const uninstallMenu = installDesktopMenu(() => listShortcuts().map((s) => s.def));
@@ -75,6 +77,7 @@ export function App() {
       uninstallMenu();
       unsubscribe();
       uninstall();
+      unkeep();
       unregister();
     };
   }, []);

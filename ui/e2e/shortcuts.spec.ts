@@ -4,7 +4,7 @@
 // (asking first when there are unsaved changes).
 
 import type { APIRequestContext } from "@playwright/test";
-import { answerNext, expect, expectProject, test } from "./fixtures";
+import { addTrackFromUi, answerNext, expect, expectProject, lanesAt, test } from "./fixtures";
 
 const position = async (request: APIRequestContext) => ((await (await request.get("/api/transport")).json()) as { position_beats: number }).position_beats;
 
@@ -69,4 +69,27 @@ test("global keys: F8, F10, Ctrl+F, End, Ctrl+R twice, Ctrl+Alt+N", async ({ stu
   await expectProject(request, (p) => p.tracks.length === 0 && p.clips.length === 0, "a new project");
   await expect(page.locator('[data-testid="track-header"]')).toHaveCount(0);
   expect(await asked).toContain("unsaved changes");
+});
+
+test("a panel keeps its keys after the palette, a menu and a dialog close", async ({ studio: page, request }) => {
+  for (let i = 0; i < 2; i++) await addTrackFromUi(page, request);
+  const { lanes, position } = await lanesAt(page, 0, 0);
+  await lanes.dblclick({ position });
+  await expectProject(request, (p) => p.clips.length === 1, "a clip");
+  await page.locator(".panel.pl").focus();
+  const closed = [
+    () => page.keyboard.press("Control+k"),
+    () => page.keyboard.press("Control+,"),
+    async () => {
+      await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+    },
+  ];
+  for (const [i, open] of closed.entries()) {
+    await open();
+    await page.waitForTimeout(150);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Control+d");
+    await expectProject(request, (p) => p.clips.length === 2 ** (i + 1), "the playlist's keys work");
+  }
 });

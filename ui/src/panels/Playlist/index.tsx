@@ -43,6 +43,7 @@ import { runAudioTool } from "../../lib/audioTools";
 import { fadeDrag, fadeOf, hitFadeHandle } from "./fades";
 import { fadeCommand, type FadeEdge } from "../AudioClip/geometry";
 import { openContextMenu, SEPARATOR } from "../../overlays/ContextMenu";
+import { anotherSong } from "../../layout/songView";
 import { notePlaylistScroll, playlistScrollIn } from "../../layout/songPlace";
 import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
 import { RecordingBlocks } from "./RecordingBlocks";
@@ -348,6 +349,13 @@ export function Playlist() {
     const at = playlistScrollIn(project);
     if (at) setView((v) => clampView({ ...v, ...at }));
   }, [project, size.w, clampView, baseView.scrollX, baseView.scrollY]);
+
+  // Another song opens at its start, not at the bar the last one was left at.
+  const song = useRef(project);
+  useEffect(() => {
+    if (song.current && project && anotherSong(song.current, project)) setView((v) => ({ ...v, scrollX: 0, scrollY: 0 }));
+    song.current = project;
+  }, [project]);
 
   // Size of the lanes area
   const ready = project !== null;

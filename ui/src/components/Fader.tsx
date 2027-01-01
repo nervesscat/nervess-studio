@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { dbToFader, FADER_MAX_DB, faderToDb, formatDb, parseDb, SILENT_DB } from "./scale";
+import { TypedValue } from "./TypedValue";
 import { useDragValue } from "./useDragValue";
 import "./widgets.css";
 
@@ -37,7 +38,7 @@ export function Fader({ value, height = 140, label, disabled, onChange, onCommit
     step: 0.01,
     disabled,
   });
-  const [typing, setTyping] = useState<string | null>(null);
+  const [typing, setTyping] = useState(false);
   const travel = height - THUMB;
   const y = (1 - dbToFader(shown)) * travel;
   const text = formatDb(shown);
@@ -78,26 +79,19 @@ export function Fader({ value, height = 140, label, disabled, onChange, onCommit
         <div className="w-fader-slot" />
         <div className="w-fader-thumb" style={{ top: y, height: THUMB }} />
       </div>
-      {typing !== null ? (
-        <input
+      {typing ? (
+        <TypedValue
           className="w-fader-readout is-editing"
-          autoFocus
-          value={typing}
-          onChange={(e) => setTyping(e.target.value)}
-          onFocus={(e) => e.target.select()}
-          onBlur={() => setTyping(null)}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === "Escape") setTyping(null);
-            if (e.key === "Enter") {
-              const db = parseDb(typing);
-              if (db !== null) onCommit(Math.min(FADER_MAX_DB, db));
-              setTyping(null);
-            }
+          label={label}
+          text={text.replace(" dB", "")}
+          onDone={(typed) => {
+            const db = typed === null ? null : parseDb(typed);
+            if (db !== null) onCommit(Math.min(FADER_MAX_DB, db));
+            setTyping(false);
           }}
         />
       ) : (
-        <div className="w-fader-readout" title="Double-click to type a value" onDoubleClick={() => !disabled && setTyping(text.replace(" dB", ""))}>
+        <div className="w-fader-readout" title="Double-click to type a value" onDoubleClick={() => !disabled && setTyping(true)}>
           {text.replace(" dB", "")}
         </div>
       )}

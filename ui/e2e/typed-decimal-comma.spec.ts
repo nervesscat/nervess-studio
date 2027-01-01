@@ -19,3 +19,28 @@ test("typed values: a decimal comma in the fader and the tempo", async ({ studio
   await field.locator("input.w-number").press("Enter");
   await expectProject(request, (p) => p.tempo_bpm === 97.5, "97.5 BPM");
 });
+
+test("a typed value is kept when you click elsewhere, and Escape leaves it as it was", async ({ studio: page, request }) => {
+  const track = await addTrackFromUi(page, request);
+  await page.getByRole("tab", { name: /Mixer/ }).click();
+  const strip = page.locator(`[data-testid="mixer-strip"][data-track-id="${track.id}"]`);
+  await strip.locator(".w-fader-readout").dblclick();
+  await strip.locator(".w-fader-readout.is-editing").fill("-9");
+  await page.locator(".mx-tracks").click({ position: { x: 400, y: 60 } });
+  await expectProject(request, (p) => p.tracks[0].bus.volume_db === -9, "-9 dB after a click elsewhere");
+
+  const pan = strip.locator(".mx-pan").getByRole("slider");
+  await pan.focus();
+  await pan.press("Enter");
+  await strip.locator(".w-knob-input").fill("L 20");
+  await page.locator(".mx-tracks").click({ position: { x: 400, y: 60 } });
+  await expectProject(request, (p) => Math.abs(p.tracks[0].bus.pan + 0.2) < 1e-6, "L 20 after a click elsewhere");
+
+  await pan.focus();
+  await pan.press("Enter");
+  await strip.locator(".w-knob-input").fill("R 50");
+  await strip.locator(".w-knob-input").press("Escape");
+  await expect(strip.locator(".w-knob-input")).toHaveCount(0);
+  await expect(pan).toBeFocused();
+  await expectProject(request, (p) => Math.abs(p.tracks[0].bus.pan + 0.2) < 1e-6, "still L 20 after Escape");
+});

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Unit } from "../api/types";
 import { formatValue, fromNorm, isStepped, parseValue, toNorm, type ScaleParam } from "./scale";
+import { TypedValue } from "./TypedValue";
 import { useDragValue } from "./useDragValue";
 import "./widgets.css";
 
@@ -71,7 +72,7 @@ export function Knob(props: KnobProps) {
     disabled,
   });
   const [hover, setHover] = useState(false);
-  const [typing, setTyping] = useState<string | null>(null);
+  const [typing, setTyping] = useState(false);
 
   const bipolar = props.bipolar ?? (min < 0 && max > 0);
   const n = toNorm(shown, p);
@@ -107,7 +108,7 @@ export function Knob(props: KnobProps) {
         onPointerDown={(e) => {
           if ((e.ctrlKey || e.metaKey) && !disabled) {
             e.preventDefault();
-            setTyping(text);
+            setTyping(true);
             return;
           }
           bind.onPointerDown(e);
@@ -115,7 +116,7 @@ export function Knob(props: KnobProps) {
         onKeyDown={(e) => {
           if (e.key === "Enter" && !disabled) {
             e.preventDefault();
-            setTyping(text);
+            setTyping(true);
             return;
           }
           if ((e.key === "u" || e.key === "U") && usual !== undefined && !disabled && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -133,22 +134,15 @@ export function Knob(props: KnobProps) {
         <line className="w-knob-hand" x1={c} y1={c} x2={hx} y2={hy} />
         {usual !== undefined && <circle className="w-knob-usual" cx={ux} cy={uy} r={1.8} />}
       </svg>
-      {typing !== null ? (
-        <input
+      {typing ? (
+        <TypedValue
           className="w-knob-input"
-          autoFocus
-          value={typing}
-          onChange={(e) => setTyping(e.target.value)}
-          onFocus={(e) => e.target.select()}
-          onBlur={() => setTyping(null)}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === "Escape") setTyping(null);
-            if (e.key === "Enter") {
-              const v = props.parse ? props.parse(typing) : parseValue(typing, p);
-              if (v !== null && Number.isFinite(v)) props.onCommit(Math.min(max, Math.max(min, v)));
-              setTyping(null);
-            }
+          label={props.ariaLabel ?? label}
+          text={text}
+          onDone={(typed) => {
+            const v = typed === null ? null : props.parse ? props.parse(typed) : parseValue(typed, p);
+            if (v !== null && Number.isFinite(v)) props.onCommit(Math.min(max, Math.max(min, v)));
+            setTyping(false);
           }}
         />
       ) : label !== undefined && (

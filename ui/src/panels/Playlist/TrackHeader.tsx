@@ -6,7 +6,7 @@ import { useStudio } from "../../store";
 import { colorByType } from "./colors";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { trackMenu } from "./menus";
-import { clickMode, muteCommands, soloCommands } from "../Mixer/helpers";
+import { clickMode, muteCommands, slotName, soloCommands } from "../Mixer/helpers";
 
 /** A meter frame older than this reads as silence. */
 const STALE_MS = 300;
@@ -59,6 +59,7 @@ function TrackHeaderView({
 }: Props) {
   const isGroup = track.kind === "group";
   const run = useStudio((s) => s.run);
+  const devices = useStudio((s) => s.devices);
   const freezeTrack = useStudio((s) => s.freezeTrack);
   // Freezing renders the whole track first: show it is working until the studio answers.
   const [freezing, setFreezing] = useState(false);
@@ -185,7 +186,7 @@ function TrackHeaderView({
               }}
             />
           ) : (
-            <span className="pl-track-name" title="Double-click to rename" onDoubleClick={() => setEditing(track.name)}>
+            <span className="pl-track-name" title={`${track.name}\nDouble-click to rename`} onDoubleClick={() => setEditing(track.name)}>
               {track.name}
             </span>
           )}
@@ -204,7 +205,7 @@ function TrackHeaderView({
                   : track.kind === "return"
                     ? "Return"
                     : track.instrument
-                      ? track.instrument.name
+                      ? slotName(track.instrument, devices)
                       : "No instrument"}
             </span>
           </div>

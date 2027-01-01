@@ -32,7 +32,9 @@
 .pl-track-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-bright); }
 .pl-track-name-input { height: 18px; width: 100%; font-size: var(--fs-small); }
 .pl-track-dev { color: var(--muted); font-size: var(--fs-tiny); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 18px; }
-.pl-track-ctl { display: flex; gap: 2px; flex: none; }
+.pl-track-ctl { display: flex; gap: 2px; flex: none; min-width: 83px; }
+/* The room a knob keeps for its label goes to the track's name: there is no label here. */
+.pl-track .w-knob { min-width: 0; }
 
 .pl-arrange { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; overflow: hidden; }
 .pl-ruler { display: block; flex: none; cursor: pointer; }

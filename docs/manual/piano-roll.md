@@ -33,8 +33,8 @@ Second row:
 | **Follow** | Scroll with the playhead while it plays the clip. |
 | Inspector: Pitch, Start, Len, Vel | Edit the selection. The fields show its first note; Pitch and Start move every selected note by the difference, Len and Vel set them all. |
 
-The tool, snap, scale, chord, ghosts and follow settings stay when you switch clips (until the
-page reloads).
+The snap, scale, chord, quantise and view settings are kept in this browser. The tool stays when you
+switch clips, and is the pencil again when the page reloads.
 
 ## Mouse
 

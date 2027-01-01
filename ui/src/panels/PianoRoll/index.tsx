@@ -16,6 +16,7 @@ import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
 import { applyLength } from "./lengths";
 import { firstView, fitView } from "./fit";
+import { loadKept, saveKept } from "./prefs";
 import { CHORD_STRIP_H } from "./drawChords";
 import { insertSpace, removeSpace, repeatToFill } from "./timeOps";
 import { loopSpan, toggleLoop } from "./loopRange";
@@ -45,7 +46,7 @@ import { EmptyState, type EmptyStateProps } from "../../components/EmptyState";
 const AUDITION_MS = 220;
 const AUDITION_GAP = 100;
 
-/** Editor settings that outlive switching clips. */
+/** Editor settings that outlive switching clips; most of them outlive the page too (prefs.ts). */
 interface Prefs {
   tool: Tool;
   snap: number;
@@ -78,23 +79,8 @@ interface Prefs {
 export function PianoRoll() {
   const project = useStudio((s) => s.project);
   const selectedClip = useStudio((s) => s.selectedClip);
-  const [prefs, setPrefs] = useState<Prefs>({
-    tool: "draw",
-    snap: 0.25,
-    root: 0,
-    scale: "Chromatic",
-    chord: "Note",
-    ghosts: true,
-    fold: false,
-    drums: null,
-    ghostSource: "track",
-    chords: true,
-    follow: true,
-    lock: false,
-    qStrength: 1,
-    qSwing: 0,
-    lanes: DEFAULT_LANE_PREFS,
-  });
+  const [prefs, setPrefs] = useState<Prefs>(() => ({ tool: "draw", drums: null, lanes: DEFAULT_LANE_PREFS, ...loadKept() }));
+  useEffect(() => saveKept(prefs), [prefs]);
 
   if (!project) return <Hint loading title="Connecting to the studio…" />;
   const clip = project.clips.find((c) => c.id === selectedClip);

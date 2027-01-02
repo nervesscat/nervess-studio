@@ -46,3 +46,20 @@ test("copies made with Ctrl+D past the edge are scrolled to", async ({ studio: p
   }
   await expect.poll(left).toBeGreaterThan(before + 5);
 });
+
+test("a clip made at a playhead that is out of sight is scrolled to", async ({ studio: page, request }) => {
+  await addTrackFromUi(page, request);
+  const lanes = page.getByTestId("playlist-lanes");
+  const box = (await lanes.boundingBox())!;
+  const view = page.locator(".pl-overview-box").first();
+  const left = async () => (await view.boundingBox())!.x;
+  const start = await left();
+  await page.mouse.move(box.x + 200, box.y + 20);
+  await page.keyboard.down("Shift");
+  await page.mouse.wheel(0, 3000);
+  await page.keyboard.up("Shift");
+  await expect.poll(left).toBeGreaterThan(start + 5);
+  await page.keyboard.press("N");
+  await expectProject(request, (p) => p.clips.length === 1, "a clip at bar 1");
+  await expect.poll(left).toBeLessThan(start + 1);
+});

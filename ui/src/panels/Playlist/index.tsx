@@ -1319,6 +1319,19 @@ export function Playlist() {
       return top >= v.scrollY && top + v.trackH <= v.scrollY + size.h ? v : clampView({ ...v, scrollY: top - size.h / 2 });
     });
   }, [selectedTrack, selectedRow, size.h]);
+  // So does one clip selected from elsewhere, as a sample just placed at a playhead that is out of sight.
+  const shownClip = useRef<Id | null | undefined>(undefined);
+  const lone = selected.size === 1 ? [...selected][0] : null;
+  useEffect(() => {
+    const clip = lone === null ? null : clips.find((c) => c.id === lone);
+    if (clip === undefined || size.w <= 0 || shownClip.current === lone) return;
+    const first = shownClip.current === undefined;
+    shownClip.current = lone;
+    // A reload brings back the clip and the place the playlist was left at.
+    if (first || !clip || pressed.current) return;
+    const v = viewRef.current;
+    if (beatToX(clip.start + clip.length, v) < 0 || beatToX(clip.start, v) > size.w - 8) showBeat(clip.start);
+  }, [lone, clips, size.w]);
   // An editor that opens or grows takes the playlist's lower edge: the selected track stays in sight if it was.
   const height = useRef(0);
   useEffect(() => {

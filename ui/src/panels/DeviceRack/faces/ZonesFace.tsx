@@ -4,7 +4,7 @@ import type { Id, ParamInfo } from "../../../api/types";
 import { NumberDrag, ParamControl, Select } from "../../../components";
 import { useStudio } from "../../../store";
 import { groupParams } from "../helpers";
-import { isBlackKey, pitchName } from "../../PianoRoll/geometry";
+import { isBlackKey, parsePitch, pitchName } from "../../PianoRoll/geometry";
 import { isSourceDrag, readDrop, resolveDrop } from "./drop";
 import { libraryDrop } from "./soundfont";
 import { baseName, fileName } from "./pads";
@@ -98,13 +98,13 @@ function ZoneMap({ device, info, value, set, usual, control: rackControl, format
 
   const control = (p: ParamInfo) => rackControl?.(p, 24) ?? <ParamControl key={p.id} param={p} value={value(p)} size={24} usual={usual?.(p)} onCommit={(v) => set(p, v)} />;
 
-  const field = (label: string, v: number, onCommit: (v: number) => void, opts: { min?: number; max?: number; step?: number; format?: (v: number) => string } = {}) => (
+  const field = (label: string, v: number, onCommit: (v: number) => void, opts: { min?: number; max?: number; step?: number; format?: (v: number) => string; parse?: (text: string) => number } = {}) => (
     <label className="fx-zone-field">
       <span>{label}</span>
-      <NumberDrag value={v} min={opts.min ?? 0} max={opts.max ?? 127} step={opts.step ?? 1} format={opts.format} width={44} title={label} onCommit={onCommit} />
+      <NumberDrag value={v} min={opts.min ?? 0} max={opts.max ?? 127} step={opts.step ?? 1} format={opts.format} parse={opts.parse} width={44} title={label} onCommit={onCommit} />
     </label>
   );
-  const keyField = (label: string, v: number, onCommit: (v: number) => void) => field(label, v, onCommit, { format: (n) => `${pitchName(Math.round(n))}` });
+  const keyField = (label: string, v: number, onCommit: (v: number) => void) => field(label, v, onCommit, { format: (n) => `${pitchName(Math.round(n))}`, parse: parsePitch });
 
   const ops = zone && sfz ? parseOpcodes(data[zone.key] ?? "") : [];
   const loopMode = opcode(ops, "loop_mode") ?? opcode(ops, "loopmode") ?? "";

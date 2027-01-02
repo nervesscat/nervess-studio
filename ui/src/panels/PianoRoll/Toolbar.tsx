@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Note } from "../../api/types";
 import { NumberDrag, Select, Toggle } from "../../components";
-import { NOTE_NAMES, pitchName, SCALES, SNAPS } from "./geometry";
+import { NOTE_NAMES, parsePitch, pitchName, SCALES, SNAPS } from "./geometry";
 import { CHORD_NAMES, FUNCTIONS, type NoteFunction } from "./tools";
 import { TOOLS, type Tool } from "./toolset";
 
@@ -127,7 +127,7 @@ function SubBar(p: ToolbarProps) {
       <div className={`pr-inspector${off ? " is-off" : ""}`} title={off ? "Select notes to edit them here" : "Selected notes"}>
         <label className="pr-field">
           Pitch
-          <NumberDrag value={n?.pitch ?? 60} min={0} max={127} step={1} format={pitchName} width={44} disabled={off} onCommit={(v) => p.onInspect("pitch", v)} />
+          <NumberDrag value={n?.pitch ?? 60} min={0} max={127} step={1} format={pitchName} parse={parsePitch} width={44} disabled={off} onCommit={(v) => p.onInspect("pitch", v)} />
         </label>
         <label className="pr-field">
           Start

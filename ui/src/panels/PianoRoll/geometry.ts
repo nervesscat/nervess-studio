@@ -244,6 +244,16 @@ export const isBlackKey = (pitch: number): boolean => [1, 3, 6, 8, 10].includes(
 /** "C4" for 60. */
 export const pitchName = (pitch: number): string => `${NOTE_NAMES[((pitch % 12) + 12) % 12]}${Math.floor(pitch / 12) - 1}`;
 
+/** The pitch of a typed note name ("C3", "f#4", "Bb-1") or number; NaN when it is neither. */
+export function parsePitch(text: string): number {
+  const t = text.trim();
+  if (/^\d+$/.test(t)) return Number(t);
+  const m = /^([a-g])([#♯b♭]?)\s*(-?\d+)$/i.exec(t);
+  if (!m) return NaN;
+  const step = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }[m[1].toLowerCase()]!;
+  return step + (/[#♯]/.test(m[2]) ? 1 : m[2] ? -1 : 0) + (Number(m[3]) + 1) * 12;
+}
+
 export const SCALES: Record<string, readonly number[]> = {
   Chromatic: [],
   Major: [0, 2, 4, 5, 7, 9, 11],

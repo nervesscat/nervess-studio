@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Note } from "../../api/types";
 import {
-  beatToX, clampShift, clampTranspose, gridOf, hitNote, inScale, KEYS_W, notesInRect, pitchName, pitchToY,
+  beatToX, clampShift, clampTranspose, gridOf, hitNote, inScale, KEYS_W, notesInRect, parsePitch, pitchName, pitchToY,
   quantise, RULER_H, swingRound, snapFloor, snapRound, xToBeat, yToPitch, clampView, noteUpdates, overlayCaughtUp, type View,
 } from "./geometry";
 
@@ -89,6 +89,9 @@ describe("snapping and edits", () => {
   it("names keys and knows scales", () => {
     expect(pitchName(60)).toBe("C4");
     expect(pitchName(69)).toBe("A4");
+    for (const p of [0, 40, 60, 61, 127]) expect(parsePitch(pitchName(p))).toBe(p);
+    expect([parsePitch("bb3"), parsePitch("60"), parsePitch("E 2")]).toEqual([58, 60, 40]);
+    expect(parsePitch("H2")).toBeNaN();
     expect(inScale(61, 0, "Major")).toBe(false);
     expect(inScale(62, 2, "Minor")).toBe(true);
     expect(inScale(61, 0, "Chromatic")).toBe(true);

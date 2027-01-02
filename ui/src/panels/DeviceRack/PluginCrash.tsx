@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
-import type { Device, Id, RunningPlugin, SandboxChoice } from "../../api/types";
+import type { Device, Id, Project, RunningPlugin, SandboxChoice } from "../../api/types";
+import { errorText, toast } from "../../overlays/toasts";
+import { useStudio } from "../../store";
+import { isHostedKind } from "./helpers";
 
 /** How often the rack asks which plugins are running, while it shows any. */
 const POLL_MS = 2000;
@@ -45,6 +48,36 @@ export function runningOf(plugins: RunningPlugin[], device: Id): RunningPlugin |
 export function crashText(p: RunningPlugin): string {
   return p.hung ? "Plugin stopped responding" : "Plugin crashed";
 }
+
+/** "Test Sine crashed. Bass is silent until it is loaded again.", wherever the device is. */
+export function crashNotice(project: Project, p: RunningPlugin): string | null {
+  const on = project.tracks.find((t) => t.instrument?.id === p.device || t.bus.effects.some((d) => d.id === p.device));
+  const device = on?.instrument?.id === p.device ? on.instrument : [...(on?.bus.effects ?? []), ...project.master.effects].find((d) => d.id === p.device);
+  if (!device) return null;
+  const what = `${device.name || "A plugin"} ${p.hung ? "stopped responding" : "crashed"}.`;
+  return on && on.instrument?.id === p.device ? `${what} ${on.name} is silent until it is loaded again.` : `${what} ${on?.name ?? "The master"} plays without it until it is loaded again.`;
+}
+
+/** Says it when a plugin crashes, whatever panel is open: its track just went silent. */
+export function useCrashNotice() {
+  const hosted = useStudio((s) => !!s.project && usesPlugins(s.project));
+  useEffect(() => {
+    if (!hosted) return;
+    const told = new Set<string>();
+    return watch((running) => {
+      const project = useStudio.getState().project;
+      for (const p of project ? running.filter((r) => r.crashed && !told.has(`${r.device}:${r.pid}`)) : []) {
+        told.add(`${p.device}:${p.pid}`);
+        const text = crashNotice(project!, p);
+        const reload = () => void api.plugins.reload(p.device).then(poll, (e: unknown) => toast(`It could not be loaded again: ${errorText(e)}`, "error"));
+        if (text) toast(text, "error", { label: "Reload", run: reload });
+      }
+    });
+  }, [hosted]);
+}
+
+const usesPlugins = (p: Project) =>
+  p.master.effects.some((d) => isHostedKind(d.kind)) || p.tracks.some((t) => (!!t.instrument && isHostedKind(t.instrument.kind)) || t.bus.effects.some((d) => isHostedKind(d.kind)));
 
 /** The strip itself: nothing unless the plugin's host crashed or hung. */
 export function PluginCrashNotice({

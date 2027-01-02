@@ -1,4 +1,5 @@
 import { retryPeaks } from "./lib/peaks";
+import { useCrashNotice } from "./panels/DeviceRack/PluginCrash";
 import { useMissingNotice } from "./lib/missingNotice";
 import { useEffect, useLayoutEffect } from "react";
 import { api, subscribe } from "./api/client";
@@ -52,6 +53,7 @@ function WindowTitle() {
     document.title = title;
   }, [title]);
   useMissingNotice();
+  useCrashNotice();
   return null;
 }
 

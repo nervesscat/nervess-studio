@@ -2,14 +2,14 @@
 // envelope, edited by dragging, plus reverse / normalize / DC removal and split. Every edit is
 // one command (or one batch) on pointer-up, never one per pointer move.
 
-import { sigAt } from "../../lib/meter";
+import { meterRuns } from "../../lib/meter";
 import { tempoAt, tempoCommand } from "../../lib/tempoHere";
 import { beatsToSeconds } from "../Transport/clock";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Clip, FadeCurve, GainPoint, WarpMarker } from "../../api/types";
 import { onFrame } from "../../components";
 import { missingFile, peaksFor, peaksVersion, subscribePeaks } from "../../lib/peaks";
-import { beatsPerBar, snapStep } from "../../lib/time";
+import { snapStep } from "../../lib/time";
 import { warpOf } from "../../lib/warp";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { useShortcuts } from "../../shortcuts";
@@ -64,8 +64,7 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   // The tempo where the clip stands: the song may have changed it on the way.
   const here = tempoAt(project, clip.start);
   const bpm = here.bpm || 120;
-  const sig = sigAt(project, clip.start);
-  const bar = beatsPerBar(sig);
+  const runs = useMemo(() => meterRuns(project.time_signature, project.meter_changes), [project.time_signature, project.meter_changes]);
 
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -185,7 +184,7 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
         view,
         length: clip.length,
         start: clip.start,
-        bar,
+        runs,
         bpm,
         color,
         peaks: peaksFor(a.source, editorPeakLevel(view, bpm, 1 / dpr), PEAK_LEVELS),
@@ -484,7 +483,8 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
           enabled={warp.enabled}
           bpm={bpm}
           view={view}
-          grid={snapStep("auto", sig, view.pxPerBeat)}
+          grid={snapStep("auto", here.sig, view.pxPerBeat)}
+          gridFrom={here.sigFrom}
           color={color}
           onPreview={setWarpPreview}
           run={run}

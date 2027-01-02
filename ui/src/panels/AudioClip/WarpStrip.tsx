@@ -19,6 +19,8 @@ export interface WarpStripProps {
   view: View;
   /** Snap grid in beats. */
   grid: number;
+  /** The beat the grid is counted from: where the meter at the clip starts. */
+  gridFrom: number;
   color: string;
   /** The markers a drag shows (null when none is under way), so the waveform can follow it. */
   onPreview: (markers: WarpMarker[] | null) => void;
@@ -81,7 +83,7 @@ export function WarpStrip(p: WarpStripProps) {
     p.onPreview(ms);
   };
   const dragged = (d: Drag, x: number, free: boolean) =>
-    dragMarkers(p.clip, p.bpm, p.markers, d.marker.id, d.x, x, p.view, p.grid, { slip: d.slip, free });
+    dragMarkers(p.clip, p.bpm, p.markers, d.marker.id, d.x, x, p.view, p.grid, { from: p.gridFrom, slip: d.slip, free });
 
   return (
     <canvas

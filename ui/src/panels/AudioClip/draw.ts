@@ -5,6 +5,7 @@ import type { Beats, GainPoint, SamplePeaks } from "../../api/types";
 import { dbToGain, peakLevel, PEAK_LEVELS } from "../Playlist/waveform";
 import { shade } from "../Playlist/draw";
 import type { Palette } from "../PianoRoll/draw";
+import { barLength, gridLines, type MeterRun } from "../../lib/meter";
 import { formatDb } from "../../components/scale";
 import {
   beatToX, contentSeconds, curveGain, envelopeDb, fadeGain, lineY, pointX, pointY, RULER_H, xToBeat,
@@ -20,10 +21,10 @@ export const HANDLE = 8;
 
 export interface Scene {
   view: View;
-  /** Clip length in beats, its song start, beats per bar, tempo. */
+  /** Clip length in beats, its song start, the song's bars, tempo. */
   length: Beats;
   start: Beats;
-  bar: number;
+  runs: readonly MeterRun[];
   bpm: number;
   color: string;
   peaks: SamplePeaks | "failed" | null;
@@ -66,17 +67,17 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
   // ---- Grid: bars strong, beats faint (song time, so it lines up with the playlist) ----
   const firstBeat = Math.floor(s.start + xToBeat(0, v));
   const lastBeat = Math.ceil(s.start + xToBeat(W, v));
-  const beatStep = v.pxPerBeat >= 10 ? 1 : s.bar * Math.max(1, Math.ceil(40 / (v.pxPerBeat * s.bar)));
+  const bar = barLength(s.runs, s.start);
+  const every = v.pxPerBeat >= 10 ? 1 : Math.max(1, Math.ceil(40 / (v.pxPerBeat * bar)));
   ctx.font = "10px sans-serif";
   ctx.textBaseline = "middle";
-  for (let b = Math.floor(firstBeat / beatStep) * beatStep; b <= lastBeat; b += beatStep) {
-    const x = Math.round(beatToX(b - s.start, v)) + 0.5;
-    const isBar = Math.abs(b / s.bar - Math.round(b / s.bar)) < 1e-6;
-    ctx.fillStyle = isBar ? pal.line : pal.panel2;
+  for (const l of gridLines(s.runs, firstBeat, lastBeat, v.pxPerBeat >= 10 ? 1 : bar * every, every)) {
+    const x = Math.round(beatToX(l.beat - s.start, v)) + 0.5;
+    ctx.fillStyle = l.bar ? pal.line : pal.panel2;
     ctx.fillRect(x - 0.5, top, 1, waveH);
-    if (isBar) {
+    if (l.bar) {
       ctx.fillStyle = pal.muted;
-      ctx.fillText(String(Math.round(b / s.bar) + 1), x + 3, RULER_H / 2);
+      ctx.fillText(String(l.number), x + 3, RULER_H / 2);
     }
   }
   // Centre line.

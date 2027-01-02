@@ -55,7 +55,7 @@ export function dragMarkers(
   x: number,
   v: View,
   grid: number,
-  opts: { slip: boolean; free: boolean },
+  opts: { slip: boolean; free: boolean; from?: number },
 ): WarpMarker[] {
   const m = markers.find((k) => k.id === id);
   if (!m) return [...markers];
@@ -66,7 +66,7 @@ export function dragMarkers(
     return markers.map((k) => (k.id === id ? { ...k, sample_seconds: Math.max(0, s) } : k));
   }
   const raw = xToBeat(x, v);
-  return withMarkerBeat(markers, id, opts.free ? raw : snapClipBeat(raw, clip.start, grid));
+  return withMarkerBeat(markers, id, opts.free ? raw : snapClipBeat(raw, clip.start - (opts.from ?? 0), grid));
 }
 
 /** The command that lands a drag (the marker as `dragMarkers` left it). */

@@ -163,7 +163,8 @@ export function AgentPanel() {
         <span className={`agent-dot${live ? " is-live" : ""}`} aria-hidden />
         <span>Agent</span>
         {latest && <span className="agent-who">{live ? `${latest.agent} working…` : latest.agent}</span>}
-        {pending && (
+        {/* Open, the proposal itself is right below. */}
+        {pending && !open && (
           <span className="agent-badge" title="Edits waiting for your verdict">
             1 proposal
           </span>

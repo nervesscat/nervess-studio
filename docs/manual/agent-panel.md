@@ -17,7 +17,7 @@ its title does the same. Folded or not is remembered in this browser.
 | --- | --- |
 | Dot | Lit while an agent acted in the last 20 seconds. |
 | **Agent** and a name | The agent that acted last; *name working…* while the dot is lit. |
-| **1 proposal** | Edits are waiting for your verdict (shown even while folded). |
+| **1 proposal** | Edits are waiting for your verdict (shown while the panel is folded; open, the proposal itself is there). |
 
 ### The proposal
 

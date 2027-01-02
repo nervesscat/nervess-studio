@@ -1,5 +1,6 @@
 import { askText } from "../../overlays/questions";
 import { useStudio } from "../../store";
+import { renameClips } from "./renameClips";
 
 /** Asks for a track's new name. */
 export async function renameTrack(id: number) {
@@ -10,13 +11,13 @@ export async function renameTrack(id: number) {
 }
 
 /**
- * Asks for a new name for what is selected in the playlist: the clip, else the track. A clip stays
+ * Asks for a new name for what is selected in the playlist: the clips, else the track. Clips stay
  * selected when the header of another track is clicked; the track is what was picked last then.
  */
 export async function renameSelected() {
-  const { project, selectedClip, selectedTrack, run } = useStudio.getState();
-  const clip = project?.clips.find((c) => c.id === selectedClip);
-  if (!clip || (selectedTrack !== null && clip.track !== selectedTrack)) return selectedTrack !== null ? renameTrack(selectedTrack) : undefined;
-  const name = (await askText("Clip name", clip.name, "Rename"))?.trim();
-  if (name && name !== clip.name) void run({ type: "rename_clip", clip: clip.id, name });
+  const { project, selectedClip, selectedClips, selectedTrack, run } = useStudio.getState();
+  const ids = selectedClips.length ? selectedClips : [selectedClip];
+  const clips = project?.clips.filter((c) => ids.includes(c.id)) ?? [];
+  if (!clips.length || (selectedTrack !== null && !clips.some((c) => c.track === selectedTrack))) return selectedTrack !== null ? renameTrack(selectedTrack) : undefined;
+  await renameClips(clips, askText, run);
 }

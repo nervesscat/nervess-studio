@@ -77,7 +77,7 @@ describe("trackMenu", () => {
 describe("clipMenu", () => {
   const deps = () => ({ run: vi.fn<(...c: Command[]) => void>(), open: vi.fn(), ask: vi.fn(() => "New"), split: vi.fn(), copy: vi.fn(), cut: vi.fn() });
 
-  it("duplicates and deletes every target in one batch", () => {
+  it("duplicates, names and deletes every target in one batch", async () => {
     const d = deps();
     const a = clip(1, 0, 4);
     const b = clip(2, 4, 2);
@@ -89,7 +89,8 @@ describe("clipMenu", () => {
     );
     item(menu, "Delete").run!();
     expect(d.run).toHaveBeenLastCalledWith({ type: "remove_clip", clip: 1 }, { type: "remove_clip", clip: 2 });
-    expect(item(menu, "Rename").disabled).toBe(true);
+    await item(menu, "Rename 2 clips").run!();
+    expect(d.run).toHaveBeenLastCalledWith({ type: "rename_clip", clip: 1, name: "New" }, { type: "rename_clip", clip: 2, name: "New" });
     expect(item(menu, "Split").disabled).toBe(true);
   });
   it("renames one clip and splits when the playhead is inside it", async () => {

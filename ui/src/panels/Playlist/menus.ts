@@ -6,6 +6,7 @@ import type { Clip, Command, Track } from "../../api/types";
 import { SEPARATOR, tidyEntries, type MenuEntry } from "../../overlays/ContextMenu/menu";
 import { roundBeats, snapTo } from "../../lib/time";
 import { canSplit } from "./edit";
+import { renameClips } from "./renameClips";
 import { audioToolItems, type RunAudioTool } from "./audioToolMenu";
 import { DEFAULT_PROPS, FADE_CURVES, propsCommand, type PropsChange } from "../AudioClip/geometry";
 import { deleteTrackAsk } from "../../lib/deleteTrack";
@@ -230,13 +231,9 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
   return tidyEntries([
     clip.content.type === "midi" && { label: "Open in piano roll", keys: "dbl-click", run: () => d.open(clip.id) },
     {
-      label: "Rename…",
+      label: many ? `Rename ${targets.length} clips…` : "Rename…",
       keys: "F2",
-      disabled: many,
-      run: async () => {
-        const name = (await d.ask("Clip name", clip.name, "Rename"))?.trim();
-        if (name && name !== clip.name) d.run({ type: "rename_clip", clip: clip.id, name });
-      },
+      run: () => renameClips([clip, ...targets.filter((c) => c !== clip)], d.ask, d.run),
     },
     SEPARATOR,
     { label: "Cut", keys: "Ctrl+X", run: d.cut },

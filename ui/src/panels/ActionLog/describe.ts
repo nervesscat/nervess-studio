@@ -783,6 +783,7 @@ const CLIP_VERB: Partial<Record<Command["type"], string>> = {
   duplicate_clip: "Duplicated",
   remove_clip: "Removed",
   split_clip: "Split",
+  rename_clip: "Renamed",
 };
 
 /** Commands with the same key in one step are one action on several things: notes of a clip, clips, tracks. */
@@ -790,6 +791,7 @@ export function manyKey(c: Command | undefined): string | null {
   if (!c) return null;
   const f = c as Record<string, unknown>;
   if (c.type === "update_note") return `${c.type}|${f.clip}`;
+  if (c.type === "rename_clip") return `${c.type}|${f.name}`;
   if (CLIP_VERB[c.type]) return c.type;
   const sw = TRACK_SWITCH[c.type];
   return sw ? `${c.type}|${!!f[sw[0]]}` : null;
@@ -807,6 +809,7 @@ export function describeMany(commands: readonly Command[], ctx: Context): string
   // Cuts at different places are one clip sliced: each cuts on from the piece the last one left.
   if (c.type === "split_clip" && commands.some((x) => (x as Record<string, unknown>).at !== f.at)) return `Cut ${clipName(f.clip, ctx)} into ${n + 1} pieces`;
   const sw = TRACK_SWITCH[c.type];
+  if (c.type === "rename_clip") return `Renamed ${plural(n, "clip")} to ${quote(str(f.name) ?? "")}`;
   return sw ? `${f[sw[0]] ? sw[1] : sw[2]} ${plural(n, "track")}` : `${CLIP_VERB[c.type]} ${plural(n, "clip")}`;
 }
 

@@ -477,11 +477,12 @@ function paintNotes(ctx: CanvasRenderingContext2D, s: Scene, cx0: number, cy0: n
     const muted = !!n.muted;
     ctx.globalAlpha = (muted ? 0.15 : 0.45 + 0.55 * n.velocity) * (n.start >= s.clipLength ? 0.4 : 1);
     ctx.fillStyle = sel ? mix(s.color, "#ffffff", 0.45) : s.color;
-    ctx.fillRect(x0 + 0.5, y + 1, w, v.keyH - 2);
+    ctx.fillRect(x0 + 0.5, y + 1, w, Math.max(2, v.keyH - 2));
     ctx.globalAlpha = 1;
     ctx.strokeStyle = sel ? "#ffffff" : muted ? s.color : "rgba(0,0,0,0.55)";
     ctx.lineWidth = 1;
-    ctx.strokeRect(x0 + 1, y + 1.5, w - 1, v.keyH - 3);
+    // On the lowest rows the dark outline would cover the note itself.
+    if (v.keyH >= 6 || sel || muted) ctx.strokeRect(x0 + 1, y + 1.5, w - 1, Math.max(1, v.keyH - 3));
     if (w > 30 && v.keyH >= 10) {
       ctx.fillStyle = muted ? s.color : "rgba(0,0,0,0.75)";
       ctx.font = `${Math.min(10, v.keyH - 3)}px sans-serif`;

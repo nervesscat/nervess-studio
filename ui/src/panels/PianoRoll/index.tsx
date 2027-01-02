@@ -18,7 +18,7 @@ import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
 import { applyLength } from "./lengths";
-import { firstView, fitView } from "./fit";
+import { firstView, fitView, KEY_H } from "./fit";
 import { loadKept, saveKept } from "./prefs";
 import { CHORD_STRIP_H } from "./drawChords";
 import { insertSpace, removeSpace, repeatToFill } from "./timeOps";
@@ -453,7 +453,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         }
         if (e.altKey) {
           const pitchAt = v.topPitch - (y - g.RULER_H) / v.keyH;
-          const keyH = clamp(v.keyH * Math.exp(-dy * 0.0015), 5, 36);
+          const keyH = clamp(v.keyH * Math.exp(-dy * 0.0015), KEY_H[0], KEY_H[1]);
           return g.clampView({ ...v, keyH, topPitch: pitchAt + (y - g.RULER_H) / keyH });
         }
         if (e.shiftKey) return g.clampView({ ...v, scrollBeat: v.scrollBeat + (dy || dx) / v.beatPx });

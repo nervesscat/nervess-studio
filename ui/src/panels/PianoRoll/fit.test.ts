@@ -51,6 +51,15 @@ describe("zoom to fit", () => {
       expect(pitchToY(67, v)).toBeGreaterThanOrEqual(RULER_H + 15);
   });
 
+  it("shows chords of a tenth and more whole in a laptop's short roll", () => {
+    const notes = [n(59, 0, 4), n(77, 4, 4)];
+    const short = { ...view, height: RULER_H + 94 + VEL, keyH: 12 };
+    for (const v of [firstView(short, notes, 8, 14), fitView(short, notes, 8, 0.25, 14)]) {
+      expect(pitchToY(77, v)).toBeGreaterThanOrEqual(RULER_H + 14);
+      expect(pitchToY(59, v) + v.keyH).toBeLessThanOrEqual(gridBottom(v));
+    }
+  });
+
   it("opens an empty drum clip at the kick", () => {
     const rows = drumRows([]);
     const w = firstView({ ...view, rows, height: RULER_H + 96 + VEL, keyH: 12 }, [], 4);

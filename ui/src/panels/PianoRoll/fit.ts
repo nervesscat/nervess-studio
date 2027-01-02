@@ -5,9 +5,10 @@ import { gridBottom, KEYS_W, rowOfPitch, RULER_H, type View } from "./geometry";
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** Zoom limits, as the wheel allows them (pixels per beat, pixels per row). */
+/** Zoom limits, as the wheel allows them (pixels per beat, pixels per row). Rows go low enough for
+ * the notes of two hands to show whole in the short roll of a laptop's window. */
 export const BEAT_PX = [6, 960] as const;
-export const KEY_H = [5, 36] as const;
+export const KEY_H = [3, 36] as const;
 /** The lowest a row with a name on it opens with. */
 const NAMED_ROW_H = 11;
 

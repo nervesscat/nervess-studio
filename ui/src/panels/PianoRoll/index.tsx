@@ -20,7 +20,7 @@ import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
 import { applyLength } from "./lengths";
-import { firstView, fitView, KEY_H } from "./fit";
+import { firstView, fitView, followMove, KEY_H } from "./fit";
 import { loadKept, saveKept } from "./prefs";
 import { CHORD_STRIP_H } from "./drawChords";
 import { insertSpace, removeSpace, repeatToFill } from "./timeOps";
@@ -386,6 +386,23 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     };
     if (!played.every(seen)) setView((v) => g.clampView(frame(v)));
   };
+  // The selected notes moved as one (keys, a typed pitch, an undo) stay in sight.
+  const placed = useRef<readonly Note[]>([]);
+  useEffect(() => {
+    const was = placed.current;
+    const now = notes.filter((n) => selected.has(n.id));
+    placed.current = now;
+    const from = new Map(was.map((n) => [n.id, n]));
+    const first = now[0] && from.get(now[0].id);
+    if (!first || now.length !== was.length || drag.current) return;
+    const [dp, dt] = [now[0].pitch - first.pitch, now[0].start - first.start];
+    if (!dp && !dt) return;
+    const together = now.every((n) => {
+      const o = from.get(n.id);
+      return o && n.pitch - o.pitch === dp && Math.abs(n.start - o.start - dt) < 1e-6;
+    });
+    if (together) setView((v) => g.clampView(followMove(v, was, dp, dt, strip)));
+  }, [notes, selected]);
   const stepped = useRef<readonly Id[]>([]);
   useEffect(() => {
     const fresh = notes.filter((n) => stepped.current.includes(n.id));

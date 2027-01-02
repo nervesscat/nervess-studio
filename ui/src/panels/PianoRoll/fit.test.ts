@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Note } from "../../api/types";
-import { firstView, fitView } from "./fit";
+import { firstView, fitView, followMove } from "./fit";
 import { drumRows } from "./rows";
 import { beatToX, gridBottom, KEYS_W, pitchToY, RULER_H, type View } from "./geometry";
 
@@ -72,5 +72,22 @@ describe("zoom to fit", () => {
     expect(v.keyH).toBeGreaterThanOrEqual(11);
     expect(pitchToY(36, v) + v.keyH).toBeLessThanOrEqual(gridBottom(v) + 0.01);
     expect(pitchToY(36, v)).toBeGreaterThan(gridBottom(v) - 2 * v.keyH);
+  });
+});
+
+describe("notes moved by key", () => {
+  const inSight = (p: number, v: View) => pitchToY(p, v) >= RULER_H && pitchToY(p, v) + v.keyH <= gridBottom(v);
+  it("stay in sight on the side they move to", () => {
+    const notes = [n(90, 11, 1), n(96, 12, 1)];
+    for (const dp of [12, -40]) {
+      const v = followMove(view, notes, dp, 0);
+      expect(inSight((dp > 0 ? 96 : 90) + dp, v)).toBe(true);
+    }
+    expect(beatToX(13 + 40, followMove(view, notes, 0, 40))).toBeLessThanOrEqual(view.width);
+    expect(followMove(view, notes, 0, -4).scrollBeat).toBeLessThanOrEqual(7);
+  });
+  it("leave the view alone when they fit, or were out of sight before", () => {
+    expect(followMove(view, [n(90, 11, 1)], 2, 0.25)).toEqual(view);
+    expect(followMove(view, [n(110, 1, 1)], 2, -0.25)).toEqual(view);
   });
 });

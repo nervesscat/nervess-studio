@@ -57,3 +57,32 @@ export function firstView(v: View, notes: readonly Note[], length: number, strip
   if (v.rows && shown < hi - lo + 1) return { ...v, beatPx, keyH, topPitch: lo - 1 + shown };
   return { ...v, beatPx, keyH, topPitch: (lo + hi - 1) / 2 + shown / 2 + strip / keyH };
 }
+
+/**
+ * The view after `notes` moved by `dp` semitones and `dt` beats (keys, a typed pitch or start): the
+ * side they move towards stays in sight when it was, scrolled no further than that takes.
+ */
+export function followMove(v: View, notes: readonly Note[], dp: number, dt: number, strip = 0): View {
+  const rows = (n: Note, d: number) => rowOfPitch(n.pitch + d, v);
+  const cover = strip / v.keyH;
+  const shown = (gridBottom(v) - RULER_H) / v.keyH;
+  const across = (v.width - KEYS_W) / v.beatPx;
+  let { topPitch, scrollBeat } = v;
+  if (dp > 0) {
+    const was = Math.max(...notes.map((n) => rows(n, 0)));
+    const now = Math.max(...notes.map((n) => rows(n, dp)));
+    if (topPitch - was >= cover && topPitch - now < cover) topPitch = now + cover + 1;
+  } else if (dp < 0) {
+    const was = Math.min(...notes.map((n) => rows(n, 0)));
+    const now = Math.min(...notes.map((n) => rows(n, dp)));
+    if (topPitch - was + 1 <= shown && topPitch - now + 1 > shown) topPitch = now + shown - 2;
+  }
+  if (dt > 0) {
+    const was = Math.max(...notes.map((n) => n.start + n.length));
+    if (was <= scrollBeat + across && was + dt > scrollBeat + across) scrollBeat = was + dt + 8 / v.beatPx - across;
+  } else if (dt < 0) {
+    const was = Math.min(...notes.map((n) => n.start));
+    if (was >= scrollBeat && was + dt < scrollBeat) scrollBeat = was + dt - 8 / v.beatPx;
+  }
+  return { ...v, topPitch: Number.isNaN(topPitch) ? v.topPitch : topPitch, scrollBeat: Math.max(0, scrollBeat) };
+}

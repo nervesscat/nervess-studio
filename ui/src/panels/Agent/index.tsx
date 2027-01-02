@@ -205,7 +205,7 @@ export function AgentPanel() {
                     <span className="agent-name">{t.agent}</span>
                     <span className="agent-time">{relTime(t.lastMs, now)}</span>
                     <span className="agent-sum">
-                      {t.edits ? t.applied === t.edits ? plural(t.edits, "edit") : `${t.applied} of ${plural(t.edits, "edit")} left` : plural(t.items.length, "action")}
+                      {t.edits ? t.applied === t.edits ? plural(t.edits, "edit") : `${t.applied} of ${t.edits} left` : plural(t.items.length, "action")}
                     </span>
                     <span
                       className={`agent-state is-${r.state}`}

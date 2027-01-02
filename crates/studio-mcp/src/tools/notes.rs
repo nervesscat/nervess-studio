@@ -6,7 +6,7 @@ use crate::notation::{
 use crate::plan::{reply, Plan};
 use crate::{args, pitch, resolve, Ctx, Tool};
 use serde_json::{json, Value};
-use studio_core::{ClipContent, Command, Id, Note, NoteSpec, Project};
+use studio_core::{ClipContent, Command, Id, Note, NoteSpec, Project, CHORD_SPREAD};
 
 pub fn tools() -> Vec<Tool> {
     vec![
@@ -322,7 +322,7 @@ fn transform_notes(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
                 }
                 s.pitch = pitch as u8;
                 if legato {
-                    if let Some(next) = starts.iter().find(|t| **t > n.start + 1e-9) {
+                    if let Some(next) = starts.iter().find(|t| **t >= n.start + CHORD_SPREAD) {
                         s.length = next - n.start;
                     } else {
                         s.length = (clip_len - n.start).max(s.length.min(clip_len));

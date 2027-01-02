@@ -2630,6 +2630,10 @@ fn copy_name(p: &Project, name: &str) -> String {
         .unwrap_or_else(|| format!("{base} copy"))
 }
 
+/// Notes closer together than this (in beats, under a 64th) are one chord: played by hand or
+/// humanised, they never start at the same instant. The UI's `TOGETHER` is the same.
+pub const CHORD_SPREAD: Beats = 0.06;
+
 /// Applies a note transform to `notes[i]` for each `i` in `chosen`; on error nothing is kept.
 fn transform_notes(
     notes: &mut [Note],
@@ -2673,7 +2677,7 @@ fn transform_notes(
                 let next = chosen
                     .iter()
                     .map(|&j| notes[j].start)
-                    .filter(|&s| s > start + 1e-9)
+                    .filter(|&s| s >= start + CHORD_SPREAD)
                     .fold(f64::INFINITY, f64::min);
                 if next.is_finite() {
                     notes[i].length = next - start;

@@ -1742,6 +1742,42 @@ fn note_transforms_change_the_notes_and_undo() {
 }
 
 #[test]
+fn legato_holds_a_chord_played_by_hand_to_the_next_one() {
+    let (mut s, _, c) = arrangement();
+    let me = Actor::human();
+    let old: Vec<Id> = notes_of(&s, c).iter().map(|n| n.id).collect();
+    let note = |pitch, start| NoteSpec {
+        pitch,
+        start,
+        length: 0.5,
+        velocity: 0.8,
+    };
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::RemoveNotes {
+            clip: c,
+            notes: old,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddNotes {
+            clip: c,
+            notes: vec![note(60, 0.0), note(64, 0.02), note(62, 2.0), note(65, 2.01)],
+        },
+    )
+    .unwrap();
+    transform(&mut s, c, vec![], NoteTransform::Legato).unwrap();
+    let lengths: Vec<f64> = notes_of(&s, c).iter().map(|n| n.length).collect();
+    for (got, want) in lengths.iter().zip([2.0, 1.98, 0.5, 0.5]) {
+        assert!((got - want).abs() < 1e-9, "{lengths:?}");
+    }
+}
+
+#[test]
 fn notes_mute_and_unmute_in_one_undo_step() {
     let (mut s, _, c) = arrangement();
     let me = Actor::human();

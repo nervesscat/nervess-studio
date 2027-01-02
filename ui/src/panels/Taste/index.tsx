@@ -271,7 +271,7 @@ export function FactRow({ fact: f, label, open, pinning, onWhy, onPin, onPinEdit
   return (
     <div className={`tst-fact${f.pinned ? " is-pinned" : ""}`}>
       <div className="tst-row">
-        <button type="button" className="tst-key" onClick={onWhy} aria-expanded={open !== undefined} title={`${f.key}: why?`}>
+        <button type="button" className="tst-key" onClick={onWhy} aria-expanded={open !== undefined} title={`${label}: show what this was learnt from`}>
           {label}
         </button>
         <span className="tst-text" title={f.text}>

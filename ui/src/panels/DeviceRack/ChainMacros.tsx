@@ -52,7 +52,7 @@ export function ChainMacros({ track }: { track: Id | null }) {
           <button
             key={m.id}
             className={dragging ? "rack-macro is-dragging" : "rack-macro"}
-            title={`${m.short} the whole chain\nClick: a step · Shift: a nudge · Alt: the other way · Drag up/down: choose how much`}
+            title={`${m.long}, on every device of the chain\nClick: a step · Shift: a nudge · Alt: the other way · Drag up/down: choose how much`}
             onPointerDown={h.onPointerDown}
             onPointerMove={h.onPointerMove}
             onPointerUp={h.onPointerUp}

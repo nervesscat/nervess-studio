@@ -5,17 +5,6 @@ import type { Id, Project } from "../api/types";
 import { MACROS } from "../panels/DeviceRack/macros";
 import { findDevice, type PaletteEntry } from "./paletteEntries";
 
-const LABELS: Record<string, string> = {
-  brighter: "Brighter",
-  darker: "Darker",
-  warmer: "Warmer",
-  punchier: "Punchier",
-  wider: "Wider",
-  more_space: "More space",
-  dirtier: "Dirtier",
-  softer: "Softer",
-};
-
 export function macroEntries(
   project: Pick<Project, "tracks" | "master"> | null,
   selectedDevice: Id | null,
@@ -27,7 +16,7 @@ export function macroEntries(
     for (const m of MACROS) {
       out.push({
         id: `macro:dev:${device.id}:${m.id}`,
-        label: `${LABELS[m.id]} (${device.name || device.kind})`,
+        label: `${m.long} (${device.name || device.kind})`,
         group: "Sound macros",
         act: { do: "adjective", target: { device: device.id }, adjective: m.id, amount: 1 },
       });
@@ -38,7 +27,7 @@ export function macroEntries(
     for (const m of MACROS) {
       out.push({
         id: `macro:trk:${track.id}:${m.id}`,
-        label: `Track ${track.name}: ${LABELS[m.id].toLowerCase()}`,
+        label: `Track ${track.name}: ${m.long.toLowerCase()}`,
         group: "Sound macros",
         act: { do: "adjective", target: { track: track.id }, adjective: m.id, amount: 1 },
       });

@@ -2,16 +2,16 @@ import { paramName } from "../../lib/paramName";
 import type { AdjectiveId, AdjectiveInfo, AdjectiveResult, Id, ParamChange, ParamInfo } from "../../api/types";
 import { formatValue } from "../../components";
 
-/** The words in the strip, in order, with short labels that fit a card. */
-export const MACROS: readonly { id: AdjectiveId; short: string }[] = [
-  { id: "brighter", short: "Bright" },
-  { id: "darker", short: "Dark" },
-  { id: "warmer", short: "Warm" },
-  { id: "punchier", short: "Punch" },
-  { id: "wider", short: "Wide" },
-  { id: "more_space", short: "Space" },
-  { id: "dirtier", short: "Dirt" },
-  { id: "softer", short: "Soft" },
+/** The words in the strip, in order, with short labels that fit a card and what a click does to the sound. */
+export const MACROS: readonly { id: AdjectiveId; short: string; long: string }[] = [
+  { id: "brighter", short: "Bright", long: "Brighter" },
+  { id: "darker", short: "Dark", long: "Darker" },
+  { id: "warmer", short: "Warm", long: "Warmer" },
+  { id: "punchier", short: "Punch", long: "Punchier" },
+  { id: "wider", short: "Wide", long: "Wider" },
+  { id: "more_space", short: "Space", long: "More space" },
+  { id: "dirtier", short: "Dirt", long: "Dirtier" },
+  { id: "softer", short: "Soft", long: "Softer" },
 ];
 
 /** Click is one step; shift a nudge (half); alt the other way. */

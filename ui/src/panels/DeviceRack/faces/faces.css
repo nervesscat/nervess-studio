@@ -145,6 +145,8 @@ span.fx-drums-name { cursor: default; color: var(--muted); }
 .fx-pad-path { font: var(--fs-micro) var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fx-pad-knobs { display: flex; flex-wrap: wrap; gap: 4px 2px; align-items: end; }
 .fx-pad-knobs .w-param-label { max-width: 46px; }
+.fx-zones-params .fx-pad-knobs { column-gap: 6px; }
+.fx-zones-params .w-param-label { max-width: none; }
 
 /* ---- Zone map: keys across, velocity up, the selected zone's fields beside it ---- */
 .fx-zones-face { flex-wrap: wrap; gap: 8px; align-items: flex-start; }
@@ -174,9 +176,8 @@ span.fx-drums-name { cursor: default; color: var(--muted); }
 .fx-zone-edit .fx-pad-clear { margin-left: auto; }
 .fx-zone-fields { display: grid; grid-template-columns: repeat(4, auto); gap: 3px 6px; justify-content: start; }
 .fx-zone-field { display: flex; flex-direction: column; gap: 1px; font-size: 9px; color: var(--muted); }
-.fx-zones-params { display: flex; flex-wrap: wrap; gap: 0; flex-basis: 100%; }
+.fx-zones-params { display: flex; flex-wrap: wrap; gap: 6px 0; flex-basis: 100%; margin-left: -7px; }
 .fx-zones-group { display: flex; flex-direction: column; gap: 3px; padding: 0 7px; border-right: 1px solid var(--line); }
-.fx-zones-group:first-child { padding-left: 0; }
 .fx-zones-group:last-child { border-right: 0; }
 
 /* ---- A drum machine's own patterns: the step grid over its pattern data ---- */

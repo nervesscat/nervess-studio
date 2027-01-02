@@ -16,6 +16,7 @@ import { isMissing, missingEffect, missingWord } from "../../lib/missingDevices"
 import { rescanPlugins } from "../../lib/rescanPlugins";
 import { errorText, toast } from "../../overlays/toasts";
 import { useUsual } from "./usual";
+import { useLines } from "./lines";
 import { MacroStrip } from "./MacroStrip";
 import { MidiOutPort } from "./MidiOutPort";
 import { setAb, useAb } from "./abStore";
@@ -397,6 +398,8 @@ function KnobGroups({ device, info, usual, filter, setFilter, closed, setClosed,
     else next.add(name);
     setClosed(next);
   };
+  const groups = useRef<HTMLDivElement>(null);
+  const width = useLines(groups, shown.map((g) => g.name).join("|"));
   return (
     <>
       {info.params.length > MANY && (
@@ -421,47 +424,49 @@ function KnobGroups({ device, info, usual, filter, setFilter, closed, setClosed,
         </div>
       )}
       {filtering && shown.length === 0 && <div className="muted">No parameter matches “{filter}”.</div>}
-      {shown.map((g) => {
-        const open = filtering || !g.name || !closed.has(g.name);
-        const changed = g.params.filter((p) => isChanged(device, p)).length;
-        return (
-          <div className={`rack-group${open ? "" : " is-closed"}`} key={g.name}>
-            {g.name && (
-              <button
-                className="rack-group-name"
-                aria-expanded={open}
-                title={`${open ? "Collapse" : "Expand"}${changed ? `; Alt-click resets ${changed} changed` : ""}`}
-                onClick={(e) => {
-                  if (e.altKey) moveTo(defaultsOf(g.params));
-                  else if (!filtering) toggle(g.name);
-                }}
-              >
-                {open ? "▾" : "▸"} {g.name}
-                {changed > 0 && <span className="rack-changed-count">{changed}</span>}
-              </button>
-            )}
-            {open && (
-              <div className="rack-group-params">
-                {g.params.map((p) => (
-                  <div
-                    key={p.id}
-                    className={`rack-param${isChanged(device, p) ? " is-changed" : ""}`}
-                    title={isChanged(device, p) ? `${p.name}: changed (Alt-click to reset)` : p.name}
-                    onClickCapture={(e) => {
-                      if (!e.altKey) return;
-                      e.preventDefault();
-                      e.stopPropagation();
-                      if (isChanged(device, p)) onCommit(p, p.default);
-                    }}
-                  >
-                    <AutoParam device={device} info={info} param={p} usual={usual[p.id]} />
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })}
+      <div ref={groups} className={`rack-groups${width ? " is-wrapped" : ""}`} style={{ width }}>
+        {shown.map((g) => {
+          const open = filtering || !g.name || !closed.has(g.name);
+          const changed = g.params.filter((p) => isChanged(device, p)).length;
+          return (
+            <div className={`rack-group${open ? "" : " is-closed"}`} key={g.name}>
+              {g.name && (
+                <button
+                  className="rack-group-name"
+                  aria-expanded={open}
+                  title={`${open ? "Collapse" : "Expand"}${changed ? `; Alt-click resets ${changed} changed` : ""}`}
+                  onClick={(e) => {
+                    if (e.altKey) moveTo(defaultsOf(g.params));
+                    else if (!filtering) toggle(g.name);
+                  }}
+                >
+                  {open ? "▾" : "▸"} {g.name}
+                  {changed > 0 && <span className="rack-changed-count">{changed}</span>}
+                </button>
+              )}
+              {open && (
+                <div className="rack-group-params">
+                  {g.params.map((p) => (
+                    <div
+                      key={p.id}
+                      className={`rack-param${isChanged(device, p) ? " is-changed" : ""}`}
+                      title={isChanged(device, p) ? `${p.name}: changed (Alt-click to reset)` : p.name}
+                      onClickCapture={(e) => {
+                        if (!e.altKey) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (isChanged(device, p)) onCommit(p, p.default);
+                      }}
+                    >
+                      <AutoParam device={device} info={info} param={p} usual={usual[p.id]} />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </>
   );
 }

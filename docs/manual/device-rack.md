@@ -55,6 +55,9 @@ Some instruments get an editor face instead of knob rows, built from their own p
 - **FM**: an operator algorithm diagram plus per-operator sections, for devices with operator
   groups and an *Algorithm* choice (such as FM4).
 
+A panel or a set of knob groups too long for the rack goes on more lines when the rack is tall
+enough: drag the rack's upper edge, or use the Sound workspace.
+
 Envelope curves can be dragged directly: drag a handle (Shift: fine), or focus it and use the
 arrows; double-click a handle to reset it.
 

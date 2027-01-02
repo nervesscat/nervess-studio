@@ -40,8 +40,9 @@
 .fx-fm-env-knobs .w-param-label, .fx-fm-op-knobs .w-param-label { max-width: 100%; }
 
 /* ---- Front panel ---- */
-.fx-panel { gap: 0; padding: 4px; border-radius: 3px; background: var(--fx-panel-bg, var(--panel)); color: var(--fx-panel-text, var(--text)); }
-.fx-panel-section { display: flex; flex-direction: column; gap: 5px; padding: 0 7px 2px; border-right: 1px solid var(--fx-panel-line, var(--line)); }
+.fx-panel { flex: none; gap: 0; padding: 4px; border-radius: 3px; background: var(--fx-panel-bg, var(--panel)); color: var(--fx-panel-text, var(--text)); }
+.fx-panel.is-wrapped { flex-wrap: wrap; row-gap: 4px; }
+.fx-panel-section { flex: none; display: flex; flex-direction: column; gap: 5px; padding: 0 7px 2px; border-right: 1px solid var(--fx-panel-line, var(--line)); }
 .fx-panel-section:last-child { border-right: 0; }
 .fx-panel-name { margin: 0 -7px; padding: 2px 7px; font: 600 var(--fs-micro) var(--font); text-transform: uppercase; letter-spacing: .1em; color: var(--fx-name-text, var(--muted)); background: var(--fx-name-bg, transparent); }
 .fx-panel-controls { display: flex; gap: 4px; align-items: flex-end; }

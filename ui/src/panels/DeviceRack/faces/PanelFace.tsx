@@ -1,6 +1,8 @@
+import { useRef } from "react";
 import type { ParamInfo } from "../../../api/types";
 import { LearnParam, Segmented, Select, Slider, Toggle, type ParamControlProps } from "../../../components";
 import { groupParams } from "../helpers";
+import { useLines } from "../lines";
 import type { FaceHint } from "./detect";
 import { EnvelopeEditor } from "./EnvelopeEditor";
 import { findEnvelope } from "./envelope";
@@ -15,6 +17,8 @@ const SEGMENT_MAX = 4;
  * only colours it after the hardware the device is styled on.
  */
 export function PanelFace({ info, value, set, setMany, usual, control: rackControl, theme }: FaceProps & { theme?: FaceHint["theme"] }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const width = useLines(panel, info.kind);
   const control = (p: ParamInfo) => rackControl?.(p, undefined, draw) ?? draw({ param: p, value: value(p), usual: usual?.(p), onCommit: (v) => set(p, v) });
   const draw = (c: ParamControlProps) => (
     <LearnParam key={c.param.id} param={c.param.id} altClick={c.param.unit !== "toggle" && c.param.unit !== "choice"}>
@@ -46,7 +50,7 @@ export function PanelFace({ info, value, set, setMany, usual, control: rackContr
   };
 
   return (
-    <div className={`fx-face fx-panel${theme ? ` theme-${theme}` : ""}`}>
+    <div ref={panel} style={{ width }} className={`fx-face fx-panel${width ? " is-wrapped" : ""}${theme ? ` theme-${theme}` : ""}`}>
       {groupParams(info.params).map((g, i) => {
         const env = findEnvelope(g.params);
         return (

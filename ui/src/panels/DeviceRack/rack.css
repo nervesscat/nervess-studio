@@ -38,7 +38,10 @@
 .rack-card-head { flex: none; min-width: 0; overflow: hidden; }
 .rack-macros { flex: none; }
 .rack-cpu { padding: 0 2px; }
-.rack-group { display: flex; flex-direction: column; gap: 4px; padding-right: 10px; border-right: 1px solid var(--line); }
+.rack-groups { flex: none; display: flex; gap: 10px; align-items: stretch; }
+.rack-groups.is-wrapped { flex-wrap: wrap; }
+.rack-groups:not(:last-child) > .rack-group:last-child { border-right: 1px solid var(--line); padding-right: 10px; }
+.rack-group { flex: none; display: flex; flex-direction: column; gap: 4px; padding-right: 10px; border-right: 1px solid var(--line); }
 .rack-group:last-child { border-right: 0; padding-right: 0; }
 .rack-group-name { font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .rack-group-params { display: grid; grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 6px 4px; align-items: end; }

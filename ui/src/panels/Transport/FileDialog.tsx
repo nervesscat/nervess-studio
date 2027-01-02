@@ -9,6 +9,7 @@ import { DialogClose } from "../../components";
 import { askConfirm } from "../../overlays/questions";
 import { leaveSong } from "./actions";
 import { when } from "../../lib/when";
+import { Loading } from "../../components/Loading";
 
 
 /** Modal "Open project" (recent, autosaves, a path) and "Save as" (a name or path). */
@@ -111,6 +112,7 @@ export function FileDialog() {
         <div className="fd-body">
           {dialog === "open" && list("Recent", recent)}
           {dialog === "open" && list("Autosaves", autosaves)}
+          {dialog === "open" && listed === null && <Loading />}
           {dialog === "open" && listed !== null && listed !== "ok" && <div className="fd-error">{listed}</div>}
           {dialog === "open" && listed === "ok" && recent.length === 0 && autosaves.length === 0 && (
             <div className="muted">No recent projects yet. Open a demo song, or type a path below.</div>

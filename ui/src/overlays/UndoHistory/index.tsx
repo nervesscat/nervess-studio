@@ -9,6 +9,7 @@ import { fromHistory, historyRows, type HistoryRow, type Step } from "./history"
 import "./undohistory.css";
 import { DialogClose } from "../../components";
 import { clock } from "../../lib/when";
+import { Loading } from "../../components/Loading";
 
 
 function StepText({ step, ctx }: { step: Step; ctx: Context }) {
@@ -116,14 +117,14 @@ export function UndoHistory() {
         <div className="uh-head">
           <span className="uh-title">Undo history</span>
           <span className="uh-count">
-            {failed ? "" : `${stack.position}/${steps}`}
+            {failed || loading ? "" : `${stack.position}/${steps}`}
             {busy ? " · working…" : ""}
           </span>
           <DialogClose onClose={close} />
         </div>
         <div className="uh-list" ref={list}>
           {failed && <div className="uh-note is-error">Could not read the undo history.</div>}
-          {loading && <div className="uh-note">Loading…</div>}
+          {loading && <Loading className="uh-note" />}
           {!loading &&
             !failed &&
             rows.map((r, i) => {

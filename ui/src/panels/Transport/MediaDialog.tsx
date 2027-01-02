@@ -5,6 +5,7 @@ import { useStudio } from "../../store";
 import { parseFolders, size, sortPool } from "./media";
 import { DialogClose } from "../../components";
 import { errorText } from "../../overlays/toasts";
+import { Loading } from "../../components/Loading";
 
 /** File > Audio files: every audio file the project plays, missing ones first. Opens by itself
  * when a project is opened with missing files. Search looks for them by name in folders; each
@@ -46,6 +47,7 @@ export function MediaDialog() {
     setPlan(null);
     setUnused(null);
     setNote(null);
+    setPool(null);
     api.media.list().then(setPool, (e) => setError(errorText(e)));
   }, [dialog]);
 
@@ -119,6 +121,7 @@ export function MediaDialog() {
           <DialogClose onClose={close} />
         </div>
         <div className="fd-body">
+          {!pool && !error && <Loading />}
           {pool && pool.files.length === 0 && <div className="muted">This project plays no audio files.</div>}
           {pool && pool.files.length > 0 && (
             <div className="fd-list md-list">

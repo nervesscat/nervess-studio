@@ -5,6 +5,7 @@ import { useStudio } from "../../store";
 import { bufferMs, buffersFor, deviceFor, formFrom, hostLabel, ratesFor, requestFor, type AudioForm } from "./audioSettings";
 import { DialogClose } from "../../components";
 import { errorText } from "../../overlays/toasts";
+import { Loading } from "../../components/Loading";
 
 /** File > Audio settings (or right-click the CPU meter): the audio API, output device, sample
  * rate and buffer size. Applying reopens the output (keeping the position and playback); with
@@ -83,7 +84,7 @@ export function AudioSettingsDialog() {
             </div>
           )}
           {!devices || !form ? (
-            <div className="muted">Listing the audio devices…</div>
+            !error && <Loading />
           ) : (
             <>
               <label className="as-row">

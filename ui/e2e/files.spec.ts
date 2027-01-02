@@ -73,3 +73,22 @@ test("lists the studio cannot read say so, and not that there is nothing", async
   await expect(undo.getByText("Could not read the undo history.")).toBeVisible();
   await expect(undo.getByText("Original project")).toHaveCount(0);
 });
+
+test("while the studio is slow to answer, a dialog says it is loading, not that there is nothing", async ({ studio: page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((r) => (answer = r));
+  await page.route(/\/api\/files\/(versions|unsaved)$/, async (r) => {
+    await held;
+    await r.continue();
+  });
+  const open = async (item: RegExp) => {
+    await page.getByRole("menuitem", { name: "File", exact: true }).click();
+    await page.locator(".cm-item", { hasText: item }).first().click();
+    return page.getByRole("dialog").last();
+  };
+  const unsaved = await open(/^Unsaved work/);
+  await expect(unsaved.getByText("Loading…")).toBeVisible();
+  await expect(unsaved.getByText("No unsaved work")).toHaveCount(0);
+  answer();
+  await expect(unsaved.getByText("Loading…")).toHaveCount(0);
+});

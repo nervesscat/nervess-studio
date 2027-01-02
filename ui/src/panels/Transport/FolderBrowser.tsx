@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import type { FolderListing } from "../../api/types";
 import { askText } from "../../overlays/questions";
 import { when } from "../../lib/when";
+import { Loading } from "../../components/Loading";
 
 /** A folder on the studio's disk: places on the left, subfolders and projects on the right.
  * Works the same in a browser and the desktop shell (the studio lists the folder). */
@@ -61,7 +62,7 @@ export function FolderBrowser({
             ↑
           </button>
           <span className="fb-dir" title={listing?.dir}>
-            {listing?.dir ?? "…"}
+            {listing?.dir ?? dir}
           </span>
           {canMakeFolder && (
             <button onClick={() => void newFolder()} title="New folder here">
@@ -70,6 +71,7 @@ export function FolderBrowser({
           )}
         </div>
         <div className="fd-list fb-list">
+          {!listing && !error && <Loading className="fb-empty" />}
           {listing?.entries.length === 0 && <div className="muted fb-empty">No folders or projects here.</div>}
           {listing?.entries.map((e) => (
             <button

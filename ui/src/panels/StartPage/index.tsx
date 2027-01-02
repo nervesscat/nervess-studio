@@ -12,6 +12,7 @@ import { DialogClose } from "../../components";
 import { twinHint } from "../../lib/recent";
 import { when } from "../../lib/when";
 import { errorText } from "../../overlays/toasts";
+import { Loading } from "../../components/Loading";
 
 /** The start page: recent projects (thumbnail, tempo, length), a new project blank or from a
  * template by genre, and the demo songs. Opens by itself when the studio starts on a blank
@@ -87,6 +88,7 @@ export function StartPage() {
         <div className="sp-body">
           <section className="sp-col sp-recent">
             <h4>Recent</h4>
+            {!data && !error && <Loading />}
             {data && data.recent.length === 0 && <div className="muted">Nothing yet: start something new.</div>}
             {data?.recent.map((r) => (
               <button

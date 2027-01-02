@@ -7,6 +7,7 @@ import { describeSummary } from "./versions";
 import { DialogClose } from "../../components";
 import { when } from "../../lib/when";
 import { errorText } from "../../overlays/toasts";
+import { Loading } from "../../components/Loading";
 
 
 /** File > Previous versions: the versions the open project's saves replaced, newest first, each
@@ -62,6 +63,7 @@ export function VersionsDialog() {
         </div>
         <div className="fd-body">
           {!file && <div className="muted">The project has no file yet: save it, and each later save keeps the version it replaces.</div>}
+          {file && !list && !error && <Loading />}
           {file && list && list.length === 0 && (
             <div className="muted">No previous versions yet: each save keeps the version it replaces (the last ten), in Backup/ next to the file.</div>
           )}

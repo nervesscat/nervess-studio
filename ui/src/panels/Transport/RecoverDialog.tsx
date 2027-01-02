@@ -9,6 +9,7 @@ import { contents, fromMinutes, newerBy, shouldAskToRecover, toMinutes } from ".
 import { DialogClose } from "../../components";
 import { when } from "../../lib/when";
 import { errorText } from "../../overlays/toasts";
+import { Loading } from "../../components/Loading";
 
 
 /** "Recover unsaved work?": opens by itself when the last session crashed and left autosaves
@@ -35,7 +36,9 @@ export function RecoverDialog() {
   useEffect(() => {
     if (dialog !== "unsaved") return;
     setError(null);
-    api.files.unsaved().then(setWork, () => {});
+    // What was read at the start is old by now, but for a crash, which opens this at once.
+    setWork((w) => (w?.crashed ? w : null));
+    api.files.unsaved().then(setWork, (e) => setError(errorText(e)));
     api.files.autosaveSettings().then(setSettings, () => {});
   }, [dialog]);
 
@@ -92,7 +95,9 @@ export function RecoverDialog() {
               never saved:
             </div>
           )}
-          {items.length === 0 ? (
+          {!work ? (
+            !error && <Loading />
+          ) : items.length === 0 ? (
             <div className="muted">No unsaved work: every autosave is older than its project file.</div>
           ) : (
             <div className="fd-list">

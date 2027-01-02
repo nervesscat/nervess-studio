@@ -158,23 +158,3 @@ export function isDynamics(params: readonly ParamInfo[]): boolean {
   if (compLayout(params) !== null) return false;
   return params.some((p) => (p.unit === "db" && /^(threshold|ceiling)$/i.test(p.name)) || /^peak\s*reduction$/i.test(p.name));
 }
-
-export interface FilterLayout {
-  cutoff: ParamInfo;
-  resonance?: ParamInfo;
-  mode?: ParamInfo;
-  slope?: ParamInfo;
-}
-
-/** A Cutoff in Hz (with Resonance, Mode, Slope when present): a filter response. */
-export function filterLayout(params: readonly ParamInfo[]): FilterLayout | null {
-  const cutoff = byName(params, "cutoff");
-  if (!cutoff || cutoff.unit !== "hz") return null;
-  const group = inGroup(params, cutoff.group);
-  return {
-    cutoff,
-    resonance: byName(group, "resonance", "res", "q", "emphasis"),
-    mode: group.find((p) => p.unit === "choice" && /mode|type/i.test(p.name)),
-    slope: byName(group, "slope"),
-  };
-}

@@ -9,6 +9,7 @@
 .dv-grid.is-zero { stroke: var(--dim); stroke-dasharray: 2 2; }
 .dv-axis { fill: var(--dim); font: var(--fs-nano) var(--mono); pointer-events: none; }
 .dv-curve { fill: none; stroke: var(--dv-curve, var(--accent)); stroke-width: 1.6; stroke-linejoin: round; pointer-events: none; }
+.dv-curve.is-second { stroke: var(--accent-2); }
 .dv-fill { fill: color-mix(in srgb, var(--dv-curve, var(--accent)) 14%, transparent); pointer-events: none; }
 .dv-band-curve { fill: none; stroke: var(--accent-2); stroke-width: 1; stroke-dasharray: 3 2; pointer-events: none; }
 .dv-handle { cursor: move; outline: none; }

@@ -153,26 +153,6 @@ export const freqLabel = (hz: number): string => (hz >= 1000 ? `${hz / 1000}k` :
 
 export type SvfMode = "low" | "high" | "band" | "notch" | "peak";
 
-/**
- * A state-variable filter's response (analog prototype) in dB: damping `k` (Q = 1/k), cutoff
- * `f0`. Band is normalised to a 0 dB peak; peak is low minus high, as fx.filter mixes them.
- */
-export function svfDb(mode: SvfMode, hz: number, f0: number, k: number): number {
-  const w = hz / f0;
-  // D(jw) = 1 - w² + j k w (normalised to w0 = 1).
-  const dr = 1 - w * w, di = k * w;
-  const d2 = dr * dr + di * di;
-  let n2: number;
-  switch (mode) {
-    case "low": n2 = 1; break;
-    case "high": n2 = w ** 4; break;
-    case "band": n2 = k * k * w * w; break;
-    case "notch": n2 = (1 - w * w) ** 2; break;
-    case "peak": n2 = (1 + w * w) ** 2; break;
-  }
-  return 10 * Math.log10(Math.max(n2 / Math.max(d2, 1e-30), 1e-30));
-}
-
 /** fx.filter's choice labels to a mode. */
 export function svfModeOf(label: string): SvfMode {
   const l = label.toLowerCase();

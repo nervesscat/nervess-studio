@@ -73,7 +73,7 @@ again. A message says when the export is done.
 ## Command palette
 
 Ctrl+K or Ctrl+Shift+P (also from the status bar). Type to fuzzy-search; ↑/↓ move, Enter runs,
-Esc closes. It lists:
+Esc closes. Before you type, it shows what you used last, then the usual actions. It lists:
 
 - every registered shortcut action (with its key), from every panel currently loaded;
 - what only the menus have: **Export MIDI**, **Save as template…**, **Previous versions…**, **Audio settings…**, and

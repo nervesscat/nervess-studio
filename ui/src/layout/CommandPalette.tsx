@@ -6,7 +6,7 @@ import { formatCombo, listShortcuts } from "../shortcuts";
 import { useStudio } from "../store";
 import { focusArea } from "./focus";
 import { fuzzyFilter } from "./fuzzy";
-import { loadRecent, recordRecent, withRecentFirst } from "../commands/recent";
+import { loadRecent, recordRecent, withRecentFirst, withUsualFirst } from "../commands/recent";
 import { devicePresetEntries, selectedPresetEntries, trackEntries, type PaletteEntry } from "../commands/paletteEntries";
 import { macroEntries } from "../commands/macroEntries";
 import { api } from "../api/client";
@@ -114,11 +114,11 @@ export function CommandPalette() {
     return out;
   }, [open, devices, tracks, markers, project, selectedTrack, selectedDevice]);
 
-  // Opening the palette shows what was used last first; typing ranks by match alone.
+  // Opening the palette shows what was used last first, then what most people come for; typing ranks by match alone.
   const recent = useMemo(() => (open ? loadRecent() : []), [open]);
   const recentSet = useMemo(() => new Set(recent), [recent]);
   const shown = useMemo(
-    () => fuzzyFilter(query.trim() ? entries : withRecentFirst(entries, recent), query, (e) => `${e.label} ${e.group}`),
+    () => fuzzyFilter(query.trim() ? entries : withRecentFirst(withUsualFirst(entries), recent), query, (e) => `${e.label} ${e.group}`),
     [entries, query, recent],
   );
   const cur = Math.min(index, Math.max(0, shown.length - 1));

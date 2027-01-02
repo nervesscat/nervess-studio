@@ -57,8 +57,11 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer
     void resolveDrop(read, setError).then((paths) => {
       if (!paths.length) return;
       const cmds = n === "kit" ? [dataCommand(device.id, "kit", paths[0])] : dropCommands(device, n, paths, pads.length);
-      if (cmds.length) void run(...cmds);
-      else setError("Drop audio files on a pad, or a folder on a pad or the kit");
+      if (cmds.length) {
+        void run(...cmds);
+        // Its settings are what is wanted next.
+        if (n !== "kit") setView({ pad: n });
+      } else setError("Drop audio files on a pad, or a folder on a pad or the kit");
     });
   };
   const dragOver = (e: React.DragEvent, n: number | "kit") => {

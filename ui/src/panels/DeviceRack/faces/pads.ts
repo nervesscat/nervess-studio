@@ -64,6 +64,9 @@ export function mpcOrder<T>(pads: readonly T[], cols = 4): T[] {
 /** "kick" for "/kits/808/kick.wav" or "C:\\kits\\kick.wav". */
 export const baseName = soundName;
 
+/** A sample's file, without the folders it is in. */
+export const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
+
 const AUDIO = /\.(wav|flac|aiff?|ogg|mp3)$/i;
 
 /** A path without an audio file's extension (or ending in a slash) is taken for a folder. */

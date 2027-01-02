@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { DeviceInfo, ParamInfo } from "../../../api/types";
 import { pathsFromText } from "./drop";
 import { DeviceFace } from "./index";
-import { baseName, chokeLabel, dropCommands, isFolderPath, mpcOrder, padGlobals, padSource, samplerPads } from "./pads";
+import { baseName, chokeLabel, dropCommands, fileName, isFolderPath, mpcOrder, padGlobals, padSource, samplerPads } from "./pads";
 
 const p = (id: string, name: string, group: string, extra: Partial<ParamInfo> = {}): ParamInfo => ({
   id, name, group, min: 0, max: 1, default: 0, unit: "normal", choices: [], ...extra,
@@ -45,6 +45,7 @@ describe("pad editor model", () => {
     expect(chokeLabel(p1, 2)).toBe("2");
     expect(baseName("C:\\kits\\hat.flac")).toBe("hat");
     expect(baseName("/kits/909/")).toBe("909");
+    expect(fileName("C:\\kits\\hat.flac")).toBe("hat.flac");
   });
 
   it("a file drop sets pad.<n>, several fill the pads after it, a folder sets the kit", () => {

@@ -8,7 +8,7 @@ import type { FaceHint } from "./detect";
 import { DrumFace } from "./DrumFace";
 import { PatternGrid } from "./PatternGrid";
 import { isSourceDrag, readDrop, resolveDrop } from "./drop";
-import { baseName, chokeLabel, dataCommand, dropCommands, mpcOrder, padGlobals, padSource, samplerPads, type SamplerPad } from "./pads";
+import { baseName, chokeLabel, dataCommand, dropCommands, fileName, mpcOrder, padGlobals, padSource, samplerPads, type SamplerPad } from "./pads";
 import { PlayPad, usePadPlay } from "./PlayPad";
 import type { FaceProps } from "./types";
 
@@ -145,9 +145,10 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer
                 {selected.group} · {pitchName(selected.note)}
               </div>
               <div className="fx-pad-path" title={data[`pad.${selected.n}`] || undefined}>
-                {data[`pad.${selected.n}`] || (data.kit ? "From the kit" : "Factory sound")}
+                {fileName(data[`pad.${selected.n}`] ?? "") || (data.kit ? "From the kit" : "Factory sound")}
               </div>
-              <div className="fx-pad-knobs">{selected.params.map(control)}</div>
+              {/* A sample of its own takes the place of the factory sound: that menu would do nothing. */}
+              <div className="fx-pad-knobs">{selected.params.filter((p) => !(data[`pad.${selected.n}`] && p === selected.sound)).map(control)}</div>
             </section>
           )}
         </div>

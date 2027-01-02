@@ -7,7 +7,7 @@ import { groupParams } from "../helpers";
 import { isBlackKey, pitchName } from "../../PianoRoll/geometry";
 import { isSourceDrag, readDrop, resolveDrop } from "./drop";
 import { libraryDrop } from "./soundfont";
-import { baseName } from "./pads";
+import { baseName, fileName } from "./pads";
 import type { FaceProps } from "./types";
 import { dragZoneEdge, dropZoneCommands, editOpcodeCommand, editZoneCommand, opcode, parseOpcodes, zoneFormat, zonesOf, type Zone, type ZoneEdge, type ZoneFormat } from "./zones";
 
@@ -210,7 +210,7 @@ function ZoneMap({ device, info, value, set, usual, control: rackControl, format
               </button>
             </div>
             <div className="fx-pad-path" title={zone.sample}>
-              {zone.sample}
+              {fileName(zone.sample)}
             </div>
             <div className="fx-zone-fields">
               {keyField("Low", zone.lo, (v) => edit(zone, { lo: v }))}

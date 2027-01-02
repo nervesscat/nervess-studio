@@ -441,8 +441,6 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
         normalizeLoudnessDb={loudnessDb}
         removeDc={props.remove_dc}
         onProps={setProps}
-        points={envelope.length}
-        onClearEnvelope={() => setEnvelope([])}
         canSplit={canSplit}
         onSplit={split}
         onFit={fit}
@@ -466,6 +464,8 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
           warp={warp}
           bpm={bpm}
           markers={markers.length}
+          points={envelope.length}
+          onClearEnvelope={() => setEnvelope([])}
           onWarp={(change) => void run({ type: "set_audio_warp", clip: clip.id, ...change })}
           onPitch={(change) => void run({ type: "set_audio_pitch", clip: clip.id, ...change })}
           named={bpmInName(a.source)}

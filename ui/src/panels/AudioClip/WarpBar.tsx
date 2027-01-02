@@ -32,6 +32,9 @@ export interface WarpBarProps {
   /** Pin the clip's transients to the grid with warp markers. */
   onQuantize: () => void;
   onClearMarkers: () => void;
+  /** Points of the gain envelope drawn over the clip. */
+  points: number;
+  onClearEnvelope: () => void;
 }
 
 export function WarpBar(p: WarpBarProps) {
@@ -82,6 +85,13 @@ export function WarpBar(p: WarpBarProps) {
         <Toggle on={w.preserve_formants} onChange={(on) => p.onPitch({ preserve_formants: on })} label="Formants" wide title="Keep a voice's character when transposing" />
       )}
       <span className="pr-fill" />
+      {/* What a click on the clip has made is counted here, where there is room: in the row above it
+          made a new line, and the clip moved away under the pointer. */}
+      {p.points > 0 && (
+        <button type="button" className="pr-btn" onClick={p.onClearEnvelope} title="Remove the gain envelope. Click the gain line to add a point, drag one to move it, double-click or Delete to remove it">
+          Clear gain points ({p.points})
+        </button>
+      )}
       {p.markers > 0 && (
         <button type="button" className="pr-btn" onClick={p.onClearMarkers} title={`Remove the ${p.markers} warp marker${p.markers === 1 ? "" : "s"}`}>
           Clear markers ({p.markers})

@@ -28,8 +28,6 @@ export interface ToolbarProps {
   normalizeLoudnessDb: number;
   removeDc: boolean;
   onProps: (change: PropsChange) => void;
-  points: number;
-  onClearEnvelope: () => void;
   canSplit: boolean;
   onSplit: () => void;
   onFit: () => void;
@@ -220,16 +218,6 @@ export function Toolbar(p: ToolbarProps) {
         />
       </span>
       <span className="pr-fill" />
-      {p.points > 0 && (
-        <span className="ac-pair">
-          <span className="pr-count" title="Gain envelope: click the gain line to add a point, drag to move, double-click or Delete to remove">
-            {p.points} gain pt{p.points === 1 ? "" : "s"}
-          </span>
-          <button className="pr-btn" title="Clear the gain envelope" onClick={p.onClearEnvelope}>
-            Clear
-          </button>
-        </span>
-      )}
       <span className="ac-pair">
         <button className="pr-btn" title="Fit the clip to the view" onClick={p.onFit}>
           Fit

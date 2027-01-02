@@ -39,15 +39,18 @@ export function ProgressView({ progress }: { progress: ExportProgress | null }) 
   );
 }
 
+/** Left of the curve, for the two numbers of its scale: on it, the line went through them. */
+const AXIS = 24;
+
 /** The short-term loudness, one point a second; silent seconds break the line. */
-export function Sparkline({ values, target, width = 260, height = 44 }: { values: readonly (number | null)[]; target?: number | null; width?: number; height?: number }) {
+export function Sparkline({ values, target, width = 246, height = 57 }: { values: readonly (number | null)[]; target?: number | null; width?: number; height?: number }) {
   const real = values.filter((v): v is number => v !== null && Number.isFinite(v));
   if (real.length < 2) return <div className="exd-spark-empty">no short-term loudness</div>;
   let lo = Math.floor(Math.min(...real, target ?? Infinity)) - 1;
   let hi = Math.ceil(Math.max(...real, target ?? -Infinity)) + 1;
   lo = Math.max(lo, -60);
   if (hi - lo < 6) hi = lo + 6;
-  const x = (i: number) => (values.length <= 1 ? 0 : (i / (values.length - 1)) * width);
+  const x = (i: number) => AXIS + (i / (values.length - 1)) * (width - AXIS);
   const y = (v: number) => height - ((Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo)) * height;
   let d = "";
   let pen = false;
@@ -62,13 +65,13 @@ export function Sparkline({ values, target, width = 260, height = 44 }: { values
   return (
     <svg className="exd-spark" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-label="Short-term loudness">
       {target !== null && target !== undefined && (
-        <line className="exd-spark-target" x1={0} x2={width} y1={y(target)} y2={y(target)} />
+        <line className="exd-spark-target" x1={AXIS} x2={width} y1={y(target)} y2={y(target)} />
       )}
       <path className="exd-spark-line" d={d} fill="none" />
-      <text className="exd-spark-axis" x={2} y={9}>
+      <text className="exd-spark-axis" x={AXIS - 5} y={8}>
         {hi}
       </text>
-      <text className="exd-spark-axis" x={2} y={height - 2}>
+      <text className="exd-spark-axis" x={AXIS - 5} y={height - 1}>
         {lo}
       </text>
     </svg>
@@ -121,7 +124,10 @@ export function LoudnessView({ report, target }: { report: LoudnessReport; targe
           {stat("Sample peak", fmtDb(report.sample_peak_db), "The highest value in the file. At 0 dB it clips", report.sample_peak_db >= 0)}
           {stat("Peak to loudness", num(report.plr_db, "dB"), "From the loudness to the highest peak (PLR). Small: squeezed by a limiter")}
         </div>
-        <Sparkline values={report.short_term_lufs} target={target ?? report.integrated_lufs} />
+        <div className="exd-stat" title={`How loud the song is as it goes on, from start to end (short-term loudness, LUFS). Dashed: ${target == null ? "the whole song's loudness" : "the loudness you asked for"}`}>
+          <span className="exd-stat-label">Loudness over time</span>
+          <Sparkline values={report.short_term_lufs} target={target ?? report.integrated_lufs} />
+        </div>
       </div>
       {report.platforms.length > 0 && (
         <table className="exd-platforms">

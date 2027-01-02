@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { clamp, decimalPoint, snapStep, typedNumber } from "./scale";
-import { wheelTurn } from "./wheel";
+import { wheelTurnOn } from "./wheel";
 import "./widgets.css";
 
 export interface NumberDragProps {
@@ -100,7 +100,7 @@ export function NumberDrag(props: NumberDragProps) {
     const node = el.current;
     if (!node) return;
     const onWheel = (e: WheelEvent) => {
-      const turn = wheelTurn(e);
+      const turn = wheelTurnOn(node, e);
       if (cb.current.disabled || e.ctrlKey || !turn) return;
       e.preventDefault();
       stepBy(turn * (cb.current.step ?? 1) * (e.shiftKey ? 10 : 1));

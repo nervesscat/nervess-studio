@@ -4,7 +4,7 @@ import type { BrowserEntry, BrowserPlace, BrowserQuery, BrowserStatus } from "..
 import { barAt, barLength, barOf, meterRuns } from "../../lib/meter";
 import { currentBeat, useStudio } from "../../store";
 import { placeSample, setSamplePayload } from "../Browser/samples";
-import { ALL_KEYS, listStep, tempoRange, fmtBpm, fmtSeconds, previewPlan, queryFor, secondsToNextBar, splitTags, subfolders, type View } from "./model";
+import { ALL_KEYS, listStep, tempoRange, fmtBpm, fmtSeconds, hasOwnOrder, previewPlan, queryFor, refine, secondsToNextBar, splitTags, subfolders, type View } from "./model";
 import { onPreview, preview, previewProgress, stopPreview } from "./preview";
 import { Thumb } from "./Thumb";
 import { KIT_KINDS, folderPath, loadIntoSelected, loadKit, loadMultisample, selectedSampler } from "./actions";
@@ -48,8 +48,10 @@ export function SampleBrowser() {
   const [keyFilter, setKeyFilter] = useState("");
   const [nearTempo, setNearTempo] = useState(false);
   const [sort, setSort] = useState<BrowserQuery["sort"]>("name");
-  const [entries, setEntries] = useState<BrowserEntry[]>([]);
-  const [total, setTotal] = useState(0);
+  const [found, setFound] = useState<BrowserEntry[]>([]);
+  const [count, setCount] = useState(0);
+  /** The header clicked in a list with an order of its own ("sounds like", recent); none: that order. */
+  const [ownSort, setOwnSort] = useState<BrowserQuery["sort"] | null>(null);
   const [folderEntries, setFolderEntries] = useState<BrowserEntry[]>([]);
   const [status, setStatus] = useState<BrowserStatus | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -112,6 +114,8 @@ export function SampleBrowser() {
     [view, text, tags, loops, keyFilter, sort, nearTempo, bpm],
   );
 
+  // These come as one list: the search and the filters are applied to it here.
+  const ownList = hasOwnOrder(view);
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
@@ -124,8 +128,8 @@ export function SampleBrowser() {
       req
         .then((r) => {
           if (!live) return;
-          setEntries(r.entries);
-          setTotal(r.total);
+          setFound(r.entries);
+          setCount(r.total);
           setListed(true);
           setError(null);
         })
@@ -135,7 +139,11 @@ export function SampleBrowser() {
       live = false;
       clearTimeout(t);
     };
-  }, [query, view, revision]);
+  }, [ownList ? null : query, view, revision]);
+  useEffect(() => setOwnSort(null), [view]);
+  const entries = useMemo(() => (ownList ? refine(found, query, ownSort) : found), [found, ownList, query, ownSort]);
+  const total = ownList ? entries.length : count;
+  const shownSort = ownList ? ownSort : sort;
 
   // The folder tree of the current place (all of it, unfiltered).
   const placeName = view.kind === "place" ? view.place : null;
@@ -188,7 +196,7 @@ export function SampleBrowser() {
 
   const toggleFav = (e: BrowserEntry) => {
     const on = !e.favourite;
-    setEntries((list) => list.map((x) => (x.path === e.path ? { ...x, favourite: on } : x)));
+    setFound((list) => list.map((x) => (x.path === e.path ? { ...x, favourite: on } : x)));
     void browserApi.favourite(e.path, on).catch(() => {});
   };
 
@@ -197,7 +205,7 @@ export function SampleBrowser() {
     if (text === null) return;
     try {
       const r = await browserApi.setUserTags(e.path, splitTags(text));
-      setEntries((list) => list.map((x) => (x.path === e.path ? { ...x, user_tags: r.user_tags } : x)));
+      setFound((list) => list.map((x) => (x.path === e.path ? { ...x, user_tags: r.user_tags } : x)));
     } catch (err) {
       useStudio.getState().setError(err instanceof Error ? err.message : String(err));
     }
@@ -257,7 +265,7 @@ export function SampleBrowser() {
     setView({ kind: "place", place: "Library" });
   };
 
-  const sortBy = (s: NonNullable<BrowserQuery["sort"]>) => setSort(s);
+  const sortBy = (s: NonNullable<BrowserQuery["sort"]>) => (ownList ? setOwnSort(s === ownSort ? null : s) : setSort(s));
 
   const kitMenu = (ev: React.MouseEvent, place: string, rel: string) => {
     const p = places.find((x) => x.name === place);
@@ -347,7 +355,7 @@ export function SampleBrowser() {
       {view.kind === "similar" && (
         <div className="sb-folders">
           Sounds like <b>{view.name}</b>{" "}
-          <button className="sb-crumb" onClick={() => setView({ kind: "place", place: "Library" })}>
+          <button className="sb-crumb" title="Back to the library" aria-label="Back to the library" onClick={() => setView({ kind: "place", place: "Library" })}>
             ✕
           </button>
         </div>
@@ -396,7 +404,7 @@ export function SampleBrowser() {
             <option key={k}>{k}</option>
           ))}
         </select>
-        <button className={`sb-tag${sort === "taste" ? " on" : ""}`} onClick={() => setSort(sort === "taste" ? "name" : "taste")} title="For you: samples most like your favourites and recently used ones first">
+        <button className={`sb-tag${shownSort === "taste" ? " on" : ""}`} disabled={ownList} onClick={() => setSort(sort === "taste" ? "name" : "taste")} title="For you: samples most like your favourites and recently used ones first">
           ✦ For you
         </button>
         <label className="sb-toggle" title={`Only samples within 6% of the project tempo (${Math.round(bpm)} BPM)`}>
@@ -441,17 +449,17 @@ export function SampleBrowser() {
       )}
       <div className="sb-head">
         <span className="sb-fav" />
-        <button className={`sb-col sb-name${sort === "name" ? " sorted" : ""}`} onClick={() => sortBy("name")}>
+        <button className={`sb-col sb-name${shownSort === "name" ? " sorted" : ""}`} onClick={() => sortBy("name")}>
           Name
         </button>
         <span className="sb-thumb" />
-        <button className={`sb-col sb-bpm${sort === "bpm" ? " sorted" : ""}`} onClick={() => sortBy("bpm")}>
+        <button className={`sb-col sb-bpm${shownSort === "bpm" ? " sorted" : ""}`} onClick={() => sortBy("bpm")}>
           BPM
         </button>
-        <button className={`sb-col sb-key${sort === "key" ? " sorted" : ""}`} onClick={() => sortBy("key")}>
+        <button className={`sb-col sb-key${shownSort === "key" ? " sorted" : ""}`} onClick={() => sortBy("key")}>
           Key
         </button>
-        <button className={`sb-col sb-len${sort === "seconds" ? " sorted" : ""}`} onClick={() => sortBy("seconds")}>
+        <button className={`sb-col sb-len${shownSort === "seconds" ? " sorted" : ""}`} onClick={() => sortBy("seconds")}>
           Len
         </button>
       </div>
@@ -462,13 +470,15 @@ export function SampleBrowser() {
           <div className="sb-empty">
             {generating
               ? "Building the sample library…"
-              : view.kind === "favourites"
-                ? "No favourites yet: select a sample and press F, or click its star."
-                : view.kind === "recent"
-                  ? "Samples you place show up here."
-                  : text || tags.length
-                    ? "Nothing matches."
-                    : "No samples here yet."}
+              : ownList && found.length
+                ? "Nothing matches."
+                : view.kind === "favourites"
+                  ? "No favourites yet: select a sample and press F, or click its star."
+                  : view.kind === "recent"
+                    ? "Samples you place show up here."
+                    : text || tags.length
+                      ? "Nothing matches."
+                      : "No samples here yet."}
           </div>
         )}
         {entries.map((e) => (

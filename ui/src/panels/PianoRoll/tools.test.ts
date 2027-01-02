@@ -10,6 +10,11 @@ describe("note functions", () => {
     expect(chordPitches(120, "Octave")).toEqual([120]);
   });
 
+  it("a chord whose notes start a hair apart is held to the next one, not to its own notes", () => {
+    const out = legato([note(1, 60, 0.002, 0.5), note(2, 64, 0, 0.5), note(3, 67, 0.02, 0.5), note(4, 62, 1.998, 0.5), note(5, 65, 2.01, 0.5)]);
+    expect(out.map((n) => n.length)).toEqual([1.996, 1.998, 1.978, 0.5, 0.5]);
+  });
+
   it("makes notes legato, chords sharing the next start", () => {
     const out = legato([note(1, 60, 0, 0.25), note(2, 64, 0, 0.25), note(3, 62, 2, 0.5)]);
     expect(out.map((n) => n.length)).toEqual([2, 2, 0.5]);

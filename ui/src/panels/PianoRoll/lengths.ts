@@ -2,6 +2,7 @@
 
 import type { Note } from "../../api/types";
 import { MIN_LENGTH } from "./geometry";
+import { TOGETHER } from "./harmony";
 
 const tidy = (b: number) => Math.round(b * 1e6) / 1e6;
 
@@ -11,13 +12,14 @@ export type LengthOp = { kind: "fixed"; beats: number } | { kind: "legato"; gap:
 export const fixedLength = (notes: readonly Note[], beats: number): Note[] => notes.map((n) => ({ ...n, length: tidy(Math.max(MIN_LENGTH, beats)) }));
 
 /**
- * Each note runs to the next later start of any note in `all` (chords share it), less `gap`; the
+ * Each note runs to the next later start of any note in `all` (chords share it, also when their
+ * notes start a hair apart), less `gap`; the
  * last ones keep their length. Never shorter than the shortest note.
  */
 export function legatoWithGap(notes: readonly Note[], all: readonly Note[], gap: number): Note[] {
   const starts = [...new Set(all.map((n) => n.start))].sort((a, b) => a - b);
   return notes.map((n) => {
-    const next = starts.find((s) => s > n.start + 1e-9);
+    const next = starts.find((s) => s >= n.start + TOGETHER);
     return next === undefined ? n : { ...n, length: tidy(Math.max(MIN_LENGTH, next - n.start - gap)) };
   });
 }

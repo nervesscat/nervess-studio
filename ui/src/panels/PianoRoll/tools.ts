@@ -2,7 +2,7 @@
 
 import type { Clip, Id, Note, NoteSpec, Project } from "../../api/types";
 import { inScale, MAX_PITCH, MIN_PITCH } from "./geometry";
-import { arpeggiate, invert, SCALE_CHORDS, scaleChord, strum } from "./harmony";
+import { arpeggiate, invert, SCALE_CHORDS, scaleChord, strum, TOGETHER } from "./harmony";
 
 const tidy = (b: number) => Math.round(b * 1e6) / 1e6;
 const clampPitch = (p: number) => Math.min(MAX_PITCH, Math.max(MIN_PITCH, Math.round(p)));
@@ -42,7 +42,7 @@ export function chordPitches(root: number, chord: string, key: { root: number; s
 export function legato(notes: readonly Note[]): Note[] {
   const starts = [...new Set(notes.map((n) => n.start))].sort((a, b) => a - b);
   return notes.map((n) => {
-    const next = starts.find((s) => s > n.start + 1e-9);
+    const next = starts.find((s) => s >= n.start + TOGETHER);
     return next === undefined ? n : { ...n, length: tidy(next - n.start) };
   });
 }

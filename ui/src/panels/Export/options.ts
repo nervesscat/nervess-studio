@@ -203,14 +203,16 @@ export function fitToFormats(o: ExportOptions, formats: readonly ExportFormat[])
 export function problem(o: ExportOptions, project: Project | null, formats: readonly ExportFormat[]): string | null {
   if (!project) return "No project is open.";
   if (!formatById(formats, o.format)) return "The studio offers no format to export to.";
-  if (o.range === "loop" && !project.loop_region) return "No loop region is set.";
-  if (o.range === "selection" && !(o.toBeats > o.fromBeats)) return "The range must end after it starts.";
-  if (o.range === "selection" && o.fromBeats < 0) return "The range cannot start before the song.";
-  if (o.what !== "mix" && o.tracks && o.tracks.length === 0) return "Pick at least one track to export as a stem.";
+  // Sections are cut at the markers: a range or a track chosen for another render does not count.
+  const sections = o.what === "sections";
+  if (!sections && o.range === "loop" && !project.loop_region) return "No loop region is set.";
+  if (!sections && o.range === "selection" && !(o.toBeats > o.fromBeats)) return "The range must end after it starts.";
+  if (!sections && o.range === "selection" && o.fromBeats < 0) return "The range cannot start before the song.";
+  if (o.what !== "mix" && !sections && o.tracks && o.tracks.length === 0) return "Pick at least one track to export as a stem.";
   if (!isrcOk(o.meta.isrc)) return "ISRC should look like CC-XXX-YY-NNNNN (12 letters and digits).";
   if (o.meta.track_number.trim() && !/^\d+$/.test(o.meta.track_number.trim())) return "Track number must be a whole number.";
   if (!(o.tailSeconds >= 0)) return "Tail must be 0 s or more.";
-  if (o.what === "sections" && project.markers.length === 0) return "The project has no markers to export as sections.";
+  if (sections && project.markers.length === 0) return "The project has no markers to export as sections.";
   return null;
 }
 

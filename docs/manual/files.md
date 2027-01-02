@@ -70,7 +70,7 @@ UI: File → **Export audio…** (Ctrl+Shift+E).
 
 | Option | Choices |
 | --- | --- |
-| Render | **Mix**, **Stems**, or **Mix + stems**. Stems have a track checklist (groups with their tracks indented, returns included); **Default** is every top-level unmuted track and the returns. Stems can go through the master chain and keep the mix's gain so they sum back to it. |
+| Render | **Mix**, **Stems**, **Mix + stems** or **Sections**. Stems have a track checklist (groups with their tracks indented, returns included); **Default** is every top-level unmuted track and the returns. Stems can go through the master chain and keep the mix's gain so they sum back to it. **Sections** writes one file per marker, each up to the next marker; the range does not apply. |
 | Range | **Song** (to the end of the last clip), **Loop** (when a loop region is set) or **Selection** (from/to beats, starting at the selected clips' span), plus a tail in seconds. |
 | Format | What the studio can write (`GET /api/export/formats`): bit depth for PCM formats, bitrate for lossy ones; 44.1 to 192 kHz; dither (none, TPDF, noise-shaped) at 16 and 24 bit; stereo or mono. |
 | Normalise | Off, peak to a dB level, or loudness to a LUFS target (presets: Spotify −14, Apple −16, broadcast −23) with a true-peak ceiling and an optional limiter. |

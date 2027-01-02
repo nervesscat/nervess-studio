@@ -228,10 +228,17 @@ export function ExportDialogBody() {
 
             <span className="ex-label">Range</span>
             <div className="ex-row">
-              {radio("range", "song", o.range, (range) => set({ range }), "Song")}
-              {radio("range", "loop", o.range, (range) => set({ range }), loop ? `Loop (bar ${at(loop[0])} to ${at(loop[1])})` : "Loop (none set)", !loop, loop ? undefined : "Drag along the top of the playlist's ruler to set a loop first")}
-              {radio("range", "selection", o.range, (range) => set({ range }), "Bars")}
-              {o.range === "selection" && (
+              {o.what === "sections" ? (
+                // One file per marker, whatever range was chosen for a mix.
+                <span>{`${project?.markers.length ?? 0} ${project?.markers.length === 1 ? "section" : "sections"}, each up to the next marker`}</span>
+              ) : (
+                <>
+                  {radio("range", "song", o.range, (range) => set({ range }), "Song")}
+                  {radio("range", "loop", o.range, (range) => set({ range }), loop ? `Loop (bar ${at(loop[0])} to ${at(loop[1])})` : "Loop (none set)", !loop, loop ? undefined : "Drag along the top of the playlist's ruler to set a loop first")}
+                  {radio("range", "selection", o.range, (range) => set({ range }), "Bars")}
+                </>
+              )}
+              {o.range === "selection" && o.what !== "sections" && (
                 <span className="ex-inline">
                   <BarInput beat={o.fromBeats} show={at} read={(s) => parsePositionIn(runs, s)} onBeat={(fromBeats) => set({ fromBeats })} label="From bar" />
                   to

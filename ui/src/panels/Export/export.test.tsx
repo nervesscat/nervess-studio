@@ -404,6 +404,9 @@ describe("presets, sections and wrap tail", () => {
     expect(problem(sections, project({ markers: [] }), FORMATS)).toMatch(/markers/);
     const marked = project({ markers: [{ id: 1, beat: 0, name: "Intro", color: "" }] });
     expect(problem(sections, marked, FORMATS)).toBeNull();
+    // A range or an empty track list left from another render does not stand in the way.
+    expect(problem({ ...sections, range: "loop" }, marked, FORMATS)).toBeNull();
+    expect(problem({ ...sections, range: "selection", fromBeats: 4, toBeats: 4, tracks: [] }, marked, FORMATS)).toBeNull();
     const req = buildRequest(sections, FORMATS);
     expect(req.kind).toBe("sections");
     expect(req.stems).toBeUndefined();

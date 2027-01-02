@@ -29,6 +29,7 @@ describe("drum face model", () => {
     expect(faceFor(info)?.face).toBe("drums");
     expect(faceFor({ ...info, kind: "synth.other" })).toBeNull();
     expect(Object.keys(FACE_HINTS["synth.drums"].pads ?? {})).toContain("Closed Hat");
+    expect(faceFor({ ...info, kind: "synth.drumkit" })?.face).toBe("drums");
   });
 
   it("the drum sampler's 16 pads play GM notes 36..51", () => {

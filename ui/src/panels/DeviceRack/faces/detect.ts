@@ -103,6 +103,14 @@ export const FACE_HINTS: Record<string, FaceHint> = {
       "Low Tom": [43, 41], "Mid Tom": [47, 45], "High Tom": [48, 50], Cowbell: [56], Crash: [49, 57],
     },
   },
+  // One row for the three toms and one for the congas: they share their knobs.
+  "synth.drumkit": {
+    face: "drums",
+    pads: {
+      Kick: [36, 35], Snare: [38, 40], Rim: [37], Clap: [39], Toms: [45, 41, 43, 47, 48, 50], "Closed Hat": [42, 44], "Open Hat": [46],
+      Crash: [49, 57], Ride: [51, 59], Cowbell: [56], Tambourine: [54], Conga: [63, 62, 64],
+    },
+  },
   // Pad n plays on note 35 + n (GM 36..51); a pad grid with the step grid on a second tab.
   "synth.drumsampler": {
     face: "pads",

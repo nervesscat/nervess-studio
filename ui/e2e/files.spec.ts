@@ -55,3 +55,21 @@ test("saves a project, starts a new one and opens it again", async ({ studio: pa
   expect((await project(request)).name).toBeTruthy();
   await shot(page, testInfo, "reopened");
 });
+
+test("lists the studio cannot read say so, and not that there is nothing", async ({ studio: page }) => {
+  await page.route(/\/api\/(files\/(recent|versions)|history)/, (r) => r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"permission denied"}' }));
+  const open = async (menu: string, item: RegExp) => {
+    await page.getByRole("menuitem", { name: menu, exact: true }).click();
+    await page.locator(".cm-item", { hasText: item }).first().click();
+    return page.getByRole("dialog").last();
+  };
+  const files = await open("File", /^Open project/);
+  await expect(files.getByText("Could not read the recent projects.")).toBeVisible();
+  await expect(files.getByText("No recent projects yet")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect((await open("File", /^Previous versions/)).getByText("Permission denied", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  const undo = await open("Edit", /^Undo history/);
+  await expect(undo.getByText("Could not read the undo history.")).toBeVisible();
+  await expect(undo.getByText("Original project")).toHaveCount(0);
+});

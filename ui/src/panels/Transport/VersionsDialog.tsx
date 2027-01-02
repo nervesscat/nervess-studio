@@ -6,6 +6,7 @@ import { useStudio } from "../../store";
 import { describeSummary } from "./versions";
 import { DialogClose } from "../../components";
 import { when } from "../../lib/when";
+import { errorText } from "../../overlays/toasts";
 
 
 /** File > Previous versions: the versions the open project's saves replaced, newest first, each
@@ -25,7 +26,7 @@ export function VersionsDialog() {
     setError(null);
     setSelected(null);
     setList(null);
-    api.files.versions().then(setList, (e) => setError(String(e)));
+    api.files.versions().then(setList, (e) => setError(errorText(e)));
   }, [dialog]);
 
   if (dialog !== "versions") return null;

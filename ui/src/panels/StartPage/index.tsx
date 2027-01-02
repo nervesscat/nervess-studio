@@ -11,6 +11,7 @@ import "./start.css";
 import { DialogClose } from "../../components";
 import { twinHint } from "../../lib/recent";
 import { when } from "../../lib/when";
+import { errorText } from "../../overlays/toasts";
 
 /** The start page: recent projects (thumbnail, tempo, length), a new project blank or from a
  * template by genre, and the demo songs. Opens by itself when the studio starts on a blank
@@ -46,7 +47,7 @@ export function StartPage() {
   useEffect(() => {
     if (dialog !== "start") return;
     setError(null);
-    api.files.start().then(setData, (e) => setError(String(e)));
+    api.files.start().then(setData, (e) => setError(errorText(e)));
     api.templates.list().then(setTemplates, () => setTemplates([]));
     api.files.demos().then(setDemos, () => setDemos([]));
   }, [dialog]);

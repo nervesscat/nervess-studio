@@ -8,6 +8,7 @@ import { setAutosaveKnown } from "../../layout/closeGuard";
 import { contents, fromMinutes, newerBy, shouldAskToRecover, toMinutes } from "./unsaved";
 import { DialogClose } from "../../components";
 import { when } from "../../lib/when";
+import { errorText } from "../../overlays/toasts";
 
 
 /** "Recover unsaved work?": opens by itself when the last session crashed and left autosaves
@@ -67,7 +68,7 @@ export function RecoverDialog() {
     void api.files.setAutosaveSettings(s).then((next) => {
       setSettings(next);
       setAutosaveKnown(next.enabled);
-    }, (e) => setError(String(e)));
+    }, (e) => setError(errorText(e)));
 
   return (
     <div className="overlay" onPointerDown={close}>

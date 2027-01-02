@@ -5,6 +5,7 @@
 .uh-count { margin-left: auto; color: var(--dim); font: var(--fs-tiny) var(--mono); }
 .uh-list { flex: 1; min-height: 0; overflow: auto; padding: 2px 0; }
 .uh-note { padding: 8px 12px; color: var(--muted); font-size: var(--fs-small); }
+.uh-note.is-error { color: var(--danger); }
 .uh-row { display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 10px 0 4px; border-bottom: 1px solid var(--line); font-size: var(--fs-small); cursor: pointer; }
 .uh-row.is-cursor { background: var(--hover); }
 .uh-row.is-current { background: var(--sel); color: var(--text-bright); }

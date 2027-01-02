@@ -4,6 +4,7 @@ import type { AudioDevices, AudioInfo } from "../../api/types";
 import { useStudio } from "../../store";
 import { bufferMs, buffersFor, deviceFor, formFrom, hostLabel, ratesFor, requestFor, type AudioForm } from "./audioSettings";
 import { DialogClose } from "../../components";
+import { errorText } from "../../overlays/toasts";
 
 /** File > Audio settings (or right-click the CPU meter): the audio API, output device, sample
  * rate and buffer size. Applying reopens the output (keeping the position and playback); with
@@ -25,7 +26,7 @@ export function AudioSettingsDialog() {
         setDevices(d);
         setForm(formFrom(d));
       },
-      (e) => setError(String(e)),
+      (e) => setError(errorText(e)),
     );
     api.audio().then(setNow, () => {});
   }, [dialog]);
@@ -37,7 +38,7 @@ export function AudioSettingsDialog() {
   const pickHost = (host: string) => {
     if (!form) return;
     setForm({ ...form, host, device: "" });
-    api.audioDevices(host || undefined).then(setDevices, (e) => setError(String(e)));
+    api.audioDevices(host || undefined).then(setDevices, (e) => setError(errorText(e)));
   };
 
   const apply = async () => {

@@ -22,6 +22,8 @@ export function FileDialog() {
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** How the lists came: null while they are on their way, "ok", or what went wrong. */
+  const [listed, setListed] = useState<string | null>(null);
   /** The folder the browser shows; relative names in Save as go there. */
   const [folder, setFolder] = useState("");
   const onFolder = useCallback((d: string) => setFolder(d), []);
@@ -32,8 +34,16 @@ export function FileDialog() {
     setPath(dialog === "saveAs" ? projectName : "");
     api.files.current().then((c) => setDir(c.projects_dir ?? ""), () => {});
     // Save as reads the recents too: to ask before replacing another project's file.
-    api.files.recent().then(setRecent, () => setRecent([]));
-    if (dialog === "open") api.files.autosaves().then(setAutosaves, () => setAutosaves([]));
+    setListed(null);
+    const recents = api.files.recent().then(setRecent, (e) => {
+      setRecent([]);
+      throw e;
+    });
+    const saved = dialog === "open" ? api.files.autosaves().then(setAutosaves, () => setAutosaves([])) : null;
+    Promise.all([recents, saved]).then(
+      () => setListed("ok"),
+      () => setListed("Could not read the recent projects."),
+    );
   }, [dialog, projectName]);
 
   if (dialog !== "open" && dialog !== "saveAs") return null;
@@ -101,7 +111,8 @@ export function FileDialog() {
         <div className="fd-body">
           {dialog === "open" && list("Recent", recent)}
           {dialog === "open" && list("Autosaves", autosaves)}
-          {dialog === "open" && recent.length === 0 && autosaves.length === 0 && (
+          {dialog === "open" && listed !== null && listed !== "ok" && <div className="fd-error">{listed}</div>}
+          {dialog === "open" && listed === "ok" && recent.length === 0 && autosaves.length === 0 && (
             <div className="muted">No recent projects yet. Open a demo song, or type a path below.</div>
           )}
           {dialog === "open" && <DemoList onOpened={close} />}

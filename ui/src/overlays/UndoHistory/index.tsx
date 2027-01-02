@@ -116,15 +116,16 @@ export function UndoHistory() {
         <div className="uh-head">
           <span className="uh-title">Undo history</span>
           <span className="uh-count">
-            {stack.position}/{steps}
+            {failed ? "" : `${stack.position}/${steps}`}
             {busy ? " · working…" : ""}
           </span>
           <DialogClose onClose={close} />
         </div>
         <div className="uh-list" ref={list}>
-          {failed && <div className="uh-note">Could not read the undo history.</div>}
+          {failed && <div className="uh-note is-error">Could not read the undo history.</div>}
           {loading && <div className="uh-note">Loading…</div>}
           {!loading &&
+            !failed &&
             rows.map((r, i) => {
               const base = r.step === null;
               const e = r.step?.entries[0];

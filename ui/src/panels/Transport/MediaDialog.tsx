@@ -4,6 +4,7 @@ import type { ConsolidatePlan, MediaPool, MediaSearch, UnusedMedia } from "../..
 import { useStudio } from "../../store";
 import { parseFolders, size, sortPool } from "./media";
 import { DialogClose } from "../../components";
+import { errorText } from "../../overlays/toasts";
 
 /** File > Audio files: every audio file the project plays, missing ones first. Opens by itself
  * when a project is opened with missing files. Search looks for them by name in folders; each
@@ -45,7 +46,7 @@ export function MediaDialog() {
     setPlan(null);
     setUnused(null);
     setNote(null);
-    api.media.list().then(setPool, (e) => setError(String(e)));
+    api.media.list().then(setPool, (e) => setError(errorText(e)));
   }, [dialog]);
 
   if (dialog !== "media") return null;

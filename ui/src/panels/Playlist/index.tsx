@@ -106,7 +106,7 @@ type Gesture =
   | { kind: "loop-edge"; edge: 0 | 1; region: [number, number] }
   | { kind: "reorder"; track: Id; from: number; y0: number }
   | { kind: "marker"; marker: Marker; x0: number; moved: boolean }
-  | { kind: "auto"; lane: AutomationLane; index: number; range: LaneRange; row: number; moved: boolean }
+  | { kind: "auto"; lane: AutomationLane; index: number; range: LaneRange; row: number; moved: boolean; /** A new point, added when it is let go. */ added?: boolean }
   | { kind: "auto-curve"; lane: AutomationLane; index: number; y0: number; moved: boolean };
 
 type Preview =
@@ -628,11 +628,14 @@ export function Playlist() {
         return;
       }
       if (secondPress(lastPoint, x, y)) return;
-      // A click on the lane adds a point there (on the snap grid; Alt for free).
+      // A click on the lane adds a point there (on the snap grid; Alt for free); it follows the hand until it is let go.
       const step = stepFor(e.altKey);
       const raw = Math.max(0, xToBeat(x, view));
       const point = tidyPoint({ beat: step > 0 ? snapAt(raw, step) : raw, value: al.toValue(y) }, al.range);
-      void run({ type: "add_automation_point", lane: al.lane.id, point });
+      const at = al.lane.points.filter((p) => p.beat <= point.beat).length;
+      const points = [...al.lane.points.slice(0, at), point, ...al.lane.points.slice(at)];
+      gesture.current = { kind: "auto", lane: { ...al.lane, points }, index: at, range: al.range, row: al.row, moved: false, added: true };
+      setPreview({ kind: "auto", lane: al.lane.id, points, hot: at });
       return;
     }
     const multi = e.shiftKey || e.ctrlKey || e.metaKey;
@@ -767,7 +770,10 @@ export function Playlist() {
       return;
     }
     if (g.kind === "auto") {
-      if (g.moved && p?.kind === "auto") {
+      if (g.added) {
+        const point = (p?.kind === "auto" ? p.points : g.lane.points)[g.index];
+        void run({ type: "add_automation_point", lane: g.lane.id, point: tidyPoint(point, g.range) });
+      } else if (g.moved && p?.kind === "auto") {
         void run({ type: "set_automation_points", lane: g.lane.id, points: p.points.map((q) => tidyPoint(q, g.range)) });
       }
       return;

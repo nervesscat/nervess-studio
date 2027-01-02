@@ -34,6 +34,8 @@ interface DragState {
   beat: number;
   value: number;
   moved: boolean;
+  /** A new point (after the last): added when it is let go. The beat it began on. */
+  added?: number;
 }
 
 /**
@@ -112,10 +114,11 @@ export function AutomationLane({ clip, track, view, grid, bar }: Props) {
   };
   const snap = (beat: number, free: boolean) => Math.max(0, Math.min(clip.length, free ? beat : snapRound(beat, grid, bar)));
 
-  const shown = pointsInClip(lane, clip.start, clip.length).map((p) => (drag && drag.index === p.index ? { ...p, beat: drag.beat, value: drag.value } : p));
+  const fresh = drag?.added !== undefined ? [{ beat: clip.start + drag.beat, value: drag.value }] : [];
+  const shown = [...pointsInClip(lane, clip.start, clip.length), ...(drag && fresh.length ? [{ index: drag.index, beat: drag.beat, value: drag.value }] : [])].map((p) => (drag && drag.index === p.index ? { ...p, beat: drag.beat, value: drag.value } : p));
   // The line across the visible part of the clip, sampled so curves show.
-  const points: AutomationPoint[] = lane
-    ? lane.points.map((p, i) => (drag && drag.index === i ? { ...p, beat: clip.start + drag.beat, value: drag.value } : bend?.index === i ? { ...p, curve: bend.curve } : p)).sort((a, b) => a.beat - b.beat)
+  const points: AutomationPoint[] = lane || fresh.length
+    ? [...(lane?.points ?? []), ...fresh].map((p, i) => (drag && drag.index === i ? { ...p, beat: clip.start + drag.beat, value: drag.value } : bend?.index === i ? { ...p, curve: bend.curve } : p)).sort((a, b) => a.beat - b.beat)
     : [];
   const from = Math.max(0, view.scrollBeat);
   const to = Math.min(clip.length, bOf(view.width));
@@ -150,7 +153,9 @@ export function AutomationLane({ clip, track, view, grid, bar }: Props) {
       return setBend({ index, y0: y, start, curve: start, moved: false });
     }
     if (secondPress(lastAdd, x, y)) return;
-    commit(addPoint(lane, target.target, { beat: clip.start + snap(bOf(x), e.altKey), value: vOf(y), curve: 0 }));
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const beat = snap(bOf(x), e.altKey);
+    setDrag({ index: lane?.points.length ?? 0, beat, value: vOf(Math.max(PAD, Math.min(h - PAD, y))), moved: false, added: beat });
   };
 
   const onPointDown = (e: React.PointerEvent, index: number, beat: number, value: number) => {
@@ -172,14 +177,15 @@ export function AutomationLane({ clip, track, view, grid, bar }: Props) {
     }
     if (!drag) return;
     // Shift keeps the point on its beat, as in the playlist's lanes.
-    setDrag({ ...drag, beat: e.shiftKey && lane ? lane.points[drag.index].beat - clip.start : snap(bOf(x), e.altKey), value: vOf(Math.max(PAD, Math.min(h - PAD, y))), moved: true });
+    setDrag({ ...drag, beat: e.shiftKey && (drag.added !== undefined || lane) ? (drag.added ?? lane!.points[drag.index].beat - clip.start) : snap(bOf(x), e.altKey), value: vOf(Math.max(PAD, Math.min(h - PAD, y))), moved: true });
   };
 
   const onUp = () => {
     // A Ctrl-click that did not drag makes the segment straight again.
     if (bend && lane && (bend.moved || bend.start !== 0)) commit(setCurve(lane, bend.index, bend.moved ? bend.curve : 0));
     setBend(null);
-    if (drag?.moved && lane) commit(movePoint(lane, drag.index, { beat: clip.start + drag.beat, value: drag.value, curve: lane.points[drag.index]?.curve ?? 0 }));
+    if (drag?.added !== undefined) commit(addPoint(lane, target.target, { beat: clip.start + drag.beat, value: drag.value, curve: 0 }));
+    else if (drag?.moved && lane) commit(movePoint(lane, drag.index, { beat: clip.start + drag.beat, value: drag.value, curve: lane.points[drag.index]?.curve ?? 0 }));
     setDrag(null);
   };
 

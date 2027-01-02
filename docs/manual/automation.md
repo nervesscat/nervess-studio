@@ -22,7 +22,7 @@ lane here.
 
 | Gesture | Does |
 | --- | --- |
-| Click | Adds a point, snapped to the grid (Alt: free). |
+| Click | Adds a point, snapped to the grid (Alt: free). Keep holding to drag it into place; Esc takes it back. |
 | Drag a point | Moves it (Shift keeps its beat). |
 | Double-click a point, or Enter on it | Types its exact value (`-6`, `2.4k`). |
 | Right-click a point | Removes it. |
@@ -38,7 +38,7 @@ in its menu; targets that already have a lane are marked ●.
 
 | Gesture | Does |
 | --- | --- |
-| Click | Adds a breakpoint (the first one creates the lane). |
+| Click | Adds a breakpoint (the first one creates the lane). Keep holding to drag it into place; Esc takes it back. |
 | Drag a point | Moves it in time and value (Shift keeps its beat). |
 | Ctrl-drag between two points | Bends the curve; Ctrl-click straightens it. |
 | Double-click or Enter on a point | Types its exact value. |

@@ -31,12 +31,13 @@ export interface LaneEditorProps {
 }
 
 type Drag =
-  | { kind: "point"; index: number; beat: Beats; value: number; moved: boolean; x0: number; y0: number }
+  | { kind: "point"; index: number; beat: Beats; value: number; moved: boolean; x0: number; y0: number; /** A new one (after the last): added when it is let go. */ added?: { beat: Beats } }
   | { kind: "curve"; index: number; y0: number; start: number; curve: number; moved: boolean }
   | { kind: "range"; from: Beats; to: Beats };
 
 /**
- * One automation lane in arrangement time. Click adds a breakpoint (snapped; Alt free), drag
+ * One automation lane in arrangement time. Click adds a breakpoint (snapped; Alt free), which
+ * follows the pointer until it is let go; drag
  * moves one (Shift keeps its beat), double-click or Enter types its value, right-click removes it, Ctrl-drag between
  * two points bends the curve (Ctrl-click straightens it), right-click between two points picks
  * the segment's shape (linear, exponential, S-curve, step, Bezier; S cycles it under the
@@ -84,7 +85,8 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
   );
 
   // Points as drawn, with a drag applied.
-  const points: AutomationPoint[] = (lane?.points ?? []).map((p, i) => {
+  const fresh = drag?.kind === "point" && drag.added ? [{ beat: drag.beat, value: drag.value }] : [];
+  const points: AutomationPoint[] = [...(lane?.points ?? []), ...fresh].map((p, i) => {
     if (drag?.kind === "point" && drag.index === i) return { ...p, beat: drag.beat, value: drag.value };
     if (drag?.kind === "curve" && drag.index === i) return { ...p, curve: drag.curve };
     return p;
@@ -141,7 +143,9 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
       if (i >= 0) setDrag({ kind: "curve", index: i, y0: y, start: lane.points[i].curve ?? 0, curve: lane.points[i].curve ?? 0, moved: false });
       return;
     }
-    if (!secondPress(lastAdd, x, y)) commit(addPoint(lane, target.target, { beat: snap(beat, e.altKey), value: vOf(y) }));
+    if (secondPress(lastAdd, x, y)) return;
+    const b = snap(beat, e.altKey);
+    setDrag({ kind: "point", index: lane?.points.length ?? 0, beat: b, value: vOf(y), moved: false, x0: x, y0: y, added: { beat: b } });
   };
 
   const onPointDown = (e: React.PointerEvent, index: number) => {
@@ -161,12 +165,13 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
     const [x, y] = at(e);
     setHover(bOf(x));
     if (drag?.kind === "range") return setDrag({ ...drag, to: snap(bOf(x), e.altKey) });
-    if (!drag || !lane) return;
+    if (!drag) return;
     if (drag.kind === "point") {
       if (!drag.moved && Math.hypot(x - drag.x0, y - drag.y0) < 3) return;
-      const p = lane.points[drag.index];
+      const p = drag.added ?? lane?.points[drag.index];
+      if (!p) return;
       setDrag({ ...drag, beat: e.shiftKey ? p.beat : snap(bOf(x), e.altKey), value: vOf(y), moved: true });
-    } else if (drag.kind === "curve") {
+    } else if (drag.kind === "curve" && lane) {
       const a = lane.points[drag.index];
       const b = lane.points[drag.index + 1];
       const rising = target.toNorm(b.value) > target.toNorm(a.value);
@@ -175,7 +180,8 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
   };
 
   const onUp = () => {
-    if (drag && lane) {
+    if (drag?.kind === "point" && drag.added) commit(addPoint(lane, target.target, { beat: drag.beat, value: drag.value }));
+    else if (drag && lane) {
       if (drag.kind === "point" && drag.moved) {
         commit(movePoint(lane, drag.index, { beat: drag.beat, value: drag.value, curve: lane.points[drag.index]?.curve ?? 0 }));
       } else if (drag.kind === "curve") {
@@ -270,7 +276,7 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
         <rect className="auto-range" x={xOf(Math.min(shownRange.from, shownRange.to))} y={0} width={Math.abs(shownRange.to - shownRange.from) * pxPerBeat} height={h} />
       )}
       {line && <polyline className={`auto-line${lane ? "" : " is-unset"}`} points={line} />}
-      {lane &&
+      {(lane || fresh.length > 0) &&
         order.map(({ p, i }) => {
           const x = xOf(p.beat);
           if (x < -6 || x > width + 6) return null;

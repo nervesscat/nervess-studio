@@ -1,4 +1,4 @@
-import { expect, expectProject, shot, test } from "./fixtures";
+import { expect, expectProject, project, shot, test } from "./fixtures";
 
 test("draws an automation lane: add, move, bend and delete points", async ({ studio: page, request }, testInfo) => {
   const exec = async (commands: object[]) => (await (await request.post("/api/commands", { data: { commands } })).json()).outcomes;
@@ -82,4 +82,27 @@ test("an automation point takes a typed value: double-click it, or Enter", async
   await expect(ask.getByRole("alert")).toContainText("Type a value like -6.0 dB");
   await page.keyboard.press("Escape");
   await expect(ask).toHaveCount(0);
+});
+
+test("a new point follows the pointer until it is let go, and Escape takes it back", async ({ studio: page, request }) => {
+  const send = (...commands: object[]) => request.post("/api/commands", { data: { commands } }).then((r) => r.json());
+  const track = (await send({ type: "add_track", name: "Lead", kind: "instrument" })).outcomes[0].created[0] as number;
+  await send({ type: "add_automation_lane", target: { type: "track_pan", track } });
+  await page.locator(`[data-testid="track-header"][data-track-id="${track}"]`).click();
+  const strip = page.getByTestId("automation-editor").first();
+  const box = (await strip.boundingBox())!;
+  const points = async () => (await project(request)).automation![0].points;
+
+  await page.mouse.move(box.x + 120, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 160, box.y + 8, { steps: 4 });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  expect(await points()).toHaveLength(0);
+
+  await page.mouse.move(box.x + 120, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 160, box.y + 1, { steps: 4 });
+  await page.mouse.up();
+  await expectProject(request, (p) => p.automation![0].points.length === 1 && Math.abs(p.automation![0].points[0].value) > 0.9, "one point, where it was let go");
 });

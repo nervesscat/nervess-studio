@@ -9,7 +9,7 @@
 .w-knob-value { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; }
 .w-knob-hand { stroke: var(--text); stroke-width: 2; stroke-linecap: round; }
 .w-knob.is-active .w-knob-value { stroke: var(--accent-2); }
-.w-knob-label { font-size: var(--fs-tiny); line-height: 12px; color: var(--muted); max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+.w-knob-label { font-size: var(--fs-tiny); line-height: 12px; color: var(--muted); max-width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
 .w-knob-label.is-value { color: var(--text); font-family: var(--mono); font-size: var(--fs-micro); }
 .is-disabled { opacity: .45; pointer-events: none; }
 

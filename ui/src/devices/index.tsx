@@ -31,7 +31,8 @@ const isInstrument = (info: DeviceInfo) => info.role === "instrument";
 export const VIEWS: DeviceView[] = [
   { name: "eq", matches: (i) => isEffect(i) && eqLayout(i.params) !== null, component: EqView },
   { name: "compressor", matches: (i) => isEffect(i) && compLayout(i.params) !== null, component: CompressorView },
-  { name: "dynamics", matches: (i) => isEffect(i) && isDynamics(i.params), component: DynamicsView },
+  // A gated reverb's Threshold opens its tail; it turns nothing down.
+  { name: "dynamics", matches: (i) => isEffect(i) && isDynamics(i.params) && reverbLayout(i.params) === null, component: DynamicsView },
   { name: "filter", matches: (i) => isEffect(i) && filterLayout(i.params) !== null, component: FilterView },
   { name: "delay", matches: (i) => isEffect(i) && delayLayout(i.params) !== null, component: DelayView },
   { name: "reverb", matches: (i) => isEffect(i) && reverbLayout(i.params) !== null, component: ReverbView },

@@ -204,6 +204,15 @@ impl Effect for Swell {
         self.gain = 0.0;
     }
 
+    fn gain_reduction_db(&self) -> f32 {
+        let g = 1.0 - self.depth + self.depth * self.gain;
+        if g.is_finite() {
+            (-20.0 * g.max(1e-6).log10()).max(0.0)
+        } else {
+            0.0
+        }
+    }
+
     fn presets(&self) -> &'static [Preset] {
         PRESETS
     }

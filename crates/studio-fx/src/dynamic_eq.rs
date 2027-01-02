@@ -461,6 +461,20 @@ impl Effect for DynamicEq {
         self.output.snap();
     }
 
+    fn gain_reduction_db(&self) -> f32 {
+        // The band that its own loudness turns down furthest, without the gain set on it.
+        let red = self
+            .bands
+            .iter()
+            .filter(|b| b.on)
+            .fold(0.0f32, |m, b| m.max(b.glide - b.cur_db[0].min(b.cur_db[1])));
+        if red.is_finite() {
+            red
+        } else {
+            0.0
+        }
+    }
+
     fn presets(&self) -> &'static [Preset] {
         PRESETS
     }

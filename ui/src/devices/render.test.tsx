@@ -158,6 +158,8 @@ describe("dynamics meter", () => {
     expect(render(limiter)).toContain("dv-gr-live");
     const opto = fx("fx.opto", [p("peak_reduction", "Peak Reduction", "Leveler", { max: 100, unit: "generic" })]);
     expect(viewFor(opto)?.name).toBe("dynamics");
+    const gatedVerb = fx("fx.gated_verb", [p("decay", "Decay", "Reverb", { min: 0.1, max: 10, unit: "seconds" }), p("threshold", "Threshold", "Gate", { min: -60, max: 0, unit: "db" })]);
+    expect(viewsFor(gatedVerb).map((v) => v.name)).toEqual(["reverb"]);
     expect(viewFor(fx("fx.utility", [p("reduction", "Noise Reduction", "", { unit: "generic" })]))).toBeNull();
   });
 });

@@ -74,6 +74,30 @@ export function delayTaps(mode: EchoMode, ms: number, offset: number, feedback: 
   return taps.sort((a, b) => a.ms - b.ms);
 }
 
+/** "2+3" → [2, 3]: the playing heads of a tape echo, by their distance from the recording one. */
+export const headsOf = (label: string): number[] | null => (/^\d(\+\d)*$/.test(label) ? label.split("+").map(Number) : null);
+
+/**
+ * The echoes of a tape loop, as fx.tape_echo makes them: each playing head repeats what the tape
+ * holds at its distance (`ms` for the first), and all of them are recorded again. One head plays
+ * in the middle, two left and right, three left, middle and right, as far apart as `width`.
+ */
+export function tapeTaps(heads: readonly number[], ms: number, feedback: number, width: number, spanMs: number): Tap[] {
+  const pans = heads.length === 1 ? [0] : heads.length === 2 ? [-0.7, 0.7] : [-0.8, 0, 0.8];
+  const tape = [1];
+  const taps: Tap[] = [];
+  let first = 0;
+  for (let n = 1; n <= 200 && n * ms <= spanMs; n++) {
+    const heard = (side: number) => heads.reduce((sum, h, i) => sum + (tape[n - h] ?? 0) * (1 + side * (pans[i] ?? 0) * width), 0) / heads.length;
+    const l = heard(-1), r = heard(1);
+    tape.push((feedback * (l + r)) / 2);
+    if (l + r <= 0) continue;
+    first ||= Math.max(l, r);
+    taps.push({ ms: n * ms, side: "L", gain: l / first }, { ms: n * ms, side: "R", gain: r / first });
+  }
+  return taps;
+}
+
 /** Linear gain to dB, floored. */
 export const toDb = (g: number, floor = -120): number => (g > 0 ? Math.max(20 * Math.log10(g), floor) : floor);
 
@@ -103,6 +127,9 @@ export interface DelayLayout {
   time: ParamInfo;
   feedback: ParamInfo;
   mode?: ParamInfo;
+  /** A tape echo's Mode: which heads play. */
+  heads?: ParamInfo;
+  width?: ParamInfo;
   offset?: ParamInfo;
   sync?: ParamInfo;
   division?: ParamInfo;
@@ -111,7 +138,8 @@ export interface DelayLayout {
 
 /** A Time in ms and a Feedback: an echo diagram. */
 export function delayLayout(params: readonly ParamInfo[]): DelayLayout | null {
-  const time = find(params, "time", "delay", "delay time");
+  // By its whole name: "Min Delay" is how far a flanger sweeps, not an echo.
+  const time = params.find((p) => [p.id, p.name.toLowerCase()].some((n) => ["time", "delay", "delay time"].includes(n)));
   const feedback = find(params, "feedback", "repeats", "regen", "regeneration", "intensity");
   if (!time || time.unit !== "ms" || !feedback) return null;
   const sync = find(params, "sync");
@@ -120,6 +148,8 @@ export function delayLayout(params: readonly ParamInfo[]): DelayLayout | null {
     time,
     feedback,
     mode: params.find((p) => p.unit === "choice" && /mode/i.test(p.name) && p.choices.some((c) => /ping|mono|stereo/i.test(c))),
+    heads: params.find((p) => p.unit === "choice" && p.choices.length > 0 && p.choices.every((c) => headsOf(c))),
+    width: find(params, "width"),
     offset: find(params, "offset", "r offset"),
     sync: sync?.unit === "toggle" ? sync : undefined,
     division: division?.unit === "choice" ? division : undefined,

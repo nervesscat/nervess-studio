@@ -1,7 +1,7 @@
 import type { ParamInfo } from "../api/types";
 import { clamp, formatValue } from "../components";
 import { useTempoHere } from "../lib/tempoHere";
-import { delayLayout, delayTaps, echoModeOf, niceSpan, timeEdit, timeMs, toDb, type Tap } from "./echoes";
+import { delayLayout, delayTaps, echoModeOf, headsOf, niceSpan, tapeTaps, timeEdit, timeMs, toDb, type Tap } from "./echoes";
 import type { DeviceViewProps } from "./types";
 import { useParamDrag } from "./useParamDrag";
 
@@ -24,18 +24,23 @@ export function DelayView({ info, value, setMany }: DeviceViewProps) {
   const { bpm } = useTempoHere();
   const d = useParamDrag(value, setMany);
   const v = d.shown;
-  const ms = timeMs(l.time, v, bpm, l.sync, l.division);
+  const synced = !!(l.sync && l.division && v(l.sync) >= 0.5);
+  const time = timeMs(l.time, v, bpm, l.sync, l.division);
+  // A tape's heads are multiples of the first one's distance; its division is the last one's.
+  const heads = l.heads ? headsOf(l.heads.choices[Math.round(v(l.heads))] ?? "") ?? [1] : null;
+  const head1 = heads && synced ? time / Math.max(...heads) : time;
+  /** The first echo. */
+  const ms = heads ? head1 * Math.min(...heads) : time;
   const offset = l.offset ? v(l.offset) : 0;
   const fb = v(l.feedback);
   const mode = echoModeOf(l.mode ? l.mode.choices[Math.round(v(l.mode))] : undefined);
   const mix = l.mix ? v(l.mix) : 0.5;
-  const span = niceSpan(Math.max(50, Math.max(ms, ms * (1 + offset)) * 4.5));
+  const span = niceSpan(Math.max(50, Math.max(heads ? head1 * Math.max(...heads) : ms, ms * (1 + offset)) * 4.5));
   const x = (t: number) => PAD + (t / span) * (W - 2 * PAD);
-  const taps = delayTaps(mode, ms, offset, fb, span);
-  const synced = !!(l.sync && l.division && v(l.sync) >= 0.5);
+  const taps = heads ? tapeTaps(heads, head1, fb, l.width ? v(l.width) : 1, span) : delayTaps(mode, ms, offset, fb, span);
   const params = [l.time, l.division, l.feedback].filter((p): p is ParamInfo => !!p);
-  const timeText = synced ? `${l.division!.choices[Math.round(v(l.division!))]} (${formatValue(ms, "ms")})` : formatValue(ms, "ms");
-  const describe = `Time ${timeText}, ${l.feedback.name} ${formatValue(fb, l.feedback.unit, l.feedback.choices)}`;
+  const timeText = synced ? `${l.division!.choices[Math.round(v(l.division!))]} (${formatValue(time, "ms")})` : formatValue(time, "ms");
+  const describe = `${heads ? l.time.name : "Time"} ${timeText}, ${l.feedback.name} ${formatValue(fb, l.feedback.unit, l.feedback.choices)}`;
 
   const dragTo = (start: (p: ParamInfo) => number, dx: number, dy: number, fine: boolean) => {
     const f = fine ? 0.15 : 1;

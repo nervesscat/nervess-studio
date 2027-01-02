@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ParamInfo } from "../api/types";
-import { delayTaps, divisionBeats, divisionMs, nearestDivision, niceSpan, reverbDb, timeEdit, timeMs, toDb } from "./echoes";
+import { delayLayout, delayTaps, divisionBeats, divisionMs, headsOf, nearestDivision, niceSpan, reverbDb, tapeTaps, timeEdit, timeMs, toDb } from "./echoes";
 
 const DIVS = ["1/1", "1/2", "1/2.", "1/2T", "1/4", "1/4.", "1/4T", "1/8", "1/8.", "1/8T", "1/16", "1/16.", "1/16T", "1/32", "1/64"];
 const p = (id: string, extra: Partial<ParamInfo>): ParamInfo => ({ id, name: id, group: "", min: 0, max: 1, default: 0, unit: "normal", choices: [], ...extra });
@@ -24,6 +24,28 @@ describe("echoes", () => {
     vals.sync = 0;
     expect(timeMs(time, v, 120, sync, div)).toBe(100);
     expect(timeEdit(9000, time, v, 120, sync, div)).toEqual({ time: 4000 });
+  });
+
+  it("a tape's heads each repeat what the tape holds at their distance", () => {
+    expect(headsOf("1+2+3")).toEqual([1, 2, 3]);
+    expect(headsOf("Ping-Pong")).toBeNull();
+    // Head 2 alone: the first echo comes after two lengths, then every two.
+    const two = tapeTaps([2], 100, 0.5, 1, 650).filter((t) => t.side === "L");
+    expect(two.map((t) => t.ms)).toEqual([200, 400, 600]);
+    expect(two.map((t) => t.gain)).toEqual([1, 0.5, 0.25]);
+    // Heads 1 and 2: an echo at every length, the first head to the left, the second to the right.
+    const both = tapeTaps([1, 2], 100, 0, 1, 1000);
+    expect(both.map((t) => t.ms)).toEqual([100, 100, 200, 200]);
+    expect(both[0].gain).toBeGreaterThan(both[1].gain);
+    expect(both[3].gain).toBeGreaterThan(both[2].gain);
+  });
+
+  it("finds a tape echo's heads, and no echo in a flanger's Min Delay", () => {
+    const fb = p("feedback", {});
+    const tape = [p("mode", { unit: "choice", choices: ["1", "2+3"] }), p("time", { unit: "ms" }), fb];
+    expect(delayLayout(tape)?.heads?.id).toBe("mode");
+    expect(delayLayout([p("mode", { unit: "choice", choices: ["Stereo", "Ping-Pong"] }), p("time", { unit: "ms" }), fb])?.heads).toBeUndefined();
+    expect(delayLayout([p("min_delay", { name: "Min Delay", unit: "ms" }), fb])).toBeNull();
   });
 
   it("stereo taps on both lines, R offset shifts the right one, feedback lowers each repeat", () => {

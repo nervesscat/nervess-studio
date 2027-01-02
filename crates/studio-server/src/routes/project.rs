@@ -85,50 +85,63 @@ async fn post_redo(State(st): State<AppState>) -> Json<Value> {
 }
 
 async fn get_devices() -> Json<Value> {
-    Json(devices_json().clone())
+    Json(devices_json())
 }
 
 /// Every device type with its presets (`presets: [{name, tags, params: {id: value}}]`, empty
 /// when it ships none; hosted plugins add `plugin: {format, vendor, version}`). Built-in devices are instantiated once to read them; hosted plugins'
 /// come from their scan.
-fn devices_json() -> &'static Value {
-    static DEVICES: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    DEVICES.get_or_init(|| {
-        let list = studio_engine::device_infos()
-            .into_iter()
-            .map(|info| {
-                let presets = match info.role {
-                    _ if studio_host::is_hosted_kind(info.kind) => {
-                        Some(studio_host::presets(info.kind))
-                    }
-                    DeviceRole::Instrument => {
-                        studio_synths::create(info.kind, 48_000.0).map(|d| d.presets())
-                    }
-                    _ => studio_fx::create(info.kind, 48_000.0).map(|d| d.presets()),
+/// Kept until the known plugins change.
+fn devices_json() -> Value {
+    static DEVICES: std::sync::Mutex<Option<(u64, Value)>> = std::sync::Mutex::new(None);
+    let mut kept = DEVICES.lock().unwrap();
+    // Before the list is read: a change while it is being read makes it old.
+    let version = studio_host::version();
+    if let Some((v, list)) = kept.as_ref() {
+        if *v == version {
+            return list.clone();
+        }
+    }
+    let list = list_devices();
+    *kept = Some((version, list.clone()));
+    list
+}
+
+fn list_devices() -> Value {
+    let list = studio_engine::device_infos()
+        .into_iter()
+        .map(|info| {
+            let presets = match info.role {
+                _ if studio_host::is_hosted_kind(info.kind) => {
+                    Some(studio_host::presets(info.kind))
                 }
-                .unwrap_or(&[]);
-                // Effects say whether they listen to a key, so the rack offers a picker.
-                let sidechain = match info.role {
-                    DeviceRole::Instrument => None,
-                    _ => studio_fx::create(info.kind, 48_000.0).map(|d| d.accepts_sidechain()),
-                };
-                let mut v = serde_json::to_value(info).unwrap_or(Value::Null);
-                v["presets"] = presets.iter().map(preset_json).collect();
-                if let Some(sc) = sidechain {
-                    v["sidechain"] = json!(sc);
+                DeviceRole::Instrument => {
+                    studio_synths::create(info.kind, 48_000.0).map(|d| d.presets())
                 }
-                if let Some(p) = studio_host::plugin(info.kind) {
-                    v["plugin"] = json!({
-                        "format": p.format,
-                        "vendor": p.vendor,
-                        "version": p.version,
-                    });
-                }
-                v
-            })
-            .collect();
-        Value::Array(list)
-    })
+                _ => studio_fx::create(info.kind, 48_000.0).map(|d| d.presets()),
+            }
+            .unwrap_or(&[]);
+            // Effects say whether they listen to a key, so the rack offers a picker.
+            let sidechain = match info.role {
+                DeviceRole::Instrument => None,
+                _ => studio_fx::create(info.kind, 48_000.0).map(|d| d.accepts_sidechain()),
+            };
+            let mut v = serde_json::to_value(info).unwrap_or(Value::Null);
+            v["presets"] = presets.iter().map(preset_json).collect();
+            if let Some(sc) = sidechain {
+                v["sidechain"] = json!(sc);
+            }
+            if let Some(p) = studio_host::plugin(info.kind) {
+                v["plugin"] = json!({
+                    "format": p.format,
+                    "vendor": p.vendor,
+                    "version": p.version,
+                });
+            }
+            v
+        })
+        .collect();
+    Value::Array(list)
 }
 
 fn preset_json(p: &Preset) -> Value {
@@ -301,8 +314,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_plugin_installed_while_the_studio_runs_joins_the_device_list() {
+        let has = |kind: &str| {
+            devices_json()
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["kind"] == kind)
+        };
+        assert!(!has("clap:com.acme.late"));
+        let plugin = serde_json::from_value(json!({
+            "format": "clap", "id": "com.acme.late", "name": "Late", "role": "effect", "path": "/nowhere",
+        }))
+        .unwrap();
+        let mut all = studio_host::plugins();
+        let before = all.clone();
+        all.push(plugin);
+        studio_host::set_plugins(all);
+        assert!(has("clap:com.acme.late"));
+        studio_host::set_plugins(before);
+        assert!(!has("clap:com.acme.late"));
+    }
+
+    #[test]
     fn devices_list_their_presets_as_param_maps() {
-        let list = devices_json().as_array().unwrap();
+        let list = devices_json();
+        let list = list.as_array().unwrap();
         assert!(!list.is_empty());
         assert!(list
             .iter()
@@ -319,7 +356,8 @@ mod tests {
 
     #[test]
     fn effects_say_whether_they_take_a_sidechain() {
-        let list = devices_json().as_array().unwrap();
+        let list = devices_json();
+        let list = list.as_array().unwrap();
         let get = |kind: &str| list.iter().find(|d| d["kind"] == kind).unwrap();
         assert_eq!(get("fx.compressor")["sidechain"], true);
         assert_eq!(get("fx.bitcrush")["sidechain"], false);

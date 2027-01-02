@@ -831,6 +831,7 @@ pub async fn run(st: AppState) {
     let mut meter_tick = interval(periods.1);
     let mut profile_tick = interval(PROFILE_CHECK);
     let mut was_lit = false;
+    let mut plugins = studio_host::version();
     let mut reconnect = crate::reconnect::Reconnect::new();
     loop {
         tokio::select! {
@@ -869,6 +870,14 @@ pub async fn run(st: AppState) {
                 };
                 if let Some(s) = status {
                     st.broadcast(&transport_msg(s));
+                }
+                // Plugins were scanned again (here or by an agent): the window reads its device
+                // list again, and the engine loads what the song was missing.
+                if plugins != studio_host::version() {
+                    plugins = studio_host::version();
+                    let st2 = st.clone();
+                    let _ = tokio::task::spawn_blocking(move || st2.changed()).await;
+                    st.broadcast(&serde_json::json!({ "type": "devices" }));
                 }
                 if let Some(why) = why {
                     if why != crate::reconnect::Why::Retry {

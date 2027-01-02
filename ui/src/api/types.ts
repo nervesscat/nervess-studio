@@ -1661,6 +1661,8 @@ export type ServerMessage =
   | ({ type: "midi_in" } & MidiInEvent)
   | ({ type: "controllers" } & ControllersStatus)
   | ExportMessage
+  /** The known plugins changed (a rescan): read `/api/devices` again. */
+  | { type: "devices" }
   /** The studio is stopping (it autosaved first); the socket closes next. */
   | { type: "shutdown" };
 

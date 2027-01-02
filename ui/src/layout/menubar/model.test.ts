@@ -33,6 +33,7 @@ const actions: MenuActions = {
   audioFiles: vi.fn(),
   previousVersions: vi.fn(),
   startPage: vi.fn(),
+  rescanPlugins: vi.fn(),
   projectInfo: vi.fn(),
   saveCopy: vi.fn(),
   revert: vi.fn(),

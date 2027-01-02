@@ -377,6 +377,8 @@ export const api = {
   render: (opts: { from_beats?: number; seconds?: number } = {}) =>
     post("/api/render", opts).then((r) => json<Analysis | null>(r)),
   plugins: {
+    /** Looks in the plugin folders again; `new` names what was not there before. */
+    rescan: () => post("/api/plugins/rescan", {}).then((r) => json<{ plugins: number; new: string[]; blocked: number }>(r)),
     running: () => fetch("/api/plugins/running").then((r) => json<{ running: RunningPlugin[] }>(r)),
     /** Opens (or closes) a hosted plugin device's own editor window. */
     editor: (device: number, open: boolean) =>
@@ -578,6 +580,8 @@ export interface StudioHandlers {
   controllers?: (s: ControllersStatus) => void;
   export?: (m: ExportMessage) => void;
   connection?: (connected: boolean) => void;
+  /** The studio knows other plugins than before. */
+  devices?: () => void;
   /** The studio said it is stopping; reconnecting continues until it is back. */
   shutdown?: () => void;
 }
@@ -627,6 +631,9 @@ export function dispatchMessage(msg: ServerMessage, handlers: StudioHandlers) {
     }
     case "export":
       handlers.export?.(msg);
+      break;
+    case "devices":
+      handlers.devices?.();
       break;
     case "shutdown":
       handlers.shutdown?.();

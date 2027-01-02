@@ -38,8 +38,9 @@ supported.
   on Linux (`%LOCALAPPDATA%\nervess-studio\plugins.json` on Windows, or the file
   `NERVESS_STUDIO_PLUGIN_CACHE` names). A rescan only loads new and changed files; a file that
   failed is not tried again until it changes.
-- After installing or removing a plugin, rescan. Today that is the agents' `rescan_plugins` MCP
-  tool (ask one: *"rescan my plugins"*); restarting the studio also picks up new files. The
+- After installing or removing a plugin: File → **Look for new plugins**, **Look again** on the card
+  of a missing one, or ask an agent (*"rescan my plugins"*, the `rescan_plugins` MCP tool). What is
+  new appears in the browser at once. The
   MCP tools `list_plugins` (with failures and blocked files), `block_plugin` and
   `unblock_plugin` manage the rest. There is no plugin manager in the UI yet.
 - Deleting the cache file makes the next scan start over.

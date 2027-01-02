@@ -66,6 +66,8 @@ export interface MenuActions {
   audioFiles: () => void;
   previousVersions: () => void;
   startPage: () => void;
+  /** Looks in the plugin folders again, for plugins installed since the studio started. */
+  rescanPlugins: () => void;
   projectInfo: () => void;
   saveCopy: () => void;
   revert: () => void;
@@ -195,6 +197,7 @@ export function buildMenus(
         { label: "Export score (MusicXML)", disabled: noProject, run: () => actions.exportScore() },
         { label: "Export score (compressed MXL)", disabled: noProject, run: () => actions.exportScore(true) },
         SEPARATOR,
+        { label: "Look for new plugins", run: actions.rescanPlugins },
         "Preferences…",
       ]),
     },

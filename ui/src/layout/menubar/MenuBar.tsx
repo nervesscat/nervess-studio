@@ -1,3 +1,4 @@
+import { rescanPlugins } from "../../lib/rescanPlugins";
 import { useEffect, useRef, useState } from "react";
 import { closeContextMenu, openContextMenu, useContextMenu } from "../../overlays/ContextMenu/menu";
 import { api } from "../../api/client";
@@ -82,6 +83,7 @@ const actions: MenuActions = {
   audioFiles: () => st().setDialog("media"),
   previousVersions: () => st().setDialog("versions"),
   startPage: () => st().setDialog("start"),
+  rescanPlugins: () => void rescanPlugins(),
   projectInfo: () => st().setDialog("info"),
   saveCopy: async () => {
     await askText("Save a copy as", `${st().project?.name ?? "Untitled"} copy`, "Save", "A name goes in the projects folder; a full path goes where it says", async (name) => {

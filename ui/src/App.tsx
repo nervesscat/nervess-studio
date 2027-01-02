@@ -59,12 +59,14 @@ function WindowTitle() {
 export function App() {
   useEffect(() => {
     const s = useStudio.getState();
-    api.devices().then(s.setDevices).catch(() => {});
+    const readDevices = () => void api.devices().then(s.setDevices).catch(() => {});
+    readDevices();
     const unsubscribe = subscribe({
       project: s.setProject,
       transport: s.setTransport,
       io: s.setIo,
       export: receiveExportMessage,
+      devices: readDevices,
       connection: (connected) => {
         s.setConnected(connected);
         // Ask again on every (re)connect: the studio may have been restarted or upgraded.

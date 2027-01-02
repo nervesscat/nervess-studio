@@ -2,6 +2,9 @@
 //! - `GET /api/plugins/running` → `{running: [{device, kind, latency, has_editor, editor_open,
 //!   sandboxed, pid, crashed, hung}], sandbox}`: for a plugin in its own host process
 //!   (`studio_host::sandbox`), its pid and whether that process crashed or stopped answering.
+//! - `POST /api/plugins/rescan` looks in the plugin folders again (loading only new and changed
+//!   files) → `{plugins, new: [name], blocked}`. Every window is then told that its device list
+//!   changed, and the song's devices that were missing are loaded.
 //! - `POST /api/plugins/{device}/reload` starts a new host process for a sandboxed plugin and
 //!   gives it back its parameters and last state → `{device, reloaded, pid, latency}`. Not an
 //!   edit (nothing to undo); logged as a `reload_plugin` event; 404 for other devices.
@@ -39,6 +42,7 @@ use studio_host::{live, sandbox, vstpreset, Format, PluginDesc};
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/plugins/running", get(get_running))
+        .route("/api/plugins/rescan", post(post_rescan))
         .route("/api/plugins/editor", post(post_editor))
         .route("/api/plugins/{device}/reload", post(post_reload))
         .route(
@@ -51,6 +55,24 @@ pub fn router() -> Router<AppState> {
             "/api/plugins/{device}/vst3-preset/save",
             post(post_vst3_save),
         )
+}
+
+async fn post_rescan() -> Response {
+    let done = tokio::task::spawn_blocking(|| {
+        let before: Vec<String> = studio_host::plugins().iter().map(|p| p.kind()).collect();
+        let found = studio_host::rescan();
+        let new: Vec<&str> = found
+            .iter()
+            .filter(|p| !before.contains(&p.kind()))
+            .map(|p| p.name.as_str())
+            .collect();
+        json!({ "plugins": found.len(), "new": new, "blocked": studio_host::blocked().len() })
+    })
+    .await;
+    match done {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
 }
 
 async fn get_running() -> Json<Value> {

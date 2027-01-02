@@ -13,6 +13,7 @@ import { dataFields } from "./dataFields";
 import { isSourceDrag } from "./faces/drop";
 import { libraryDrop, loadLibraryDrop } from "./faces/soundfont";
 import { isMissing, missingEffect, missingWord } from "../../lib/missingDevices";
+import { rescanPlugins } from "../../lib/rescanPlugins";
 import { useUsual } from "./usual";
 import { MacroStrip } from "./MacroStrip";
 import { MidiOutPort } from "./MidiOutPort";
@@ -478,6 +479,11 @@ function Missing({ device, isEffect }: { device: Device; isEffect: boolean }) {
     <div className="rack-group rack-missing">
       <strong title={device.kind}>{missingWord(device.kind)}</strong>
       <span>{missingEffect(!isEffect)} Its settings stay in the song.</span>
+      {isHostedKind(device.kind) && (
+        <button title="After installing it: look in the plugin folders again" onClick={() => void rescanPlugins()}>
+          Look again
+        </button>
+      )}
       {entries.length > 0 && (
         <button className="rack-group-name" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? "▾" : "▸"} Stored settings

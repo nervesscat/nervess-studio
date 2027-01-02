@@ -27,6 +27,7 @@ pub mod vstpreset;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, RwLock};
 use studio_device::{DeviceInfo, DeviceRole, Effect, Instrument, ParamInfo, Preset, Unit};
 
@@ -215,6 +216,14 @@ static REGISTRY: OnceLock<RwLock<Vec<Entry>>> = OnceLock::new();
 /// Kinds that failed to load, so the engine's syncs do not retry them until a rescan.
 static FAILED: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
 
+/// Counts the changes to the registry, so whoever keeps a list of devices knows to read it again.
+static VERSION: AtomicU64 = AtomicU64::new(0);
+
+/// A number that changes whenever the known plugins do (a rescan, a block, a saved preset).
+pub fn version() -> u64 {
+    VERSION.load(Ordering::Acquire)
+}
+
 /// Set to anything to skip plugin scanning entirely (tests, safe mode after a plugin crash).
 pub const NO_PLUGINS_ENV: &str = "NERVESS_STUDIO_NO_PLUGINS";
 
@@ -313,6 +322,7 @@ pub fn set_plugins(plugins: Vec<PluginDesc>) {
     let old = std::mem::take(&mut *r);
     *r = entries(plugins, &old);
     failed().lock().unwrap().clear();
+    VERSION.fetch_add(1, Ordering::AcqRel);
 }
 
 /// Reads the plugins' presets again (after a user preset was saved), keeping everything else.
@@ -322,6 +332,7 @@ pub fn refresh_presets() {
     let plugins = old.iter().map(|e| e.desc.clone()).collect();
     // Entries are reused only for unchanged descriptions; presets are re-read for LV2.
     *r = entries(plugins, &old);
+    VERSION.fetch_add(1, Ordering::AcqRel);
 }
 
 /// Scans the search paths again (loading only files that changed), updates the cache and the

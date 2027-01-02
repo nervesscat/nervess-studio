@@ -2,6 +2,7 @@
 // from the current project and parameter names and units from the device descriptions.
 
 import { barAt, barLength, meterAt, meterRuns } from "../../lib/meter";
+import { plainError } from "../../lib/errors";
 import { sigBeat } from "../../lib/time";
 import { PAN_LAWS } from "../Mixer/console";
 import type { ActionEntry, Command, Device, DeviceInfo, Id, Project } from "../../api/types";
@@ -713,7 +714,7 @@ function said(e: ActionEntry, now: Context): string {
       if (e.command?.type === "save_mixer_scene" && e.command.scene == null && !e.command.name) return `Saved ${sceneName(e.outcome?.created?.[0], ctx)}`;
       return e.command ? describeCommand(e.command, ctx) : "Edit";
     case "rejected":
-      return `Rejected: ${e.command ? describeCommand(e.command, ctx) : "edit"}${e.error ? ` (${e.error})` : ""}`;
+      return `Rejected: ${e.command ? describeCommand(e.command, ctx) : "edit"}${e.error ? ` (${plainError(e.error).replace(/\.$/, "")})` : ""}`;
     case "undo":
       return "Undo";
     case "redo":

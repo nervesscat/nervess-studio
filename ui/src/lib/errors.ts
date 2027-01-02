@@ -9,6 +9,13 @@ const basename = (path: string) => path.split(/[\\/]/).pop() || path;
 /** With a capital, as every other message has; a name or path at the front ("fx.eq", "a/b") stays. */
 const sentence = (s: string) => (/^[a-z][a-z'’-]*(?=[\s:,]|$)/.test(s) ? s[0].toUpperCase() + s.slice(1) : s);
 
+/** A refused value's limits, which the studio writes as a program does ("outside 20..999", ">= 0"). */
+const limits = (s: string) =>
+  s
+    .replace(/(\d)\.\.(\d)/g, "$1 to $2")
+    .replace(/must be >= 0\b/, "must be 0 or more")
+    .replace(/^(\w+ [\d.-]+) > ([\d.]+)$/, "$1 is over $2");
+
 /** A server's error message in plain words; one it does not know keeps its words. */
 export function plainError(message: string): string {
   const os = /^(?:(.*): )?[^:]*\(os error (\d+)\)$/s.exec(message.trim());
@@ -30,9 +37,10 @@ export function plainError(message: string): string {
   const midi = /^(?:(.+): )?midi file: invalid midi: /.exec(message);
   if (midi) return `${midi[1] ? `“${midi[1]}”` : "The file"} is not a MIDI file the studio can read.`;
   // By its number, which nobody sees: an agent or another window removed it a moment ago.
-  const gone = /^no ([a-z][a-z ]*?) \d+$/i.exec(message.trim());
-  if (gone) return `That ${gone[1].toLowerCase()} is not in the song any more.`;
-  return sentence(message);
+  const refused = message.trim().replace(/^invalid: /, "");
+  const gone = /^(?:clip \d+ has )?no ([a-z][a-z ]*?) \d+$/i.exec(refused);
+  if (gone) return `That ${gone[1] === "VCA" ? "VCA" : gone[1].toLowerCase()} is not in the song any more.`;
+  return sentence(refused === message.trim() ? message : limits(refused));
 }
 
 /** `fetch`, with a request that never arrived said in words (an aborted one stays an AbortError). */

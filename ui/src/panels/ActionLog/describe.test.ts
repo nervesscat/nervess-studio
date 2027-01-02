@@ -158,8 +158,8 @@ suite("action log descriptions", () => {
     expect(macro({ track: 1, adjective: "a bit warmer and wider", amount: 1 })).toMatch(/^Made .*Bass.* a bit warmer and wider$/);
     expect(macro({ device: 7, adjective: "brighter", to: 0.7 })).toBe("Set Mono to 70% brighter");
     expect(macro({ adjective: "dirtier", phrase: "much dirtier", amount: 2, kinds: ["synth.mono"] })).toBe("Made Mono much dirtier");
-    expect(describe(entry(3, { action: "rejected", command: { type: "remove_clip", clip: 3 }, error: "no such clip" }), ctx)).toBe(
-      "Rejected: Removed “Riff” (no such clip)",
+    expect(describe(entry(3, { action: "rejected", command: { type: "remove_clip", clip: 3 }, error: "no clip 3" }), ctx)).toBe(
+      "Rejected: Removed “Riff” (That clip is not in the song any more)",
     );
   });
 

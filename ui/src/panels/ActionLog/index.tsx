@@ -521,7 +521,7 @@ export function ActionLog() {
                   id={`alog-row-${r.entry.seq}`}
                   data-seq={r.entry.seq}
                   className={`alog-row is-${r.entry.action} is-${r.entry.actor.kind}${r.entry.what === "session_start" ? " is-session" : ""}${i === cursor ? " is-cursor" : ""}${marks.has(r.entry.seq) ? " is-marked" : ""}`}
-                  title={`${inWords(r, { project, devices, names })}\n#${r.entry.seq} · ${r.entry.actor.name} via ${r.entry.source}${r.entry.error ? `\n${r.entry.error}` : ""}\nCtrl/Shift-click: mark as an end of a span to forget`}
+                  title={`${inWords(r, { project, devices, names })}\n#${r.entry.seq} · ${r.entry.actor.name} via ${r.entry.source}\nCtrl/Shift-click: mark as an end of a span to forget`}
                   onClick={(e) => {
                     setCursorSeq(r.entry.seq);
                     if (e.ctrlKey || e.metaKey || e.shiftKey) toggleMark(r);

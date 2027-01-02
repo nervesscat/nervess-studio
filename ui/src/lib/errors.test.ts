@@ -7,6 +7,11 @@ describe("errors in words", () => {
   it("says that a thing is gone, without its number", () => {
     expect(plainError("no track 1760")).toBe("That track is not in the song any more.");
     expect(plainError("no automation lane 3")).toBe("That automation lane is not in the song any more.");
+    expect(plainError("invalid: no VCA 12")).toBe("That VCA is not in the song any more.");
+    expect(plainError("invalid: clip 4 has no take 2")).toBe("That take is not in the song any more.");
+    expect(plainError("invalid: tempo 9999 outside 20..999")).toBe("Tempo 9999 outside 20 to 999");
+    expect(plainError("invalid: pitch 200 > 127")).toBe("Pitch 200 is over 127");
+    expect(plainError("invalid: beat must be >= 0")).toBe("Beat must be 0 or more");
     expect(plainError("no presets 2 tags")).toBe("No presets 2 tags");
   });
   it("names the file, not the system's error", () => {

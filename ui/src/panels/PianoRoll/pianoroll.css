@@ -30,7 +30,6 @@
 /* Whole or not at all: without the room for it the name falls to a second line, out of sight (the count's tip has it). */
 .pr-chord::before { content: ""; display: inline-block; }
 .pr-chord > span { display: inline-block; white-space: nowrap; }
-.pr-rowname { min-width: 96px; font: var(--fs-small) var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- Automation lane ---- */
 .pr-auto { flex: none; border-top: 1px solid var(--line); background: var(--panel); }

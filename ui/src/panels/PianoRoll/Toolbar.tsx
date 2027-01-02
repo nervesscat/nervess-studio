@@ -51,8 +51,6 @@ export interface ToolbarProps {
   /** Drum map mode: GM drum names, the kit's rows, notes as hits. */
   drums: boolean;
   setDrums: (on: boolean) => void;
-  /** The hovered row's drum name, in drum map mode. */
-  rowName: string | null;
   /** Where ghosts come from, and the choices (see ghosts.ts). */
   ghostSource?: string;
   ghostSources?: { value: string; label: string }[];
@@ -123,11 +121,6 @@ function SubBar(p: ToolbarProps) {
       )}
       <Toggle on={p.fold || p.drums} onChange={p.setFold} label="Fold" wide disabled={p.drums} title="Show only the rows of the pitches the clip uses" />
       <Toggle on={p.drums} onChange={p.setDrums} label="Drums" wide title="Drum map: General MIDI drum names, the kit's rows, notes as hits" />
-      {p.drums && (
-        <span className="pr-rowname" data-testid="pianoroll-row-name" aria-live="polite">
-          {p.rowName ?? ""}
-        </span>
-      )}
       {p.setChords && !p.drums && <Toggle on={!!p.chords} onChange={p.setChords} label="Chords" wide title="Name the chords along the top of the grid" />}
       <Toggle on={p.follow} onChange={p.setFollow} label="Follow" wide title="Scroll with the playhead" />
       {p.extra}

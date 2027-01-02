@@ -957,9 +957,11 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     else if (region === "velocity") cur = g.hitVelocity(shown, x, view, selected) ? "ns-resize" : "crosshair";
     else if (region === "keys") cur = "pointer";
     cv.style.cursor = cur;
-    cv.dataset.hint = rollHint(region, prefs.tool, region === "grid" && !!g.hitNote(shown, x, y, view));
     const p = region === "grid" || region === "keys" ? g.yToPitch(y, view) : null;
     if (p !== hoverPitch) setHoverPitch(p);
+    // A drum row's key has room for a short name only.
+    const row = drums && p !== null ? `${drumName(p) ?? g.pitchName(p)}: ` : "";
+    cv.dataset.hint = row + rollHint(region, prefs.tool, region === "grid" && !!g.hitNote(shown, x, y, view));
   };
 
   // A drag held at the edge scrolls the notes on under it, up to a bar past the clip's end.
@@ -1256,7 +1258,6 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         drums={drums}
         // Back to following the instrument when the choice matches it.
         setDrums={(on) => setPrefs({ drums: on === drumsAuto ? null : on })}
-        rowName={drums && hoverPitch !== null ? (drumName(hoverPitch) ?? g.pitchName(hoverPitch)) : null}
         ghostSource={String(parseGhostSource(prefs.ghostSource, project))}
         ghostSources={ghostSources(project, clip)}
         setGhostSource={(ghostSource) => setPrefs({ ghostSource, ghosts: true })}

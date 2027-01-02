@@ -98,6 +98,7 @@ suite("action log descriptions", () => {
     expect(data("pad.3", "/k/Snare.wav")).toBe("Put “Snare” on pad 3 of Mono");
     expect(data("pad.3", "")).toBe("Cleared pad 3 of Mono");
     expect(data("kit", "/kits/909")).toBe("Loaded the kit “909” on Mono");
+    expect(data("plugin_state", "UwAAAAAAAOA/AAAAAAAAAAA=")).toBe("Changed inside Mono");
     expect(describe(entry(1, { action: "event", what: "profile", detail: { from: "balanced", to: "low_latency" } }), ctx)).toBe("Performance → Low latency");
   });
 

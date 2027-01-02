@@ -206,6 +206,9 @@ function describeData(dev: string, key: string, value: string): string {
     case "zone":
     case "region":
       return value ? `Mapped ${sound} on ${dev}` : `Removed a zone from ${dev}`;
+    case "plugin_state":
+    case "plugin_controller_state":
+      return `Changed inside ${dev}`;
     case "pattern":
       return `Changed pattern ${which} of ${dev}`.replace("  ", " ");
     default:

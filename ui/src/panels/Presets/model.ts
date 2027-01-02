@@ -154,6 +154,11 @@ export function targetDevice(project: Project | null, selectedTrack: Id | null, 
   return project.tracks.find((t) => t.id === selectedTrack)?.instrument ?? null;
 }
 
+/** The track a device is on, by name, or "Master". */
+export function targetPlace(project: Project | null, device: Id): string {
+  return project?.tracks.find((t) => t.instrument?.id === device || t.bus.effects.some((d) => d.id === device))?.name ?? "Master";
+}
+
 /** "FM4 + 3 fx", for a chain's summary. */
 export function chainSummary(c: ChainPreset): string {
   const fx = c.effects?.length ?? 0;

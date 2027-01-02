@@ -20,6 +20,7 @@ import {
   parseTags,
   presetEntries,
   targetDevice,
+  targetPlace,
   templateKey,
   templatesByGenre,
   canRevertAudition,
@@ -581,7 +582,7 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
             <span className="ps-target" title="Presets apply to the selected device, or the selected track's instrument">
               {target ? (
                 <>
-                  → <b>{target.name}</b> <span className="ps-dim">{kindName(target.kind)}</span>
+                  → <b>{targetPlace(project, target.id)} · {target.name}</b>{target.name !== kindName(target.kind) && <span className="ps-dim"> {kindName(target.kind)}</span>}
                 </>
               ) : (
                 <span className="ps-dim">Select a device or track</span>

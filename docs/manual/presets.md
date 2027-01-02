@@ -35,7 +35,7 @@ A device can also be saved from its own right-click menu in the rack or the mixe
 
 ## The footer
 
-**Devices.** The target reads **→ *name* *device*** : the device selected anywhere (an
+**Devices.** The target reads **→ *track* · *device*** : the device selected anywhere (an
 instrument or insert in the playlist, mixer or [rack](device-rack.md)), else the selected
 track's instrument; otherwise *Select a device or track*. A preset applies only to a device of
 its own kind (the button's tooltip says which to select).

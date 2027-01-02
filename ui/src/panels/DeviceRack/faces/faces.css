@@ -80,6 +80,7 @@
 .fx-drums-bar { display: flex; align-items: center; gap: 8px; min-height: 20px; font-size: var(--fs-tiny); color: var(--muted); }
 /* "Bar 1 2 3", not "Pattern 1 2 3 Bar": the name of the choice goes first. */
 .fx-drums-bar .w-seg-wrap { flex-direction: row-reverse; align-items: center; gap: 4px; }
+.fx-drums-page { display: flex; align-items: center; gap: 4px; }
 .fx-drums-clip { font: 600 var(--fs-tiny) var(--mono); color: var(--text); }
 .fx-drums-new { border-color: var(--line-2); color: var(--text); }
 .fx-drums-grid { display: grid; grid-template-columns: auto repeat(var(--steps, 16), 18px); gap: 2px 2px; align-items: center; }

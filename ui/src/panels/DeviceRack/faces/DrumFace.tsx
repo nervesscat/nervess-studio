@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Clip, ParamInfo } from "../../../api/types";
-import { ParamControl, Segmented, noteEventThrottled, onFrame } from "../../../components";
+import { ParamControl, Segmented, Select, noteEventThrottled, onFrame } from "../../../components";
 import { barAt, barLength, meterAt, meterRuns } from "../../../lib/meter";
 import { sigBeat } from "../../../lib/time";
 import { currentBeat, useStudio } from "../../../store";
@@ -9,6 +9,9 @@ import { PlayPad, usePadPlay } from "./PlayPad";
 import { ACCENT, STEP, VELOCITY, accentStep, clearRow, drumLayout, newPattern as nextPattern, padRow, pageSteps, paintSteps, patternClip, playStep, stepCount, toggleStep, type Pad } from "./steps";
 import type { FaceProps } from "./types";
 import { useStepPaint, type StepStroke } from "./useStepPaint";
+
+/** Up to this many bars have a button each. */
+const MAX_TABS = 16;
 
 /** What a step under a stroke shows: what is there already, where it draws over a hit. */
 const strokeValue = (s: StepStroke, was: number) => (!s.on ? 0 : was > 0 ? was : s.accent ? ACCENT : VELOCITY);
@@ -130,7 +133,14 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
         <div className="fx-drums-bar">
           <span className="fx-drums-clip">{clip ? clip.name || "Pattern" : "No pattern clip"}</span>
           {place !== null && <span>at bar {place}</span>}
-          {pages > 1 && <Segmented value={page} options={Array.from({ length: pages }, (_, i) => String(i + 1))} label="Bar" onChange={setPage} />}
+          {/* More bars than fit beside each other: a list, so the steps stay where they are. */}
+          {pages > MAX_TABS && (
+            <label className="fx-drums-page">
+              Bar
+              <Select value={page} options={Array.from({ length: pages }, (_, i) => ({ value: i, label: `${i + 1} of ${pages}` }))} title="The bar of the clip shown" onChange={setPage} />
+            </label>
+          )}
+          {pages > 1 && pages <= MAX_TABS && <Segmented value={page} options={Array.from({ length: pages }, (_, i) => String(i + 1))} label="Bar" onChange={setPage} />}
           {!clip && track && (
             <button type="button" className="rack-btn fx-drums-new" onClick={() => void newPattern()}>
               New pattern

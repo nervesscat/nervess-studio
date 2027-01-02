@@ -7,6 +7,7 @@ import { hasSeenWelcome, markWelcomeSeen, onShowWelcome } from "./seen";
 import { cardPosition, spotlight, stepTo, TOUR_STEPS, type Box } from "./tour";
 import "./welcome.css";
 import { DialogClose } from "../../components";
+import { noSound, startedSilent } from "../../lib/noSound";
 
 const st = useStudio.getState;
 const GETTING_STARTED = "https://github.com/nervesscat/nervess-studio/blob/main/docs/manual/getting-started.md";
@@ -83,17 +84,26 @@ function WelcomeSheet({ onClose, onTour }: { onClose: () => void; onTour: () => 
           <section>
             <h4>Audio output</h4>
             {audio ? (
-              <div className={audio.device ? "" : "welcome-warn"}>
-                {audio.device
-                  ? `${audio.device}, ${audio.sample_rate / 1000} kHz, ${audio.channels} channels`
-                  : `No output device: ${audio.fallback ?? "playing silently"}`}
+              <div className={audio.device ? "" : startedSilent(audio) ? "muted" : "welcome-warn"}>
+                {noSound(audio) ?? `${audio.device}, ${audio.sample_rate / 1000} kHz, ${audio.channels} channels`}
               </div>
             ) : (
               <div className="muted">Asking the studio…</div>
             )}
             <div className="welcome-row">
-              <button disabled={busy} onClick={() => api.reopenAudio().then(setAudio, fail)} title="Reopen the default output device">
-                Reopen output
+              {audio && !audio.device && !startedSilent(audio) && (
+                <button disabled={busy} onClick={() => api.reopenAudio().then(setAudio, fail)} title="Open the default output device again">
+                  Try again
+                </button>
+              )}
+              <button
+                disabled={busy}
+                onClick={() => {
+                  onClose();
+                  st().setDialog("audio");
+                }}
+              >
+                Audio settings…
               </button>
               <button onClick={() => window.open(GETTING_STARTED, "_blank", "noopener,noreferrer")}>Getting started guide</button>
             </div>

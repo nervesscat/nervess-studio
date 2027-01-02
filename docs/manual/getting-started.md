@@ -129,8 +129,8 @@ in use, the buffer and any dropouts.
   or for one run: `--audio-device "USB Audio" --buffer-size 256`. Flags win over the file.
   Smaller buffers answer faster but need more headroom; raise it if you hear crackles.
 - **Switching devices while running**: make the device the system default in your sound
-  settings, then **click the CPU gauge**: the studio reopens the output. (A device list in the
-  UI is not there yet: see the [roadmap](../ROADMAP.md).)
+  settings, then **click the CPU gauge**: the studio reopens the output. Or pick another one in
+  **Audio settings…**.
 - With no usable device, the studio runs on a silent clock: the playhead moves and renders
   work, but you hear nothing. `--no-audio` (or `enabled = false` under `[audio]`) asks for that
   on purpose.

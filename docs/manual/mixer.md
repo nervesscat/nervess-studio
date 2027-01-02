@@ -48,9 +48,8 @@ Strips of tracks that cannot be heard (muted, or silenced by another track's sol
 Every change is a command: undoable and in the action log. Turning a solo on is also logged
 as a `solo_listen` event.
 
-The meters and peak readouts read the studio's live meter stream. The studio does not play
-audio live yet ([Transport](transport.md#playback)), so they stay at silence for now; use the
-[export](files.md#export-audio) loudness reports to check levels.
+The meters and peak readouts follow what plays ([Transport](transport.md#playback)). For the level of
+a finished file, use the [export](files.md#export-audio)'s loudness report.
 
 ## Keys (mixer focused)
 

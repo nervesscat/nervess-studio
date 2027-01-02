@@ -79,7 +79,7 @@ export function AudioSettingsDialog() {
         <div className="fd-body as-body">
           {now && (
             <div className="muted as-now">
-              Now: {now.device ? `${now.device}${now.host ? ` via ${now.host.toUpperCase()}` : ""}, ${now.sample_rate} Hz` : "silent clock"}
+              Now: {now.device ? `${now.device}${now.host ? ` via ${now.host.toUpperCase()}` : ""}, ${now.sample_rate} Hz` : "no sound"}
               {now.block_frames > 0 && `, ${now.block_frames} frames (${bufferMs(now.block_frames, now.sample_rate)})`}
             </div>
           )}

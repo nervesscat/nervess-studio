@@ -1,4 +1,5 @@
 import type { AudioInfo } from "../../api/types";
+import { noSound } from "../../lib/noSound";
 
 /** How loaded the audio thread is: under 60% fine, under 90% busy, above that dropouts loom. */
 export type CpuBand = "ok" | "warn" | "hot";
@@ -25,7 +26,7 @@ export function describeAudio(a: AudioInfo | null, load: number): string {
   if (!a) return "Audio engine: not reachable";
   const out = a.device
     ? `${a.device}${a.host ? ` via ${a.host.toUpperCase()}` : ""}, ${(a.sample_rate / 1000).toFixed(1)} kHz, ${a.channels} ch`
-    : `Silent clock (no audio device${a.fallback ? `: ${a.fallback}` : ""})`;
+    : noSound(a)!;
   const latency = a.device && a.output_latency_ms != null ? `, ${a.output_latency_ms.toFixed(1)} ms out` : "";
   const lines = [
     `DSP load ${formatCpu(load)} of the audio deadline`,

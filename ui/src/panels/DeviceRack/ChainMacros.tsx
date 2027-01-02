@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { AdjectiveResult, AdjectiveTarget, Id } from "../../api/types";
 import { noteEvent } from "../../components";
+import { deviceParams } from "../../lib/io";
 import { errorText } from "../../overlays/toasts";
 import { useStudio } from "../../store";
 import { MACROS, formatAmount, macroAmount, summarizeResult } from "./macros";
@@ -28,7 +29,7 @@ export function ChainMacros({ track }: { track: Id | null }) {
       .adjective(target, adjective, amount, dryRun)
       .then((r: AdjectiveResult) => {
         setFailed(false);
-        setStatus(dryRun ? `${formatAmount(amount)} (release to apply): ${summarizeResult(r)}` : summarizeResult(r));
+        setStatus(dryRun ? `${formatAmount(amount)} (release to apply): ${summarizeResult(r, deviceParams)}` : summarizeResult(r, deviceParams));
         if (!dryRun) noteEvent("macro", { ...target, adjective, amount });
         return true;
       })

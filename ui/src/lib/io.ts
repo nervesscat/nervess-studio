@@ -4,6 +4,7 @@
 import { api } from "../api/client";
 import type { DeviceInfo, Id, MappingTarget, MidiMapping, Project } from "../api/types";
 import { useStudio } from "../store";
+import { paramName } from "./paramName";
 
 /** Whether two mapping targets drive the same control. */
 export function sameTarget(a: MappingTarget | null | undefined, b: MappingTarget | null | undefined): boolean {
@@ -29,6 +30,13 @@ function findDevice(p: Project | null, id: Id) {
   return m ? { device: m, track: null } : undefined;
 }
 
+/** The parameters of a device of the open song, as the studio describes its kind. */
+export function deviceParams(id: Id) {
+  const { project, devices } = useStudio.getState();
+  const kind = findDevice(project, id)?.device.kind;
+  return devices.find((d) => d.kind === kind)?.params ?? [];
+}
+
 /** What a mapping drives, readably: "Lead · Poly · Cutoff", "Bass volume", "Master volume". */
 export function describeTarget(t: MappingTarget, project: Project | null, devices: readonly DeviceInfo[]): string {
   const trackName = (id: Id) => project?.tracks.find((x) => x.id === id)?.name ?? `track #${id}`;
@@ -39,8 +47,8 @@ export function describeTarget(t: MappingTarget, project: Project | null, device
       const where = found ? `${found.track ? found.track.name : "Master"} · ${found.device.name}` : `device #${t.device}`;
       if (t.type === "bypass") return `${where} · on/off`;
       const info = found && devices.find((d) => d.kind === found.device.kind);
-      const param = info?.params.find((p) => p.id === t.param)?.name ?? t.param;
-      return `${where} · ${param}`;
+      const param = info?.params.find((p) => p.id === t.param);
+      return `${where} · ${info && param ? paramName(param, info.params) : t.param}`;
     }
     case "track_volume":
       return `${trackName(t.track)} volume`;

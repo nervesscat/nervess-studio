@@ -10,6 +10,7 @@ import { haystack, matchesQuery } from "./search";
 import { soundName } from "../../lib/soundName";
 import { sameStep } from "../../overlays/UndoHistory/history";
 import { elsewhere, thingAt, type Names } from "./names";
+import { paramName } from "../../lib/paramName";
 
 export interface Context {
   project: Project | null;
@@ -129,8 +130,9 @@ const deviceName = (id: unknown, ctx: Context): string => {
 /** "Cutoff → 2.4 kHz", from the device's own param description when it is known. */
 function paramText(deviceId: unknown, param: string, value: number, ctx: Context): string {
   const kind = deviceAsOf(deviceId, ctx)?.kind;
-  const p = ctx.devices.find((d) => d.kind === kind)?.params.find((x) => x.id === param);
-  return p ? `${p.name} → ${formatValue(value, p.unit, p.choices)}` : `${param} → ${trimNum(value)}`;
+  const all = ctx.devices.find((d) => d.kind === kind)?.params ?? [];
+  const p = all.find((x) => x.id === param);
+  return p ? `${paramName(p, all)} → ${formatValue(value, p.unit, p.choices)}` : `${param} → ${trimNum(value)}`;
 }
 
 /** What a MIDI mapping or an automation lane drives, in words. */
@@ -140,8 +142,9 @@ export function mappingTarget(target: unknown, ctx: Context): string {
     case "param":
     case "device_param": {
       const kind = deviceAsOf(t.device, ctx)?.kind;
-      const param = ctx.devices.find((d) => d.kind === kind)?.params.find((x) => x.id === t.param);
-      return `${deviceName(t.device, ctx)} ${param?.name ?? str(t.param) ?? "?"}`;
+      const all = ctx.devices.find((d) => d.kind === kind)?.params ?? [];
+      const param = all.find((x) => x.id === t.param);
+      return `${deviceName(t.device, ctx)} ${param ? paramName(param, all) : (str(t.param) ?? "?")}`;
     }
     case "bypass":
       return `${deviceName(t.device, ctx)} bypass`;

@@ -1,4 +1,5 @@
-import type { AdjectiveId, AdjectiveInfo, AdjectiveResult, ParamChange, ParamInfo } from "../../api/types";
+import { paramName } from "../../lib/paramName";
+import type { AdjectiveId, AdjectiveInfo, AdjectiveResult, Id, ParamChange, ParamInfo } from "../../api/types";
 import { formatValue } from "../../components";
 
 /** The words in the strip, in order, with short labels that fit a card. */
@@ -24,8 +25,9 @@ export function describeChanges(changes: ParamChange[], params: readonly ParamIn
   if (!changes.length) return "nothing to move";
   return changes
     .map((c) => {
-      const choices = params.find((p) => p.id === c.param)?.choices ?? [];
-      return `${c.name} ${formatValue(c.from, c.unit, choices)} → ${formatValue(c.to, c.unit, choices)}`;
+      const info = params.find((p) => p.id === c.param);
+      const choices = info?.choices ?? [];
+      return `${info ? paramName(info, params) : c.name} ${formatValue(c.from, c.unit, choices)} → ${formatValue(c.to, c.unit, choices)}`;
     })
     .join(", ");
 }
@@ -41,12 +43,13 @@ export function macroTitle(info: AdjectiveInfo | undefined, available: boolean):
 }
 
 /** A chain-wide result in one line: "Cutoff 2.00 kHz → 3.20 kHz, Mix 30% → 38% (2 devices)". */
-export function summarizeResult(r: AdjectiveResult): string {
+export function summarizeResult(r: AdjectiveResult, paramsOf: (device: Id) => readonly ParamInfo[] = () => []): string {
   const sends = (r.sends ?? []).map((s) => `Send to ${s.to} ${fmtDb(s.from_db)} → ${fmtDb(s.to_db)} dB`).join(", ");
   if (!r.changes.length) return sends || "Nothing in this chain answers to that; add a device that does";
   const limit = r.devices.some((d) => d.at_limit.length) ? " · at the end of its range" : "";
   const n = r.devices.length;
-  return `${describeChanges(r.changes)}${n > 1 ? ` (${n} devices)` : ""}${sends ? `, ${sends}` : ""}${limit}`;
+  const what = n ? r.devices.filter((d) => d.changes.length).map((d) => describeChanges(d.changes, paramsOf(d.device))).join(", ") : describeChanges(r.changes);
+  return `${what}${n > 1 ? ` (${n} devices)` : ""}${sends ? `, ${sends}` : ""}${limit}`;
 }
 
 /** Pixels of vertical drag per step. */

@@ -259,7 +259,10 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
-      onPointerCancel={() => setDrag(null)}
+      onPointerCancel={() => {
+        setDrag(null);
+        lastAdd.current = null; // nothing was added: a press at the same place is a new one
+      }}
       // On the lane itself: a pressed point hands the pointer to it.
       onDoubleClick={() => pressed.current?.twice && void typeValue(pressed.current.index)}
       onPointerLeave={() => setHover(null)}

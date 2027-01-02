@@ -593,6 +593,7 @@ export function Playlist() {
   const cancelDrag = () => {
     const g = gesture.current;
     gesture.current = null;
+    lastPoint.current = null; // a point taken back: a press at the same place is a new one
     setPreview(null);
     if (g?.kind === "marquee") select({ selectedClips: g.additive, selectedClip: g.additive[0] ?? null });
   };

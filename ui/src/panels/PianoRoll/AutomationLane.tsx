@@ -235,6 +235,7 @@ export function AutomationLane({ clip, track, view, grid, bar }: Props) {
         onPointerCancel={() => {
           setDrag(null);
           setBend(null);
+          lastAdd.current = null; // nothing was added: a press at the same place is a new one
         }}
         onContextMenu={(e) => e.preventDefault()}
       >

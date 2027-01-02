@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { clamp, snapStep } from "./scale";
+import { clamp, decimalPoint, snapStep, typedNumber } from "./scale";
 import "./widgets.css";
 
 export interface NumberDragProps {
@@ -7,7 +7,7 @@ export interface NumberDragProps {
   min?: number;
   max?: number;
   step?: number;
-  /** Readout; default trims the value to the step's decimals. */
+  /** Readout; default the value itself, to three decimals. */
   format?: (value: number) => string;
   /** Parses typed text; default `parseFloat`. */
   parse?: (text: string) => number;
@@ -33,8 +33,9 @@ const STARTS_NUMBER = /^[0-9.,-]$/;
 /** A number you drag up/down, wheel, or type: double-click, or click it and write (Enter commits, Esc cancels). */
 export function NumberDrag(props: NumberDragProps) {
   const { value, min = -Infinity, max = Infinity, step = 1, pixelsPerStep = 4, width, title, disabled } = props;
-  const fit = (v: number) => clamp(snapStep(v, step, Number.isFinite(min) ? min : 0), min, max);
-  const format = props.format ?? ((v: number) => String(snapStep(v, step)));
+  // A drag or a notch lands on a whole step; what is typed is kept as it is.
+  const fit = (v: number) => clamp(snapStep(v, step), min, max);
+  const format = props.format ?? ((v: number) => String(Number(v.toFixed(3))));
   const [local, setLocal] = useState<number | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   /** What the field read when typing began: left like that, nothing is sent. */
@@ -125,8 +126,8 @@ export function NumberDrag(props: NumberDragProps) {
   if (editing !== null) {
     const done = (ok: boolean) => {
       if (ok && editing !== before.current) {
-        const v = (props.parse ?? parseFloat)(editing);
-        const f = fit(v);
+        const v = (props.parse ?? parseFloat)(decimalPoint(editing));
+        const f = typedNumber(v, step, min, max);
         if (Number.isFinite(v) && f !== shown) {
           setLocal(f);
           props.onCommit(f);

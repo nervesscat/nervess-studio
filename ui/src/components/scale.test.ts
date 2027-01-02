@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  dbToFader, faderToDb, parseDb, parsePan, parseValue, formatDb, formatPan, formatValue, fromNorm, isLogParam, meterNorm, snapStep, toNorm,
+  dbToFader, faderToDb, parseDb, parsePan, parseValue, formatDb, formatPan, formatValue, fromNorm, isLogParam, meterNorm, snapStep, toNorm, typedNumber,
 } from "./scale";
 
 const cutoff = { min: 20, max: 20000, default: 1000, unit: "hz" as const };
@@ -121,5 +121,14 @@ describe("typed values", () => {
     expect(parsePan("L 32")).toBe(-0.32);
     expect(parsePan("r100")).toBe(1);
     expect(parsePan("C")).toBe(0);
+  });
+
+  it("keeps a typed number as written, whole only where the steps are", () => {
+    expect(snapStep(0.36, 0.125)).toBe(0.375);
+    expect(typedNumber(0.5, 0.125, 1 / 64)).toBe(0.5);
+    expect(typedNumber(0.3, 0.125, 1 / 64)).toBe(0.3);
+    expect(typedNumber(93.75, 0.1, 20, 999)).toBe(93.75);
+    expect(typedNumber(0, 0.125, 1 / 64)).toBe(1 / 64);
+    expect(typedNumber(61.6, 1, 0, 127)).toBe(62);
   });
 });

@@ -180,7 +180,7 @@ export function TransportBar() {
             pixelsPerStep={0.5}
             width={58}
             parse={(t) => parseTempo(t) ?? NaN}
-            format={(v) => (Number.isInteger(v) ? String(v) : v.toFixed(1))}
+            format={(v) => String(Math.round(v * 100) / 100)}
             disabled={!project}
             onCommit={(v) => run(tempoCommand(v, here.bpmFrom))}
           />

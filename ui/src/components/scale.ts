@@ -218,10 +218,13 @@ export const METER_MAX_DB = 6;
 export const meterNorm = (db: number): number =>
   Number.isFinite(db) ? clamp((db - METER_MIN_DB) / (METER_MAX_DB - METER_MIN_DB), 0, 1) : 0;
 
+/** A typed number as a field takes it: as written, within its range, and whole where its steps are. */
+export const typedNumber = (v: number, step: number, min = -Infinity, max = Infinity): number =>
+  clamp(Number.isInteger(step) ? Math.round(v) : Math.round(v * 1e4) / 1e4, min, max);
+
 /** Snaps `v` to the nearest multiple of `step` from `min`, without float dust. */
 export function snapStep(v: number, step: number, min = 0): number {
   if (!(step > 0)) return v;
   const s = min + Math.round((v - min) / step) * step;
-  const decimals = Math.max(0, -Math.floor(Math.log10(step)) + 1);
-  return Number(s.toFixed(Math.min(decimals, 10)));
+  return Number(s.toFixed(8));
 }

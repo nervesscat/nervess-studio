@@ -64,15 +64,20 @@ export function Toolbar(p: ToolbarProps) {
       {value > 0 && <Select value={curve} options={FADE_CURVES} onChange={(c) => p.onProps({ [field]: c })} title={`Fade ${edge} curve`} width={92} />}
     </label>
   );
+  // The file's name says something only when the clip is not called after it (a library sample's
+  // file adds its tempo and key); then the clip's own name takes the room.
+  const file = soundName(p.source);
   return (
     <div className="pr-toolbar ac-toolbar">
       <span className="pr-chip" style={{ background: p.color }} />
       <span className="pr-clip" title={`${p.trackName} › ${p.clipName}\n${p.source}`}>
         {p.clipName}
       </span>
-      <span className="ac-source" title={p.source}>
-        {soundName(p.source) !== p.clipName && soundName(p.source)}
-      </span>
+      {!file.startsWith(p.clipName) && (
+        <span className="ac-source" title={p.source}>
+          {file}
+        </span>
+      )}
       <span className="pr-sep" />
       <label className="pr-field" title="Clip gain (or drag the gain line up and down)">
         Gain

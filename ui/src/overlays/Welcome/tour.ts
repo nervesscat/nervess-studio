@@ -1,6 +1,7 @@
 // The welcome tour: the stops around the window, each a panel found by its `data-scope`
 // attribute (set by the layout), with the layout change that brings it into view. Pure.
 
+import type { Id, Project } from "../../api/types";
 import type { UiState } from "../../store";
 
 export interface TourStep {
@@ -17,7 +18,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: "transport",
     title: "Transport",
-    body: "Play and stop (Space), tempo, loop, the File, View and Help menus, and the master level.",
+    body: "Play and stop (Space), record, loop, the tempo, and the master level at the right.",
     target: '[data-scope="transport"]',
   },
   {
@@ -55,6 +56,12 @@ export const TOUR_STEPS: readonly TourStep[] = [
     show: { logOpen: true },
   },
 ];
+
+/** The clip the piano roll's stop opens when none is: the earliest with notes, so there is something to see. */
+export function clipToShow(project: Project | null): { selectedClip: Id; selectedClips: Id[]; selectedTrack: Id } | null {
+  const c = (project?.clips ?? []).filter((x) => x.content.type === "midi" && x.content.notes.length > 0).sort((a, b) => a.start - b.start)[0];
+  return c ? { selectedClip: c.id, selectedClips: [c.id], selectedTrack: c.track } : null;
+}
 
 /** The step after (`+1`) or before (`-1`) `index`; null past the last one (the tour ends). */
 export function stepTo(index: number, dir: 1 | -1, count = TOUR_STEPS.length): number | null {

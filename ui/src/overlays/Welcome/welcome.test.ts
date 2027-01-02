@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { isItem, type MenuItem } from "../ContextMenu/menu";
 import { buildMenus, type MenuActions } from "../../layout/menubar/model";
 import { hasSeenWelcome, markWelcomeSeen, onShowWelcome, resetWelcome, showWelcome, WELCOME_KEY } from "./seen";
-import { cardPosition, spotlight, stepTo, TOUR_STEPS } from "./tour";
+import { cardPosition, clipToShow, spotlight, stepTo, TOUR_STEPS } from "./tour";
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -56,6 +56,12 @@ describe("welcome seen flag", () => {
 });
 
 describe("tour", () => {
+  it("opens the earliest clip with notes for the piano roll's stop", () => {
+    const clip = (id: number, start: number, notes: number, type = "midi") => ({ id, track: id * 10, start, content: { type, notes: Array(notes).fill({}) } });
+    const song = (...clips: unknown[]) => ({ clips }) as unknown as Parameters<typeof clipToShow>[0];
+    expect(clipToShow(song(clip(1, 8, 3), clip(2, 0, 0), clip(3, 4, 2)))).toEqual({ selectedClip: 3, selectedClips: [3], selectedTrack: 30 });
+    expect(clipToShow(song())).toBeNull();
+  });
   it("visits transport, playlist, piano roll, mixer, browser and log by data-scope", () => {
     expect(TOUR_STEPS.map((s) => s.id)).toEqual(["transport", "playlist", "pianoroll", "mixer", "browser", "log"]);
     for (const s of TOUR_STEPS) expect(s.target).toBe(`[data-scope="${s.id}"]`);

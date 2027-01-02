@@ -4,7 +4,7 @@ import type { AudioInfo, DemoEntry } from "../../api/types";
 import { useStudio } from "../../store";
 import { leaveSong } from "../../panels/Transport/actions";
 import { hasSeenWelcome, markWelcomeSeen, onShowWelcome } from "./seen";
-import { cardPosition, spotlight, stepTo, TOUR_STEPS, type Box } from "./tour";
+import { clipToShow, cardPosition, spotlight, stepTo, TOUR_STEPS, type Box } from "./tour";
 import "./welcome.css";
 import { DialogClose } from "../../components";
 import { noSound, startedSilent } from "../../lib/noSound";
@@ -156,6 +156,8 @@ function Tour({ index, onStep }: { index: number; onStep: (i: number | null) => 
 
   useLayoutEffect(() => {
     if (step.show) st().setUi(step.show);
+    const clip = step.id === "pianoroll" && st().selectedClip === null ? clipToShow(st().project) : null;
+    if (clip) st().select(clip);
     const measure = () => {
       const el = document.querySelector(step.target);
       const r = el?.getBoundingClientRect();

@@ -70,7 +70,7 @@ export function FormDialog({ title, fields, submit, onSubmit, onClose }: FormDia
                 {f.type === "textarea" ? (
                   <textarea value={String(values[f.id])} placeholder={f.placeholder} onChange={(e) => set(f.id, e.target.value)} rows={3} />
                 ) : (
-                  <input value={String(values[f.id])} placeholder={f.placeholder} autoFocus={i === 0} onChange={(e) => set(f.id, e.target.value)} />
+                  <input value={String(values[f.id])} placeholder={f.placeholder} autoFocus={i === 0} onFocus={(e) => i === 0 && e.target.select()} onChange={(e) => set(f.id, e.target.value)} />
                 )}
               </label>
             ),

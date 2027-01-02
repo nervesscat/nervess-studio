@@ -10,6 +10,7 @@ import { askConfirm } from "../../overlays/questions";
 import { leaveSong } from "./actions";
 import { when } from "../../lib/when";
 import { Loading } from "../../components/Loading";
+import { useNameSelected } from "../../lib/useNameSelected";
 
 
 /** Modal "Open project" (recent, autosaves, a path) and "Save as" (a name or path). */
@@ -27,6 +28,7 @@ export function FileDialog() {
   const [listed, setListed] = useState<string | null>(null);
   /** The folder the browser shows; relative names in Save as go there. */
   const [folder, setFolder] = useState("");
+  const field = useNameSelected(dialog === "saveAs", path, projectName);
   const onFolder = useCallback((d: string) => setFolder(d), []);
 
   useEffect(() => {
@@ -132,6 +134,7 @@ export function FileDialog() {
           <label className="fd-path-row">
             <span>{dialog === "open" ? "Path" : "Name or path"}</span>
             <input
+              ref={field}
               autoFocus
               value={path}
               placeholder={dialog === "open" ? "song.nervess or /full/path.nervess" : "My song"}

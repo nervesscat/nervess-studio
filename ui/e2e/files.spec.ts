@@ -92,3 +92,20 @@ test("while the studio is slow to answer, a dialog says it is loading, not that 
   answer();
   await expect(unsaved.getByText("Loading…")).toHaveCount(0);
 });
+
+test("typing a new name takes the place of the old one: a track's, Save as, Save as template", async ({ studio: page, request }) => {
+  await addTrackFromUi(page, request);
+  await page.locator(".pl-track-name").first().dblclick();
+  await page.keyboard.type("Beat");
+  await page.keyboard.press("Enter");
+  await expectProject(request, (p) => p.tracks[0].name === "Beat", "the track is renamed");
+  for (const item of [/^Save as…/, /^Save as template/]) {
+    await page.getByRole("menuitem", { name: "File", exact: true }).click();
+    await page.locator(".cm-item", { hasText: item }).first().click();
+    const field = page.getByRole("dialog").getByRole("textbox").first();
+    await expect(field).not.toHaveValue("");
+    await page.keyboard.type("Take two");
+    await expect(field).toHaveValue("Take two");
+    await page.keyboard.press("Escape");
+  }
+});

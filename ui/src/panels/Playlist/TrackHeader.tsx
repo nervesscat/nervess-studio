@@ -143,6 +143,7 @@ function TrackHeaderView({
               className="pl-track-name-input"
               autoFocus
               value={editing}
+              onFocus={(e) => e.target.select()}
               onChange={(e) => setEditing(e.target.value)}
               onBlur={rename}
               onKeyDown={(e) => {

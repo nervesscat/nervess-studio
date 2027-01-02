@@ -6,6 +6,7 @@ import { useStudio } from "../../store";
 import { parseTags } from "../Presets/model";
 import { DialogClose, FormOverlay } from "../../components";
 import { askConfirm } from "../../overlays/questions";
+import { useNameSelected } from "../../lib/useNameSelected";
 
 /** File > Save as template: the open project becomes a template that new projects (and the
  * start page) start from. Without "keep the clips" only tracks, devices and the mix are kept. */
@@ -22,6 +23,7 @@ export function SaveTemplateDialog() {
   const [existing, setExisting] = useState<Template[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const field = useNameSelected(dialog === "saveTemplate", name, projectName);
 
   useEffect(() => {
     if (dialog !== "saveTemplate") return;
@@ -81,7 +83,7 @@ export function SaveTemplateDialog() {
         <div className="fd-body">
           <label className="fd-path-row">
             <span>Name</span>
-            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void save()} />
+            <input ref={field} autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void save()} />
           </label>
           <label className="fd-path-row">
             <span>Genre</span>

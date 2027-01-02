@@ -5,7 +5,7 @@ import { describeTarget, laneTargets, targetKey, valueAt } from "./automation";
 
 const INDENT = 12;
 /** What the pointer does on a lane, for the status bar while it is over the lane's header. */
-const LANE_HINT = "In the lane: click to add a point · Drag: move (Shift: value only) · Alt-drag a segment: bend · Right-click: delete";
+const LANE_HINT = "In the lane: click to add a point · Drag: move (Shift: value only) · Double-click: type · Ctrl-drag a segment: bend · Right-click: delete";
 
 interface LaneProps {
   track: Track;

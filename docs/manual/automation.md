@@ -39,7 +39,8 @@ in its menu; targets that already have a lane are marked ●.
 | Gesture | Does |
 | --- | --- |
 | Click | Adds a breakpoint (the first one creates the lane). |
-| Drag a point | Moves it in time and value. |
+| Drag a point | Moves it in time and value (Shift keeps its beat). |
+| Ctrl-drag between two points | Bends the curve; Ctrl-click straightens it. |
 | Double-click or Enter on a point | Types its exact value. |
 | Right-click or Delete on a point | Removes it (removing the last one removes the lane). |
 | Arrow keys | Move the focused point. |

@@ -27,19 +27,32 @@ test("draws an automation lane: add, move, bend and delete points", async ({ stu
   // The UI has them too (they arrive over the socket) before we grab one.
   const header = page.getByTestId("automation-header");
   await expect(header).toContainText("3 points");
-  // Drag the middle point up; Alt-drag the first segment to bend it.
+  // Drag the middle point up; Ctrl-drag the first segment to bend it.
   await page.mouse.move(at(4, 0.8).x, at(4, 0.8).y);
   await page.mouse.down();
   await page.mouse.move(at(4, 0.4).x, at(4, 0.4).y, { steps: 5 });
   await page.mouse.up();
   p = await expectProject(request, (p) => p.automation![0].points[1].value > pts[1].value, "the point moved up");
-  await page.keyboard.down("Alt");
+  await page.keyboard.down("Control");
   await page.mouse.move(at(2, 0.5).x, at(2, 0.5).y);
   await page.mouse.down();
   await page.mouse.move(at(2, 0.5).x, at(2, 0.5).y + 30, { steps: 5 });
   await page.mouse.up();
-  await page.keyboard.up("Alt");
+  await page.keyboard.up("Control");
   await expectProject(request, (p) => (p.automation![0].points[0].curve ?? 0) !== 0, "the segment bends");
+  // A Ctrl-click makes it straight again; an Alt-click adds a point off the grid, also between two.
+  const click = async (key: string, beat: number) => {
+    await page.keyboard.down(key);
+    await page.mouse.click(at(beat, 0.5).x, at(beat, 0.5).y);
+    await page.keyboard.up(key);
+  };
+  await click("Control", 2);
+  await expectProject(request, (p) => (p.automation![0].points[0].curve ?? 0) === 0, "straight again");
+  await click("Alt", 2.13);
+  p = await expectProject(request, (p) => p.automation![0].points.length === 4, "a free point");
+  expect(p.automation![0].points[1].beat % 0.25).not.toBe(0);
+  await page.keyboard.press("Control+z");
+  await expectProject(request, (p) => p.automation![0].points.length === 3, "undone");
   await shot(page, testInfo, "automation-lane");
 
   // Right-click deletes a point; the lane's ✕ removes the lane.

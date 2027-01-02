@@ -36,6 +36,7 @@ import {
   type Rect,
   type View,
 } from "./geometry";
+import { setCurve } from "../../automation/model";
 import { pastePlan, pasteTarget } from "./clipboard";
 import { copied } from "../../lib/copied";
 import { canSplit, splitCommand } from "./edit";
@@ -96,7 +97,7 @@ type Gesture =
   | { kind: "reorder"; track: Id; from: number; y0: number }
   | { kind: "marker"; marker: Marker; x0: number; moved: boolean }
   | { kind: "auto"; lane: AutomationLane; index: number; range: LaneRange; row: number; moved: boolean }
-  | { kind: "auto-curve"; lane: AutomationLane; index: number; y0: number };
+  | { kind: "auto-curve"; lane: AutomationLane; index: number; y0: number; moved: boolean };
 
 type Preview =
   | { kind: "move"; dBeats: number; dRows: number; copy: boolean }
@@ -594,10 +595,10 @@ export function Playlist() {
         setPreview({ kind: "auto", lane: al.lane.id, points: [...al.lane.points], hot: i });
         return;
       }
-      // Alt-drag on a segment bends it.
-      const seg = e.altKey ? segmentAt(al.lane.points, xToBeat(x, view)) : -1;
+      // Ctrl-drag on a segment bends it, as in every automation lane; a Ctrl-click straightens it.
+      const seg = e.ctrlKey || e.metaKey ? segmentAt(al.lane.points, xToBeat(x, view)) : -1;
       if (seg >= 0) {
-        gesture.current = { kind: "auto-curve", lane: al.lane, index: seg, y0: y };
+        gesture.current = { kind: "auto-curve", lane: al.lane, index: seg, y0: y, moved: false };
         setPreview({ kind: "auto", lane: al.lane.id, points: [...al.lane.points], hot: seg });
         return;
       }
@@ -660,6 +661,8 @@ export function Playlist() {
       return;
     }
     if (g?.kind === "auto-curve") {
+      if (!g.moved && Math.abs(y - g.y0) < 2) return;
+      g.moved = true;
       const pts = g.lane.points;
       const a = pts[g.index];
       const rising = pts[g.index + 1].value >= a.value;
@@ -734,8 +737,8 @@ export function Playlist() {
     if (!g || !project) return;
     if (g.kind === "auto-curve") {
       const was = g.lane.points[g.index].curve ?? 0;
-      const now = p?.kind === "auto" ? (p.points[g.index].curve ?? 0) : was;
-      if (now !== was && p?.kind === "auto") void run({ type: "set_automation_points", lane: g.lane.id, points: p.points });
+      const now = g.moved && p?.kind === "auto" ? (p.points[g.index].curve ?? 0) : 0;
+      if (now !== was) void run(setCurve(g.lane, g.index, now));
       return;
     }
     if (g.kind === "auto") {

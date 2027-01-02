@@ -1,6 +1,16 @@
-// Escape in the middle of a drag takes it back, whatever is dragged: the control that holds the
-// pointer is told the drag is off (`pointercancel`, which a touch screen sends too), and the key
-// does nothing else, so the selection stays.
+// Escape or Undo in the middle of a drag takes it back, whatever is dragged: the control that holds
+// the pointer is told the drag is off (`pointercancel`, which a touch screen sends too), and the key
+// does nothing else, so the selection stays and no earlier edit is undone under the hand.
+
+import { shortcutFor } from "../shortcuts/registry";
+
+/** What a key means while something is held: take the drag back, wait for its end, or its own job. */
+export function dragKey(e: KeyboardEvent): "cancel" | "hold" | null {
+  if (e.key === "Escape") return "cancel";
+  const label = shortcutFor(e)?.label;
+  // A redo cannot be meant: the drag's own edit would take away what it brings back.
+  return label === "Undo" ? "cancel" : label === "Redo" ? "hold" : null;
+}
 
 /** Installs it; returns the uninstall. */
 export function installCancelDrag(): () => void {
@@ -19,10 +29,12 @@ export function installCancelDrag(): () => void {
   const released = () => setTimeout(() => window.removeEventListener("click", swallow, true));
   const key = (e: KeyboardEvent) => {
     const drag = held ?? pressed;
-    if (e.key !== "Escape" || !drag) return;
+    const means = drag && dragKey(e);
+    if (!drag || !means) return;
     const { el, id } = drag;
     e.preventDefault();
     e.stopImmediatePropagation();
+    if (means === "hold") return;
     el.dispatchEvent(new PointerEvent("pointercancel", { pointerId: id, bubbles: true }));
     if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
     held = pressed = null;

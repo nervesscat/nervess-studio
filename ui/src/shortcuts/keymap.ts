@@ -65,7 +65,7 @@ export const GLOBAL_KEYS = {
     { keys: "Ctrl+Shift+ArrowDown", label: "Tempo −0.1 BPM", group: "Transport", repeat: true },
 
     // Edit
-    { keys: "Ctrl+Z", label: "Undo", group: "Edit", repeat: true },
+    { keys: "Ctrl+Z", label: "Undo", group: "Edit", doc: "(a drag under way first)", repeat: true },
     { keys: ["Ctrl+Shift+Z", "Ctrl+Y"], label: "Redo", group: "Edit", repeat: true },
     { keys: "Escape", label: "Close sheet / clear selection", group: "Edit", doc: "(a drag under way first, then the open dialog or keyboard map, then the clip selection)" },
     { keys: ["Shift+F10", "ContextMenu"], label: "Open the menu of the focused item", group: "Edit" },

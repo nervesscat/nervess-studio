@@ -40,7 +40,7 @@ How keys resolve:
 
 | Keys | Action |
 | --- | --- |
-| Ctrl+Z | Undo (*repeat*) |
+| Ctrl+Z | Undo (a drag under way first) (*repeat*) |
 | Ctrl+Shift+Z, Ctrl+Y | Redo (*repeat*) |
 | Esc | Close sheet / clear selection (a drag under way first, then the open dialog or keyboard map, then the clip selection) |
 | Shift+F10, Menu | Open the menu of the focused item |

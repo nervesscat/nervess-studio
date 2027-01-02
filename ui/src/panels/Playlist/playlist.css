@@ -10,7 +10,7 @@
 .pl-field { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: var(--fs-tiny); }
 .pl-hint { color: var(--dim); font-size: var(--fs-tiny); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.pl-body { flex: 1; display: flex; min-height: 0; }
+.pl-body { flex: 1; display: flex; min-height: 0; container: playlist / size; }
 .pl-headers { flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line-2); background: var(--panel); min-height: 0; }
 .pl-corner { flex: none; display: flex; align-items: center; gap: 3px; padding: 0 4px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
 .pl-corner button { height: 18px; font-size: var(--fs-tiny); padding: 0 6px; }
@@ -80,6 +80,8 @@
 .pl-overview canvas { display: block; }
 .pl-overview-box { position: absolute; top: 0; bottom: 0; left: 0; border: 1px solid var(--text-bright); border-radius: 2px; background: color-mix(in srgb, var(--text-bright) 8%, transparent); pointer-events: none; }
 .pl-overview-head { position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: var(--accent); pointer-events: none; will-change: transform; }
+/* Under a tall editor on a small window: not even one track fits over it, and the track comes first. */
+@container playlist (max-height: 158px) { .pl-overview { display: none; } }
 /* Track groups (folders) */
 .pl-track[data-depth]:not([data-depth="0"]) { box-shadow: inset 1px 0 0 var(--line-2); }
 .pl-track.is-group { background: linear-gradient(90deg, var(--panel-3), var(--panel-2)); }

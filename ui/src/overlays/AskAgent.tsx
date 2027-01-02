@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
+import { useDialogKeys } from "../components/DialogClose";
 import { GLOBAL, useShortcuts } from "../shortcuts";
 import { ASK_AGENT_KEYS, bindKeys } from "../shortcuts/keymap";
 import { useStudio } from "../store";
@@ -17,6 +18,7 @@ export function AskAgent() {
   const [sending, setSending] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const before = useRef<HTMLElement | null>(null);
+  useDialogKeys(ref, open);
 
   useShortcuts(
     GLOBAL,
@@ -53,7 +55,18 @@ export function AskAgent() {
 
   return (
     <div className="overlay ask-overlay" onPointerDown={close}>
-      <div className="ask-sheet" role="dialog" aria-label="Ask the agent" onPointerDown={(e) => e.stopPropagation()}>
+      <div
+        className="ask-sheet"
+        role="dialog"
+        aria-label="Ask the agent"
+        onPointerDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+        }}
+      >
         <div className="ask-head">
           <span className="ask-title">Ask the agent</span>
           <span className="muted">Goes to the agent inbox; agents answer over MCP</span>
@@ -66,11 +79,9 @@ export function AskAgent() {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) void send();
-            else if (e.key === "Escape") close();
-            else return;
+            if (e.key !== "Enter" || e.shiftKey) return;
             e.preventDefault();
-            e.stopPropagation();
+            void send();
           }}
         />
         <div className="ask-foot">

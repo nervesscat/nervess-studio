@@ -19,13 +19,13 @@ export function wrapTab<T>(stops: readonly T[], at: T | null, back: boolean): T 
 }
 
 /**
- * Keeps the keyboard in the dialog around `inside` while it is open: a dialog with no field of its own
+ * Keeps the keyboard in the dialog around `inside` (or in it) while it is open: a dialog with no field of its own
  * to start in takes the focus itself, Tab goes round in it, and the focus goes back when it closes.
  * Else Delete, Escape and the like would still go to the panel behind it.
  */
-function useDialogKeys(inside: React.RefObject<HTMLElement | null>) {
+export function useDialogKeys(inside: React.RefObject<HTMLElement | null>, open = true) {
   useEffect(() => {
-    const dialog = inside.current?.closest<HTMLElement>("[role=dialog]");
+    const dialog = inside.current?.closest<HTMLElement>("[role=dialog]") ?? inside.current?.querySelector<HTMLElement>("[role=dialog]");
     if (!dialog) return;
     const before = document.activeElement as HTMLElement | null;
     // After the dialog's own effects: one that puts the focus in a field keeps it there.
@@ -35,7 +35,7 @@ function useDialogKeys(inside: React.RefObject<HTMLElement | null>) {
       dialog.focus({ preventScroll: true });
     });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Tab" || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.key !== "Tab" || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
       const stops = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null);
       const to = wrapTab(stops, document.activeElement as HTMLElement | null, e.shiftKey);
       if (!to) return;
@@ -48,7 +48,7 @@ function useDialogKeys(inside: React.RefObject<HTMLElement | null>) {
       dialog.removeEventListener("keydown", onKey);
       if (before?.isConnected && (document.activeElement === document.body || !document.activeElement)) before.focus({ preventScroll: true });
     };
-  }, [inside]);
+  }, [inside, open]);
 }
 
 /** The button at the end of a dialog's head: the same icon, place and name in every dialog. */

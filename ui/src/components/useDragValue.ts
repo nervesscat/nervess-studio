@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { clamp } from "./scale";
+import { wheelTurn } from "./wheel";
 
 export interface DragValueOptions {
   value: number;
@@ -86,9 +87,10 @@ export function useDragValue(o: DragValueOptions) {
     if (!el) return;
     const onWheel = (e: Event) => {
       const w = e as WheelEvent;
-      if (w.ctrlKey) return;
+      const turn = wheelTurn(w);
+      if (w.ctrlKey || !turn) return;
       w.preventDefault();
-      nudge(w.deltaY < 0 ? 1 : -1, w.shiftKey);
+      nudge(turn, w.shiftKey);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);

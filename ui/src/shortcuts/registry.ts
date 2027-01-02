@@ -115,10 +115,14 @@ export function shortcutFor(e: KeyboardEvent): Shortcut | null {
   return resolve(registrations, scopesOf(document.activeElement), e, isTextTarget(e.target));
 }
 
+/** Ctrl+A outside a field: the browser would mark the words of every dropdown and hint on the page. */
+export const selectsPage = (e: KeyLike & { target: EventTarget | null }): boolean =>
+  e.key.toLowerCase() === "a" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !isTextTarget(e.target);
+
 /** A modal keeps every key to itself, and from the browser too: F5 in it does not reload the page. */
 export function holdKeys(e: { nativeEvent: KeyboardEvent; stopPropagation: () => void; preventDefault: () => void }): void {
   e.stopPropagation();
-  if (shortcutFor(e.nativeEvent)) e.preventDefault();
+  if (shortcutFor(e.nativeEvent) || selectsPage(e.nativeEvent)) e.preventDefault();
 }
 
 /** Installs the one window listener; returns the uninstall. */
@@ -126,7 +130,10 @@ export function installShortcuts(): () => void {
   const onKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing) return;
     const d = resolve(registrations, scopesOf(document.activeElement), e, isTextTarget(e.target));
-    if (!d) return;
+    if (!d) {
+      if (selectsPage(e)) e.preventDefault();
+      return;
+    }
     e.preventDefault();
     d.run(e);
   };

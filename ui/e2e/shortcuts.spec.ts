@@ -140,3 +140,15 @@ test("the studio's own keys work in every field, also one that keeps its keys", 
   await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
   expect(await same()).toBe(true);
 });
+
+test("Ctrl+A where there is nothing to select leaves the page's words alone", async ({ studio: page }) => {
+  await page.getByRole("tab", { name: /Mixer/ }).click();
+  await page.keyboard.press("Control+a");
+  expect(await page.evaluate(() => getSelection()?.toString() ?? "")).toBe("");
+  // In a field it selects what is typed there.
+  const search = page.getByPlaceholder("Search devices and presets");
+  await search.fill("bass");
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("pad");
+  await expect(search).toHaveValue("pad");
+});

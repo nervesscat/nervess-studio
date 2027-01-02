@@ -191,6 +191,7 @@ span.fx-drums-name { cursor: default; color: var(--muted); }
 .fx-pattern { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .fx-pattern-len { flex-direction: row; align-items: center; gap: 4px; }
 .fx-pattern-grid { grid-template-columns: auto repeat(var(--steps, 16), 18px); }
-.fx-pattern-grid .fx-drums-pad { display: flex; gap: 4px; justify-content: space-between; width: 120px; }
+/* As wide as the longest name needs ("808 Closed Hat"), as the pads are; a loaded file's long name is cut. */
+.fx-pattern-grid .fx-drums-pad { display: flex; gap: 8px; justify-content: space-between; min-width: 120px; max-width: 180px; }
 .fx-pattern-pad { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--fs-tiny) var(--font); color: var(--text); }
 .fx-pattern-grid .fx-pad-note { font: var(--fs-micro) var(--mono); color: var(--muted); }

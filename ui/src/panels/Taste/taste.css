@@ -11,7 +11,7 @@
 .tst-danger { color: var(--danger); }
 .tst-error { flex: none; padding: 3px 8px; color: var(--danger); font-size: var(--fs-tiny); border-bottom: 1px solid var(--line); }
 .tst-note { flex: none; padding: 3px 8px; color: var(--muted); font-size: var(--fs-tiny); border-bottom: 1px solid var(--line); }
-.tst-list { flex: 1; min-height: 0; overflow: auto; padding: 2px 0 8px; }
+.tst-list { flex: 1; min-height: 0; overflow: auto; padding: 0 0 8px; }
 .tst-empty { padding: 10px 8px; color: var(--muted); }
 .tst-group h3 { position: sticky; top: 0; z-index: 1; margin: 0; height: 22px; display: flex; align-items: center; padding: 0 6px; background: var(--panel); font: 700 var(--fs-tiny) var(--font); text-transform: uppercase; letter-spacing: .06em; color: var(--accent-text); }
 .tst-row { display: flex; align-items: center; gap: 8px; min-height: 20px; padding: 0 6px; white-space: nowrap; }

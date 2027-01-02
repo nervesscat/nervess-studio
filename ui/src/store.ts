@@ -6,6 +6,7 @@ import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
 import { nameDevices } from "./lib/deviceNames";
 import { share } from "./lib/share";
+import { tempoAt } from "./panels/Transport/clock";
 import { ownerOf } from "./panels/DeviceRack/helpers";
 import { recordHelp } from "./lib/recordHelp";
 import { errorText, toast } from "./overlays/toasts";
@@ -541,5 +542,6 @@ export function transportNow() {
 /** The playhead now, extrapolated between transport reports (call it from animation frames). */
 export function currentBeat(): number {
   const project = useStudio.getState().project;
-  return playheadAt(transportNow(), now(), project?.tempo_bpm ?? 120, project?.loop_region);
+  const t = transportNow();
+  return playheadAt(t, now(), tempoAt(t.position_beats, project?.tempo_bpm ?? 120, project?.tempo_changes), project?.loop_region);
 }

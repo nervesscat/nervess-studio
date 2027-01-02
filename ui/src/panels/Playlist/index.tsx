@@ -58,6 +58,7 @@ import { ArrangerLane } from "./ArrangerLane";
 import { ARRANGER_H } from "./arranger";
 import { TempoLane } from "./TempoLane";
 import { rippleDelete, rippleResize } from "./ripple";
+import { tempoAt } from "../Transport/clock";
 import { barLength, formatPositionIn, meterRuns, snapInMeter } from "../../lib/meter";
 import { TEMPO_H } from "./tempoLane";
 import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommands } from "./groups";
@@ -227,6 +228,7 @@ export function Playlist() {
   const clips = project?.clips ?? [];
   const sig = project?.time_signature ?? [4, 4];
   const bpm = project?.tempo_bpm ?? 120;
+  const tempos = project?.tempo_changes;
   const meters = project?.meter_changes;
   // Repaint when an audio clip's peaks arrive.
   const peaksVersion = useSyncExternalStore(subscribePeaks, peaksVersionNow);
@@ -432,6 +434,7 @@ export function Playlist() {
       sig,
       meters,
       bpm,
+      tempos,
       tracks,
       clips: drawn,
       selected,
@@ -445,7 +448,7 @@ export function Playlist() {
       hoverClip,
     });
     drawAutomation(ctx, size.w, size.h, view, autoDraws, addRows);
-  }, [drawn, size, view, sig, meters, bpm, tracks, selected, selectedTrack, silenced, loop, preview, shownMarkers, peaksVersion, theme, overview, hoverClip, autoDraws, addRows]);
+  }, [drawn, size, view, sig, meters, bpm, tempos, tracks, selected, selectedTrack, silenced, loop, preview, shownMarkers, peaksVersion, theme, overview, hoverClip, autoDraws, addRows]);
 
   // Paint the ruler
   useEffect(() => {
@@ -482,7 +485,7 @@ export function Playlist() {
         const playing = st.transport.playing;
         const x = beatToX(b, viewRef.current);
         // Beats per ms times px per beat: the playhead glides on the compositor while playing.
-        const v = playing ? ((st.project?.tempo_bpm ?? 120) / 60_000) * viewRef.current.pxPerBeat : 0;
+        const v = playing ? (tempoAt(b, st.project?.tempo_bpm ?? 120, st.project?.tempo_changes) / 60_000) * viewRef.current.pxPerBeat : 0;
         glideX(el, x, v, size.w);
         if (follow && playing && !gesture.current && size.w > 0 && (x > size.w * 0.92 || x < 0)) {
           setView((cur) => clampView({ ...cur, scrollX: b * cur.pxPerBeat - size.w * 0.08 }));
@@ -928,7 +931,7 @@ export function Playlist() {
         allClips: clips,
         selectClips: (ids: Id[]) => select({ selectedClips: ids, selectedClip: ids[0] }),
         audioTool: ((tool, args) => void runAudioTool(tool, args)) as RunAudioTool,
-        bpm,
+        bpm: tempoAt(Math.min(...targets.map((c) => c.start)), bpm, tempos),
       };
       const menu = clipMenu(hit.clip, targets, currentBeat(), barLength(meterBars, hit.clip.start), deps);
       return openContextMenu(

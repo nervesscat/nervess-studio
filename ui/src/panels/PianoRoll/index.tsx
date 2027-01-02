@@ -11,6 +11,7 @@ import { describeChords, snapToScale, transposeInScale } from "./harmony";
 import { useShortcuts } from "../../shortcuts";
 import { bindKeys, PIANOROLL_KEYS } from "../../shortcuts/keymap";
 import { currentBeat, useStudio } from "../../store";
+import { tempoAt } from "../Transport/clock";
 import { nothingPicked, type EditKey } from "../../lib/nothingPicked";
 import { copied } from "../../lib/copied";
 import { glideX } from "../../lib/frameWrite";
@@ -426,7 +427,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       followRef.current();
       const { view: v, start, length } = viewNow.current;
       const beat = currentBeat() - start;
-      const bpm = useStudio.getState().project?.tempo_bpm ?? 120;
+      const song = useStudio.getState().project;
+      const bpm = tempoAt(beat + start, song?.tempo_bpm ?? 120, song?.tempo_changes);
       // In the head's own box, which starts at the grid's left edge and clips at its right.
       const x = g.beatToX(beat, v) - g.KEYS_W;
       const end = Math.min(v.width - g.KEYS_W, g.beatToX(length, v) - g.KEYS_W);

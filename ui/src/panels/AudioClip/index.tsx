@@ -3,6 +3,8 @@
 // one command (or one batch) on pointer-up, never one per pointer move.
 
 import { sigAt } from "../../lib/meter";
+import { tempoAt, tempoCommand } from "../../lib/tempoHere";
+import { beatsToSeconds } from "../Transport/clock";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Clip, FadeCurve, GainPoint, WarpMarker } from "../../api/types";
 import { onFrame } from "../../components";
@@ -59,7 +61,9 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   const props = { ...g.DEFAULT_PROPS, ...(a?.props ?? {}) };
   const track = project.tracks.find((t) => t.id === clip.track);
   const color = track?.color ?? "#4ea1d3";
-  const bpm = project.tempo_bpm || 120;
+  // The tempo where the clip stands: the song may have changed it on the way.
+  const here = tempoAt(project, clip.start);
+  const bpm = here.bpm || 120;
   const sig = sigAt(project, clip.start);
   const bar = beatsPerBar(sig);
 
@@ -100,7 +104,11 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   const fadeIn = preview?.fadeIn ?? a?.fade_in_beats ?? 0;
   const fadeOut = preview?.fadeOut ?? a?.fade_out_beats ?? 0;
   const envelope = preview?.envelope ?? props.gain_envelope ?? [];
-  const clipSeconds = clip.length * g.secondsPerBeat(bpm);
+  // Seconds of sound up to a beat of the clip, through a tempo change inside it.
+  const secondsTo = (b: number) =>
+    beatsToSeconds(clip.start + b, project.tempo_bpm, project.tempo_changes) - beatsToSeconds(clip.start, project.tempo_bpm, project.tempo_changes);
+  const bent = (project.tempo_changes ?? []).some((t) => t.beat > clip.start && t.beat < clip.start + clip.length);
+  const clipSeconds = secondsTo(clip.length);
   const warp = a ? warpOf(a) : null;
   const markers = warp?.markers ?? [];
   // A warped clip's waveform is drawn through its warp (a marker drag's preview included).
@@ -109,7 +117,7 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
     clipSeconds,
     reversed: props.reversed,
     reverseAnchor: props.reverse_anchor,
-    secondsAt: warpedSecondsAt(clip, bpm, view.pxPerBeat, warpPreview ?? undefined),
+    secondsAt: warpedSecondsAt(clip, bpm, view.pxPerBeat, warpPreview ?? undefined) ?? (bent ? (px: number) => offset + secondsTo(px / view.pxPerBeat) : undefined),
   };
   const fades: g.Fades = { inBeats: fadeIn, outBeats: fadeOut, inCurve: props.fade_in_curve, outCurve: props.fade_out_curve };
   const map = lineMap({ view, wave, bpm, gainDb });
@@ -463,7 +471,7 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
           onPitch={(change) => void run({ type: "set_audio_pitch", clip: clip.id, ...change })}
           named={bpmInName(a.source)}
           onFit={fitToSample}
-          onSongTempo={(v) => void run({ type: "set_tempo", bpm: v })}
+          onSongTempo={(v) => void run(tempoCommand(v, here.bpmFrom))}
           onDetect={() => void runAudioTool("warp_clip", { clip: clip.id, warp: true, detect: true, ...(wholeSample ? { fit: true } : {}) }, { select: false })}
           onQuantize={() => void runAudioTool("quantize_audio", { clip: clip.id, grid: 0.25 }, { select: false })}
           onClearMarkers={() => void run(...markers.map((m) => ({ type: "remove_warp_marker", clip: clip.id, marker: m.id })))}

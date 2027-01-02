@@ -575,7 +575,7 @@ fn import_sample(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         let length = match length {
             Some(l) if l > 0.0 => l,
             Some(l) => return Err(format!("`length` must be positive, got {l}")),
-            None => (info.seconds * p.tempo_bpm / 60.0).max(1.0 / 64.0),
+            None => p.beats_for(start, info.seconds).max(1.0 / 64.0),
         };
         let name = args::opt_str(args, "name")?
             .map(String::from)

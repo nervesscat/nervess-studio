@@ -1,8 +1,9 @@
 // Canvas painting for the playlist: lanes with grid and clips, and the ruler.
 
-import type { AudioClipProps, Clip, Id, Marker, MeterChange, Note, SamplePeaks, Track, Warp } from "../../api/types";
+import type { AudioClipProps, Clip, Id, Marker, MeterChange, Note, SamplePeaks, TempoChange, Track, Warp } from "../../api/types";
 import { beatsPerBar, type TimeSig } from "../../lib/time";
 import { gridLines, meterRuns } from "../../lib/meter";
+import { beatsToSeconds, tempoAt } from "../Transport/clock";
 import { beatToX, clipRect, gainY, gridStep, labelEvery, noteRange, rowTop, type Rect, type View } from "./geometry";
 import { compTake, laneTakes } from "./comp";
 import { flagWidth, MARKER_STRIP } from "./markers";
@@ -98,8 +99,9 @@ export interface LanesScene {
   sig: TimeSig;
   /** Time signature changes after the start: bar lines follow them. */
   meters?: readonly MeterChange[];
-  /** Project tempo: audio clips' waveforms are laid out in seconds. */
+  /** The song's tempo and its changes: audio clips' waveforms are laid out in seconds. */
   bpm: number;
+  tempos?: readonly TempoChange[];
   tracks: readonly Track[];
   clips: readonly ClipDraw[];
   selected: ReadonlySet<Id>;
@@ -348,9 +350,9 @@ function drawClip(
     } else {
       // A trim or gain drag in progress shows the sound where it will be.
       const a = d.clip.content;
-      const offset = Math.max(0, a.offset_seconds + ((d.shift ?? 0) * 60) / (s.bpm || 120));
+      const offset = Math.max(0, a.offset_seconds + ((d.shift ?? 0) * 60) / tempoAt(d.start, s.bpm || 120, s.tempos));
       const f = fades ?? playedFades(a);
-      drawWaveform(ctx, { ...a, offset_seconds: offset, gain_db: d.gain ?? a.gain_db }, d.length, f, r, top, ch, color, s);
+      drawWaveform(ctx, { ...a, offset_seconds: offset, gain_db: d.gain ?? a.gain_db }, d.start, d.length, f, r, top, ch, color, s);
       if (!d.ghost) drawFades(ctx, { x: r.x, y: top, w: r.w, h: ch }, f, d.length, s.view.pxPerBeat);
     }
   }
@@ -386,6 +388,7 @@ function drawClip(
 function drawWaveform(
   ctx: CanvasRenderingContext2D,
   audio: { source: string; offset_seconds: number; gain_db: number; props?: AudioClipProps; warp?: Warp },
+  start: number,
   length: number,
   fades: Fades,
   r: Rect,
@@ -398,7 +401,11 @@ function drawWaveform(
   const half = ch / 2;
   const dpr = Math.max(1, ctx.getTransform().a);
   const step = 1 / dpr;
-  const spp = secondsPerPx(s.view.pxPerBeat, s.bpm);
+  // The tempo where the clip stands; one that changes inside it bends the time under its pixels.
+  const bpm = tempoAt(start, s.bpm || 120, s.tempos);
+  const seconds = (beat: number) => beatsToSeconds(start + beat, s.bpm || 120, s.tempos) - beatsToSeconds(start, s.bpm || 120, s.tempos);
+  const bent = (s.tempos ?? []).some((t) => t.beat > start && t.beat < start + length);
+  const spp = secondsPerPx(s.view.pxPerBeat, bpm);
   const peaks = peaksFor(audio.source, peakLevel(spp * step), PEAK_LEVELS);
   // Columns on device pixels: the clip's edge rounded to one (less than a pixel of time).
   const x0 = Math.round(r.x * dpr) / dpr;
@@ -421,15 +428,15 @@ function drawWaveform(
   }
   if (!peaks) return;
   const props = audio.props ?? DEFAULT_PROPS;
-  const warp = audio.warp?.enabled && !props.reversed ? warpMap(audio.warp, audio.offset_seconds, s.bpm) : null;
+  const warp = audio.warp?.enabled && !props.reversed ? warpMap(audio.warp, audio.offset_seconds, bpm) : null;
   const wave: ClipWave = {
     secondsPerPx: spp,
     offsetSeconds: audio.offset_seconds,
-    clipSeconds: (length * 60) / (s.bpm || 120),
+    clipSeconds: seconds(length),
     reversed: props.reversed,
     reverseAnchor: props.reverse_anchor,
     // A warped clip's sample is drawn through its warp, as it plays.
-    secondsAt: warp ? (px) => warp.secondsAt(px / s.view.pxPerBeat) : undefined,
+    secondsAt: warp ? (px) => warp.secondsAt(px / s.view.pxPerBeat) : bent ? (px) => audio.offset_seconds + seconds(px / s.view.pxPerBeat) : undefined,
   };
   const mode = props.normalize_mode ?? "peak";
   const norm = props.normalize

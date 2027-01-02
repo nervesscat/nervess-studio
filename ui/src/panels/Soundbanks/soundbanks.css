@@ -7,7 +7,7 @@
 .sbk-bar button.on { color: var(--on-accent); background: var(--accent); }
 .sbk-find { flex: none; display: flex; gap: 6px; align-items: center; padding: 3px 4px; border-bottom: 1px solid var(--line); min-width: 0; }
 .sbk-find button { flex: none; height: 20px; padding: 0 8px; }
-.sbk-find > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sbk-find > span { min-width: 0; }
 .sbk-group { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: baseline; padding: 2px 6px; background: var(--panel-3); border-bottom: 1px solid var(--line); color: var(--text-bright); font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .05em; }
 .sbk-group small { color: var(--dim); font-size: var(--fs-tiny); }
 .sbk-group a { color: var(--accent-2); text-transform: none; letter-spacing: 0; }
@@ -23,12 +23,12 @@
 .sbk-head, .sbk-row { display: grid; grid-template-columns: minmax(80px, 1fr) 36px 52px 78px 86px; gap: 6px; align-items: center; padding: 0 6px; }
 .sbk-head { flex: none; height: 18px; border-bottom: 1px solid var(--line); font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .05em; color: var(--dim); }
 .sbk-list { flex: 1; min-height: 0; overflow: auto; }
-.sbk-row { height: 26px; cursor: pointer; color: var(--text); border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); }
+.sbk-row { height: 32px; cursor: pointer; color: var(--text); border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); }
 .sbk-row:hover { background: var(--hover); }
 .sbk-row.on { background: var(--sel); }
 .sbk-row.st-available .sbk-name { color: var(--muted); }
 .sbk-row.st-missing .sbk-name { color: var(--danger); }
-.sbk-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.15; }
+.sbk-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.2; }
 .sbk-name small { display: block; overflow: hidden; text-overflow: ellipsis; }
 .sbk-name small, .sbk-title small { color: var(--dim); font-size: var(--fs-tiny); }
 .sbk-fmt { font: var(--fs-tiny) var(--mono); color: var(--accent-2); }

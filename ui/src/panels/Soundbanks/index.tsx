@@ -236,7 +236,7 @@ export function Soundbanks() {
         </button>
         <span className="sbk-dim" title={trouble.join("\n") || undefined}>
           {discoveryText(status?.discovery) ||
-            (lastReports.length ? `Last run: ${lastReports.reduce((n, r) => n + r.found, 0)} found in ${lastReports.length} sources` : "Searches public sources; nothing is downloaded")}
+            (lastReports.length ? `Last run: ${lastReports.reduce((n, r) => n + r.found, 0)} found in ${lastReports.length} sources` : "")}
         </span>
       </div>
       {adding && (

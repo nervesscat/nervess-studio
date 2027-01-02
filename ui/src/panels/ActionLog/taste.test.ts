@@ -11,11 +11,11 @@ describe("taste view helpers", () => {
 
   it("edits read as command and device name", () => {
     const e: EditFate = { seq: 4, at_ms: 0, agent: "claude", command_type: "set_param", commands: 3, about: "fx.delay", fate: "undone", decided_by: 9 };
-    expect(editLine(e, new Map([["fx.delay", "Delay"]]))).toBe("Set param · Delay ×3");
-    expect(editLine({ ...e, about: "track 2", commands: 1 }, new Map())).toBe("Set param · track 2");
-    expect(editLine({ ...e, about: "track 2", commands: 1 }, new Map(), new Map([[2, "Pad"]]))).toBe("Set param · Pad");
+    expect(editLine(e, new Map([["fx.delay", "Delay"]]))).toBe("Changed settings · Delay + 2 more");
+    expect(editLine({ ...e, command_type: "add_midi_clip", about: "track 2", commands: 1 }, new Map())).toBe("Added MIDI clip");
+    expect(editLine({ ...e, command_type: "remove_track", about: "project", commands: 1 }, new Map())).toBe("Removed track");
     // With the log's own line for the step at hand (describeStep), that.
-    expect(editLine(e, new Map(), new Map(), "Delay mix → 40% + 2 more")).toBe("Delay mix → 40% + 2 more");
+    expect(editLine(e, new Map(), "Delay mix → 40% + 2 more")).toBe("Delay mix → 40% + 2 more");
   });
 
   it("devices: used ones only, in the profile's order; percentages clamp", () => {

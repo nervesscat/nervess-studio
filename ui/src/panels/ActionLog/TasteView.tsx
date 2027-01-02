@@ -33,7 +33,6 @@ function Bar({ counts, order, label }: { counts: Partial<Record<string, number>>
 export function TasteView({ line }: { line: (seq: number, commands: number) => string | null }) {
   const revision = useStudio((s) => s.project?.revision);
   const devices = useStudio((s) => s.devices);
-  const projectTracks = useStudio((s) => s.project?.tracks);
   const [taste, setTaste] = useState<Taste | null>(() => keptTaste<Taste>("view"));
   const [failed, setFailed] = useState(false);
   const [text, setText] = useState("");
@@ -64,7 +63,6 @@ export function TasteView({ line }: { line: (seq: number, commands: number) => s
   }, [revision, connected]);
 
   const names = useMemo(() => new Map(devices.map((d) => [d.kind, d.name])), [devices]);
-  const tracks = useMemo(() => new Map((projectTracks ?? []).map((t) => [t.id, `“${t.name}”`])), [projectTracks]);
 
   const say = () => {
     const t = text.trim();
@@ -114,7 +112,7 @@ export function TasteView({ line }: { line: (seq: number, commands: number) => s
             {recent.map((e) => (
               <li key={e.seq} className={`taste-edit is-${e.fate}`} title={`#${e.seq} by ${e.agent}${e.decided_by ? `, decided by #${e.decided_by}` : ""}`}>
                 <span className={`taste-fate is-${e.fate}`}>{e.fate}</span>
-                <span className="taste-edit-line" title={editLine(e, names, tracks, line(e.seq, e.commands))}>{editLine(e, names, tracks, line(e.seq, e.commands))}</span>
+                <span className="taste-edit-line" title={editLine(e, names, line(e.seq, e.commands))}>{editLine(e, names, line(e.seq, e.commands))}</span>
               </li>
             ))}
           </ul>

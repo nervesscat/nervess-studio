@@ -1,7 +1,8 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { Id, Track } from "../../api/types";
 import { useStudio } from "../../store";
-import { fromNorm, toNorm } from "../../components/scale";
+import { fromNorm, parseDb, toNorm } from "../../components/scale";
+import { TypedValue } from "../../components/TypedValue";
 import { useDragValue } from "../../components/useDragValue";
 import { SEND_DEFAULT_DB, SEND_MAX_DB, SEND_MIN_DB, sendCommand } from "../Mixer/helpers";
 import { type SendAsk, canOutputTo, canSend, columns, keyed, outputClick, outputOf, rows, sendClick } from "./matrix";
@@ -19,6 +20,7 @@ function SendCell({ track, ret }: { track: Track; ret: Track }) {
   const pre = send?.pre_fader ?? false;
   const ok = canSend(track);
   const moved = useRef(false);
+  const [typing, setTyping] = useState(false);
   const { shown, bind } = useDragValue({
     value: send?.level_db ?? SEND_MIN_DB,
     toNorm: (v) => toNorm(v, WHERE),
@@ -46,18 +48,31 @@ function SendCell({ track, ret }: { track: Track; ret: Track }) {
       aria-valuetext={send ? `${db(shown)} dB, ${pre ? "pre" : "post"}-fader` : undefined}
       title={
         send
-          ? `${track.name} to ${ret.name}: ${db(shown)} dB, ${pre ? "pre" : "post"}-fader (drag, wheel or arrow keys: level, Shift-click: ${pre ? "post" : "pre"}-fader, Alt-click or Delete: remove)`
+          ? `${track.name} to ${ret.name}: ${db(shown)} dB, ${pre ? "pre" : "post"}-fader (drag, wheel or arrow keys: level, Ctrl-click or Enter: type it, Shift-click: ${pre ? "post" : "pre"}-fader, Alt-click or Delete: remove)`
           : `Add a send from ${track.name} to ${ret.name}`
       }
       onPointerDown={(e) => {
+        if (typing) return;
+        if (send && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          setTyping(true);
+          return;
+        }
         moved.current = false;
         bind.onPointerDown(e);
         e.currentTarget.focus();
       }}
+      onDoubleClick={() => !typing && bind.onDoubleClick()}
       onClick={(e) => {
-        if (!moved.current) ask(e.altKey ? "remove" : e.shiftKey ? "flip" : "add");
+        if (!moved.current && !typing && !e.ctrlKey && !e.metaKey) ask(e.altKey ? "remove" : e.shiftKey ? "flip" : "add");
       }}
       onKeyDown={(e) => {
+        if (send && e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          setTyping(true);
+          return;
+        }
         const what = e.key === "Delete" || e.key === "Backspace" ? "remove" : e.key === "Enter" || e.key === " " ? (e.shiftKey ? "flip" : "add") : null;
         if (!what) return send ? bind.onKeyDown(e) : undefined;
         e.preventDefault();
@@ -65,7 +80,18 @@ function SendCell({ track, ret }: { track: Track; ret: Track }) {
         ask(what);
       }}
     >
-      {send ? (
+      {typing ? (
+        <TypedValue
+          className="w-knob-input"
+          label={`${track.name} send to ${ret.name}`}
+          text={db(shown)}
+          onDone={(typed) => {
+            const v = typed === null ? null : parseDb(typed);
+            if (v !== null) void run(sendCommand(track.id, ret.id, v, pre));
+            setTyping(false);
+          }}
+        />
+      ) : send ? (
         <>
           {db(shown)}
           {pre && <sup>pre</sup>}
@@ -81,7 +107,7 @@ function SendCell({ track, ret }: { track: Track; ret: Track }) {
  * The routing matrix: one row per channel (indented inside its groups), one column per place a
  * signal can go. Output columns (Master and every group) take one dot per row: click to route
  * the channel there. Send columns (every return) show the send level: click to add a send,
- * drag to set it, Shift-click to switch it between pre- and post-fader, Alt-click to remove it. Feedback routes are rejected by
+ * drag or Ctrl-click to set it, Shift-click to switch it between pre- and post-fader, Alt-click to remove it. Feedback routes are rejected by
  * the studio and show as an error.
  */
 export function Routing() {

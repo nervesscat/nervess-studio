@@ -19,3 +19,4 @@
 .rt-row.is-master .rt-name { font-weight: 700; }
 .rt-keys .rack-key { margin-right: 10px; }
 .rt-keys .w-select { height: 16px; }
+.rt-send .w-knob-input { width: 40px; margin: 0 -4px; }

@@ -82,16 +82,18 @@
 .fx-drums-bar .w-seg-wrap { flex-direction: row-reverse; align-items: center; gap: 4px; }
 .fx-drums-page { display: flex; align-items: center; gap: 4px; }
 .fx-drums-clip { font: 600 var(--fs-tiny) var(--mono); color: var(--text); }
-.fx-drums-grid { display: grid; grid-template-columns: auto repeat(var(--steps, 16), 18px); gap: 2px 2px; align-items: center; }
+/* A sound's name, its controls and its steps. The controls share their columns over all rows, so
+   each stands under the name the first row gives it, however wide that name is. */
+.fx-drums-grid { display: grid; grid-template-columns: auto repeat(var(--knobs), auto) repeat(var(--steps, 16), 18px); gap: 2px 2px; align-items: center; }
 .fx-drums-row { display: contents; }
-.fx-drums-pad { display: flex; align-items: center; gap: 4px; padding-right: 6px; }
+.fx-drums-pad { display: grid; grid-template-columns: subgrid; align-items: center; padding-right: 6px; }
 .fx-drums-head { flex: none; width: 90px; display: flex; align-items: center; }
 .fx-drums-pad:not(:hover) > .fx-drums-head > .fx-pad-clear:not(:focus-visible) { opacity: 0; }
 .fx-drums-name { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: 600 var(--fs-tiny) var(--font); text-align: left; text-transform: uppercase; letter-spacing: .04em; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 span.fx-drums-name { cursor: default; color: var(--muted); }
 :is(button.fx-drums-name, .fx-pattern-pad):hover { color: var(--text-bright); }
 :is(button.fx-drums-name, .fx-pattern-pad):active { color: var(--accent); }
-.fx-drums-knobs { display: flex; gap: 2px; align-items: end; }
+.fx-drums-knobs { grid-column: 2 / -1; display: grid; grid-template-columns: subgrid; align-items: end; justify-items: center; }
 .fx-drums-knobs .w-param-label { max-width: 48px; }
 .fx-step { display: block; width: 18px; height: 22px; padding: 0; border: 1px solid var(--line-2); border-radius: 2px; background: var(--panel-2); cursor: pointer; }
 .fx-step.is-beat { background: var(--panel-3); }
@@ -101,7 +103,6 @@ span.fx-drums-name { cursor: default; color: var(--muted); }
 .fx-step:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 0; }
 .fx-step.is-out { visibility: hidden; }
 .fx-step:hover:not(.is-on) { background: var(--hover); }
-.fx-drums-empty { grid-column: 2 / -1; }
 /* A control named on the first row is not named on the others (the value still shows while turning);
    what only one sound has keeps its name. */
 .fx-drums-row:not(:first-child) .fx-drums-knobs { align-items: center; }
@@ -189,6 +190,7 @@ span.fx-drums-name { cursor: default; color: var(--muted); }
 /* ---- A drum machine's own patterns: the step grid over its pattern data ---- */
 .fx-pattern { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .fx-pattern-len { flex-direction: row; align-items: center; gap: 4px; }
-.fx-pattern-grid .fx-drums-pad { justify-content: space-between; width: 120px; }
+.fx-pattern-grid { grid-template-columns: auto repeat(var(--steps, 16), 18px); }
+.fx-pattern-grid .fx-drums-pad { display: flex; gap: 4px; justify-content: space-between; width: 120px; }
 .fx-pattern-pad { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--fs-tiny) var(--font); color: var(--text); }
 .fx-pattern-grid .fx-pad-note { font: var(--fs-micro) var(--mono); color: var(--muted); }

@@ -130,6 +130,8 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
     });
   });
 
+  const knobs = Math.max(1, ...layout.pads.map((pad) => pad.params.length));
+
   const moveFocus = (r: number, s: number) => {
     const row = Math.max(0, Math.min(rows.length - 1, r));
     let step = s;
@@ -163,13 +165,13 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
           )}
           {pages > 1 && pages <= MAX_TABS && <Segmented value={page} options={Array.from({ length: pages }, (_, i) => String(i + 1))} label="Bar" onChange={setPage} />}
         </div>
-        <div ref={grid} className="fx-drums-grid" style={{ ["--steps" as string]: PAGE }} role="grid" aria-label={`${info.name} steps${clip ? `, ${clip.name}` : ""}`} aria-rowcount={rows.length} aria-colcount={PAGE}>
+        <div ref={grid} className="fx-drums-grid" style={{ ["--steps" as string]: PAGE, ["--knobs" as string]: knobs }} role="grid" aria-label={`${info.name} steps${clip ? `, ${clip.name}` : ""}`} aria-rowcount={rows.length} aria-colcount={PAGE}>
           {layout.pads.map((pad) => {
             const r = rows.indexOf(pad);
             const row = shown && r >= 0 ? padRow(shown, pad, steps) : null;
             return (
               <div key={pad.name} className="fx-drums-row" role="row">
-                <div className="fx-drums-pad" role="rowheader">
+                <div className="fx-drums-pad" role="rowheader" style={{ gridColumn: `1 / span ${knobs + 1}` }}>
                   <div className="fx-drums-head">
                     {pad.note === null || !track ? (
                       <span className="fx-drums-name">{pad.name}</span>
@@ -201,7 +203,7 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
                     ))}
                   </div>
                 </div>
-                {!row && <span className="fx-drums-empty" role="gridcell" />}
+                {!row && <span style={{ gridColumn: `${knobs + 2} / -1` }} role="gridcell" />}
                 {row &&
                   Array.from({ length: PAGE }, (_, i) => {
                     const s = page * PAGE + i;

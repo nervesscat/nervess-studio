@@ -4,6 +4,11 @@ import { OFFLINE, plainError, request } from "./errors";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("errors in words", () => {
+  it("says that a thing is gone, without its number", () => {
+    expect(plainError("no track 1760")).toBe("That track is not in the song any more.");
+    expect(plainError("no automation lane 3")).toBe("That automation lane is not in the song any more.");
+    expect(plainError("no presets 2 tags")).toBe("No presets 2 tags");
+  });
   it("names the file, not the system's error", () => {
     expect(plainError("/home/me/songs/nope.nervess: No such file or directory (os error 2)")).toBe("There is no file or folder “nope.nervess”.");
     expect(plainError("/root/x: Permission denied (os error 13)")).toBe("You have no permission to use “x” here. Pick another folder.");

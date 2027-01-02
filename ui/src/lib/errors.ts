@@ -29,6 +29,9 @@ export function plainError(message: string): string {
   }
   const midi = /^(?:(.+): )?midi file: invalid midi: /.exec(message);
   if (midi) return `${midi[1] ? `“${midi[1]}”` : "The file"} is not a MIDI file the studio can read.`;
+  // By its number, which nobody sees: an agent or another window removed it a moment ago.
+  const gone = /^no ([a-z][a-z ]*?) \d+$/i.exec(message.trim());
+  if (gone) return `That ${gone[1].toLowerCase()} is not in the song any more.`;
   return sentence(message);
 }
 

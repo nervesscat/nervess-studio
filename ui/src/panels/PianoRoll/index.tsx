@@ -36,7 +36,7 @@ import { transformArgs, type Transform } from "./transforms";
 import { api } from "../../api/client";
 import { chordTrack, chordTrackText } from "./chordTrack";
 import { HumanizeDialog, QuantizeDialog, type NoteDialogKind } from "./NoteDialogs";
-import { actsOnNotes, cursorOf } from "./toolset";
+import { actsOnNotes, cursorOf, rollHint } from "./toolset";
 import { extendStroke, paintedNotes, paintSpacing, startStroke, type Stroke } from "./paint";
 import { cutCommands, muteCommands, nextTouching, notesAlong, sliceAlong, sliceNote, toggleMuted, yToQ, type Cut } from "./cutting";
 import { ControllerStrip, DEFAULT_LANE_PREFS, laneRoom, LaneSelect, type LanePrefs } from "./ControllerStrip";
@@ -957,6 +957,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     else if (region === "velocity") cur = g.hitVelocity(shown, x, view, selected) ? "ns-resize" : "crosshair";
     else if (region === "keys") cur = "pointer";
     cv.style.cursor = cur;
+    cv.dataset.hint = rollHint(region, prefs.tool, region === "grid" && !!g.hitNote(shown, x, y, view));
     const p = region === "grid" || region === "keys" ? g.yToPitch(y, view) : null;
     if (p !== hoverPitch) setHoverPitch(p);
   };

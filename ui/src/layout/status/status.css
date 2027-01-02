@@ -21,6 +21,8 @@ button.status-seg:hover { background: var(--hover); color: var(--text); }
    tooltip still says when it autosaved, and a low disk always shows. */
 /* What is fine goes before the name of the track you work on is cut to two letters. */
 @media (max-width: 1800px) { .status-seg.is-disk-ok { display: none; } }
+/* The time of the last autosave gives its room to what the mouse does. */
+@media (max-width: 1800px) { .status-info ~ .status-save > .status-dim { display: none; } }
 @media (max-width: 1440px) { .status-save > .status-dim { display: none; } }
 @media (max-width: 1150px) { .status-fixed, .status-audio { display: none; } }
 @media (max-width: 900px) { .status-profile { display: none; } }

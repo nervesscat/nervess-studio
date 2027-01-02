@@ -36,3 +36,20 @@ export const TOOLS: readonly ToolInfo[] = [
 export const actsOnNotes = (t: Tool): boolean => t === "slice" || t === "glue" || t === "mute";
 
 export const cursorOf = (t: Tool): string => TOOLS.find((i) => i.tool === t)?.cursor ?? "default";
+
+const ON_EMPTY: Record<Tool, string> = {
+  draw: "Click: add · Shift-drag: select · Shift+right-click: menu",
+  paint: "Drag: add notes along the grid · Shift-drag: select · Shift+right-click: menu",
+  select: "Drag: select · Double-click: add · Shift+right-click: menu",
+  slice: "Click a note: cut it there · Drag: cut across notes",
+  glue: "Click a note: join it with the next one · Drag: join the notes you pass",
+  mute: "Click a note, or drag over notes: mute or unmute",
+};
+
+/** What the mouse does where it is on the roll, for the status bar. */
+export function rollHint(region: string, tool: Tool, onNote: boolean): string {
+  if (region === "ruler") return "Click: set the cursor for paste · Orange marker: the clip's length";
+  if (region === "velocity") return "Drag a bar: velocity · Right-drag: draw a ramp";
+  if (region === "keys") return "Press: play the note";
+  return onNote && !actsOnNotes(tool) ? "Drag: move · End: length · Ctrl-drag: copy · Right-click: delete (Shift: menu)" : ON_EMPTY[tool];
+}

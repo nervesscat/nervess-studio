@@ -73,3 +73,18 @@ test("tracks: rename, context menu move / mute / delete with undo, mixer rename"
   await expectProject(request, (p) => p.tracks.find((t) => t.id === b.id)!.name === "Keys", "renamed in the mixer");
   await expect(header(b.id)).toContainText("Keys");
 });
+
+test("a name being typed survives a track added above it", async ({ studio: page, request }) => {
+  const a = await addTrackFromUi(page, request);
+  const header = page.locator(`[data-testid="track-header"][data-track-id="${a.id}"]`);
+  await header.locator(".pl-track-name").dblclick();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("Warm e");
+  // Someone else, such as an agent, puts a track on top.
+  const added = await request.post("/api/commands", { data: { commands: [{ type: "add_track", name: "Agent drums", kind: "instrument", color: null, index: 0 }] } });
+  expect(added.ok()).toBe(true);
+  await expect(page.locator('[data-testid="track-header"]').first()).toContainText("Agent drums");
+  await page.keyboard.type("lectric");
+  await page.keyboard.press("Enter");
+  await expectProject(request, (p) => p.tracks.find((t) => t.id === a.id)!.name === "Warm electric", "the whole name");
+});

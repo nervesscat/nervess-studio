@@ -1581,7 +1581,9 @@ export function Playlist() {
             }}
           >
             <div style={{ transform: `translateY(${-view.scrollY}px)` }}>
-              {display.map((r, i) => {
+              {/* One flat list: in a list of lists a track added above would build every header below it anew,
+                  and a name being typed there would be lost. */}
+              {display.flatMap((r, i) => {
                 const t = r.track;
                 if (r.kind === "lane") {
                   return (

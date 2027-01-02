@@ -52,7 +52,7 @@ export function WarpBar(p: WarpBarProps) {
         2×
       </button>
       <button type="button" className="pr-btn" disabled={!p.onFit} onClick={() => p.onFit?.()} title="Resize the clip to end where its sample ends, at the warped speed">
-        Fit
+        Fit clip
       </button>
       <button
         type="button"

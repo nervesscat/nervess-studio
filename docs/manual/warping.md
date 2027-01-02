@@ -20,7 +20,7 @@ editor's toolbar is a warp row:
 | **Tonal / Beats / Repitch** | How the sample is stretched (below). |
 | **Orig** | The tempo the sample was played at. The sample is sped up or slowed down by project tempo ÷ this. |
 | **÷2 / ×2** | Halve or double the original tempo: a detected tempo is often half or double time. |
-| **Fit** | Resize the clip so it ends where its sample ends, at the warped speed (a 2-bar loop then spans 2 bars). |
+| **Fit clip** | Resize the clip so it ends where its sample ends, at the warped speed (a 2-bar loop then spans 2 bars). |
 | **→ Song** | The other way round: set the project's tempo to the clip's original tempo. |
 | **Detect** | Find the original tempo from the file's name, or else from the audio itself, and turn warp on. |
 | **Quantise** | Pin each hit to the nearest sixteenth with a warp marker (see below). |

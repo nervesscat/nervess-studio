@@ -8,7 +8,7 @@ The bar across the top, left to right.
 | **View** menu | Every panel toggle and [layout preset](window.md#layout-presets), with keys. |
 | Project name | Hover: the file path (or "Not saved yet"). Double-click to rename (Enter / Esc). `●` = unsaved changes. |
 | ↶ ↷ | Undo (Ctrl+Z) / Redo (Ctrl+Shift+Z or Ctrl+Y). Greyed out when there is nothing to undo or redo. |
-| ⏮ | Go to start (Home). End jumps to the song end: the end of the last clip, or the loop end if later. |
+| ⏮ | Go to start (Home). End jumps to the song end: the end of the last clip, or the loop end if later. The playlist scrolls to the playhead when it is sent out of view. |
 | ▶ / ❚❚ | Play / stop (Space). |
 | ■ | Stop; pressed again while stopped, back to the start. |
 | ● | Record (Shift+R, or Ctrl+R): records the armed tracks after the count-in; press again to stop. Mode, quantise and punch sit beside it ([Recording](recording.md)). |

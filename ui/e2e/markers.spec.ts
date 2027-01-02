@@ -85,3 +85,13 @@ test("the playhead goes along when the ruler is dragged", async ({ studio: page,
   await expect.poll(async () => (await (await request.get("/api/transport")).json()).position_beats as number).toBe(12);
   await page.mouse.up();
 });
+
+test("a playhead sent out of view brings the playlist with it", async ({ studio: page }) => {
+  const lanes = page.getByTestId("playlist-lanes");
+  const left = async () => Number(await lanes.getAttribute("data-scroll-x"));
+  await page.locator(".panel.pl").focus();
+  for (let i = 0; i < 20; i++) await page.keyboard.press("Control+ArrowRight");
+  await expect.poll(left).toBeGreaterThan(0);
+  await page.keyboard.press("Home");
+  await expect.poll(left).toBe(0);
+});

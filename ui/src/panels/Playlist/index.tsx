@@ -499,6 +499,15 @@ export function Playlist() {
       return x >= 0 && x < size.w * 0.85 ? v : { ...v, scrollX: Math.max(0, beat * v.pxPerBeat - size.w * 0.25) };
     });
 
+  // A playhead sent elsewhere (Home, End, a marker, a typed position) comes into view; one placed
+  // by a drag in here is where the pointer is already.
+  const sought = useStudio((s) => s.sought);
+  useEffect(() => {
+    if (!sought || gesture.current || size.w <= 0) return;
+    const x = beatToX(sought.beats, viewRef.current);
+    if (x < 0 || x > size.w - 8) showBeat(sought.beats);
+  }, [sought]);
+
   // Wheel: scroll, Shift horizontal, Ctrl zoom at the pointer, Alt track height
   const onWheel = useCallback(
     (e: WheelEvent) => {

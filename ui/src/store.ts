@@ -176,6 +176,8 @@ export interface StudioState {
   /** Stops; stopping while stopped returns to the start. */
   stop: () => Promise<void>;
   togglePlay: () => Promise<void>;
+  /** Where the playhead was last sent (a key, a marker, a typed position): the playlist shows it. */
+  sought: { beats: Beats } | null;
   seek: (beats: Beats) => Promise<void>;
   /** Switches the loop region off, or back on (the last one, else the first 4 bars). */
   toggleLoop: () => Promise<void>;
@@ -272,6 +274,7 @@ export const useStudio = create<StudioState>((set, get, store) => {
 
   return {
     project: null,
+    sought: null,
     devices: [],
     connected: false,
     selectedTrack: null,
@@ -393,6 +396,7 @@ export const useStudio = create<StudioState>((set, get, store) => {
       // The position while it played lives in the clock, so start from the newest one.
       const at = transportNow();
       set({ transport: { ...at, playing: false, at: now(), ...(back ? { position_beats: 0 } : {}) } });
+      if (back) set({ sought: { beats: 0 } });
       return back ? transportCall("seek", 0) : transportCall("stop");
     },
     togglePlay: () => (get().transport.playing ? get().stop() : get().play()),
@@ -400,7 +404,7 @@ export const useStudio = create<StudioState>((set, get, store) => {
       const b = Math.max(0, beats);
       clearTimeout(seekTimer);
       seekTimer = setTimeout(() => get().note("seek", { beats: b }), SEEK_LOG_MS);
-      set((s) => ({ transport: { ...s.transport, position_beats: b, at: now() } }));
+      set((s) => ({ transport: { ...s.transport, position_beats: b, at: now() }, sought: { beats: b } }));
       return transportCall("seek", b);
     },
     // One toggle at a time, each after the project shows the last one's change: a quick

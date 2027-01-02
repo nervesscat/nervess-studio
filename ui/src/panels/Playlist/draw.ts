@@ -177,11 +177,18 @@ export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
   const step = gridStep(v.pxPerBeat, bar);
   const runs = meterRuns(s.sig, s.meters);
   const lines = gridLines(runs, v.scrollX / v.pxPerBeat - step, (v.scrollX + w) / v.pxPerBeat, step, Math.round(step / bar));
+  // The selected lane is as light as the beat lines: there the lines are drawn lighter still.
+  const selRow = s.tracks.findIndex((t) => t.id === s.selectedTrack);
+  const selTop = selRow < 0 ? 0 : rowTop(selRow, v);
   for (const { beat: b, bar: isBar } of lines) {
-    const x = Math.round(beatToX(b, v)) + 0.5;
+    const x = Math.round(beatToX(b, v));
     ctx.fillStyle = isBar ? p.lineStrong : p.line;
     ctx.globalAlpha = isBar ? 1 : 0.55;
-    ctx.fillRect(x - 0.5, 0, 1, Math.min(h, Math.max(0, lanesBottom)));
+    ctx.fillRect(x, 0, 1, Math.min(h, Math.max(0, lanesBottom)));
+    if (selRow < 0) continue;
+    ctx.fillStyle = isBar ? p.muted : p.lineStrong;
+    ctx.globalAlpha = isBar ? 0.35 : 0.65;
+    ctx.fillRect(x, selTop, 1, v.trackH - 1);
   }
   ctx.globalAlpha = 1;
 

@@ -120,11 +120,13 @@ span.fx-drums-name { cursor: default; color: var(--muted); }
 .fx-pads-kit-label { font: 600 var(--fs-micro) var(--font); text-transform: uppercase; letter-spacing: .08em; }
 .fx-pads-kit-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-family: var(--mono); }
 .fx-pads { display: flex; gap: 8px; align-items: flex-start; }
+.fx-pads .fx-drums-globals { display: grid; grid-template-columns: repeat(2, max-content); gap: 4px; align-items: end; }
 .fx-pads-grid { display: grid; grid-template-columns: repeat(4, 74px); gap: 3px; }
-.fx-pad { position: relative; height: 44px; border: 1px solid var(--line-2); border-radius: 3px; background: var(--panel-2); }
+/* Low enough for all four rows, the kick's at the bottom, in the editor area of a laptop's window. */
+.fx-pad { position: relative; height: 32px; border: 1px solid var(--line-2); border-radius: 3px; background: var(--panel-2); }
 .fx-pad.from-sample, .fx-pad.from-factory { background: color-mix(in srgb, var(--accent) 12%, var(--panel-2)); }
 .fx-pad.is-selected { border-color: var(--text-bright); }
-.fx-pad-hit { display: flex; flex-direction: column; justify-content: space-between; width: 100%; height: 100%; padding: 3px 4px; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; }
+.fx-pad-hit { display: flex; flex-direction: column; justify-content: space-between; width: 100%; height: 100%; padding: 2px 4px; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; }
 .fx-pad-hit:hover { background: var(--hover); }
 .fx-pad-hit:active { background: color-mix(in srgb, var(--accent) 35%, transparent); }
 .fx-pad-hit:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -2px; }

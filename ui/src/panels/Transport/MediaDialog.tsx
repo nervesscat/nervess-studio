@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { ConsolidatePlan, MediaPool, MediaSearch, UnusedMedia } from "../../api/types";
 import { useStudio } from "../../store";
-import { parseFolders, size, sortPool } from "./media";
+import { parseFolders, size, sortPool, splitPath } from "./media";
+import { FolderBrowser } from "./FolderBrowser";
 import { DialogClose } from "../../components";
 import { errorText } from "../../overlays/toasts";
 import { retryPeaks } from "../../lib/peaks";
@@ -18,6 +19,8 @@ export function MediaDialog() {
   const [pool, setPool] = useState<MediaPool | null>(null);
   const [search, setSearch] = useState<MediaSearch | null>(null);
   const [folders, setFolders] = useState("");
+  const [browsing, setBrowsing] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -49,13 +52,18 @@ export function MediaDialog() {
     setUnused(null);
     setNote(null);
     setPool(null);
+    setFolders("");
+    setBrowsing(null);
     retryPeaks();
-    api.media.list().then(setPool, (e) => setError(errorText(e)));
+    api.media.list().then(
+      (p) => {
+        setPool(p);
+        // The usual places (the song's folder, the studio's, Music) need no asking.
+        if (p.missing > 0) void doSearch("");
+      },
+      (e) => setError(errorText(e)),
+    );
   }, [dialog]);
-
-  if (dialog !== "media") return null;
-  const close = () => setDialog(null);
-  const missing = pool?.files.filter((f) => !f.exists) ?? [];
 
   const run = async (f: () => Promise<void>) => {
     setBusy(true);
@@ -63,20 +71,28 @@ export function MediaDialog() {
     try {
       await f();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
   };
-  const doSearch = () =>
-    run(async () => {
-      const s = await api.media.search(parseFolders(folders));
-      setSearch(s);
-      if (!folders.trim()) setFolders(s.folders.join("\n"));
+  /** Looks for the missing files in `where` (none: the usual places); what was found before stays. */
+  const doSearch = async (where: string) => {
+    setSearching(true);
+    await run(async () => {
+      const s = await api.media.search(parseFolders(where));
       const best: Record<string, string> = {};
       for (const f of s.found) if (f.candidates[0]) best[f.source] = f.candidates[0];
-      setPicked(best);
+      setSearch((was) => ({ ...s, found: s.found.map((f) => (f.candidates.length ? f : (was?.found.find((x) => x.source === f.source) ?? f))) }));
+      setPicked((was) => ({ ...was, ...best }));
     });
+    setSearching(false);
+  };
+
+  if (dialog !== "media") return null;
+  const close = () => setDialog(null);
+  const missing = pool?.files.filter((f) => !f.exists) ?? [];
+
   const links = missing
     .map((m) => ({ from: m.source, to: (typed[m.source] ?? "").trim() || picked[m.source] || "" }))
     .filter((l) => l.to);
@@ -129,32 +145,43 @@ export function MediaDialog() {
             <div className="fd-list md-list">
               {sortPool(pool.files).map((f) => {
                 const found = search?.found.find((x) => x.source === f.source);
+                const { name, folder } = splitPath(f.source);
                 return (
                   <div key={f.source} className={`md-item${f.exists ? "" : " is-missing"}`} title={f.path}>
-                    <span className="fd-name">{f.source}</span>
+                    <span className="md-file">
+                      <span className="fd-name">{name}</span>
+                      <span className="md-dir"><bdi>{folder}</bdi></span>
+                    </span>
                     <span className="fd-when">
                       {f.exists ? size(f.bytes) : "missing"} · {f.uses} use{f.uses === 1 ? "" : "s"}
                       {f.tracks.length ? ` · ${f.tracks.join(", ")}` : ""}
                     </span>
-                    {!f.exists && (
+                    {!f.exists && !(searching && !found) && (
                       <span className="md-fix">
                         {found && found.candidates.length > 0 ? (
-                          <select value={picked[f.source] ?? ""} onChange={(e) => setPicked({ ...picked, [f.source]: e.target.value })}>
-                            <option value="">Leave missing</option>
-                            {found.candidates.map((c) => (
-                              <option key={c} value={c}>
-                                {c}
-                              </option>
-                            ))}
-                          </select>
+                          <>
+                            <span>Found in</span>
+                            {found.candidates.length === 1 ? (
+                              <span className="md-dir md-found" title={found.candidates[0]}><bdi>{splitPath(found.candidates[0]).folder}</bdi></span>
+                            ) : (
+                              <select aria-label={`Which ${name} to use`} value={picked[f.source] ?? ""} onChange={(e) => setPicked({ ...picked, [f.source]: e.target.value })}>
+                                {found.candidates.map((c) => (
+                                  <option key={c} value={c}>
+                                    {splitPath(c).folder}
+                                  </option>
+                                ))}
+                                <option value="">None of these</option>
+                              </select>
+                            )}
+                          </>
                         ) : (
-                          found && <span className="muted">not found</span>
+                          <input
+                            aria-label={`Path of ${name}`}
+                            placeholder="Not found. Look in another folder below, or type the file's path"
+                            value={typed[f.source] ?? ""}
+                            onChange={(e) => setTyped({ ...typed, [f.source]: e.target.value })}
+                          />
                         )}
-                        <input
-                          placeholder="or the file's full path"
-                          value={typed[f.source] ?? ""}
-                          onChange={(e) => setTyped({ ...typed, [f.source]: e.target.value })}
-                        />
                       </span>
                     )}
                   </div>
@@ -162,13 +189,33 @@ export function MediaDialog() {
               })}
             </div>
           )}
+          {searching && <div className="muted" role="status">Looking for {missing.length === 1 ? "it" : "them"}…</div>}
           {missing.length > 0 && (
-            <label className="md-folders">
-              <span>Search in (one folder per line; empty: the project's folder, the studio's projects and samples, ~/Music)</span>
-              <textarea rows={3} value={folders} onChange={(e) => setFolders(e.target.value)} />
-            </label>
+            <section className="md-pool">
+              <h4>Look in another folder</h4>
+              <div className="md-actions">
+                <input
+                  className="md-where"
+                  aria-label="Folder to look in"
+                  placeholder="Folder"
+                  value={folders}
+                  onChange={(e) => setFolders(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && folders.trim() && !busy && void doSearch(folders)}
+                />
+                <button aria-expanded={browsing !== null} onClick={() => setBrowsing(browsing === null ? folders.trim() : null)}>
+                  Choose folder…
+                </button>
+                <button disabled={busy || !folders.trim()} onClick={() => void doSearch(folders)}>
+                  Look here
+                </button>
+              </div>
+              {browsing !== null && (
+                <div className="md-browse">
+                  <FolderBrowser dir={browsing} onDir={(d) => { setBrowsing(d); setFolders(d); }} selected="" onPick={() => {}} onOpen={() => {}} />
+                </div>
+              )}
+            </section>
           )}
-          {pool && <div className="fd-dir">Relative paths resolve in {pool.base}</div>}
           {file && pool && pool.files.length > 0 && (
             <section className="md-pool">
               <h4>Project folder</h4>
@@ -220,15 +267,10 @@ export function MediaDialog() {
           {error && <div className="fd-error">{error}</div>}
         </div>
         <div className="fd-foot">
-          {missing.length > 0 && (
-            <button disabled={busy} onClick={() => void doSearch()}>
-              {busy ? "Searching…" : "Search folders"}
-            </button>
-          )}
           <button onClick={close}>Close</button>
           {missing.length > 0 && (
             <button className="on" disabled={busy || links.length === 0} onClick={() => void relink()}>
-              Relink {links.length || ""}
+              {links.length ? `Use ${links.length === 1 ? "the file" : `the ${links.length} files`} found` : "Use the files found"}
             </button>
           )}
         </div>

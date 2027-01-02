@@ -87,6 +87,14 @@ in another song the folder is kept but not the file name, so one song never repl
 
 Audio clips render with their offset, gain and fades, resampled to the render's rate.
 
+## Missing audio files
+
+When a song opens and a recording or sample it plays is not where it was, a window lists what is
+missing and looks for it by name in the song's folder, the studio's folders and your Music folder.
+**Use the file found** takes what it found (one undo step). To look elsewhere, choose a folder and
+press **Look here**. Close it and the clip says *File missing*; **Find it…** in the clip editor, or
+File → Audio files…, opens the window again.
+
 ## Audio import
 
 UI: File → Import MIDI, audio or DAWproject… (Ctrl+I) with `.wav` files, or drop `.wav` files on the

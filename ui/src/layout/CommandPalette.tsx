@@ -172,7 +172,7 @@ export function CommandPalette() {
               {e.keys && <kbd>{formatCombo(e.keys[0])}</kbd>}
             </div>
           ))}
-          {shown.length === 0 && <div className="muted">Nothing matches.</div>}
+          {shown.length === 0 && <div className="palette-none muted">Nothing matches.</div>}
         </div>
       </div>
     </div>

@@ -113,6 +113,7 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
 .palette-input { width: 100%; height: 36px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; font-size: var(--fs-large); padding: 0 12px; background: var(--panel-2); }
 .palette-list { max-height: 50vh; overflow: auto; padding: 4px 0; }
 .palette-item { display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 12px; cursor: pointer; }
+.palette-list .palette-none { padding: 4px 12px; }
 .palette-item.is-cursor { background: var(--sel); }
 .palette-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-bright); }
 .palette-group { color: var(--dim); font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .05em; }

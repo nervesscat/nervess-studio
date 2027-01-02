@@ -17,6 +17,8 @@ const LIVE_MS = 20_000;
 /** Turns and lines per turn shown before "more". */
 const TURNS_SHOWN = 30;
 const ITEMS_SHOWN = 6;
+/** One line more than that is shown: “+1 more” would take its place without saying anything. */
+const folds = (lines: number) => lines > ITEMS_SHOWN + 1;
 
 const REVIEWED_KEY = "nervess.agent.reviewed";
 function savedReviewed(): number {
@@ -195,7 +197,7 @@ export function AgentPanel() {
               const all = expanded.has(t.id);
               const elsewhere = otherSong(t, project?.file?.path);
               const lines = itemLines(t, ctx);
-              const items = all ? lines : lines.slice(0, ITEMS_SHOWN);
+              const items = all || !folds(lines.length) ? lines : lines.slice(0, ITEMS_SHOWN);
               return (
                 <section key={t.id} className={`agent-turn is-${r.state}`} aria-label={`${t.agent}, ${plural(t.edits, "edit")}`}>
                   <header className="agent-turn-head" title={`${stamp(t.firstMs)} → ${clock(t.lastMs, true)} · via ${t.source}`}>
@@ -230,7 +232,7 @@ export function AgentPanel() {
                       </li>
                     ))}
                   </ul>
-                  {lines.length > ITEMS_SHOWN && (
+                  {folds(lines.length) && (
                     <button type="button" className="agent-more" onClick={() => toggleItems(t.id)}>
                       {all ? "less" : `+${lines.length - ITEMS_SHOWN} more`}
                     </button>

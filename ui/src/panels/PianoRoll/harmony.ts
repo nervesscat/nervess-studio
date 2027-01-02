@@ -104,14 +104,21 @@ export function chordName(pitches: readonly number[]): string | null {
   return null;
 }
 
-/** Notes grouped by start: the chords (and single notes) in time order. */
+/** Notes this close together (in beats, under a 64th) are one chord: played by hand or humanised, they never start at the same instant. */
+export const TOGETHER = 0.06;
+
+/** Notes grouped by start: the chords (and single notes) in time order, each low to high. */
 export function chordsOf(notes: readonly Note[]): Note[][] {
-  const by = new Map<number, Note[]>();
-  for (const n of notes) {
-    const k = Math.round(n.start * 1e4);
-    by.set(k, [...(by.get(k) ?? []), n]);
+  const out: Note[][] = [];
+  let from = -Infinity;
+  for (const n of [...notes].sort((a, b) => a.start - b.start)) {
+    if (n.start - from < TOGETHER) out[out.length - 1].push(n);
+    else {
+      out.push([n]);
+      from = n.start;
+    }
   }
-  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([, ns]) => ns.sort((a, b) => a.pitch - b.pitch));
+  return out.map((chord) => chord.sort((a, b) => a.pitch - b.pitch));
 }
 
 /** A name for the selection: its chord when it is one, else the chord at each start ("C – Am – F"). */

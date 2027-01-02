@@ -4,7 +4,7 @@
 
 import type { Id, Note, NoteSpec } from "../../api/types";
 import { MAX_PITCH } from "./geometry";
-import { chordsOf } from "./harmony";
+import { chordsOf, TOGETHER } from "./harmony";
 
 export const ARP_PATTERNS = ["Up", "Down", "Up-down", "Down-up", "As played", "Random", "Chord"] as const;
 export type ArpPattern = (typeof ARP_PATTERNS)[number];
@@ -79,7 +79,10 @@ export function arpeggiateChords(notes: readonly Note[], o: ArpOptions): ArpEdit
   const rand = rng(o.seed ?? 1);
   for (const chord of chordsOf(notes)) {
     if (chord.length < 2) continue;
-    const start = chord[0].start;
+    // A chord that was all but on the grid gives a run that is on it.
+    const first = Math.min(...chord.map((n) => n.start));
+    const near = Math.round(first / rate) * rate;
+    const start = Math.abs(near - first) < TOGETHER ? near : first;
     const length = Math.max(...chord.map((n) => n.length));
     const velocity = Math.max(...chord.map((n) => n.velocity));
     const cycle = arpCycle(chord, o.pattern, o.octaves);

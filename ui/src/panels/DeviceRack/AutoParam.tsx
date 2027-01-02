@@ -1,6 +1,6 @@
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import type { Device, DeviceInfo, ParamInfo } from "../../api/types";
-import { ParamControl } from "../../components";
+import { ParamControl, type ParamControlProps } from "../../components";
 import { addSample, isLive, paramLaneTarget, useAutomatedValue, useAutomationWrite, writable, writeCommand, type Sample } from "../../automation/live";
 import { laneOf } from "../../automation/model";
 import { currentBeat, useStudio } from "../../store";
@@ -13,6 +13,8 @@ export interface AutoParamProps {
   size?: number;
   /** Where the human usually leaves it (a tick on the knob; U jumps there). */
   usual?: number;
+  /** Draws the control, when it is not the usual knob (a synth panel's sliders). */
+  draw?: (props: ParamControlProps) => ReactNode;
 }
 
 /**
@@ -20,7 +22,7 @@ export interface AutoParamProps {
  * lane moves the control; with "write" armed, a move during playback is recorded into the lane
  * (one command on release) instead of setting the device's own value.
  */
-export function AutoParam({ device, info, param: p, size, usual }: AutoParamProps) {
+export function AutoParam({ device, info, param: p, size, usual, draw }: AutoParamProps) {
   const run = useStudio((s) => s.run);
   const lane = useStudio((s) => (s.project ? laneOf(s.project, { type: "device_param", device: device.id, param: p.id }) : null));
   const armed = useAutomationWrite((s) => s.armed);
@@ -51,5 +53,6 @@ export function AutoParam({ device, info, param: p, size, usual }: AutoParamProp
       ? `${p.name}: write is armed, a move during playback records a lane`
       : undefined;
 
-  return <ParamControl param={p} value={shown} size={size} automated={automated} title={title} usual={usual} onChange={sample} onCommit={commit} />;
+  const props: ParamControlProps = { param: p, value: shown, size, automated, title, usual, onChange: sample, onCommit: commit };
+  return draw ? draw(props) : <ParamControl {...props} />;
 }

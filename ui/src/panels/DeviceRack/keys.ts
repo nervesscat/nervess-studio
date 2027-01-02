@@ -2,7 +2,7 @@
 // after the selected one, and the command that moves, bypasses or re-presets it.
 
 import type { Command, Device, DeviceInfo, Id } from "../../api/types";
-import { matchingPreset, presetsOf, presetValues, setParamsCommand, stepPreset, type Chain } from "./helpers";
+import { matchingPreset, presetCommands, presetsOf, stepPreset, type Chain } from "./helpers";
 
 /** The chain's devices in rack order: instrument first, then the effects. */
 export const rackOrder = (chain: Chain): Device[] => [...(chain.instrument ? [chain.instrument] : []), ...chain.effects];
@@ -30,11 +30,11 @@ export function moveCommand(chain: Chain, device: Id, dir: 1 | -1): Command | nu
 export const bypassCommand = (d: Device): Command => ({ type: "set_bypass", device: d.id, bypass: !d.bypass });
 
 /** The previous or next preset as one set_params, and its name (for the preset_browse event). */
-export function presetStep(d: Device, info: DeviceInfo | undefined, dir: 1 | -1): { command: Command; preset: string } | null {
+export function presetStep(d: Device, info: DeviceInfo | undefined, dir: 1 | -1): { commands: Command[]; preset: string } | null {
   if (!info) return null;
   const presets = presetsOf(info);
   const next = stepPreset(presets, matchingPreset(d, info), dir);
   if (!next) return null;
-  const command = setParamsCommand(d, info, presetValues(info, next));
-  return command ? { command, preset: next.name } : null;
+  const commands = presetCommands(d, info, next);
+  return commands.length ? { commands, preset: next.name } : null;
 }

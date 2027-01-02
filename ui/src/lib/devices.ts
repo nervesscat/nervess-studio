@@ -66,9 +66,10 @@ export function firstCommand(p: DevicePayload, target: DeviceTarget, trackKind?:
 
 /**
  * Adds a device: runs the commands (a new track and its instrument, then the preset) and selects
- * the result. Returns the new device's id.
+ * the result. Returns the new device's id. It is one undo step, and so is what the caller adds to it
+ * with the same `run`.
  */
-export async function addDevice(p: DevicePayload, target: DeviceTarget): Promise<Id | null> {
+export async function addDevice(p: DevicePayload, target: DeviceTarget, run = useStudio.getState().oneStep()): Promise<Id | null> {
   const st = useStudio.getState();
   const project = st.project;
   if (!project) return null;
@@ -81,17 +82,17 @@ export async function addDevice(p: DevicePayload, target: DeviceTarget): Promise
   }
   let trackId: Id | null = track?.id ?? null;
   if (cmd.type === "add_track") {
-    cmd = { ...cmd, name: info?.name ?? p.kind };
-    const created = await st.run(cmd);
+    cmd = { ...cmd, name: p.preset ?? info?.name ?? p.kind };
+    const created = await run(cmd);
     trackId = created[0]?.[0] ?? null;
     if (trackId === null) return null;
     cmd = { type: "set_instrument", track: trackId, kind: p.kind, name: null };
   }
-  const device = (await st.run(cmd))[0]?.[0] ?? null;
+  const device = (await run(cmd))[0]?.[0] ?? null;
   if (device === null) return null;
   const params = presetParams(info, p.preset);
   if (params) {
-    await st.run({ type: "set_params", device, params });
+    await run({ type: "set_params", device, params });
     st.note("preset_load", { device, kind: p.kind, preset: p.preset });
   }
   st.select({ selectedDevice: device, ...(trackId !== null ? { selectedTrack: trackId } : {}) });

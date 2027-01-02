@@ -9,7 +9,7 @@
 //! undo history) and log `project_loaded`; imports run as commands, one undo step each.
 
 use super::analysis::{db, lufs};
-use crate::notation::{beats_per_bar, position_arg};
+use crate::notation::{position_arg, Bars};
 use crate::plan::{self, reply, Plan};
 use crate::{args, catalog, resolve, Ctx, Tool};
 use serde_json::{json, Value};
@@ -199,12 +199,22 @@ pub(crate) fn load(
     project: Project,
     path: Option<&Path>,
 ) -> Result<Option<PathBuf>, String> {
+    let data = data_dir(ctx);
     let old = ctx.session.project();
     let previous = if old.tracks.is_empty() && old.clips.is_empty() {
         None
     } else {
-        let current = current_file(ctx);
-        Some(doc::autosave(&data_dir(ctx), current.as_deref(), old).map_err(|e| e.to_string())?)
+        let current = ctx.host.as_ref().and_then(|h| h.project_file());
+        let to = match &current {
+            Some(_) => doc::autosave_path(&data, current.as_deref(), old),
+            // Two songs with no file may have one name: never over another's unsaved work.
+            None => ctx
+                .host
+                .as_mut()
+                .and_then(|h| h.autosave_target(old))
+                .unwrap_or_else(|| doc::free_autosave_path(&data, old)),
+        };
+        Some(doc::autosave_at(&to, current.as_deref(), old).map_err(|e| e.to_string())?)
     };
     ctx.session.load(project);
     let revision = ctx.session.revision();
@@ -349,7 +359,7 @@ fn instrument_arg(args: &Value, key: &str) -> Result<Option<String>, String> {
 fn import_midi(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let path = resolve_path(ctx, args::str(args, "path")?)?;
     let p = ctx.session.project();
-    let at = position_arg(args, "at", beats_per_bar(p.time_signature))?
+    let at = position_arg(args, "at", &Bars::of(p))?
         .unwrap_or(0.0)
         .max(0.0);
     let target = match args.get("track") {
@@ -559,8 +569,8 @@ fn import_sample(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
             Some(id)
         }
     };
-    let bpb = beats_per_bar(p.time_signature);
-    let start = position_arg(args, "start", bpb)?;
+    let ruler = Bars::of(p);
+    let start = position_arg(args, "start", &ruler)?;
     let length = args::opt_f64(args, "length")?;
     let info = samples::import_file(&data_dir(ctx), &path).map_err(|e| e.to_string())?;
     let mut out = json!({ "sample": info });
@@ -575,7 +585,7 @@ fn import_sample(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         let length = match length {
             Some(l) if l > 0.0 => l,
             Some(l) => return Err(format!("`length` must be positive, got {l}")),
-            None => (info.seconds * p.tempo_bpm / 60.0).max(1.0 / 64.0),
+            None => p.beats_for(start, info.seconds).max(1.0 / 64.0),
         };
         let name = args::opt_str(args, "name")?
             .map(String::from)

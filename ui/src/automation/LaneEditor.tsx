@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { AutomationLane, AutomationPoint, Beats, Command } from "../api/types";
 import { onFrame } from "../components";
+import { askPointValue } from "./askValue";
+import { STRIP_HINT } from "./hint";
 import { currentBeat, useStudio } from "../store";
 import { snapTo } from "../lib/time";
-import { addPoint, copyRange, curveFromDrag, movePoint, pastePoints, removePoint, removeRange, segmentAt, setCurve, setShape, SEGMENT_SHAPES, valueAt, type LaneTarget } from "./model";
+import { addPoint, copyRange, curveFromDrag, movePoint, pastePoints, removePoint, removeRange, secondPress, segmentAt, setCurve, setShape, SEGMENT_SHAPES, valueAt, type LaneTarget } from "./model";
 
 /** Points copied from any lane, beats relative to the copied range's start. */
 let clipboard: AutomationPoint[] = [];
@@ -21,25 +23,28 @@ export interface LaneEditorProps {
   scrollX: number;
   /** The snap step for a gesture (0: off); Alt asks for free placement. */
   step: (alt: boolean) => number;
+  /** How a beat goes to that step (default: counted from the song's start). */
+  snap?: (beat: number, step: number) => number;
   run: (...c: Command[]) => unknown;
   /** Told when the selected range changes (null: none). */
   onRange?: (range: { from: Beats; to: Beats } | null) => void;
 }
 
 type Drag =
-  | { kind: "point"; index: number; beat: Beats; value: number; moved: boolean; x0: number; y0: number }
+  | { kind: "point"; index: number; beat: Beats; value: number; moved: boolean; x0: number; y0: number; /** A new one (after the last): added when it is let go. */ added?: { beat: Beats } }
   | { kind: "curve"; index: number; y0: number; start: number; curve: number; moved: boolean }
   | { kind: "range"; from: Beats; to: Beats };
 
 /**
- * One automation lane in arrangement time. Click adds a breakpoint (snapped; Alt free), drag
- * moves one (Shift keeps its beat), right-click or double-click removes it, Ctrl-drag between
+ * One automation lane in arrangement time. Click adds a breakpoint (snapped; Alt free), which
+ * follows the pointer until it is let go; drag
+ * moves one (Shift keeps its beat), double-click or Enter types its value, right-click removes it, Ctrl-drag between
  * two points bends the curve (Ctrl-click straightens it), right-click between two points picks
  * the segment's shape (linear, exponential, S-curve, step, Bezier; S cycles it under the
  * pointer), Shift-drag selects a range that Delete clears and Ctrl+C / Ctrl+X / Ctrl+V copy,
  * cut and paste. Each gesture is one command.
  */
-export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, step, run, onRange }: LaneEditorProps) {
+export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, step, snap: toGrid = snapTo, run, onRange }: LaneEditorProps) {
   const svg = useRef<SVGSVGElement>(null);
   const head = useRef<SVGLineElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -62,7 +67,7 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
   };
   const snap = (b: Beats, alt: boolean) => {
     const s = step(alt);
-    return Math.max(0, s > 0 ? snapTo(b, s) : b);
+    return Math.max(0, s > 0 ? toGrid(b, s) : b);
   };
 
   // The playhead, moved every frame without a render.
@@ -80,7 +85,8 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
   );
 
   // Points as drawn, with a drag applied.
-  const points: AutomationPoint[] = (lane?.points ?? []).map((p, i) => {
+  const fresh = drag?.kind === "point" && drag.added ? [{ beat: drag.beat, value: drag.value }] : [];
+  const points: AutomationPoint[] = [...(lane?.points ?? []), ...fresh].map((p, i) => {
     if (drag?.kind === "point" && drag.index === i) return { ...p, beat: drag.beat, value: drag.value };
     if (drag?.kind === "curve" && drag.index === i) return { ...p, curve: drag.curve };
     return p;
@@ -105,8 +111,22 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
   };
   const shownRange = drag?.kind === "range" ? drag : range;
 
+  /** Types the value of a point. */
+  const typeValue = async (index: number) => {
+    const p = lane?.points[index];
+    if (!lane || !p) return;
+    const value = await askPointValue(target, p.value, p.beat);
+    if (value !== null) commit(movePoint(lane, index, { beat: p.beat, value, curve: p.curve ?? 0 }));
+  };
+  // The point the last press was on, and whether the one before it was on it too: the second
+  // click of a double click that has just made a point does not ask for its value.
+  const pressed = useRef<{ index: number; twice: boolean } | null>(null);
+
+  const lastAdd = useRef<{ x: number; y: number; at: number } | null>(null);
+
   const onDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return;
+    pressed.current = null;
     if (menu) return setMenu(null);
     svg.current?.focus();
     const [x, y] = at(e);
@@ -123,7 +143,9 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
       if (i >= 0) setDrag({ kind: "curve", index: i, y0: y, start: lane.points[i].curve ?? 0, curve: lane.points[i].curve ?? 0, moved: false });
       return;
     }
-    commit(addPoint(lane, target.target, { beat: snap(beat, e.altKey), value: vOf(y) }));
+    if (secondPress(lastAdd, x, y)) return;
+    const b = snap(beat, e.altKey);
+    setDrag({ kind: "point", index: lane?.points.length ?? 0, beat: b, value: vOf(y), moved: false, x0: x, y0: y, added: { beat: b } });
   };
 
   const onPointDown = (e: React.PointerEvent, index: number) => {
@@ -135,6 +157,7 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
     const [x, y] = at(e);
     svg.current?.setPointerCapture(e.pointerId);
     const p = lane.points[index];
+    pressed.current = { index, twice: pressed.current?.index === index };
     setDrag({ kind: "point", index, beat: p.beat, value: p.value, moved: false, x0: x, y0: y });
   };
 
@@ -142,12 +165,13 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
     const [x, y] = at(e);
     setHover(bOf(x));
     if (drag?.kind === "range") return setDrag({ ...drag, to: snap(bOf(x), e.altKey) });
-    if (!drag || !lane) return;
+    if (!drag) return;
     if (drag.kind === "point") {
       if (!drag.moved && Math.hypot(x - drag.x0, y - drag.y0) < 3) return;
-      const p = lane.points[drag.index];
+      const p = drag.added ?? lane?.points[drag.index];
+      if (!p) return;
       setDrag({ ...drag, beat: e.shiftKey ? p.beat : snap(bOf(x), e.altKey), value: vOf(y), moved: true });
-    } else if (drag.kind === "curve") {
+    } else if (drag.kind === "curve" && lane) {
       const a = lane.points[drag.index];
       const b = lane.points[drag.index + 1];
       const rising = target.toNorm(b.value) > target.toNorm(a.value);
@@ -156,7 +180,8 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
   };
 
   const onUp = () => {
-    if (drag && lane) {
+    if (drag?.kind === "point" && drag.added) commit(addPoint(lane, target.target, { beat: drag.beat, value: drag.value }));
+    else if (drag && lane) {
       if (drag.kind === "point" && drag.moved) {
         commit(movePoint(lane, drag.index, { beat: drag.beat, value: drag.value, curve: lane.points[drag.index]?.curve ?? 0 }));
       } else if (drag.kind === "curve") {
@@ -201,6 +226,10 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       const d = (step(false) || 0.25) * (e.key === "ArrowRight" ? 1 : -1);
       next = { beat: Math.max(0, p.beat + d), value: p.value };
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      return void typeValue(index);
     } else if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
       e.stopPropagation();
@@ -222,6 +251,7 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
       tabIndex={0}
       role="group"
       aria-label={`Automation of ${target.label}`}
+      data-hint={STRIP_HINT}
       data-testid="automation-editor"
       data-target={target.key}
       data-px-per-beat={pxPerBeat}
@@ -229,7 +259,12 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
-      onPointerCancel={() => setDrag(null)}
+      onPointerCancel={() => {
+        setDrag(null);
+        lastAdd.current = null; // nothing was added: a press at the same place is a new one
+      }}
+      // On the lane itself: a pressed point hands the pointer to it.
+      onDoubleClick={() => pressed.current?.twice && void typeValue(pressed.current.index)}
       onPointerLeave={() => setHover(null)}
       onKeyDown={onKey}
       onContextMenu={(e) => {
@@ -244,7 +279,7 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
         <rect className="auto-range" x={xOf(Math.min(shownRange.from, shownRange.to))} y={0} width={Math.abs(shownRange.to - shownRange.from) * pxPerBeat} height={h} />
       )}
       {line && <polyline className={`auto-line${lane ? "" : " is-unset"}`} points={line} />}
-      {lane &&
+      {(lane || fresh.length > 0) &&
         order.map(({ p, i }) => {
           const x = xOf(p.beat);
           if (x < -6 || x > width + 6) return null;
@@ -263,12 +298,8 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
               aria-valuenow={p.value}
               onPointerDown={(e) => onPointDown(e, i)}
               onKeyDown={(e) => onPointKey(e, i)}
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                commit(removePoint(lane, i));
-              }}
             >
-              <title>{`${target.format(p.value)} at beat ${fmtBeat(p.beat)} (drag to move, right-click to remove)`}</title>
+              <title>{`${target.format(p.value)} at beat ${fmtBeat(p.beat)} (drag to move, double-click to type, right-click to remove)`}</title>
             </circle>
           );
         })}

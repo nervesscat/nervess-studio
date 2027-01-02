@@ -68,3 +68,15 @@ test("piano roll: step input from a MIDI keyboard, chords, rests, growing the cl
   p = await expectProject(request, (p) => notesOf(p).length === 4 && p.clips[0].length === 4, "one undo takes the last step");
   await expect(roll).toBeVisible();
 });
+
+test("piano roll: step input from the computer keys", async ({ studio: page, request }) => {
+  await addTrackFromUi(page, request);
+  const { lanes, position } = await lanesAt(page, 0, 0);
+  await lanes.dblclick({ position });
+  await expectProject(request, (p) => p.clips.length === 1, "a clip is added");
+  await page.getByTestId("pianoroll-step").getByRole("button", { name: "Step" }).click();
+  await page.getByRole("button", { name: "⌨" }).click();
+  for (const k of ["a", "d"]) await page.keyboard.press(k);
+  const p = await expectProject(request, (p) => notesOf(p).length === 2, "two stepped notes");
+  expect(notesOf(p).map((n) => [n.pitch, n.start])).toEqual([[60, 0], [64, 0.25]]);
+});

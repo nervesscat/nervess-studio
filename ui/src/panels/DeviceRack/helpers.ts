@@ -1,12 +1,15 @@
 // Pure helpers for the device rack: where a device lives, grouped params, presets as commands.
 
 import type { Command, Device, DeviceInfo, DeviceInfoWithPresets, Id, ParamInfo, Project } from "../../api/types";
+import { userPresetsOf } from "../../lib/userPresets";
 
 /** A preset with its params as a map (the API may send `[id, value]` pairs). */
 export interface Preset {
   name: string;
   tags: string[];
   params: Record<string, number>;
+  /** One the user saved: with what the device held besides its knobs. */
+  data?: Record<string, string>;
 }
 
 /** The chain a rack shows: a track's, or the master bus (`track: null`). */
@@ -64,7 +67,16 @@ export function groupParams(params: readonly ParamInfo[]): ParamGroup[] {
 
 export const paramValue = (device: Device, p: ParamInfo): number => device.params[p.id] ?? p.default;
 
+/** The device's presets: the user's own first, then the factory's. */
 export function presetsOf(info: DeviceInfo | undefined): Preset[] {
+  if (!info) return [];
+  const yours = userPresetsOf(info.kind).map((p) => ({ name: p.name, tags: p.tags, params: p.params, data: p.data }));
+  const taken = new Set(yours.map((p) => p.name));
+  // A factory preset with the name of one of yours steps aside, so a name means one sound.
+  return [...yours, ...factoryPresetsOf(info).filter((p) => !taken.has(p.name))];
+}
+
+export function factoryPresetsOf(info: DeviceInfo | undefined): Preset[] {
   return ((info as DeviceInfoWithPresets | undefined)?.presets ?? []).map((p) => ({
     name: p.name,
     tags: p.tags ?? [],
@@ -91,11 +103,23 @@ export function setParamsCommand(device: Device, info: DeviceInfo, target: Recor
   return Object.keys(params).length ? { type: "set_params", device: device.id, params } : null;
 }
 
+/** What loads a preset (null: the defaults) on a device, as few commands as it takes. */
+export function presetCommands(device: Device, info: DeviceInfo, preset: Preset | null): Command[] {
+  const params = setParamsCommand(device, info, presetValues(info, preset));
+  const out: Command[] = params ? [params] : [];
+  if (preset?.data) {
+    const now = device.data ?? {};
+    for (const [key, value] of Object.entries(preset.data)) if (now[key] !== value) out.push({ type: "set_device_data", device: device.id, key, value });
+    for (const key of Object.keys(now)) if (now[key] !== "" && !(key in preset.data)) out.push({ type: "set_device_data", device: device.id, key, value: "" });
+  }
+  return out;
+}
+
 /** The preset the device's params match exactly, if any ("" when edited or none). */
 export function matchingPreset(device: Device, info: DeviceInfo): string {
   for (const pr of presetsOf(info)) {
     const v = presetValues(info, pr);
-    if (info.params.every((p) => same(v[p.id], paramValue(device, p)))) return pr.name;
+    if (info.params.every((p) => same(v[p.id], paramValue(device, p))) && (!pr.data || presetCommands(device, info, pr).length === 0)) return pr.name;
   }
   return "";
 }
@@ -155,6 +179,20 @@ export function snapshotParams(device: Device, info: DeviceInfo): Record<string,
 }
 
 /**
+ * The state as it is heard: an undo (or redo) of a switch brings the other slot's settings back to
+ * the device, so that slot is the one that is on. Left as it was, the letter lied and the next
+ * switch wrote the one slot's settings over the other's.
+ */
+export function abHeard(ab: AbState, device: Device, info: DeviceInfo | undefined): AbState {
+  const other = ab.active === "a" ? "b" : "a";
+  const [on, off] = [ab[ab.active], ab[other]];
+  if (!info || !on || !off) return ab;
+  const live = snapshotParams(device, info);
+  const same = (slot: Record<string, number>) => info.params.every((p) => slot[p.id] === live[p.id]);
+  return same(off) && !same(on) ? { ...ab, active: other } : ab;
+}
+
+/**
  * Switch to the other slot: the live params go into the active slot, the other slot's
  * params become the device's (an empty slot starts as a copy, so nothing changes).
  * Returns the new state and the one command to run (`null` when nothing differs).
@@ -203,3 +241,7 @@ export function filterGroups(groups: readonly ParamGroup[], query: string): Para
 export function isHostedKind(kind: string): boolean {
   return /^(clap|vst3):./.test(kind);
 }
+
+/** Why a plugin's own window did not open, and what to do instead. */
+export const editorTrouble = (name: string, error: string): string =>
+  /has no editor/i.test(error) ? `${name} has no window of its own. Its controls are on its card here.` : `${name}'s window did not open: ${error}`;

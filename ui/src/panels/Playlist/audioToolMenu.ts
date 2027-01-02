@@ -67,7 +67,7 @@ export function audioToolItems(clip: Clip, targets: Clip[], audioTool: RunAudioT
       ),
     },
     audioClips.length > 0 && {
-      label: audioClips.length > 1 ? `Normalize ${audioClips.length} selected` : "Normalize clip gain",
+      label: audioClips.length > 1 ? `Normalise ${audioClips.length} selected` : "Normalise clip gain",
       items: [
         { label: "Peak to -1 dB", run: () => audioTool("normalize_clips", { clips: audioClips.map((c) => c.id), measure: "peak", target_db: -1 }) },
         { label: "Loudness to -18 LUFS", run: () => audioTool("normalize_clips", { clips: audioClips.map((c) => c.id), measure: "lufs", target_db: -18 }) },

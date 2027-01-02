@@ -435,3 +435,24 @@ fn a_wrapped_loop_is_exactly_the_loop_long_and_sections_follow_markers() {
     assert!(span(&p, &Range::Marker { id: 9_999 }, 0.0).is_err());
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn a_file_that_cannot_be_written_fails_before_the_render() {
+    let d = dir("unwritable");
+    // A folder's place taken by a file: no folder can be made there, whoever runs the test.
+    std::fs::write(d.join("taken"), b"x").unwrap();
+    let mut stages = Vec::new();
+    let err = export_mix(
+        &two_tracks(),
+        &d.join("taken").join("mix.wav"),
+        &ExportOptions::default(),
+        None,
+        &mut |p: &Progress| {
+            stages.push(p.stage.to_string());
+            true
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(err, Error::Io { .. }), "{err}");
+    assert!(stages.is_empty(), "rendered first: {stages:?}");
+}

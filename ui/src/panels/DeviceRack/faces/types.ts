@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { ParamControlProps } from "../../../components";
 import type { Device, DeviceInfo, ParamInfo } from "../../../api/types";
 
 /** What every editor face gets: the device, its description and how to edit it. */
@@ -15,7 +16,7 @@ export interface FaceProps {
   usual?: (p: ParamInfo) => number | undefined;
   /**
    * The rack's control for a knob param (live automation, write mode). Faces that show knobs use
-   * it when given, a plain `ParamControl` otherwise.
+   * it when given, a plain `ParamControl` otherwise; a face with its own widgets passes `draw`.
    */
-  control?: (p: ParamInfo, size?: number) => ReactNode;
+  control?: (p: ParamInfo, size?: number, draw?: (props: ParamControlProps) => ReactNode) => ReactNode;
 }

@@ -115,7 +115,7 @@ describe("commands", () => {
     expect(g.propsCommand(3, { reversed: true })).toEqual({ type: "set_audio_clip_props", clip: 3, reversed: true });
   });
 
-  it("sets normalize's mode and levels in one command, the levels clamped to -60..0", () => {
+  it("sets normalise's mode and levels in one command, the levels clamped to -60..0", () => {
     expect(g.propsCommand(3, { normalize_mode: "lufs", normalize_loudness_db: -14 })).toEqual({
       type: "set_audio_clip_props",
       clip: 3,
@@ -130,7 +130,7 @@ describe("commands", () => {
     expect(Object.is(g.tidyNormalizeDb(-0.01), 0)).toBe(true);
   });
 
-  it("defaults normalize to peak at 0 dB, with a -18 loudness target", () => {
+  it("defaults normalise to peak at 0 dB, with a -18 loudness target", () => {
     expect(g.DEFAULT_PROPS).toMatchObject({ normalize_mode: "peak", normalize_peak_db: 0, normalize_loudness_db: -18 });
     expect(g.NORMALIZE_MODES.map((m) => m.value)).toEqual(["peak", "rms", "lufs"]);
   });

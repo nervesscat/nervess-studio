@@ -5,18 +5,10 @@ import { currentBeat, useStudio } from "../store";
 import { LaneEditor } from "./LaneEditor";
 import { laneOf, laneTargets, masterTargets, pastePoints, valueAt, type LaneTarget } from "./model";
 import { SHAPES, shapePoints, type Shape } from "./shapes";
+import { addPending, dropPending, setStripOpen, useStrip } from "./strip";
 import "./automation.css";
 
-const OPEN_KEY = "nervess.playlist.automation";
 const LANE_H = 52;
-
-function savedOpen(): boolean {
-  try {
-    return localStorage.getItem(OPEN_KEY) !== "0";
-  } catch {
-    return true;
-  }
-}
 
 export interface AutomationLanesProps {
   /** Width of the header column, so lanes line up with the playlist's tracks. */
@@ -26,22 +18,26 @@ export interface AutomationLanesProps {
   pxPerBeat: number;
   scrollX: number;
   step: (alt: boolean) => number;
+  snap?: (beat: number, step: number) => number;
 }
 
 /**
  * The automation lanes of the selected track (or the master) under the playlist, in its time:
- * every lane the track has, plus any target picked from "+ Lane". A lane starts with its first
+ * every lane the track has, plus any target picked from "+ Automate…". A lane starts with its first
  * point; until then it shows the target's own value as a dashed line.
  */
-export function AutomationLanes({ headerW, width, pxPerBeat, scrollX, step }: AutomationLanesProps) {
+export function AutomationLanes({ headerW, width, pxPerBeat, scrollX, step, snap }: AutomationLanesProps) {
   const project = useStudio((s) => s.project);
   const devices = useStudio((s) => s.devices);
   const selectedTrack = useStudio((s) => s.selectedTrack);
   const run = useStudio((s) => s.run);
-  const [open, setOpenState] = useState(savedOpen);
-  const [master, setMaster] = useState(false);
-  // Targets picked but not drawn yet, per track (or "master").
-  const [pending, setPending] = useState<Record<string, string[]>>({});
+  const { open, master, pending, reveal } = useStrip();
+  const rows = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!reveal) return;
+    rows.current?.querySelector(`[data-lane="${reveal}"]`)?.scrollIntoView({ block: "nearest" });
+    useStrip.setState({ reveal: null });
+  }, [reveal]);
   // The range selected in each lane (by target key), for the shape fill.
   const [ranges, setRanges] = useState<Record<string, { from: number; to: number } | null>>({});
   const [rate, setRate] = useState(1);
@@ -58,47 +54,33 @@ export function AutomationLanes({ headerW, width, pxPerBeat, scrollX, step }: Au
   const shown = targets.filter((t) => laneOf(project, t.target) || pending[scope]?.includes(t.key));
   const free = targets.filter((t) => !shown.includes(t));
 
-  const setOpen = (o: boolean) => {
-    setOpenState(o);
-    try {
-      localStorage.setItem(OPEN_KEY, o ? "1" : "0");
-    } catch {
-      // storage unavailable: the choice lasts until reload
-    }
-  };
-  const addPending = (key: string) => setPending((p) => ({ ...p, [scope]: [...(p[scope] ?? []), key] }));
-  const dropPending = (key: string) => setPending((p) => ({ ...p, [scope]: (p[scope] ?? []).filter((k) => k !== key) }));
   const exec = (...c: Command[]) => run(...c);
 
   return (
     <div className="auto-strip" data-testid="playlist-automation">
       <div className="auto-strip-head">
-        <button type="button" className="auto-fold" aria-expanded={open} onClick={() => setOpen(!open)} title="Show or hide the automation lanes">
+        <button type="button" className="auto-fold" aria-expanded={open} onClick={() => setStripOpen(!open)} title="Show or hide the automation lanes">
           {open ? "▾" : "▸"} Automation
         </button>
         <span className="auto-scope">{onMaster ? "Master" : track!.name}</span>
         {track && (
-          <Toggle on={master} label="Master" wide title="Show the master's lanes instead of the selected track's" onChange={setMaster} />
+          <Toggle on={master} label="Master" wide title="Show the master's lanes instead of the selected track's" onChange={(on) => useStrip.setState({ master: on })} />
         )}
         {open && free.length > 0 && (
           <Select<string>
             value=""
             label="Add an automation lane"
-            options={[{ value: "", label: "+ Lane…" }, ...free.map((t) => ({ value: t.key, label: t.label }))]}
-            onChange={(k) => k && addPending(k)}
+            options={[{ value: "", label: "+ Automate…" }, ...free.map((t) => ({ value: t.key, label: t.short, group: t.group }))]}
+            onChange={(k) => k && addPending(scope, k)}
           />
         )}
-        <span className="auto-hint">
-          click: point · drag: move · right-click: delete · ctrl-drag: curve · shift-drag: select, then ctrl+c/x/v, del or a shape
-        </span>
       </div>
       {open && (
-        <div className="auto-rows" style={{ maxHeight: LANE_H * 4 + 2 }}>
-          {shown.length === 0 && <div className="auto-empty">No automation on {onMaster ? "the master" : track!.name}. Pick a target from “+ Lane”.</div>}
+        <div className="auto-rows" ref={rows} style={{ maxHeight: LANE_H * 4 + 2 }}>
           {shown.map((t) => {
             const lane = laneOf(project, t.target);
             return (
-              <div className="auto-row" key={t.key} style={{ height: LANE_H }}>
+              <div className="auto-row" key={t.key} data-lane={t.key} style={{ height: LANE_H }}>
                 <div className="auto-row-head" style={{ width: headerW }}>
                   <span className="auto-row-name" title={t.label}>
                     {t.label}
@@ -139,7 +121,7 @@ export function AutomationLanes({ headerW, width, pxPerBeat, scrollX, step }: Au
                       className="icon-btn"
                       title={lane ? "Remove this lane and its points" : "Hide this lane"}
                       onClick={() => {
-                        dropPending(t.key);
+                        dropPending(scope, t.key);
                         if (lane) void exec({ type: "remove_automation_lane", lane: lane.id });
                       }}
                     >
@@ -147,7 +129,7 @@ export function AutomationLanes({ headerW, width, pxPerBeat, scrollX, step }: Au
                     </button>
                   </span>
                 </div>
-                <LaneEditor lane={lane} target={t} width={width} height={LANE_H} pxPerBeat={pxPerBeat} scrollX={scrollX} step={step} run={exec} onRange={(r) => setRanges((m) => (m[t.key] === r ? m : { ...m, [t.key]: r }))} />
+                <LaneEditor lane={lane} target={t} width={width} height={LANE_H} pxPerBeat={pxPerBeat} scrollX={scrollX} step={step} snap={snap} run={exec} onRange={(r) => setRanges((m) => (m[t.key] === r ? m : { ...m, [t.key]: r }))} />
               </div>
             );
           })}

@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { clamp } from "./scale";
+import { wheelTurnOn } from "./wheel";
 
 export interface DragValueOptions {
   value: number;
@@ -41,6 +42,8 @@ export function useDragValue(o: DragValueOptions) {
   }, [o.value]);
   useEffect(
     () => () => {
+      // Gone before a wheel or key burst settled: what was set still counts.
+      if (pending.current !== null) opts.current.onCommit(pending.current);
       clearTimeout(settle.current);
       clearTimeout(hold.current);
     },
@@ -84,9 +87,10 @@ export function useDragValue(o: DragValueOptions) {
     if (!el) return;
     const onWheel = (e: Event) => {
       const w = e as WheelEvent;
-      if (w.ctrlKey) return;
+      const turn = wheelTurnOn(el, w);
+      if (w.ctrlKey || !turn) return;
       w.preventDefault();
-      nudge(w.deltaY < 0 ? 1 : -1, w.shiftKey);
+      nudge(turn, w.shiftKey);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -120,9 +124,11 @@ export function useDragValue(o: DragValueOptions) {
       if (d.moved) commit(o.fromNorm(d.norm));
     },
     onPointerCancel: () => {
+      if (!drag.current) return;
       drag.current = null;
       setActive(false);
       setLocal(null);
+      o.onChange?.(o.value);
     },
     onDoubleClick: () => {
       if (o.disabled) return;

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { AdjectiveTarget, Id } from "../../api/types";
+import { deviceParams } from "../../lib/io";
+import { errorText } from "../../overlays/toasts";
 import { useStudio } from "../../store";
 import { noteEvent } from "../../components";
 import { summarizeResult } from "../DeviceRack/macros";
@@ -27,12 +29,13 @@ export function Words({ track, name }: { track: Id | null; name: string }) {
     api
       .adjective(target, phrase)
       .then((r) => {
-        setStatus(summarizeResult(r));
+        setStatus(summarizeResult(r, deviceParams));
         noteEvent("macro", { ...target, adjective: phrase, amount: 1 });
         setText("");
         setOpen(false);
       })
-      .catch((err: unknown) => setStatus(String(err).replace(/^Error: /, "")));
+      // The words stay in the box, to be changed.
+      .catch((err: unknown) => useStudio.getState().setError(errorText(err)));
 
   if (!open) {
     return (

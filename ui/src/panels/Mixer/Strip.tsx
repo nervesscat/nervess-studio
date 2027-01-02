@@ -17,10 +17,12 @@ import { linkLetter } from "./console";
 import { Monitor } from "./Monitor";
 import { Peak } from "./Peak";
 import { Sends } from "./Sends";
-import { Stereo } from "./Stereo";
+import { Mono } from "./Mono";
 import { Words } from "./Words";
 import { insertMenu } from "./insertMenu";
 import { openContextMenu } from "../../overlays/ContextMenu";
+import { isMissing, missingEffect, missingWord } from "../../lib/missingDevices";
+import { openTrackMenu } from "../Playlist/openTrackMenu";
 
 export interface StripProps {
   /** Track id, or null for master. */
@@ -100,6 +102,7 @@ function StripView(p: StripProps) {
   const pick = (device?: Id) =>
     select(isMaster ? { selectedDevice: device ?? null } : { selectedTrack: p.track, ...(device !== undefined ? { selectedDevice: device } : {}) });
   /** Opens a device in the rack. */
+  const missingNote = (d: Device, instrument: boolean) => (isMissing(d, devices) ? `, ${missingWord(d.kind).toLowerCase()}. ${missingEffect(instrument)}` : "");
   const openDevice = (device: Id) => {
     pick(device);
     setUi({ bottomOpen: true, bottomTab: "rack" });
@@ -133,6 +136,10 @@ function StripView(p: StripProps) {
       data-testid="mixer-strip"
       data-track-id={key}
       onPointerDown={() => !isMaster && !p.selected && pick()}
+      onContextMenu={(e) => {
+        // An insert has its own menu.
+        if (!e.defaultPrevented && p.model) void openTrackMenu(e, p.model.track, { rename: () => setRenaming(p.name), across: true });
+      }}
       onDragOver={(e) => {
         if (isMaster || !e.dataTransfer.types.includes(STRIP_TYPE)) return;
         e.preventDefault();
@@ -221,20 +228,20 @@ function StripView(p: StripProps) {
       >
         {p.instrument && (
           <div
-            className={`mx-insert is-instrument${selectedDevice === p.instrument.id ? " is-selected" : ""}`}
-            title={`Instrument: ${slotName(p.instrument, devices)} (click to open in the rack)`}
+            className={`mx-insert is-instrument${selectedDevice === p.instrument.id ? " is-selected" : ""}${isMissing(p.instrument, devices) ? " is-missing" : ""}`}
+            title={`Instrument: ${slotName(p.instrument, devices)}${missingNote(p.instrument, true)} (click to open in the rack)`}
             onClick={() => openDevice(p.instrument!.id)}
           >
-            {slotName(p.instrument, devices)}
+            <span className="mx-insert-name">{isMissing(p.instrument, devices) ? "⚠ " : ""}{slotName(p.instrument, devices)}</span>
           </div>
         )}
         {p.bus.effects.map((d, i) => (
           <div
             key={d.id}
             draggable
-            className={`mx-insert${d.bypass ? " is-bypassed" : ""}${selectedDevice === d.id ? " is-selected" : ""}`}
-            data-hint="Click: open in the rack · Drag: reorder, or onto another strip (Alt-drag copies) · Dot: bypass"
-            title={`${slotName(d, devices)}${d.bypass ? " (bypassed)" : ""}: click to open, drag to reorder or onto another strip (Alt-drag copies), right-click for more`}
+            className={`mx-insert${d.bypass ? " is-bypassed" : ""}${selectedDevice === d.id ? " is-selected" : ""}${isMissing(d, devices) ? " is-missing" : ""}`}
+            data-hint="Click: open in the rack · Drag: move (Alt: copy) · Dot: bypass"
+            title={`${slotName(d, devices)}${d.bypass ? " (bypassed)" : ""}${missingNote(d, false)}: click to open, drag to reorder or onto another strip (Alt-drag copies), right-click for more`}
             onClick={() => openDevice(d.id)}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -265,7 +272,7 @@ function StripView(p: StripProps) {
                 void run({ type: "set_bypass", device: d.id, bypass: !d.bypass });
               }}
             />
-            <span className="mx-insert-name">{slotName(d, devices)}</span>
+            <span className="mx-insert-name">{isMissing(d, devices) ? "⚠ " : ""}{slotName(d, devices)}</span>
             <InsertAb device={d} info={devices.find((i) => i.kind === d.kind)} />
           </div>
         ))}
@@ -285,7 +292,7 @@ function StripView(p: StripProps) {
         )}
       </div>
 
-      <Stereo track={p.track} name={p.name} bus={p.bus} />
+      <Mono track={p.track} name={p.name} on={!!p.bus.mono} />
 
       {p.track !== null && p.returns && p.returns.length > 0 ? (
         <Sends track={p.track} trackName={p.name} sends={p.sends ?? []} returns={p.returns} />
@@ -298,15 +305,16 @@ function StripView(p: StripProps) {
         {p.track !== null && (
           <>
             <Learnable target={{ type: "track_mute", track: p.track }} altClick={false}>
-              <Toggle on={!!p.mute} label="M" color="var(--accent)" title="Mute (Ctrl/Cmd-click: mute all others, Alt-click: all tracks)" onChange={(_, e) => p.onMute?.(clickMode(e))} />
+              <Toggle on={!!p.mute} sweep={{ kind: "mute", track: p.track }} label="M" color="var(--mute)" title="Mute (Drag over others: mute them too, Ctrl/Cmd-click: mute all others, Alt-click: all tracks)" onChange={(_, e) => p.onMute?.(clickMode(e))} />
             </Learnable>
             <Learnable target={{ type: "track_solo", track: p.track }} altClick={false}>
-              <span className={`mx-solo${p.soloSafe ? " is-safe" : ""}`}>
+              <span className={`solo-btn${p.soloSafe ? " is-safe" : ""}`}>
                 <Toggle
                   on={!!p.solo}
+                  sweep={{ kind: "solo", track: p.track }}
                   label="S"
-                  color="var(--accent-2)"
-                  title={`Solo (Ctrl/Cmd-click: solo only this, Alt-click: all tracks, Shift-click: solo safe${p.soloSafe ? ", now on" : ""})`}
+                  color="var(--solo)"
+                  title={`Solo (Drag over others: solo them too, Ctrl/Cmd-click: solo only this, Alt-click: all tracks, Shift-click: solo safe${p.soloSafe ? ", now on" : ""})`}
                   onChange={(_, e) => (e.shiftKey ? p.onSoloSafe?.(!p.soloSafe) : p.onSolo?.(clickMode(e)))}
                 />
               </span>
@@ -315,9 +323,10 @@ function StripView(p: StripProps) {
               <Learnable target={{ type: "track_armed", track: p.track }} altClick={false}>
                 <Toggle
                   on={!!p.armed}
+                  sweep={{ kind: "armed", track: p.track }}
                   label="●"
-                  color="var(--danger)"
-                  title="Arm for recording"
+                  color="var(--arm)"
+                  title="Record arm (Drag over others: arm them too)"
                   onChange={(armed) => p.track !== null && void run({ type: "set_track_armed", track: p.track, armed })}
                 />
               </Learnable>

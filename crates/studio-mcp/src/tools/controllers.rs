@@ -1,7 +1,7 @@
 //! Controller lanes inside MIDI clips: pitch bend, aftertouch and control changes (mod wheel,
 //! expression, cutoff, sustain...), read and drawn as points or shapes, one undo step each.
 
-use crate::notation::{beats_per_bar, position_arg};
+use crate::notation::{position_arg, Bars};
 use crate::plan::{reply, Plan};
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Value};
@@ -188,7 +188,7 @@ fn set_controller_lane(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         ));
     }
     let controller = parse_controller(a.get("controller").unwrap_or(&Value::Null))?;
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::in_clip(p, clip.start);
     let (lo, hi) = controller.range();
     let existing: Vec<ControlPoint> = clip
         .controllers
@@ -203,7 +203,7 @@ fn set_controller_lane(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     } else if let Some(list) = a.get("points").and_then(Value::as_array) {
         let mut out = Vec::with_capacity(list.len());
         for (i, item) in list.iter().enumerate() {
-            let beat = position_arg(item, "at", bpb)?
+            let beat = position_arg(item, "at", &ruler)?
                 .or(args::opt_f64(item, "beat")?)
                 .ok_or_else(|| format!("point {i} needs `at`"))?;
             let value = args::f64(item, "value").map_err(|e| format!("point {i}: {e}"))? as f32;
@@ -211,8 +211,8 @@ fn set_controller_lane(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         }
         out
     } else if let Some(shape) = args::opt_str(a, "shape")? {
-        let start = position_arg(a, "start", bpb)?.unwrap_or(0.0).max(0.0);
-        let end = position_arg(a, "end", bpb)?.unwrap_or(length);
+        let start = position_arg(a, "start", &ruler)?.unwrap_or(0.0).max(0.0);
+        let end = position_arg(a, "end", &ruler)?.unwrap_or(length);
         if !(end > start) {
             return Err(format!("`end` ({end}) must come after `start` ({start})"));
         }

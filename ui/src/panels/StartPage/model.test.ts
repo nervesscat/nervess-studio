@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project, Template } from "../../api/types";
-import { ago, byGenre, isBlank } from "./model";
+import { byGenre, isBlank } from "./model";
 
 const tpl = (name: string, genre: string, builtin = true): Template => ({
   name,
@@ -28,12 +28,5 @@ describe("start page", () => {
     expect(isBlank(p)).toBe(true);
     expect(isBlank({ ...p, file: { path: "/a.nervess", dirty: false } } as Project)).toBe(false);
     expect(isBlank({ ...p, tracks: [{}] } as unknown as Project)).toBe(false);
-  });
-
-  it("says when, relative to today", () => {
-    const now = 20 * 86400 + 3600;
-    expect(ago(now - 60, now)).toMatch(/^Today/);
-    expect(ago(now - 86400, now)).toBe("Yesterday");
-    expect(ago(now - 3 * 86400, now)).toBe("3 days ago");
   });
 });

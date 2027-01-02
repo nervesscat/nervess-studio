@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useKept } from "../../lib/useKept";
 import { browserApi } from "../../api/browser";
 import type { BrowserEntry, BrowserPlace, BrowserQuery, BrowserStatus } from "../../api/types";
-import { beatsPerBar, snapTo } from "../../lib/time";
+import { barAt, barLength, barOf, meterRuns } from "../../lib/meter";
 import { currentBeat, useStudio } from "../../store";
 import { placeSample, setSamplePayload } from "../Browser/samples";
-import { ALL_KEYS, listStep, tempoRange, fmtBpm, fmtSeconds, previewPlan, queryFor, secondsToNextBar, splitTags, subfolders, type View } from "./model";
+import { ALL_KEYS, listStep, tempoRange, fmtBpm, fmtSeconds, hasOwnOrder, previewPlan, queryFor, refine, secondsToNextBar, splitTags, subfolders, type View } from "./model";
 import { onPreview, preview, previewProgress, stopPreview } from "./preview";
 import { Thumb } from "./Thumb";
 import { KIT_KINDS, folderPath, loadIntoSelected, loadKit, loadMultisample, selectedSampler } from "./actions";
 import { openContextMenu } from "../../overlays/ContextMenu/menu";
 import "./sampleBrowser.css";
+import { copyText } from "../../overlays/copy";
+import { askConfirm, askText } from "../../overlays/questions";
+import { Loading } from "../../components/Loading";
 
 const SETTINGS = "nervess.sampleBrowser";
 
@@ -37,22 +41,26 @@ function loadSettings(): Settings {
  */
 export function SampleBrowser() {
   const [places, setPlaces] = useState<BrowserPlace[]>([]);
-  const [view, setView] = useState<View>({ kind: "place", place: "Library" });
-  const [text, setText] = useState("");
-  const [tags, setTags] = useState<string[]>([]);
+  const [view, setView] = useKept<View>("samples.view", { kind: "place", place: "Library" });
+  const [text, setText] = useKept("samples.text", "");
+  const [tags, setTags] = useKept<string[]>("samples.tags", []);
   const [allTags, setAllTags] = useState<{ tag: string; count: number }[]>([]);
-  const [loops, setLoops] = useState<boolean | undefined>(undefined);
-  const [keyFilter, setKeyFilter] = useState("");
-  const [nearTempo, setNearTempo] = useState(false);
-  const [sort, setSort] = useState<BrowserQuery["sort"]>("name");
-  const [entries, setEntries] = useState<BrowserEntry[]>([]);
-  const [total, setTotal] = useState(0);
+  const [loops, setLoops] = useKept<boolean | undefined>("samples.loops", undefined);
+  const [keyFilter, setKeyFilter] = useKept("samples.key", "");
+  const [nearTempo, setNearTempo] = useKept("samples.nearTempo", false);
+  const [sort, setSort] = useKept<BrowserQuery["sort"]>("samples.sort", "name");
+  const [found, setFound] = useState<BrowserEntry[]>([]);
+  const [count, setCount] = useState(0);
+  /** The header clicked in a list with an order of its own ("sounds like", recent); none: that order. */
+  const [ownSort, setOwnSort] = useState<BrowserQuery["sort"] | null>(null);
   const [folderEntries, setFolderEntries] = useState<BrowserEntry[]>([]);
   const [status, setStatus] = useState<BrowserStatus | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [cursor, setCursor] = useKept<string | null>("samples.cursor", null);
   const [playing, setPlaying] = useState<string | null>(null);
   const [settings, setSettingsState] = useState<Settings>(loadSettings);
   const [error, setError] = useState<string | null>(null);
+  /** The studio has listed the samples at least once: before that, an empty list says nothing. */
+  const [listed, setListed] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const bpm = useStudio((s) => s.project?.tempo_bpm ?? 120);
 
@@ -107,6 +115,8 @@ export function SampleBrowser() {
     [view, text, tags, loops, keyFilter, sort, nearTempo, bpm],
   );
 
+  // These come as one list: the search and the filters are applied to it here.
+  const ownList = hasOwnOrder(view);
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
@@ -119,8 +129,9 @@ export function SampleBrowser() {
       req
         .then((r) => {
           if (!live) return;
-          setEntries(r.entries);
-          setTotal(r.total);
+          setFound(r.entries);
+          setCount(r.total);
+          setListed(true);
           setError(null);
         })
         .catch((e) => live && setError(String(e instanceof Error ? e.message : e)));
@@ -129,7 +140,11 @@ export function SampleBrowser() {
       live = false;
       clearTimeout(t);
     };
-  }, [query, view, revision]);
+  }, [ownList ? null : query, view, revision]);
+  useEffect(() => setOwnSort(null), [view]);
+  const entries = useMemo(() => (ownList ? refine(found, query, ownSort) : found), [found, ownList, query, ownSort]);
+  const total = ownList ? entries.length : count;
+  const shownSort = ownList ? ownSort : sort;
 
   // The folder tree of the current place (all of it, unfiltered).
   const placeName = view.kind === "place" ? view.place : null;
@@ -149,6 +164,11 @@ export function SampleBrowser() {
   const folders = useMemo(() => subfolders(folderEntries, folder), [folderEntries, folder]);
   const current = entries.find((e) => e.path === cursor) ?? null;
 
+  // Back from another tab or workspace: the sample picked before is in sight again.
+  useEffect(() => {
+    if (listed && cursor) listRef.current?.querySelector(`[data-path="${CSS.escape(cursor)}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [listed]);
+
   const play = useCallback(
     (e: BrowserEntry) => {
       const st = useStudio.getState();
@@ -158,8 +178,8 @@ export function SampleBrowser() {
           ? { rate: 1, preservePitch: true, loop: false, label: "" }
           : previewPlan(e, bpm, { tempo: settings.sync, key: settings.keySync, projectKey: settings.projectKey });
       // A synced loop joins a playing transport on its next bar.
-      const bar = beatsPerBar(st.project?.time_signature ?? [4, 4]);
-      const delay = st.transport.playing && settings.sync && e.loop && e.bpm ? secondsToNextBar(currentBeat(), bpm, bar) : 0;
+      const bars = meterRuns(st.project?.time_signature ?? [4, 4], st.project?.meter_changes);
+      const delay = st.transport.playing && settings.sync && e.loop && e.bpm ? secondsToNextBar(barAt(bars, currentBeat()).into, bpm, barLength(bars, currentBeat())) : 0;
       preview(e.path, browserApi.audioUrl(e.path), plan, delay, settings.volume);
       st.note("sample_preview", { sample: e.name, place: e.place, bpm: e.bpm ?? null, key: e.key ?? null, synced: plan.label || null });
     },
@@ -176,23 +196,22 @@ export function SampleBrowser() {
   const place = (e: BrowserEntry) => {
     const st = useStudio.getState();
     const track = st.project?.tracks.find((t) => t.id === st.selectedTrack) ?? null;
-    const bar = beatsPerBar(st.project?.time_signature ?? [4, 4]);
-    void placeSample({ path: e.path, name: e.name, seconds: e.seconds }, snapTo(currentBeat(), bar, "floor"), track);
+    void placeSample({ path: e.path, name: e.name, seconds: e.seconds }, barOf(st.project, currentBeat()), track);
     void browserApi.touchRecent(e.path).catch(() => {});
   };
 
   const toggleFav = (e: BrowserEntry) => {
     const on = !e.favourite;
-    setEntries((list) => list.map((x) => (x.path === e.path ? { ...x, favourite: on } : x)));
+    setFound((list) => list.map((x) => (x.path === e.path ? { ...x, favourite: on } : x)));
     void browserApi.favourite(e.path, on).catch(() => {});
   };
 
   const editTags = async (e: BrowserEntry) => {
-    const text = window.prompt(`Tags for “${e.name}” (comma-separated):`, (e.user_tags ?? []).join(", "));
+    const text = await askText(`Tags for “${e.name}”`, (e.user_tags ?? []).join(", "), "Save", "Separated by commas");
     if (text === null) return;
     try {
       const r = await browserApi.setUserTags(e.path, splitTags(text));
-      setEntries((list) => list.map((x) => (x.path === e.path ? { ...x, user_tags: r.user_tags } : x)));
+      setFound((list) => list.map((x) => (x.path === e.path ? { ...x, user_tags: r.user_tags } : x)));
     } catch (err) {
       useStudio.getState().setError(err instanceof Error ? err.message : String(err));
     }
@@ -238,25 +257,21 @@ export function SampleBrowser() {
   };
 
   const addPlace = async () => {
-    const path = window.prompt("Add a folder to the browser (its full path):", "~/Music");
-    if (!path) return;
-    try {
+    await askText("Add a folder of samples", "~/Music", "Add", "Its full path", async (path) => {
       const p = await browserApi.addPlace(path);
       setPlaces((ps) => [...ps, p]);
       setView({ kind: "place", place: p.name });
-    } catch (e) {
-      useStudio.getState().setError(e instanceof Error ? e.message : String(e));
-    }
+    });
   };
 
   const removePlace = async (name: string) => {
-    if (!window.confirm(`Remove “${name}” from the browser? (Its files stay on disk.)`)) return;
+    if (!(await askConfirm(`Remove “${name}” from the browser?`, "Remove", { hint: "Its files stay on disk." }))) return;
     await browserApi.removePlace(name).catch(() => {});
     setPlaces((ps) => ps.filter((p) => p.name !== name));
     setView({ kind: "place", place: "Library" });
   };
 
-  const sortBy = (s: NonNullable<BrowserQuery["sort"]>) => setSort(s);
+  const sortBy = (s: NonNullable<BrowserQuery["sort"]>) => (ownList ? setOwnSort(s === ownSort ? null : s) : setSort(s));
 
   const kitMenu = (ev: React.MouseEvent, place: string, rel: string) => {
     const p = places.find((x) => x.name === place);
@@ -272,7 +287,7 @@ export function SampleBrowser() {
         label: selKind === "synth.sampler" ? `Load “${name}” into the selected sampler (note-named zones)` : `New sampler with “${name}” as note-named zones`,
         run: () => void loadMultisample(folderPath(p, rel), name),
       },
-      { label: "Copy folder path", run: () => void navigator.clipboard?.writeText(folderPath(p, rel)) },
+      { label: "Copy folder path", run: () => copyText(folderPath(p, rel), "Folder path") },
     ]);
   };
 
@@ -292,7 +307,7 @@ export function SampleBrowser() {
       { label: e.favourite ? "Remove from favourites" : "Add to favourites", keys: "F", run: () => toggleFav(e) },
       { label: "Edit tags…", keys: "T", run: () => void editTags(e) },
       { label: "Find similar sounds", keys: "S", disabled: e.kind !== "audio", run: () => setView({ kind: "similar", path: e.path, name: e.name }) },
-      { label: "Copy path", run: () => void navigator.clipboard?.writeText(e.path) },
+      { label: "Copy path", run: () => copyText(e.path, "Path") },
     ]);
   };
   const generating = status && status.library_total > 0;
@@ -346,7 +361,7 @@ export function SampleBrowser() {
       {view.kind === "similar" && (
         <div className="sb-folders">
           Sounds like <b>{view.name}</b>{" "}
-          <button className="sb-crumb" onClick={() => setView({ kind: "place", place: "Library" })}>
+          <button className="sb-crumb" title="Back to the library" aria-label="Back to the library" onClick={() => setView({ kind: "place", place: "Library" })}>
             ✕
           </button>
         </div>
@@ -395,7 +410,7 @@ export function SampleBrowser() {
             <option key={k}>{k}</option>
           ))}
         </select>
-        <button className={`sb-tag${sort === "taste" ? " on" : ""}`} onClick={() => setSort(sort === "taste" ? "name" : "taste")} title="For you: samples most like your favourites and recently used ones first">
+        <button className={`sb-tag${shownSort === "taste" ? " on" : ""}`} disabled={ownList} onClick={() => setSort(sort === "taste" ? "name" : "taste")} title="For you: samples most like your favourites and recently used ones first">
           ✦ For you
         </button>
         <label className="sb-toggle" title={`Only samples within 6% of the project tempo (${Math.round(bpm)} BPM)`}>
@@ -440,40 +455,43 @@ export function SampleBrowser() {
       )}
       <div className="sb-head">
         <span className="sb-fav" />
-        <button className={`sb-col sb-name${sort === "name" ? " sorted" : ""}`} onClick={() => sortBy("name")}>
+        <button className={`sb-col sb-name${shownSort === "name" ? " sorted" : ""}`} onClick={() => sortBy("name")}>
           Name
         </button>
         <span className="sb-thumb" />
-        <button className={`sb-col sb-bpm${sort === "bpm" ? " sorted" : ""}`} onClick={() => sortBy("bpm")}>
+        <button className={`sb-col sb-bpm${shownSort === "bpm" ? " sorted" : ""}`} onClick={() => sortBy("bpm")}>
           BPM
         </button>
-        <button className={`sb-col sb-key${sort === "key" ? " sorted" : ""}`} onClick={() => sortBy("key")}>
+        <button className={`sb-col sb-key${shownSort === "key" ? " sorted" : ""}`} onClick={() => sortBy("key")}>
           Key
         </button>
-        <button className={`sb-col sb-len${sort === "seconds" ? " sorted" : ""}`} onClick={() => sortBy("seconds")}>
+        <button className={`sb-col sb-len${shownSort === "seconds" ? " sorted" : ""}`} onClick={() => sortBy("seconds")}>
           Len
         </button>
       </div>
       <div className="sb-list" ref={listRef} tabIndex={0} onKeyDown={onKey}>
-        {error && <div className="sb-empty">{error}</div>}
-        {!error && entries.length === 0 && (
+        {error && <div className="sb-empty is-error">{error}</div>}
+        {!error && !listed && <Loading className="sb-empty" />}
+        {!error && listed && entries.length === 0 && (
           <div className="sb-empty">
             {generating
               ? "Building the sample library…"
-              : view.kind === "favourites"
-                ? "No favourites yet: select a sample and press F, or click its star."
-                : view.kind === "recent"
-                  ? "Samples you place show up here."
-                  : text || tags.length
-                    ? "Nothing matches."
-                    : "No samples here yet."}
+              : ownList && found.length
+                ? "Nothing matches."
+                : view.kind === "favourites"
+                  ? "No favourites yet: select a sample and press F, or click its star."
+                  : view.kind === "recent"
+                    ? "Samples you place show up here."
+                    : text || tags.length
+                      ? "Nothing matches."
+                      : "No samples here yet."}
           </div>
         )}
         {entries.map((e) => (
           <div
             key={e.path}
             data-path={e.path}
-            className={`sb-row${e.path === cursor ? " is-cursor" : ""}${e.path === playing ? " playing" : ""}`}
+            className={`sb-row${!e.bpm && !e.key ? " is-plain" : ""}${e.path === cursor ? " is-cursor" : ""}${e.path === playing ? " playing" : ""}`}
             draggable
             onDragStart={(ev) => {
               setSamplePayload(ev.dataTransfer, { path: e.path, name: e.name, seconds: e.seconds });
@@ -525,7 +543,7 @@ export function SampleBrowser() {
           </span>
         ) : (
           <span>
-            {total} {total === 1 ? "file" : "files"}
+            {listed && `${total} ${total === 1 ? "file" : "files"}`}
             {status?.analysing_total ? ` · analysing ${status.analysing_done}/${status.analysing_total}…` : status?.scanning ? " · scanning…" : ""}
           </span>
         )}

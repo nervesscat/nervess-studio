@@ -1,15 +1,16 @@
+import { meterRuns, stepBarIn } from "../lib/meter";
 import type { Command } from "../api/types";
 import { cycleArea, focusArea } from "../layout/focus";
 import { layoutPatch, type LayoutPreset } from "../layout/presets";
 import { applyWorkspace } from "../layout/workspaceController";
 import { toggleDock } from "../layout/dock";
 import { nextTheme } from "../layout/theme";
-import { beatsPerBar } from "../lib/time";
+import { tempoAt, tempoCommand } from "../lib/tempoHere";
 import { newProject, openImport } from "../panels/Transport/actions";
 import { captureMidi } from "../panels/Transport/RecordControls";
 import { currentBeat, DEFAULT_UI, useStudio, type BottomTab } from "../store";
 import { toggleMaximizeEditor } from "../layout/maximize";
-import { nudgeTempo, songEndBeat, stepBar } from "./nudge";
+import { nudgeTempo, songEndBeat } from "./nudge";
 import { openContextMenuForFocus } from "./contextKey";
 import type { Shortcut } from "./registry";
 import { bindKeys, GLOBAL_KEYS } from "./keymap";
@@ -66,7 +67,8 @@ export function globalShortcuts(): Shortcut[] {
     "Piano roll": () => showTab("pianoroll"),
     Presets: () => showTab("presets"),
     "Taste profile": () => showTab("taste"),
-    "Routing matrix": () => showTab("routing"),
+    Routing: () => showTab("routing"),
+    Meters: () => showTab("meters"),
     Browser: () => st().setUi({ browserOpen: !st().ui.browserOpen }),
     Mixer: () => showTab("mixer"),
     "Action log": () => st().setUi({ logOpen: !st().ui.logOpen }),
@@ -83,10 +85,10 @@ export function globalShortcuts(): Shortcut[] {
 
     // Layout
     // Workspaces: each keeps the layout it was left in; its own key again starts it over.
-    "Layout: arrange": () => applyWorkspace("arrange"),
-    "Layout: edit": () => applyWorkspace("edit"),
-    "Layout: mix": () => applyWorkspace("mix"),
-    "Layout: sound design": () => applyWorkspace("sound"),
+    "Workspace: Arrange": () => applyWorkspace("arrange"),
+    "Workspace: Edit": () => applyWorkspace("edit"),
+    "Workspace: Mix": () => applyWorkspace("mix"),
+    "Workspace: Sound design": () => applyWorkspace("sound"),
     "Hide / show side panes": () => applyLayout("focus"),
     "Reset layout": () => applyLayout("reset"),
     "Maximise / restore the editor area": () => {
@@ -122,8 +124,7 @@ function songEnd(): number {
 
 function stepPlayhead(dir: -1 | 1) {
   const p = st().project;
-  const bar = p ? beatsPerBar(p.time_signature) : 4;
-  void st().seek(stepBar(currentBeat(), bar, dir));
+  void st().seek(stepBarIn(meterRuns(p?.time_signature ?? [4, 4], p?.meter_changes), currentBeat(), dir));
 }
 
 /** The tempo last sent, so held keys keep counting before the project comes back. */
@@ -133,9 +134,10 @@ function tempoBy(delta: number) {
   const p = st().project;
   if (!p) return;
   const now = performance.now();
-  const from = pendingTempo && now - pendingTempo.at < 600 ? pendingTempo.bpm : p.tempo_bpm;
+  const here = tempoAt(p, currentBeat());
+  const from = pendingTempo && now - pendingTempo.at < 600 ? pendingTempo.bpm : here.bpm;
   const bpm = nudgeTempo(from, delta);
   if (bpm === from) return;
   pendingTempo = { bpm, at: now };
-  run({ type: "set_tempo", bpm });
+  run(tempoCommand(bpm, here.bpmFrom));
 }

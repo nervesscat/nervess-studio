@@ -2,11 +2,14 @@
 // envelope, edited by dragging, plus reverse / normalize / DC removal and split. Every edit is
 // one command (or one batch) on pointer-up, never one per pointer move.
 
+import { meterRuns } from "../../lib/meter";
+import { tempoAt, tempoCommand } from "../../lib/tempoHere";
+import { beatsToSeconds } from "../Transport/clock";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Clip, FadeCurve, GainPoint, WarpMarker } from "../../api/types";
 import { onFrame } from "../../components";
-import { peaksFor, peaksVersion, subscribePeaks } from "../../lib/peaks";
-import { beatsPerBar, snapStep } from "../../lib/time";
+import { missingFile, peaksFor, peaksVersion, subscribePeaks } from "../../lib/peaks";
+import { snapStep } from "../../lib/time";
 import { warpOf } from "../../lib/warp";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { useShortcuts } from "../../shortcuts";
@@ -23,7 +26,7 @@ import { runAudioTool } from "../../lib/audioTools";
 import { DEFAULT_LEVEL_DB, levelRequest, tidyLevel } from "./level";
 import { DEFAULT_THRESHOLD_DB, stripRequest, tidyThreshold } from "./silence";
 import { clipPeak, clipRms, normalizeGainFor } from "./wave";
-import { fitLength, warpedSecondsAt } from "./warp";
+import { bpmInName, fitLength, playsToEnd, warpedSecondsAt } from "./warp";
 import { WarpBar } from "./WarpBar";
 import { WarpStrip } from "./WarpStrip";
 import "../PianoRoll/pianoroll.css";
@@ -58,8 +61,10 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   const props = { ...g.DEFAULT_PROPS, ...(a?.props ?? {}) };
   const track = project.tracks.find((t) => t.id === clip.track);
   const color = track?.color ?? "#4ea1d3";
-  const bpm = project.tempo_bpm || 120;
-  const bar = beatsPerBar(project.time_signature);
+  // The tempo where the clip stands: the song may have changed it on the way.
+  const here = tempoAt(project, clip.start);
+  const bpm = here.bpm || 120;
+  const runs = useMemo(() => meterRuns(project.time_signature, project.meter_changes), [project.time_signature, project.meter_changes]);
 
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -98,7 +103,11 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   const fadeIn = preview?.fadeIn ?? a?.fade_in_beats ?? 0;
   const fadeOut = preview?.fadeOut ?? a?.fade_out_beats ?? 0;
   const envelope = preview?.envelope ?? props.gain_envelope ?? [];
-  const clipSeconds = clip.length * g.secondsPerBeat(bpm);
+  // Seconds of sound up to a beat of the clip, through a tempo change inside it.
+  const secondsTo = (b: number) =>
+    beatsToSeconds(clip.start + b, project.tempo_bpm, project.tempo_changes) - beatsToSeconds(clip.start, project.tempo_bpm, project.tempo_changes);
+  const bent = (project.tempo_changes ?? []).some((t) => t.beat > clip.start && t.beat < clip.start + clip.length);
+  const clipSeconds = secondsTo(clip.length);
   const warp = a ? warpOf(a) : null;
   const markers = warp?.markers ?? [];
   // A warped clip's waveform is drawn through its warp (a marker drag's preview included).
@@ -107,7 +116,7 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
     clipSeconds,
     reversed: props.reversed,
     reverseAnchor: props.reverse_anchor,
-    secondsAt: warpedSecondsAt(clip, bpm, view.pxPerBeat, warpPreview ?? undefined),
+    secondsAt: warpedSecondsAt(clip, bpm, view.pxPerBeat, warpPreview ?? undefined) ?? (bent ? (px: number) => offset + secondsTo(px / view.pxPerBeat) : undefined),
   };
   const fades: g.Fades = { inBeats: fadeIn, outBeats: fadeOut, inCurve: props.fade_in_curve, outCurve: props.fade_out_curve };
   const map = lineMap({ view, wave, bpm, gainDb });
@@ -175,7 +184,7 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
         view,
         length: clip.length,
         start: clip.start,
-        bar,
+        runs,
         bpm,
         color,
         peaks: peaksFor(a.source, editorPeakLevel(view, bpm, 1 / dpr), PEAK_LEVELS),
@@ -254,6 +263,8 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   /** Resizes a warped clip to end where its sample ends (the sample's length from its peaks). */
   const sampleSeconds = coarse && coarse !== "failed" ? coarse.seconds : null;
   const fitLen = warp?.enabled && sampleSeconds !== null ? fitLength(clip, bpm, sampleSeconds) : null;
+  // A clip that held its whole sample still does once it follows the tempo.
+  const wholeSample = !warp?.enabled && sampleSeconds !== null && playsToEnd(clip, offset, bpm, sampleSeconds);
   const fitToSample = fitLen !== null ? () => void run({ type: "resize_clip", clip: clip.id, length: fitLen }) : null;
   const zoom = (f: number) => setView((v) => g.zoomAt(v, f, v.width / 2, clip.length));
 
@@ -430,8 +441,6 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
         normalizeLoudnessDb={loudnessDb}
         removeDc={props.remove_dc}
         onProps={setProps}
-        points={envelope.length}
-        onClearEnvelope={() => setEnvelope([])}
         canSplit={canSplit}
         onSplit={split}
         onFit={fit}
@@ -455,11 +464,14 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
           warp={warp}
           bpm={bpm}
           markers={markers.length}
+          points={envelope.length}
+          onClearEnvelope={() => setEnvelope([])}
           onWarp={(change) => void run({ type: "set_audio_warp", clip: clip.id, ...change })}
           onPitch={(change) => void run({ type: "set_audio_pitch", clip: clip.id, ...change })}
+          named={bpmInName(a.source)}
           onFit={fitToSample}
-          onSongTempo={(v) => void run({ type: "set_tempo", bpm: v })}
-          onDetect={() => void runAudioTool("warp_clip", { clip: clip.id, warp: true, detect: true }, { select: false })}
+          onSongTempo={(v) => void run(tempoCommand(v, here.bpmFrom))}
+          onDetect={() => void runAudioTool("warp_clip", { clip: clip.id, warp: true, detect: true, ...(wholeSample ? { fit: true } : {}) }, { select: false })}
           onQuantize={() => void runAudioTool("quantize_audio", { clip: clip.id, grid: 0.25 }, { select: false })}
           onClearMarkers={() => void run(...markers.map((m) => ({ type: "remove_warp_marker", clip: clip.id, marker: m.id })))}
         />
@@ -471,13 +483,14 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
           enabled={warp.enabled}
           bpm={bpm}
           view={view}
-          grid={snapStep("auto", project.time_signature, view.pxPerBeat)}
+          grid={snapStep("auto", here.sig, view.pxPerBeat)}
+          gridFrom={here.sigFrom}
           color={color}
           onPreview={setWarpPreview}
           run={run}
         />
       )}
-      <div className="pr-canvas-wrap" ref={wrap}>
+      <div className="pr-canvas-wrap" ref={wrap} data-hint="Gain line: drag, or click for a point · Top corners: drag to fade · Ctrl+wheel: zoom">
         <canvas
           ref={canvas}
           style={{ width: view.width, height: view.height, cursor }}
@@ -490,11 +503,20 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
+          onPointerCancel={() => {
+            drag.current = null;
+            setPreview(null);
+          }}
           onPointerLeave={() => !drag.current && hot !== null && setHot(null)}
           onDoubleClick={onDoubleClick}
           onContextMenu={(e) => e.preventDefault()}
         />
+        {coarse === "failed" && (
+          <div className="ac-missing" role="status">
+            <strong>{missingFile(a!.source)}</strong>
+            <button onClick={() => useStudio.getState().setDialog("media")}>Find it…</button>
+          </div>
+        )}
       </div>
     </div>
   );

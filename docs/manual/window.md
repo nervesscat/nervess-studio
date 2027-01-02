@@ -38,7 +38,8 @@ Errors appear as a toast at the bottom for five seconds (click to dismiss).
   keeps at least 360 × 140 px.
 
 Pane visibility, sizes, the editor tab and the snap setting are remembered per browser
-(`localStorage`). The playlist also remembers its zoom and lane height.
+(`localStorage`). The playlist also remembers its zoom and lane height. After a reload the selected
+track, the open clip and the place in the playlist are as you left them in that tab.
 
 ## Focus
 
@@ -62,16 +63,21 @@ The same entries are in the transport bar's **View** menu, with every panel togg
 
 ## Status bar
 
-Left to right: connection dot and **Connected** / **Offline: reconnecting…**; track and clip
+Left to right: connection dot and **Connected** / **Offline: reconnecting…** (in red while a song is open: changes are not kept until the studio is back); track and clip
 counts; the selected track's name; how many clips are selected. On the right, **F1 shortcuts**
 opens the keyboard map and **Ctrl+K palette** the command palette.
+
+While an export runs with its dialog hidden, the bar shows how far it is; click it to open the dialog
+again. A message says when the export is done.
 
 ## Command palette
 
 Ctrl+K or Ctrl+Shift+P (also from the status bar). Type to fuzzy-search; ↑/↓ move, Enter runs,
-Esc closes. It lists:
+Esc closes. Before you type, it shows what you used last, then the usual actions. It lists:
 
 - every registered shortcut action (with its key), from every panel currently loaded;
+- what only the menus have: **Export MIDI**, **Save as template…**, **Previous versions…**, **Audio settings…**, and
+  the selected track's own, such as **Track Bass: Freeze**;
 - **Add instrument: …** / **Add effect: …** for every device (an instrument goes on the selected
   instrument track if it has none, else on a new track; an effect on the selected track, else on
   the master);

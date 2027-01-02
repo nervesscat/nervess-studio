@@ -1,5 +1,6 @@
 // The soundbank library's endpoints (`/api/soundbanks/*`, studio-server `routes/soundbanks.rs`).
 
+import { request as fetch } from "../lib/errors";
 import { json } from "./client";
 import type { DiscoverySource, Id, SoundbankCredits, SoundbankFormat, SoundbankList, SoundbankStatus } from "./types";
 

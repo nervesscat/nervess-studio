@@ -1,3 +1,4 @@
+import { rescanPlugins } from "../../lib/rescanPlugins";
 import { useEffect, useRef, useState } from "react";
 import { closeContextMenu, openContextMenu, useContextMenu } from "../../overlays/ContextMenu/menu";
 import { api } from "../../api/client";
@@ -8,10 +9,16 @@ import { showWelcome } from "../../overlays/Welcome/seen";
 import { formatCombo, listShortcuts, onShortcutsChange, shortcutFor } from "../../shortcuts";
 import { useShallow } from "zustand/react/shallow";
 import { useStudio } from "../../store";
-import { focusArea } from "../focus";
-import { buildMenus, menuForMnemonic, stepMenu, type MenuActions, type MenuShortcut, type TopMenu } from "./model";
+import { focusArea, lastArea } from "../focus";
+import { buildMenus, editShortcuts, menuForMnemonic, ownItems, stepMenu, type MenuActions, type MenuShortcut, type MenuState, type Present, type TopMenu } from "./model";
+import { copied } from "../../lib/copied";
+import { songEnd } from "../../panels/Playlist/geometry";
+import { sectionAt } from "../../panels/Playlist/markers";
 import { About, openAbout } from "./About";
 import "./menubar.css";
+import { askConfirm, askText } from "../../overlays/questions";
+import { leaveSong } from "../../panels/Transport/actions";
+import { deleteTrackAsk } from "../../lib/deleteTrack";
 
 const DOCS = "https://github.com/nervesscat/nervess-studio#readme";
 
@@ -25,7 +32,23 @@ function currentShortcuts(): MenuShortcut[] {
     const keys = Array.isArray(def.keys) ? def.keys : [def.keys];
     out.set(def.label, { label: def.label, keys, run: () => def.run(new KeyboardEvent("keydown")) });
   }
-  return [...out.values()];
+  return editShortcuts([...out.values()], lastArea(), useStudio.getState().selectedClips.length > 0, useStudio.getState().selectedTrack !== null, present());
+}
+
+/** What the song has right now for the menus to act on. */
+function present(): Present {
+  const { project: p, selectedTrack, transport } = useStudio.getState();
+  const clips = p?.clips ?? [];
+  const markers = p?.markers ?? [];
+  const track = p?.tracks.find((t) => t.id === selectedTrack);
+  return {
+    clips: clips.length > 0,
+    copiedClips: copied.clips > 0,
+    copiedNotes: copied.notes > 0,
+    group: track?.kind === "group" || track?.group != null,
+    markers: markers.length > 0,
+    section: !!sectionAt(markers, transport.position_beats, songEnd(clips, p?.loop_region ?? null)),
+  };
 }
 
 const st = () => useStudio.getState();
@@ -42,36 +65,37 @@ const actions: MenuActions = {
       focusArea("playlist");
     }
   },
-  deleteTrack: () => {
+  deleteTrack: async () => {
     const s = st();
     const track = s.project?.tracks.find((t) => t.id === s.selectedTrack);
-    if (track && window.confirm(`Remove track "${track.name}" and its clips?`)) void s.run({ type: "remove_track", track: track.id });
+    if (!track) return;
+    const { text, hint } = deleteTrackAsk(track);
+    if (await askConfirm(text, "Delete", { hint, danger: true })) void s.run({ type: "remove_track", track: track.id });
   },
   openDocs: () => void window.open(DOCS, "_blank", "noopener"),
   openUrl: (url) => void window.open(url, "_blank", "noopener"),
   about: openAbout,
-  openRecent: (path) => void api.files.open(path).catch(fail),
+  openRecent: async (path) => {
+    if (await leaveSong()) void api.files.open(path).catch(fail);
+  },
   saveTemplate: () => st().setDialog("saveTemplate"),
   unsavedWork: () => st().setDialog("unsaved"),
   audioFiles: () => st().setDialog("media"),
   previousVersions: () => st().setDialog("versions"),
   startPage: () => st().setDialog("start"),
+  rescanPlugins: () => void rescanPlugins(),
   projectInfo: () => st().setDialog("info"),
   saveCopy: async () => {
-    const name = window.prompt("Save a copy as (a name goes in the projects folder, or a full path)", `${st().project?.name ?? "Untitled"} copy`);
-    if (!name?.trim()) return;
-    try {
+    await askText("Save a copy as", `${st().project?.name ?? "Untitled"} copy`, "Save", "A name goes in the projects folder; a full path goes where it says", async (name) => {
       const { path } = await api.files.saveCopy(name.trim());
       st().note("project_copy_save", { path });
       toast(`Copy saved: ${path}`, "info");
-    } catch (e) {
-      fail(e);
-    }
+    });
   },
   revert: async () => {
     const p = st().project;
     if (!p?.file?.path) return fail(new Error("The project has no saved file to go back to."));
-    if (p.file.dirty && !window.confirm(`Drop the changes since "${p.name}" was last saved? (They are autosaved first.)`)) return;
+    if (p.file.dirty && !(await askConfirm(`Drop the changes since “${p.name}” was last saved?`, "Revert", { hint: "They are autosaved first.", danger: true }))) return;
     await api.files.revert().catch(fail);
   },
   showWelcome,
@@ -101,6 +125,36 @@ const actions: MenuActions = {
   },
 };
 
+const menuState = (s: ReturnType<typeof st>): Omit<MenuState, "recent"> => ({
+  playing: s.transport.playing,
+  loop: !!s.project?.loop_region,
+  metronome: !!s.project?.metronome?.enabled,
+  recording: s.io?.state === "recording" || s.io?.state === "count_in",
+  browserOpen: s.ui.browserOpen,
+  logOpen: s.ui.logOpen,
+  bottomOpen: s.ui.bottomOpen,
+  bottomTab: s.ui.bottomTab,
+  workspace: s.ui.workspace,
+  hasProject: !!s.project,
+  hasTrack: !!s.project?.tracks.some((t) => t.id === s.selectedTrack),
+  agentOpen: s.ui.logOpen && s.ui.agentOpen,
+  follow: s.ui.follow,
+  muted: !!s.project?.tracks.some((t) => t.id === s.selectedTrack && t.mute),
+  soloed: !!s.project?.tracks.some((t) => t.id === s.selectedTrack && t.solo),
+  dirty: !!s.project?.file?.dirty,
+  // Unknown (an older studio) counts as possible: the key works and says so if not.
+  canUndo: s.project?.can_undo !== false,
+  canRedo: s.project?.can_redo !== false,
+  undoLabel: s.project?.undo_label ?? null,
+  redoLabel: s.project?.redo_label ?? null,
+});
+
+/** What only the menus offer, for the command palette. */
+export const menuOnly = () => {
+  const shortcuts = currentShortcuts();
+  return ownItems(buildMenus(shortcuts, { ...menuState(st()), recent: [] }, actions), shortcuts);
+};
+
 /**
  * File / Edit / View / Insert / Track / Transport / Help across the top of the window. Click a
  * title (or Alt+its letter) to open it; while one is open, hovering another title or ArrowLeft /
@@ -112,26 +166,7 @@ export function MenuBar() {
   const titles = useRef<Record<string, HTMLButtonElement | null>>({});
   const menuOpen = useContextMenu((s) => s.menu !== null);
 
-  const state = useStudio(
-    useShallow((s) => ({
-    playing: s.transport.playing,
-    loop: !!s.project?.loop_region,
-    metronome: !!s.project?.metronome?.enabled,
-    recording: s.io?.state === "recording" || s.io?.state === "count_in",
-    browserOpen: s.ui.browserOpen,
-    logOpen: s.ui.logOpen,
-    bottomOpen: s.ui.bottomOpen,
-    bottomTab: s.ui.bottomTab,
-    hasProject: !!s.project,
-    hasTrack: !!s.project?.tracks.some((t) => t.id === s.selectedTrack),
-    dirty: !!s.project?.file?.dirty,
-    // Unknown (an older studio) counts as possible: the key works and says so if not.
-    canUndo: s.project?.can_undo !== false,
-    canRedo: s.project?.can_redo !== false,
-    undoLabel: s.project?.undo_label ?? null,
-    redoLabel: s.project?.redo_label ?? null,
-    })),
-  );
+  const state = useStudio(useShallow(menuState));
   // The recent list, re-read whenever another project file opens or one is saved.
   const [recent, setRecent] = useState<FileEntry[]>([]);
   const file = useStudio((s) => s.project?.file?.path ?? null);

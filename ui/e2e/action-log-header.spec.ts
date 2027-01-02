@@ -25,3 +25,17 @@ for (const width of [1600, 1366]) {
     expect(next, "the row below starts under the header").toBeGreaterThanOrEqual(bottom - 0.5);
   });
 }
+
+test("while the log is being read, neither it nor the agent panel calls it empty", async ({ studio: page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  await page.route("**/api/actions?**", async (route) => {
+    await held;
+    await route.continue().catch(() => {});
+  });
+  await page.reload();
+  await expect(page.getByText("Reading the log…")).toHaveCount(2);
+  await expect(page.getByText(/No actions yet|No agent has acted yet/)).toHaveCount(0);
+  answer();
+  await expect(page.getByText("No agent has acted yet.")).toBeVisible();
+});

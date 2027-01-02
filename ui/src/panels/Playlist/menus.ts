@@ -1,27 +1,37 @@
 // Context menus for the playlist's track headers and clips. Pure: every edit is a command
 // handed to `run`; anything that is not an edit goes through the other callbacks.
 
-import { linkItems } from "./linkMenu";
+import { linkItems, type Ask } from "./linkMenu";
 import type { Clip, Command, Track } from "../../api/types";
 import { SEPARATOR, tidyEntries, type MenuEntry } from "../../overlays/ContextMenu/menu";
 import { roundBeats, snapTo } from "../../lib/time";
 import { canSplit } from "./edit";
+import { renameClips } from "./renameClips";
 import { audioToolItems, type RunAudioTool } from "./audioToolMenu";
 import { DEFAULT_PROPS, FADE_CURVES, propsCommand, type PropsChange } from "../AudioClip/geometry";
+import { deleteTrackAsk } from "../../lib/deleteTrack";
+import { formatDelay } from "../../lib/trackDelay";
 
 export interface TrackMenuDeps {
   run: (...cmds: Command[]) => void;
   /** Starts the header's inline rename. */
   rename: () => void;
+  /** Tracks stand side by side (the mixer): they move left and right, not up and down. */
+  across?: boolean;
+  /** Copies the track (devices, clips, mixer) below itself; `duplicateKeys` is its shortcut. */
+  duplicate?: () => void;
+  duplicateKeys?: string;
   /** Opens a device in the rack. */
   openDevice: (device: number) => void;
-  confirm: (message: string) => boolean;
+  confirm: (message: string, action: string, hint?: string) => boolean | Promise<boolean>;
   /** Logs a solo, as the S button does. */
   noteSolo: () => void;
   /** Colours every track by its type, in one undo step. */
   colorAll?: () => void;
   /** Freezes (true) or unfreezes (false) the track through the studio, which renders it. */
   freeze?: (on: boolean) => void;
+  /** Asks for the track's delay in milliseconds. */
+  delay?: () => void;
   /** Saves the track as a track preset (with its clips: a track template). */
   savePreset?: (keepClips: boolean) => void;
   /** The saved track presets, to add one as a new track below this one. */
@@ -29,13 +39,37 @@ export interface TrackMenuDeps {
   addPreset?: (name: string) => void;
 }
 
+export interface LaneMenuDeps {
+  /** An empty clip there (instrument tracks only). */
+  newClip?: () => void;
+  /** Pastes what was copied there; absent while nothing was. */
+  paste?: () => void;
+  play: () => void;
+  addMarker: () => void;
+  /** Selects the track's clips; absent when it has none. */
+  selectAll?: () => void;
+}
+
+/** The menu of an empty place on a track: what can go there. */
+export const laneMenu = (d: LaneMenuDeps): MenuEntry[] =>
+  tidyEntries([
+    d.newClip && { label: "New clip here", keys: "dbl-click", run: d.newClip },
+    { label: "Paste here", disabled: !d.paste, run: d.paste },
+    SEPARATOR,
+    { label: "Play from here", run: d.play },
+    { label: "Add a marker here…", run: d.addMarker },
+    SEPARATOR,
+    { label: "Select this track's clips", disabled: !d.selectAll, run: d.selectAll },
+  ]);
+
 /** Tracks that can be frozen: those that make their own sound. */
 export const canFreeze = (track: Track) => track.kind === "instrument" || track.kind === "audio";
 
 export function trackMenu(track: Track, index: number, count: number, d: TrackMenuDeps): MenuEntry[] {
   const id = track.id;
   return tidyEntries([
-    { label: "Rename", keys: "dbl-click", run: d.rename },
+    { label: "Rename", keys: "F2", run: d.rename },
+    d.duplicate && { label: "Duplicate track", keys: d.duplicateKeys, run: d.duplicate },
     track.instrument && { label: "Open instrument", run: () => d.openDevice(track.instrument!.id) },
     SEPARATOR,
     { label: "Mute", checked: track.mute, run: () => d.run({ type: "set_track_mute", track: id, mute: !track.mute }) },
@@ -47,12 +81,13 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
         if (!track.solo) d.noteSolo();
       },
     },
-    { label: "Record arm", checked: track.armed, run: () => d.run({ type: "set_track_armed", track: id, armed: !track.armed }) },
+    (track.kind === "instrument" || track.kind === "audio") && { label: "Record arm", checked: track.armed, run: () => d.run({ type: "set_track_armed", track: id, armed: !track.armed }) },
     d.freeze &&
       canFreeze(track) &&
       (track.frozen
         ? { label: "Unfreeze", run: () => d.freeze!(false) }
         : { label: "Freeze (render to audio)", run: () => d.freeze!(true) }),
+    d.delay && { label: "Delay…", keys: track.bus.delay_ms ? formatDelay(track.bus.delay_ms) : undefined, run: d.delay },
     SEPARATOR,
     d.colorAll && { label: "Colour all tracks by type", run: d.colorAll },
     SEPARATOR,
@@ -64,13 +99,16 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
       items: (d.presets ?? []).map((name) => ({ label: name, run: () => d.addPreset!(name) })),
     },
     SEPARATOR,
-    { label: "Move up", disabled: index <= 0, run: () => d.run({ type: "move_track", track: id, index: index - 1 }) },
-    { label: "Move down", disabled: index >= count - 1, run: () => d.run({ type: "move_track", track: id, index: index + 1 }) },
+    { label: d.across ? "Move left" : "Move up", disabled: index <= 0, run: () => d.run({ type: "move_track", track: id, index: index - 1 }) },
+    { label: d.across ? "Move right" : "Move down", disabled: index >= count - 1, run: () => d.run({ type: "move_track", track: id, index: index + 1 }) },
     SEPARATOR,
     {
-      label: "Delete track",
+      label: track.kind === "group" ? "Delete group…" : "Delete track…",
       danger: true,
-      run: () => d.confirm(`Remove track "${track.name}" and its clips?`) && d.run({ type: "remove_track", track: id }),
+      run: async () => {
+        const { text, hint } = deleteTrackAsk(track);
+        if (await d.confirm(text, "Delete", hint)) d.run({ type: "remove_track", track: id });
+      },
     },
   ]);
 }
@@ -78,12 +116,13 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
 /** Most copies "Duplicate N times" makes in one go. */
 const MAX_COPIES = 64;
 
-/**
- * Whether clips may be joined: two or more of one type on one track (audio clips must also be
- * pieces of one take; the command checks that and says so).
- */
-export const joinable = (clips: Clip[]) =>
-  clips.length > 1 && clips.every((c) => c.content.type === clips[0].content.type && c.track === clips[0].track);
+/** One join for each track that has two or more of `clips` of one kind; none when no track does. */
+export function joinCommands(clips: readonly Clip[]): { type: "join_clips"; clips: number[] }[] {
+  const tracks = [...new Set(clips.map((c) => c.track))].map((t) => clips.filter((c) => c.track === t));
+  return tracks
+    .filter((on) => on.length > 1 && on.every((c) => c.content.type === on[0].content.type))
+    .map((on) => ({ type: "join_clips" as const, clips: [...on].sort((a, b) => a.start - b.start).map((c) => c.id) }));
+}
 
 /** Note transforms for every target MIDI clip, all in one undo step. */
 function noteItems(midi: Clip[], d: ClipMenuDeps): MenuEntry[] {
@@ -93,7 +132,7 @@ function noteItems(midi: Clip[], d: ClipMenuDeps): MenuEntry[] {
     { label: "Octave up", run: all({ op: "transpose", semitones: 12 }) },
     { label: "Octave down", run: all({ op: "transpose", semitones: -12 }) },
     SEPARATOR,
-    { label: "Quantize to 1/16", run: all({ op: "quantize", grid: 0.25, strength: 1, ends: false }) },
+    { label: "Quantise to 1/16", run: all({ op: "quantize", grid: 0.25, strength: 1, ends: false }) },
     { label: "Legato", run: all({ op: "legato" }) },
     { label: "Reverse", run: all({ op: "reverse" }) },
     SEPARATOR,
@@ -123,7 +162,7 @@ export function audioItems(clip: Clip, audio: Clip[], d: Pick<ClipMenuDeps, "run
     { label: "Fade in curve", items: curves("in") },
     { label: "Fade out curve", items: curves("out") },
     { label: "Reverse", checked: props.reversed, run: all({ reversed: !props.reversed }) },
-    { label: "Normalize", checked: props.normalize, run: all({ normalize: !props.normalize }) },
+    { label: "Normalise", checked: props.normalize, run: all({ normalize: !props.normalize }) },
     { label: "Remove DC offset", checked: props.remove_dc, run: all({ remove_dc: !props.remove_dc }) },
   ];
 }
@@ -132,13 +171,15 @@ export interface ClipMenuDeps {
   run: (...cmds: Command[]) => void;
   /** Opens a MIDI clip in the piano roll. */
   open: (clip: number) => void;
-  ask: (label: string, value: string) => string | null;
+  ask: Ask;
   /** Splits the selection at the playhead (the playlist's Ctrl+E). */
   split: () => void;
   /** Copies the menu's clips to the playlist's clipboard. */
   copy: () => void;
   /** Copies them, then deletes them. */
   cut: () => void;
+  /** Looks for the file of an audio clip whose file is missing; absent when none is. */
+  findFile?: () => void;
   /** Deletes clips the playlist's way (closing the gaps in ripple mode); default: remove them. */
   remove?: (ids: number[]) => void;
   /** The project's next id, so "Duplicate linked" can link the copy it makes in the same batch. */
@@ -190,13 +231,9 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
   return tidyEntries([
     clip.content.type === "midi" && { label: "Open in piano roll", keys: "dbl-click", run: () => d.open(clip.id) },
     {
-      label: "Rename…",
+      label: many ? `Rename ${targets.length} clips…` : "Rename…",
       keys: "F2",
-      disabled: many,
-      run: () => {
-        const name = d.ask("Clip name", clip.name)?.trim();
-        if (name && name !== clip.name) d.run({ type: "rename_clip", clip: clip.id, name });
-      },
+      run: () => renameClips([clip, ...targets.filter((c) => c !== clip)], d.ask, d.run),
     },
     SEPARATOR,
     { label: "Cut", keys: "Ctrl+X", run: d.cut },
@@ -210,8 +247,8 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
     trimToPlayhead(targets, playhead, d.run),
     {
       label: "Duplicate N times…",
-      run: () => {
-        const n = Number(d.ask("How many copies?", "4"));
+      run: async () => {
+        const n = Number(await d.ask("How many copies?", "4", "Duplicate"));
         if (!Number.isInteger(n) || n < 1 || n > MAX_COPIES) return;
         const copies = Array.from({ length: n }, (_, i) =>
           targets.map((c): Command => ({ type: "duplicate_clip", clip: c.id, start: c.start + span * (i + 1) })),
@@ -222,11 +259,14 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
     ...linkItems(clip, targets, span, d.nextId, d.run, d.ask, d.selectClips, d.allClips),
     many && {
       label: `Join ${targets.length} clips`,
-      disabled: !joinable(targets),
-      run: () => d.run({ type: "join_clips", clips: targets.map((c) => c.id) }),
+      keys: "Ctrl+J",
+      disabled: !joinCommands(targets).length,
+      run: () => d.run(...joinCommands(targets)),
     },
     midi.length > 0 && { label: "Notes", items: noteItems(midi, d) },
     SEPARATOR,
+    d.findFile && { label: "Find missing file…", run: d.findFile },
+    d.findFile && SEPARATOR,
     ...audioItems(clip, audio, d),
     ...(d.audioTool ? audioToolItems(clip, targets, d.audioTool, d.bpm) : []),
     SEPARATOR,

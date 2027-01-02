@@ -6,6 +6,7 @@ import {
   SAMPLER_ZONES,
   SFZ_REGIONS,
   dropRange,
+  dragZoneEdge,
   dropZoneCommands,
   editOpcodeCommand,
   editZoneCommand,
@@ -91,6 +92,15 @@ describe("zone drops", () => {
     expect(dropRange(60, zones, true)).toEqual([53, 64]);
     expect(dropRange(10, zones, true)).toEqual([0, 22]);
     expect(dropRange(40, zones, true)).toEqual([40, 40]);
+  });
+
+  it("a dragged edge moves alone, and stops at the opposite one and at the ends", () => {
+    const z = zonesOf(SAMPLER_ZONES, { "zone.a": "64 60 70 20 100 /s/a.wav" })[0];
+    expect(dragZoneEdge(z, "lo", -3)).toMatchObject({ lo: 0, hi: 70, root: 64 });
+    expect(dragZoneEdge(z, "lo", 90).lo).toBe(70);
+    expect(dragZoneEdge(z, "hi", 200).hi).toBe(127);
+    expect(dragZoneEdge(z, "velHi", 5).velHi).toBe(20);
+    expect(dragZoneEdge(z, "velLo", 50)).toMatchObject({ velLo: 50, velHi: 100 });
   });
 
   it("one new zone per sample, named after it, on consecutive keys", () => {

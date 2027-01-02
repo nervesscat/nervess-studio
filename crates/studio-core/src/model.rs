@@ -445,6 +445,11 @@ impl Project {
         seconds + (beats - at) * 60.0 / bpm
     }
 
+    /// How many beats `seconds` of sound take up from `start`, in the tempo there.
+    pub fn beats_for(&self, start: Beats, seconds: f64) -> Beats {
+        self.seconds_to_beats(self.beats_to_seconds(start) + seconds) - start
+    }
+
     /// The beat reached `seconds` after the start: the inverse of [`Project::beats_to_seconds`].
     pub fn seconds_to_beats(&self, seconds: f64) -> Beats {
         let (mut at, mut bpm, mut elapsed) = (0.0, self.tempo_bpm, 0.0);

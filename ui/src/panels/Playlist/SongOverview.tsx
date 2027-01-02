@@ -3,6 +3,7 @@ import type { Clip, Marker, Track } from "../../api/types";
 import { onFrame } from "../../components";
 import { glideX } from "../../lib/frameWrite";
 import { currentBeat, useStudio } from "../../store";
+import { tempoAt } from "../Transport/clock";
 import { palette } from "./draw";
 import { overviewLanes, ovX, scrollForDrag, scrollForPress, viewportBox, type OverviewScale } from "./overview";
 
@@ -82,8 +83,9 @@ export function SongOverview(props: Props) {
     () =>
       onFrame(() => {
         const st = useStudio.getState();
-        const v = st.transport.playing && beats > 0 ? ((st.project?.tempo_bpm ?? 120) / 60_000) * (width / beats) : 0;
-        glideX(head.current, ovX(currentBeat(), { width, beats }), v);
+        const b = currentBeat();
+        const v = st.transport.playing && beats > 0 ? (tempoAt(b, st.project?.tempo_bpm ?? 120, st.project?.tempo_changes) / 60_000) * (width / beats) : 0;
+        glideX(head.current, ovX(b, { width, beats }), v);
         return st.transport.playing ? undefined : false;
       }, head.current?.parentElement),
     [width, beats],
@@ -94,15 +96,22 @@ export function SongOverview(props: Props) {
     const el = e.currentTarget;
     el.setPointerCapture(e.pointerId);
     const left = el.getBoundingClientRect().left;
+    const from = scrollX;
     const first = scrollForPress(e.clientX - left, box, scale, pxPerBeat);
     onScroll(first.scrollX);
     const move = (ev: PointerEvent) => onScroll(scrollForDrag(ev.clientX - left, first.grab, scale, pxPerBeat));
     const up = () => {
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", cancel);
+    };
+    const cancel = () => {
+      up();
+      onScroll(from);
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", cancel);
   };
 
   return (

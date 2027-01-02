@@ -1,5 +1,7 @@
 import { createContext, useContext, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import type { Id, MappingTarget } from "../api/types";
+import type { AutomationTarget, Id, MappingTarget } from "../api/types";
+import { laneOf } from "../automation/model";
+import { showLane } from "../automation/strip";
 import { describeCc, mappingFor, removeMapping, sameTarget, startLearn } from "../lib/io";
 import { useStudio } from "../store";
 import { openContextMenu, SEPARATOR } from "../overlays/ContextMenu/menu";
@@ -15,23 +17,42 @@ export interface LearnableProps {
   altClick?: boolean;
 }
 
+/** What an automation lane can move, of what a controller can. */
+function laneTarget(t: MappingTarget): AutomationTarget | null {
+  switch (t.type) {
+    case "param":
+      return { type: "device_param", device: t.device, param: t.param };
+    case "track_volume":
+    case "track_pan":
+    case "master_volume":
+      return t;
+    default:
+      return null;
+  }
+}
+
 /**
- * Wraps a control for MIDI learn: right-click (or Alt-click) → "MIDI learn"; pulses while the
- * studio waits for a CC for it, and shows a dot once a controller drives it.
+ * Wraps a control for its right-click menu: **Automate** (its lane under the playlist) and MIDI
+ * learn (Alt-click too). It pulses while the studio waits for a CC for it, and shows a dot once a
+ * controller drives it.
  */
 export function Learnable({ target, children, altClick = true }: LearnableProps) {
   const available = useStudio((s) => s.ioAvailable === true);
   const learning = useStudio((s) => sameTarget(s.io?.learn, target));
   const mapping = useStudio((s) => mappingFor(s.project?.midi_mappings, target));
-  if (!available && !mapping) return <>{children}</>;
+  const lane = laneTarget(target);
+  if (!available && !mapping && !lane) return <>{children}</>;
 
   const menu = (e: MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    const project = useStudio.getState().project;
+    const midi = available || mapping;
     openContextMenu(e.clientX, e.clientY, [
-      { label: mapping ? `MIDI: ${describeCc(mapping)}` : "MIDI", disabled: true },
-      SEPARATOR,
-      { label: learning ? "Cancel MIDI learn" : "MIDI learn", keys: altClick ? "Alt-click" : undefined, disabled: !available, run: () => startLearn(target) },
+      ...(lane ? [{ label: project && laneOf(project, lane) ? "Show automation" : "Automate", run: () => showLane(lane) }] : []),
+      ...(lane && midi ? [SEPARATOR] : []),
+      ...(mapping ? [{ label: `MIDI: ${describeCc(mapping)}`, disabled: true }] : []),
+      ...(midi ? [{ label: learning ? "Cancel MIDI learn" : "MIDI learn", keys: altClick ? "Alt-click" : undefined, disabled: !available, run: () => startLearn(target) }] : []),
       ...(mapping ? [{ label: "Remove mapping", danger: true, run: () => removeMapping(mapping.id) }] : []),
     ]);
   };

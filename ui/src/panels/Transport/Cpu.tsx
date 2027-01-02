@@ -3,19 +3,18 @@ import { api } from "../../api/client";
 import type { AudioInfo } from "../../api/types";
 import { publishAudio, subscribeAudio } from "../../api/audioPoll";
 import { useStudio } from "../../store";
-import { cpuBand, describeAudio, formatCpu, smoothLoad } from "./cpu";
+import { cpuBand, describeAudio, formatCpu } from "./cpu";
 
 /** The transport's DSP load gauge: render time against the audio deadline, plus dropouts. */
 export function CpuMeter() {
   const [info, setInfo] = useState<AudioInfo | null>(null);
-  const [load, setLoad] = useState(0);
+  const load = info?.cpu_load ?? 0;
   const [reopening, setReopening] = useState(false);
   const lastXruns = useRef<number | null>(null);
   const [newXruns, setNewXruns] = useState(0);
 
   const take = (a: AudioInfo) => {
     setInfo(a);
-    setLoad((prev) => smoothLoad(prev, a.cpu_load));
     // Dropouts since the gauge last looked: flash them until a quiet second passes.
     const before = lastXruns.current;
     lastXruns.current = a.xruns;
@@ -25,7 +24,7 @@ export function CpuMeter() {
   // The shared poll (the status bar reads the same answers).
   const takeRef = useRef(take);
   takeRef.current = take;
-  // Every answer, unchanged ones too: the smoothing and the dropout flash move on each poll.
+  // Every answer, unchanged ones too: the dropout flash ends on a quiet one.
   useEffect(() => subscribeAudio((a) => (a ? takeRef.current(a) : setInfo(null)), undefined, true), []);
 
   const reopen = () => {

@@ -1,5 +1,6 @@
 // GET /api/taste: the taste profile agents read (studio_log::taste::TasteProfile, the fields
 // this view shows) and the fate of each recent agent edit (EditFate). Mirrors the Rust types.
+import { request as fetch } from "../../lib/errors";
 
 export interface Count {
   name: string;
@@ -117,7 +118,7 @@ export interface Taste {
 
 export async function fetchTaste(edits = 100): Promise<Taste> {
   const r = await fetch(`/api/taste?edits=${edits}`);
-  if (!r.ok) throw new Error(`taste: ${r.status}`);
+  if (!r.ok) throw new Error("The taste profile could not be read.");
   return (await r.json()) as Taste;
 }
 
@@ -152,12 +153,23 @@ export function topDevices(devices: readonly DeviceTaste[], n = 12): DeviceTaste
   return devices.filter((d) => d.added > 0).slice(0, n);
 }
 
-/** Readable edit: "set_param" on "fx.delay" → "set param · Delay", "track 3" → its name. */
-export function editLine(e: EditFate, names: ReadonlyMap<string, string>, tracks: ReadonlyMap<number, string> = new Map()): string {
-  const what = e.command_type.replace(/_/g, " ");
-  const track = /^track (\d+)$/.exec(e.about);
-  const subject = track ? tracks.get(Number(track[1])) ?? e.about : names.get(e.about) ?? e.about;
-  const about = e.about ? ` · ${subject}` : "";
-  const n = e.commands > 1 ? ` ×${e.commands}` : "";
-  return `${what}${about}${n}`;
+/** Verbs of commands whose past is not made with -d or -ed. */
+const PAST: Record<string, string> = {
+  set: "Set", split: "Split", make: "Made", write: "Wrote", freeze: "Froze", unfreeze: "Unfroze", copy: "Copied", trim: "Trimmed", thin: "Thinned", comp: "Comped",
+};
+/** Words of command names as the rest of the studio writes them. */
+const WORDS: Record<string, string> = { midi: "MIDI", vca: "VCA" };
+
+/**
+ * Readable edit: the log's own line for it (`line`), else, for one older than the lines read in, what
+ * its first command did: "add_midi_clip" → "Added MIDI clip", "set_param" on "fx.delay" → "Changed
+ * settings · Delay". Track numbers are left out: in another song they meant another track.
+ */
+export function editLine(e: EditFate, names: ReadonlyMap<string, string>, line: string | null = null): string {
+  if (line) return line;
+  const [verb, ...rest] = e.command_type.replace(/^set_params?$/, "change_settings").split("_");
+  const did = PAST[verb] ?? `${verb[0]?.toUpperCase() ?? ""}${verb.slice(1)}${verb.endsWith("e") ? "d" : "ed"}`;
+  const device = names.get(e.about);
+  const more = e.commands > 1 ? ` + ${e.commands - 1} more` : "";
+  return `${[did, ...rest.map((w) => WORDS[w] ?? w)].join(" ")}${device ? ` · ${device}` : ""}${more}`;
 }

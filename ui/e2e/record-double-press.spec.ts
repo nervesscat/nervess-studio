@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { addTrackFromUi, expect, expectProject, test } from "./fixtures";
 
 // Ctrl+R twice in quick succession: the second press used to go out while the first start was
 // still on its way, so it sent another start (refused) and the studio kept recording.
@@ -16,4 +16,14 @@ test("a quick Ctrl+R, Ctrl+R starts and stops a recording", async ({ studio: pag
     await expect(rec).toHaveAttribute("aria-pressed", "false");
     await expect.poll(async () => (await (await request.get("/api/transport")).json()).playing).toBe(false);
   }
+});
+
+test("recording with nothing armed offers to arm the selected track, and then records", async ({ studio: page, request }) => {
+  await addTrackFromUi(page, request);
+  await page.keyboard.press("Control+r");
+  await page.getByRole("button", { name: /^Arm .* and record$/ }).click();
+  await expectProject(request, (p) => p.tracks[0].armed, "the track is armed");
+  await expect(page.getByTestId("recording-block")).toBeVisible();
+  await page.keyboard.press("Control+r");
+  await expect(page.getByTestId("recording-block")).toBeHidden();
 });

@@ -365,7 +365,10 @@ pub(crate) mod tests {
     fn cmd(command: Command, created: Vec<Id>) -> Action {
         Action::Command {
             command,
-            outcome: Outcome { created },
+            outcome: Outcome {
+                created,
+                removed: None,
+            },
             joins: None,
         }
     }

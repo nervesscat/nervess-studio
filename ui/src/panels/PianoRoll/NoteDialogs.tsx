@@ -7,9 +7,11 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Note } from "../../api/types";
 import { NumberDrag, Segmented, Select, Toggle } from "../../components";
-import { gridOf, SNAPS } from "./geometry";
+import { DialogClose } from "../../components/DialogClose";
+import { barBeats, gridOf, SNAPS } from "./geometry";
 import { DEFAULT_HUMANIZE, humanizeNotes, newSeed, type HumanizeSettings } from "./humanize";
 import { DEFAULT_QUANTIZE, QUANTIZE_MOVES, quantizeNotes, type QuantizeMove } from "./quantize";
+import { holdKeys } from "../../shortcuts";
 
 export type NoteDialogKind = "quantize" | "humanize";
 
@@ -71,6 +73,7 @@ export function QuantizeDialog(p: QuantizeDialogProps) {
     () =>
       quantizeNotes(p.targets, {
         grid: gridOf(s.snap, p.timeSignature),
+        bar: barBeats(p.timeSignature),
         strength: s.strength / 100,
         swing: s.swing / 100,
         window: s.window / 100,
@@ -145,7 +148,7 @@ export function HumanizeDialog(p: HumanizeDialogProps) {
     <Dialog title="Humanise" count={p.targets.length} moved={after.length} onApply={apply} onClose={p.onClose} preview={s.preview} setPreview={(preview) => set({ preview })}>
       <Field label="Timing" hint={ms ? "Starts move up to this many milliseconds either way" : "Starts move up to this many ticks (960 a beat) either way"}>
         <NumberDrag title="Timing" value={s.timing} min={0} max={ms ? 250 : 480} step={1} pixelsPerStep={2} format={pm(ms ? " ms" : "")} parse={num} width={64} onCommit={(timing) => set({ timing })} />
-        <Segmented label="Timing unit" value={ms ? 1 : 0} options={["Ticks", "ms"]} onChange={(i) => set({ unit: i ? "ms" : "ticks" })} />
+        <Segmented label="Timing unit" showLabel={false} value={ms ? 1 : 0} options={["Ticks", "ms"]} onChange={(i) => set({ unit: i ? "ms" : "ticks" })} />
       </Field>
       <Field label="Velocity" hint="Up to this many points of velocity either way">
         <NumberDrag title="Velocity" value={s.velocity} min={0} max={50} step={1} pixelsPerStep={2} format={pm("%")} parse={num} width={64} onCommit={(velocity) => set({ velocity })} />
@@ -209,7 +212,7 @@ function Dialog({ title, count, moved, preview, setPreview, onApply, onClose, ch
         onPointerDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           // A modal: the editor's and the app's keys wait until it closes.
-          e.stopPropagation();
+          holdKeys(e);
           const field = (e.target as HTMLElement).closest("input, select, textarea, .w-number");
           if (e.key === "Escape") onClose();
           else if (e.key === "Enter" && !field) onApply();
@@ -222,6 +225,7 @@ function Dialog({ title, count, moved, preview, setPreview, onApply, onClose, ch
           <span className="muted">
             {count} note{count === 1 ? "" : "s"}
           </span>
+          <DialogClose onClose={onClose} />
         </div>
         <div className="pr-dlg-body">{children}</div>
         <div className="pr-dlg-foot">

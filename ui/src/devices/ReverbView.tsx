@@ -1,6 +1,6 @@
 import type { ParamInfo } from "../api/types";
 import { clamp, formatValue } from "../components";
-import { useStudio } from "../store";
+import { useTempoHere } from "../lib/tempoHere";
 import { linePath } from "./curves";
 import { earlyTimes, niceSpan, reverbDb, reverbLayout, timeEdit, timeMs, toDb } from "./echoes";
 import type { DeviceViewProps } from "./types";
@@ -21,7 +21,7 @@ const OCTAVE_PX = 60;
  */
 export function ReverbView({ info, value, setMany }: DeviceViewProps) {
   const l = reverbLayout(info.params)!;
-  const bpm = useStudio((s) => s.project?.tempo_bpm ?? 120);
+  const { bpm } = useTempoHere();
   const d = useParamDrag(value, setMany);
   const v = d.shown;
   const pre = l.predelay ? timeMs(l.predelay, v, bpm, l.sync, l.division) : 0;
@@ -96,8 +96,9 @@ export function ReverbView({ info, value, setMany }: DeviceViewProps) {
       </g>
       {l.predelay && handle("pre", x(pre), dbY(0), preParams, `${l.predelay.name} ${preText}`, preDrag, 12)}
       {handle("decay", x(end), dbY(-60), [l.decay], `${l.decay.name} ${formatValue(decay, l.decay.unit)}`, decayDrag, 12)}
-      <text className="dv-axis" x={PAD + 2} y={9}>
-        {l.predelay ? `${preText} · ` : ""}RT60 {formatValue(decay, l.decay.unit)}
+      {/* At the right: at the left it lay under the predelay's handle. */}
+      <text className="dv-readout" x={W - PAD} y={10}>
+        {l.predelay ? `${l.predelay.name} ${preText} · ` : ""}{l.decay.name} {formatValue(decay, l.decay.unit)}
       </text>
     </svg>
   );

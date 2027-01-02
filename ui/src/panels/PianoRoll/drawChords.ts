@@ -15,7 +15,8 @@ export function drawChords(ctx: CanvasRenderingContext2D, spans: readonly ChordS
     const x0 = Math.max(KEYS_W, beatToX(s.start, v));
     const x1 = Math.min(width, beatToX(s.end, v));
     if (x1 - x0 < 4) continue;
-    ctx.fillStyle = "rgba(0,0,0,0.45)";
+    // The theme's own panel colour: a dark band would swallow the names in a light theme.
+    ctx.fillStyle = pal.panel2;
     ctx.fillRect(x0 + 1, y + 1, x1 - x0 - 2, CHORD_STRIP_H - 2);
     ctx.fillStyle = pal.accent;
     ctx.fillRect(x0 + 1, y + 1, 2, CHORD_STRIP_H - 2);

@@ -1,8 +1,8 @@
 import type { ParamInfo } from "../api/types";
 import { clamp, formatValue } from "../components";
-import { compressorOut, gainReduction, linePath } from "./curves";
+import { linePath } from "./curves";
 import { GrMeter } from "./GrMeter";
-import { compLayout } from "./layouts";
+import { compLayout, compOut, makeupDb } from "./layouts";
 import type { DeviceViewProps } from "./types";
 import { useParamDrag } from "./useParamDrag";
 import { useWheel } from "./useWheel";
@@ -15,19 +15,20 @@ const py = (db: number) => S - px(db);
 
 /**
  * Input → output level with the threshold as a handle: drag sideways for threshold, up and down
- * for ratio (Shift fine), wheel for knee. Beside it, how far the curve pulls a signal down
- * at -6, -12 and -18 dBFS, and the makeup that follows.
+ * for ratio (Shift fine), wheel for knee. Beside it, how far the curve moves a signal at three
+ * levels, and the makeup that follows.
  */
 export function CompressorView({ device, info, value, setMany }: DeviceViewProps) {
   const c = compLayout(info.params)!;
   const d = useParamDrag(value, setMany);
   const v = d.shown;
   const t = v(c.threshold), r = v(c.ratio), k = c.knee ? v(c.knee) : 0;
-  const makeup = c.makeup && c.makeup.unit === "db" ? v(c.makeup) : 0;
+  const makeup = makeupDb(c, v);
+  const out = (inDb: number) => compOut(c, v, inDb);
   const pts: [number, number][] = [];
   for (let i = 0; i <= 120; i++) {
     const inDb = LO + (i / 120) * -LO;
-    pts.push([px(inDb), py(compressorOut(inDb, t, r, k) + makeup)]);
+    pts.push([px(inDb), py(out(inDb) + makeup)]);
   }
   const describe = [c.threshold, c.ratio, c.knee].filter((p): p is ParamInfo => !!p).map((p) => `${p.name} ${formatValue(v(p), p.unit, p.choices)}`).join(", ");
 
@@ -48,8 +49,9 @@ export function CompressorView({ device, info, value, setMany }: DeviceViewProps
     if (kn) d.nudge({ [kn.id]: clamp(v(kn) + dir * (fine ? 0.25 : 1), kn.min, kn.max) });
   }, () => !!c.knee);
 
-  const GR_LEVELS = [-6, -12, -18];
-  const ty = py(compressorOut(t, t, r, k) + makeup);
+  // Where it works: an expander on the quiet, a compressor on the loud.
+  const GR_LEVELS = c.direction ? [-30, -45, -60] : [-6, -12, -18];
+  const ty = py(out(t) + makeup);
   return (
     <div className="dv-row">
       <svg ref={wheelRef} className="dv-graph dv-comp" width={S} height={S} viewBox={`0 0 ${S} ${S}`} role="group" aria-label={`${info.name} transfer curve`}>
@@ -94,14 +96,15 @@ export function CompressorView({ device, info, value, setMany }: DeviceViewProps
         <div className="dv-gr-title">GR</div>
         <GrMeter device={device.id} />
         {GR_LEVELS.map((lvl) => {
-          const gr = gainReduction(lvl, t, r, k);
+          const gr = lvl - out(lvl);
+          const text = Math.abs(gr) >= 0.05 ? `${gr > 0 ? "-" : "+"}${Math.abs(gr).toFixed(1)}` : "0.0";
           return (
-            <div key={lvl} className="dv-gr-row" title={`At ${lvl} dBFS in: -${gr.toFixed(1)} dB`}>
+            <div key={lvl} className="dv-gr-row" title={`At ${lvl} dBFS in: ${text} dB`}>
               <span className="dv-gr-in">{lvl}</span>
               <span className="dv-gr-bar">
-                <span style={{ width: `${clamp(gr / 24, 0, 1) * 100}%` }} />
+                <span style={{ width: `${clamp(Math.abs(gr) / 24, 0, 1) * 100}%` }} />
               </span>
-              <span className="dv-gr-val">{gr >= 0.05 ? `-${gr.toFixed(1)}` : "0.0"}</span>
+              <span className="dv-gr-val">{text}</span>
             </div>
           );
         })}

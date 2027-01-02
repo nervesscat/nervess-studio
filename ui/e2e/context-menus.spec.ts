@@ -106,3 +106,27 @@ test("device card menu: bypass, a preset from the submenu, move right, remove", 
   const p = await expectProject(request, (p) => fx(p).length === 1, "drive removed");
   expect(fx(p)[0].id).toBe(delay.id);
 });
+
+test("a track's delay is set from its menu, and the header says it", async ({ studio: page, request }) => {
+  await request.post("/api/commands", { data: { commands: [{ type: "add_track", name: "Keys", kind: "instrument" }] } });
+  const header = page.getByTestId("track-header").first();
+  const ask = async () => {
+    await header.click({ button: "right", position: { x: 40, y: 10 } });
+    await page.locator(".cm-item", { hasText: /^Delay…/ }).click();
+    return page.getByRole("dialog").getByRole("textbox");
+  };
+  const field = await ask();
+  await expect(field).toHaveValue("0 ms");
+  await field.fill("later");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toContainText("Type milliseconds");
+  await field.fill("-12.5");
+  await page.keyboard.press("Enter");
+  await expectProject(request, (p) => p.tracks[0].bus.delay_ms === -12.5, "plays earlier");
+  await expect(header).toContainText("−12.5 ms");
+  await expect(await ask()).toHaveValue("−12.5 ms");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+z");
+  await expectProject(request, (p) => !p.tracks[0].bus.delay_ms, "one undo takes it back");
+  await expect(header).not.toContainText("ms");
+});

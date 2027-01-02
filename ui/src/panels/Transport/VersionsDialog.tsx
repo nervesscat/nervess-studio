@@ -4,8 +4,11 @@ import type { ProjectVersion } from "../../api/types";
 import { ProjectThumb } from "../../components/ProjectThumb";
 import { useStudio } from "../../store";
 import { describeSummary } from "./versions";
+import { DialogClose } from "../../components";
+import { when } from "../../lib/when";
+import { errorText } from "../../overlays/toasts";
+import { Loading } from "../../components/Loading";
 
-const when = (at: number) => new Date(at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
 /** File > Previous versions: the versions the open project's saves replaced, newest first, each
  * with a thumbnail and what it holds; Restore opens one as unsaved changes to the same file. */
@@ -24,7 +27,7 @@ export function VersionsDialog() {
     setError(null);
     setSelected(null);
     setList(null);
-    api.files.versions().then(setList, (e) => setError(String(e)));
+    api.files.versions().then(setList, (e) => setError(errorText(e)));
   }, [dialog]);
 
   if (dialog !== "versions") return null;
@@ -56,12 +59,11 @@ export function VersionsDialog() {
       >
         <div className="help-head">
           Previous versions
-          <button className="icon-btn" onClick={close}>
-            ×
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="fd-body">
           {!file && <div className="muted">The project has no file yet: save it, and each later save keeps the version it replaces.</div>}
+          {file && !list && !error && <Loading />}
           {file && list && list.length === 0 && (
             <div className="muted">No previous versions yet: each save keeps the version it replaces (the last ten), in Backup/ next to the file.</div>
           )}
@@ -76,7 +78,7 @@ export function VersionsDialog() {
                   onDoubleClick={() => void restore(v.path)}
                 >
                   <ProjectThumb rows={v.summary?.thumbnail ?? []} width={72} height={28} />
-                  <span className="fd-name">{when(v.at)}</span>
+                  <span className="fd-name">{when(v.at * 1000, { seconds: true })}</span>
                   <span className="fd-path">{v.summary ? describeSummary(v.summary) : "cannot be read"}</span>
                 </button>
               ))}

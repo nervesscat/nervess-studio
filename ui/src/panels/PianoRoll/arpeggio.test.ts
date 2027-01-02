@@ -25,6 +25,15 @@ describe("arpeggiator", () => {
     expect(edit.add.every((x) => x.length === 0.125)).toBe(true);
   });
 
+  it("takes notes played almost together for the chord they are, and runs on the grid", () => {
+    const played = [n(1, 60, 1.998, 0.5), n(2, 64, 2.021, 0.5), n(3, 67, 2.004, 0.5), n(4, 72, 2.25, 0.25)];
+    const edit = arpeggiateChords(played, { pattern: "Up", rate: 0.25, gate: 1, octaves: 1 });
+    expect(edit.remove.sort()).toEqual([1, 2, 3]);
+    expect(edit.add.map((x) => [x.pitch, x.start])).toEqual([[60, 2], [64, 2.25]]);
+    // A run of 64ths is a run, not a chord.
+    expect(arpeggiateChords([0, 1, 2].map((i) => n(i, 60 + i, i / 16, 0.05)), { pattern: "Up", rate: 0.25, gate: 1, octaves: 1 }).remove).toEqual([]);
+  });
+
   it("accents the beat and is repeatable when random", () => {
     const a = arpeggiateChords(cMajor.map((x) => ({ ...x, length: 2 })), { pattern: "Random", rate: 0.5, gate: 1, octaves: 2, seed: 7, accent: 0.25 });
     const b = arpeggiateChords(cMajor.map((x) => ({ ...x, length: 2 })), { pattern: "Random", rate: 0.5, gate: 1, octaves: 2, seed: 7, accent: 0.25 });

@@ -98,6 +98,41 @@ export function queryFor(view: View, text: string, filters: { tags: string[]; lo
   return q;
 }
 
+/** Whether the view comes with an order of its own (the closest first, the latest first) and as one list. */
+export const hasOwnOrder = (view: View) => view.kind === "similar" || view.kind === "recent";
+
+/**
+ * What the search, the filters and a column header leave of such a list. They mean what they mean in
+ * a search of the library (studio-library, `index.rs`); without `sort` the list keeps its own order.
+ */
+export function refine(entries: readonly BrowserEntry[], q: BrowserQuery, sort: BrowserQuery["sort"] | null): BrowserEntry[] {
+  const words = (q.text ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  const key = parseKey(q.key);
+  const keyRank = (e: BrowserEntry) => {
+    const k = parseKey(e.key);
+    return k ? k.pc * 2 + (k.minor ? 1 : 0) : 99;
+  };
+  const left = entries.filter((e) => {
+    if (q.loops !== undefined && q.loops !== e.loop) return false;
+    if (q.bpm_min !== undefined && !(e.bpm !== undefined && e.bpm >= q.bpm_min)) return false;
+    if (q.bpm_max !== undefined && !(e.bpm !== undefined && e.bpm <= q.bpm_max)) return false;
+    if (key) {
+      const k = parseKey(e.key);
+      if (!k || k.pc !== key.pc || k.minor !== key.minor) return false;
+    }
+    const tags = [...e.tags, ...(e.user_tags ?? [])];
+    if (!(q.tags ?? []).every((t) => tags.some((x) => x.toLowerCase() === t.toLowerCase()))) return false;
+    const hay = `${e.rel} ${tags.join(" ")} ${e.category} ${e.key ?? ""} ${e.place}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+  if (!sort) return left;
+  const by = (f: (e: BrowserEntry) => number) => (a: BrowserEntry, b: BrowserEntry) => f(a) - f(b) || a.name.localeCompare(b.name);
+  if (sort === "bpm") return left.sort(by((e) => e.bpm ?? Infinity));
+  if (sort === "key") return left.sort(by(keyRank));
+  if (sort === "seconds") return left.sort(by((e) => e.seconds));
+  return left.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** The folders directly under `folder` (rel paths of entries), for the folder tree. */
 export function subfolders(entries: readonly Pick<BrowserEntry, "rel">[], folder = ""): string[] {
   const prefix = folder ? `${folder.replace(/\/+$/, "")}/` : "";

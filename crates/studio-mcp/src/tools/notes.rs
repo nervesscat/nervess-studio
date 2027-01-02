@@ -1,12 +1,12 @@
 //! Notes inside clips: read them as compact text, write, replace, remove and transform them.
 
 use crate::notation::{
-    self, beats_per_bar, format_notes, position_arg, round_up_to_bar, specs, Parsed,
+    self, beats_per_bar, format_notes, position_arg, round_up_to_bar, specs, Bars, Parsed,
 };
 use crate::plan::{reply, Plan};
 use crate::{args, pitch, resolve, Ctx, Tool};
 use serde_json::{json, Value};
-use studio_core::{ClipContent, Command, Id, Note, NoteSpec, Project};
+use studio_core::{ClipContent, Command, Id, Note, NoteSpec, Project, CHORD_SPREAD};
 
 pub fn tools() -> Vec<Tool> {
     vec![
@@ -113,11 +113,11 @@ pub fn midi_notes(p: &Project, clip: Id) -> Result<&[Note], String> {
 /// Lengthens `clip` to whole bars when notes run to `end`; returns the new length.
 pub fn grow(plan: &mut Plan, clip: Id, end: f64) -> Result<Option<f64>, String> {
     let p = plan.project();
-    let length = p.clip(clip).map_or(0.0, |c| c.length);
+    let (start, length) = p.clip(clip).map_or((0.0, 0.0), |c| (c.start, c.length));
     if end <= length + 1e-9 {
         return Ok(None);
     }
-    let new = round_up_to_bar(end, beats_per_bar(p.time_signature));
+    let new = round_up_to_bar(end, Bars::of(p).len_at(start));
     plan.push(Command::ResizeClip { clip, length: new })?;
     Ok(Some(new))
 }
@@ -135,7 +135,7 @@ fn get_notes(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         "text": format_notes(&specs(notes)),
     });
     if args::bool_or(a, "grid", false)? {
-        let bpb = beats_per_bar(p.time_signature);
+        let bpb = Bars::of(p).len_at(c.start);
         let step = notation::length_arg(a, "step", bpb)?.unwrap_or(0.25);
         if !(1.0 / 64.0..=4.0).contains(&step) {
             return Err(format!("`step` must be 1/64 to 4 beats, got {step}"));
@@ -164,12 +164,15 @@ fn get_notes(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 
 fn write(ctx: &mut Ctx, a: &Value, replace: bool) -> Result<Value, String> {
     let p = ctx.session.project();
-    let bpb = beats_per_bar(p.time_signature);
     let clip = resolve::clip_arg(p, a, "clip")?;
+    // `at` is a place in the clip: its bars are counted from its start.
+    let start = p.clip(clip).map_or(0.0, |c| c.start);
+    let ruler = Bars::in_clip(p, start);
+    let bpb = ruler.len_at(0.0);
     midi_notes(p, clip)?;
     let Parsed { mut notes, .. } =
         notation::notes_arg(a, bpb)?.ok_or("give `notes` (text or array) or `grid`")?;
-    if let Some(at) = position_arg(a, "at", bpb)? {
+    if let Some(at) = position_arg(a, "at", &ruler)? {
         for n in &mut notes {
             n.start += at;
         }
@@ -322,7 +325,7 @@ fn transform_notes(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
                 }
                 s.pitch = pitch as u8;
                 if legato {
-                    if let Some(next) = starts.iter().find(|t| **t > n.start + 1e-9) {
+                    if let Some(next) = starts.iter().find(|t| **t >= n.start + CHORD_SPREAD) {
                         s.length = next - n.start;
                     } else {
                         s.length = (clip_len - n.start).max(s.length.min(clip_len));

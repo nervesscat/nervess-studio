@@ -28,6 +28,9 @@ test("the human posts a request, an agent answers it over MCP, and the reply sho
 
   // The human asks from the inbox's text box; it shows as an open request.
   await page.getByLabel("Ask an agent").fill("Make the bass darker");
+  // Escape leaves the field, and the words stay until they are sent.
+  await page.getByLabel("Ask an agent").press("Escape");
+  await expect(page.getByLabel("Ask an agent")).toHaveValue("Make the bass darker");
   await page.getByLabel("Ask an agent").press("Enter");
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("Make the bass darker");
@@ -54,4 +57,18 @@ test("the human posts a request, an agent answers it over MCP, and the reply sho
   await page.locator(".inbox-title").click();
   await expect(page.locator(".inbox")).not.toHaveClass(/is-closed/);
   await expect(rows.first()).toContainText("Make the bass darker");
+});
+
+test("a request sent by mistake is taken back, and its words return to the box", async ({ studio: page, request }) => {
+  const box = page.getByLabel("Ask an agent", { exact: true });
+  await box.fill("make the bas darker");
+  await box.press("Enter");
+  const row = page.locator(".inbox-row", { hasText: "make the bas darker" });
+  await expect(row).toBeVisible();
+  await row.getByRole("button", { name: /Take back/ }).click();
+  await expect(row).toHaveCount(0);
+  await expect(box).toHaveValue("make the bas darker");
+  await expect(box).toBeFocused();
+  const left = (await (await request.get("/api/inbox")).json()) as { text: string }[];
+  expect(left.map((r) => r.text)).not.toContain("make the bas darker");
 });

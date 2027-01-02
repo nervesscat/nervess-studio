@@ -3,10 +3,12 @@ import { api } from "../../api/client";
 import type { Analysis, ChainPreset, FavKey, ListedUserPreset, Template } from "../../api/types";
 import { Segmented } from "../../components";
 import { useVirtualRows } from "../../components/useVirtualRows";
-import { presetParams } from "../../lib/devices";
+import { addDevice, defaultTarget, presetParams } from "../../lib/devices";
 import { beatsPerBar } from "../../lib/time";
 import { transportNow, useStudio } from "../../store";
 import { ownerOf } from "../DeviceRack/helpers";
+import { loadUserPresets, useUserPresets } from "../../lib/userPresets";
+import { savePresetForm } from "./SavePreset";
 import { FormDialog, type FormDialogProps } from "./FormDialog";
 import {
   NO_FILTER,
@@ -18,6 +20,7 @@ import {
   parseTags,
   presetEntries,
   targetDevice,
+  targetPlace,
   templateKey,
   templatesByGenre,
   canRevertAudition,
@@ -28,6 +31,8 @@ import "./presets.css";
 import { presetRowMenu } from "./menu";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { EmptyState } from "../../components/EmptyState";
+import { askConfirm } from "../../overlays/questions";
+import { leaveSong } from "../Transport/actions";
 
 export type PresetTab = "devices" | "chains" | "templates";
 const TABS: PresetTab[] = ["devices", "chains", "templates"];
@@ -163,6 +168,18 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
     return true;
   };
 
+  /** A preset of another device than the selected one comes with its device: an instrument on a new track, an effect on the selected one. */
+  const roleOf = (e: PresetEntry) => devices.find((d) => d.kind === e.kind)?.role;
+  const usePreset = async (e: PresetEntry) => {
+    const role = roleOf(e);
+    if (target?.kind === e.kind || !role) return void applyPreset(e);
+    const device = await addDevice({ kind: e.kind, role, preset: e.name }, defaultTarget(role));
+    if (device === null || e.source === "factory") return;
+    if (await act(() => api.presets.apply(device, e.name, e.kind))) useStudio.getState().note("preset_load", { device, kind: e.kind, preset: e.name, source: e.source });
+  };
+  const useLabel = (e: PresetEntry | null) =>
+    !e || target?.kind === e.kind || !roleOf(e) ? "Apply" : roleOf(e) === "effect" ? `Add to ${track?.name ?? "Master"}` : "newTrack" in defaultTarget("instrument") ? "Add on a new track" : `Add to ${track?.name}`;
+
   /** Applies the preset (one undo step), plays a note through it and renders a few bars to show levels. */
   const auditionPreset = async (e: PresetEntry) => {
     if (!target || !project) return;
@@ -199,28 +216,14 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
     await st.undo();
   };
 
+  // The device's own list, in the rack and the mixer, has them too.
+  useEffect(() => void loadUserPresets(), [user]);
+  // One saved from the device's menu shows here at once.
+  useEffect(() => useUserPresets.subscribe(() => void reload()), [reload]);
+
   const savePresetDialog = () => {
     if (!target) return;
-    setDialog({
-      title: `Save ${target.name} as preset`,
-      submit: "Save",
-      fields: [
-        { id: "name", label: "Name", initial: "" },
-        { id: "category", label: "Category", placeholder: "Bass, Pad, Lead..." },
-        { id: "tags", label: "Tags", placeholder: "comma separated" },
-        { id: "overwrite", label: "Replace a preset of the same name", type: "checkbox" },
-      ],
-      onSubmit: async (v) => {
-        await api.presets.save({
-          device: target.id,
-          name: String(v.name).trim(),
-          tags: parseTags(String(v.tags)),
-          category: String(v.category).trim(),
-          overwrite: !!v.overwrite,
-        });
-        await reload();
-      },
-    });
+    setDialog(savePresetForm(target, reload));
   };
 
   const saveChainDialog = () => {
@@ -286,14 +289,14 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
       },
     });
 
-  const remove = (what: string, name: string, del: () => Promise<unknown>) => {
-    if (!confirm(`Delete the ${what} "${name}"? This cannot be undone.`)) return;
+  const remove = async (what: string, name: string, del: () => Promise<unknown>) => {
+    if (!(await askConfirm(`Delete the ${what} "${name}"?`, "Delete", { hint: "This cannot be undone.", danger: true }))) return;
     setCursor(null);
     void act(del);
   };
 
-  const newFromTemplate = (t: Template) => {
-    if (!confirm(`Start a new project from "${t.name}"? It replaces the open project; unsaved changes are lost.`)) return;
+  const newFromTemplate = async (t: Template) => {
+    if (!(await leaveSong())) return;
     void act(async () => {
       await api.templates.new(t.name);
       useStudio.getState().note("template_new", { template: t.name });
@@ -348,9 +351,9 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
       ev.clientY,
       presetRowMenu({
         primary: {
-          label: target ? `Apply to ${target.name || target.kind}` : "Apply (select a device first)",
-          disabled: !canApply(e),
-          run: () => void applyPreset(e),
+          label: canApply(e) && target ? `Apply to ${target.name || target.kind}` : useLabel(e),
+          disabled: !project,
+          run: () => void usePreset(e),
         },
         audition: { disabled: !canApply(e), run: () => void auditionPreset(e) },
         favourite: e.favourite,
@@ -360,8 +363,8 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
       }),
     );
   };
-  const live = useRef({ setCursor, applyPreset, star, renameDialog, remove, tags, userTools, presetMenu });
-  live.current = { setCursor, applyPreset, star, renameDialog, remove, tags, userTools, presetMenu };
+  const live = useRef({ setCursor, usePreset, star, renameDialog, remove, tags, userTools, presetMenu });
+  live.current = { setCursor, usePreset, star, renameDialog, remove, tags, userTools, presetMenu };
   const targetKind = target?.kind ?? null;
   const deviceRows = useMemo(() => {
     const { star, tags, userTools } = live.current;
@@ -373,7 +376,7 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
       aria-selected={cursor === e.key}
       className={`ps-row${cursor === e.key ? " is-cursor" : ""}${targetKind === e.kind ? " applies" : ""}`}
       onClick={() => h().setCursor(e.key)}
-      onDoubleClick={() => void h().applyPreset(e)}
+      onDoubleClick={() => void h().usePreset(e)}
       onContextMenu={(ev) => h().presetMenu(ev, e)}
     >
       {star(e.key, e.favourite)}
@@ -579,17 +582,21 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
             <span className="ps-target" title="Presets apply to the selected device, or the selected track's instrument">
               {target ? (
                 <>
-                  → <b>{target.name}</b> <span className="ps-dim">{kindName(target.kind)}</span>
+                  → <b>{targetPlace(project, target.id)} · {target.name}</b>{target.name !== kindName(target.kind) && <span className="ps-dim"> {kindName(target.kind)}</span>}
                 </>
               ) : (
                 <span className="ps-dim">Select a device or track</span>
               )}
             </span>
             <span className="ps-spacer" />
-            <button disabled={!canApply(preset)} title={preset && !canApply(preset) ? `Select a ${kindName(preset.kind)} to apply it` : "Apply to the selected device"} onClick={() => preset && void applyPreset(preset)}>
-              Apply
+            <button
+              disabled={!preset || !project}
+              title={preset && !canApply(preset) ? `“${preset.name}” is for ${kindName(preset.kind)}: adds one with this sound` : "Apply to the selected device"}
+              onClick={() => preset && void usePreset(preset)}
+            >
+              {useLabel(preset)}
             </button>
-            <button disabled={!canApply(preset)} title="Apply, play a note and render a few bars; Revert undoes it" onClick={() => preset && void auditionPreset(preset)}>
+            <button disabled={!canApply(preset)} title={preset && !canApply(preset) ? `Select a ${kindName(preset.kind)} to hear it there` : "Apply, play a note and render a few bars; Revert undoes it"} onClick={() => preset && void auditionPreset(preset)}>
               Audition
             </button>
             <button disabled={!target} onClick={savePresetDialog}>

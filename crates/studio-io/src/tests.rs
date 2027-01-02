@@ -441,6 +441,10 @@ fn capture_lands_the_last_phrase_played_while_not_recording_as_one_undo_step() {
     play(64, 10.5, 11.0);
     r.clock.time(20.0);
     assert_eq!(r.live.status().capture_notes, 2);
+    assert!(
+        r.events.try_iter().any(|e| matches!(e, LiveEvent::Status)),
+        "the count of notes to capture is told as they are played"
+    );
     let cap = r.live.capture(None, None).unwrap().unwrap();
     assert_eq!(cap.detail["midi"]["notes"], 2);
     assert_eq!(r.live.status().capture_notes, 1, "the older phrase is next");

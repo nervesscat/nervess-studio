@@ -44,6 +44,8 @@ MIDI files are indexed.
   itself, and from you: right-click → **Edit tags…** (or **T**). Your tags are kept in
   `<data>/browser/user_tags.json`.
 - **Filters**: loops or one-shots, and a key.
+- The search, the filters and the columns also work in **⟲** and in *Sounds like*, which otherwise keep
+  their own order (latest first, closest first).
 - **Columns**: BPM, key and length, read from the file name when it says (`Beat 128 BPM Am`),
   else measured: tempo from the onsets (snapped to whole bars for loops), key from the pitch
   content when the sound is clearly tonal. Click a header to sort.

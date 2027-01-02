@@ -1,3 +1,4 @@
+import { ExportStatus } from "./status/ExportStatus";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { formatCombo } from "../shortcuts";
 import { useStudio } from "../store";
@@ -9,6 +10,8 @@ import { useHoverHint } from "./status/hint";
 import { MidiLed } from "./status/MidiLed";
 import { ProfileSelect } from "./status/ProfileSelect";
 import "./status/status.css";
+
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 
 /**
  * One line at the bottom: connection and what is selected on the left (or, while the pointer is
@@ -32,8 +35,18 @@ export function StatusBar() {
   const hint = useHoverHint();
   return (
     <footer className="status-bar">
-      <span className={`dot ${connected ? "ok" : "off"}`} />
-      <span>{connected ? "Connected" : "Offline: reconnecting…"}</span>
+      {connected || !project ? (
+        <>
+          <span className={`dot ${connected ? "ok" : "off"}`} title={connected ? "Connected" : undefined} />
+          {/* Its room goes to the hint: the dot still says it. */}
+          {!(hint && connected) && <span>{connected ? "Connected" : "Offline: reconnecting…"}</span>}
+        </>
+      ) : (
+        // The song still shows, and looks as if it could be worked on: say that it cannot.
+        <span className="status-offline" role="alert">
+          Offline: reconnecting… Changes are not kept until then.
+        </span>
+      )}
       {hint ? (
         // What the thing under the pointer does, in place of the counts while it is there.
         <span className="status-info" aria-live="off">
@@ -42,15 +55,16 @@ export function StatusBar() {
       ) : (
         <>
           {project && (
-            <span className="status-dim">
-              {project.tracks.length} tracks · {project.clips.length} clips
+            <span className="status-dim status-fixed">
+              {count(project.tracks.length, "track")} · {count(project.clips.length, "clip")}
             </span>
           )}
-          {track && <span>Track: {track.name}</span>}
-          {selectedClips > 0 && <span>{selectedClips} clip{selectedClips > 1 ? "s" : ""} selected</span>}
+          {track && <span className="status-track" title={track.name}>Track: {track.name}</span>}
+          {selectedClips > 0 && <span className="status-fixed">{count(selectedClips, "clip")} selected</span>}
         </>
       )}
       <span className="tabbar-fill" />
+      <ExportStatus />
       {project && (
         <button
           className={`status-seg status-save is-${save}`}
@@ -72,7 +86,7 @@ export function StatusBar() {
         </span>
       )}
       {audio && (
-        <span className="status-seg" title={describeOutput(audio)}>
+        <span className="status-seg status-audio" title={describeOutput(audio)}>
           {audio.device ? "" : "Silent · "}
           <b>{formatRate(audio.sample_rate)}</b> · {formatBuffer(audio.block_frames, audio.sample_rate)}
         </span>

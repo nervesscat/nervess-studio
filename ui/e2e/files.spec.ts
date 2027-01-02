@@ -55,3 +55,57 @@ test("saves a project, starts a new one and opens it again", async ({ studio: pa
   expect((await project(request)).name).toBeTruthy();
   await shot(page, testInfo, "reopened");
 });
+
+test("lists the studio cannot read say so, and not that there is nothing", async ({ studio: page }) => {
+  await page.route(/\/api\/(files\/(recent|versions)|history)/, (r) => r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"permission denied"}' }));
+  const open = async (menu: string, item: RegExp) => {
+    await page.getByRole("menuitem", { name: menu, exact: true }).click();
+    await page.locator(".cm-item", { hasText: item }).first().click();
+    return page.getByRole("dialog").last();
+  };
+  const files = await open("File", /^Open project/);
+  await expect(files.getByText("Could not read the recent projects.")).toBeVisible();
+  await expect(files.getByText("No recent projects yet")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect((await open("File", /^Previous versions/)).getByText("Permission denied", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  const undo = await open("Edit", /^Undo history/);
+  await expect(undo.getByText("Could not read the undo history.")).toBeVisible();
+  await expect(undo.getByText("Original project")).toHaveCount(0);
+});
+
+test("while the studio is slow to answer, a dialog says it is loading, not that there is nothing", async ({ studio: page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((r) => (answer = r));
+  await page.route(/\/api\/files\/(versions|unsaved)$/, async (r) => {
+    await held;
+    await r.continue();
+  });
+  const open = async (item: RegExp) => {
+    await page.getByRole("menuitem", { name: "File", exact: true }).click();
+    await page.locator(".cm-item", { hasText: item }).first().click();
+    return page.getByRole("dialog").last();
+  };
+  const unsaved = await open(/^Unsaved work/);
+  await expect(unsaved.getByText("Loading…")).toBeVisible();
+  await expect(unsaved.getByText("No unsaved work")).toHaveCount(0);
+  answer();
+  await expect(unsaved.getByText("Loading…")).toHaveCount(0);
+});
+
+test("typing a new name takes the place of the old one: a track's, Save as, Save as template", async ({ studio: page, request }) => {
+  await addTrackFromUi(page, request);
+  await page.locator(".pl-track-name").first().dblclick();
+  await page.keyboard.type("Beat");
+  await page.keyboard.press("Enter");
+  await expectProject(request, (p) => p.tracks[0].name === "Beat", "the track is renamed");
+  for (const item of [/^Save as…/, /^Save as template/]) {
+    await page.getByRole("menuitem", { name: "File", exact: true }).click();
+    await page.locator(".cm-item", { hasText: item }).first().click();
+    const field = page.getByRole("dialog").getByRole("textbox").first();
+    await expect(field).not.toHaveValue("");
+    await page.keyboard.type("Take two");
+    await expect(field).toHaveValue("Take two");
+    await page.keyboard.press("Escape");
+  }
+});

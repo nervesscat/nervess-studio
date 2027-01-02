@@ -1,4 +1,4 @@
-import { expect, expectProject, test } from "./fixtures";
+import { answerNext, expect, expectProject, test } from "./fixtures";
 
 // Track presets from the track header's menu: save a track with its clips, add it again.
 test("saves a track as a template and adds it back from the track menu", async ({ studio: page, request }) => {
@@ -12,7 +12,7 @@ test("saves a track as a template and adds it back from the track menu", async (
   const header = page.locator(`[data-testid="track-header"][data-track-id="${track}"]`);
   await expect(header).toBeVisible();
 
-  page.once("dialog", (d) => void d.accept("My Bass"));
+  void answerNext(page, "My Bass");
   await header.click({ button: "right", position: { x: 30, y: 10 } });
   await page.getByText("Save as track template (with clips)…").click();
   await expect

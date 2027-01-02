@@ -1,43 +1,31 @@
 // Automation lanes in the playlist: which targets a track offers, value ↔ height, the shape of
 // a lane between points (as the engine plays it), point edits, and the rows the playlist shows
-// under each track. Pure, no DOM.
+// under each track. What a track offers, and the scale of each target, are the shared ones
+// (automation/model.ts): a lane looks the same here, in the strip below and in the piano roll.
+// Pure, no DOM.
 
 import type { AutomationLane, AutomationPoint, AutomationTarget, Beats, DeviceInfo, Id, Project, Track } from "../../api/types";
+import { laneTargets as sharedTargets, masterTargets, targetKey, type LaneTarget as SharedTarget } from "../../automation/model";
 import type { TrackRow } from "./groups";
 
-/** What a lane's values mean and the span the lane's height covers. */
-export interface LaneRange {
-  min: number;
-  max: number;
-  /** The value a fresh point gets (the target's current manual value where known). */
+export { targetKey };
+
+/** How a lane's values map to its height (0 bottom, 1 top), read, and where a fresh lane sits. */
+export interface LaneRange extends Pick<SharedTarget, "toNorm" | "fromNorm" | "format" | "parse"> {
+  /** The target's manual value. */
   value: number;
-  unit: string;
 }
 
 export interface LaneTarget {
   target: AutomationTarget;
   label: string;
+  /** In a list: its heading and its name under it. */
+  group: string;
+  short: string;
   range: LaneRange;
 }
 
-/** Volume lanes span the fader's useful range; points below still play, drawn at the floor. */
-export const VOLUME_FLOOR_DB = -60;
-
-/** A stable key per target, for maps and React keys. */
-export function targetKey(t: AutomationTarget): string {
-  switch (t.type) {
-    case "track_volume":
-      return `vol:${t.track}`;
-    case "track_pan":
-      return `pan:${t.track}`;
-    case "master_volume":
-      return "master";
-    case "send_level":
-      return `send:${t.track}:${t.target}`;
-    case "device_param":
-      return `dev:${t.device}:${t.param}`;
-  }
-}
+const ofShared = ({ target, label, group, short, toNorm, fromNorm, format, parse, current }: SharedTarget): LaneTarget => ({ target, label, group, short, range: { toNorm, fromNorm, format, parse, value: current } });
 
 /** The track a lane belongs to in the playlist (a device lane: the track holding the device). */
 export function laneTrack(project: Pick<Project, "tracks">, t: AutomationTarget): Id | null {
@@ -47,65 +35,30 @@ export function laneTrack(project: Pick<Project, "tracks">, t: AutomationTarget)
   return owner?.id ?? null;
 }
 
-/** Everything on a track that can be automated: its fader and pan, then each device's params. */
-export function laneTargets(track: Track, devices: readonly DeviceInfo[]): LaneTarget[] {
-  const out: LaneTarget[] = [
-    {
-      target: { type: "track_volume", track: track.id },
-      label: "Volume",
-      range: { min: VOLUME_FLOOR_DB, max: 6, value: track.bus.volume_db, unit: "dB" },
-    },
-    { target: { type: "track_pan", track: track.id }, label: "Pan", range: { min: -1, max: 1, value: track.bus.pan, unit: "pan" } },
-  ];
-  const chain = [...(track.instrument ? [track.instrument] : []), ...track.bus.effects];
-  for (const d of chain) {
-    const info = devices.find((i) => i.kind === d.kind);
-    for (const p of info?.params ?? []) {
-      out.push({
-        target: { type: "device_param", device: d.id, param: p.id },
-        label: `${d.name}: ${p.name}`,
-        range: { min: p.min, max: p.max, value: d.params[p.id] ?? p.default, unit: p.unit },
-      });
-    }
-  }
-  return out;
-}
+/** Everything on a track that can be automated: its fader, pan and sends, then each device's params. */
+export const laneTargets = (track: Track, devices: readonly DeviceInfo[], tracks: readonly Track[] = []): LaneTarget[] =>
+  sharedTargets(track, devices, tracks).map(ofShared);
 
 /** The label and range of an existing lane's target. */
 export function describeTarget(project: Pick<Project, "tracks" | "master">, devices: readonly DeviceInfo[], t: AutomationTarget): LaneTarget {
-  if (t.type === "master_volume") {
-    return { target: t, label: "Master volume", range: { min: VOLUME_FLOOR_DB, max: 6, value: project.master.volume_db, unit: "dB" } };
-  }
   const id = laneTrack(project, t);
   const track = project.tracks.find((tr) => tr.id === id);
-  const found = track && laneTargets(track, devices).find((x) => targetKey(x.target) === targetKey(t));
-  return found ?? { target: t, label: t.type === "device_param" ? t.param : "Lane", range: { min: 0, max: 1, value: 0, unit: "" } };
+  const found = t.type === "master_volume" ? masterTargets(project.master, devices) : track ? sharedTargets(track, devices, project.tracks) : [];
+  const hit = found.find((x) => x.key === targetKey(t));
+  if (hit) return t.type === "master_volume" ? { ...ofShared(hit), label: "Master volume" } : ofShared(hit);
+  const label = t.type === "device_param" ? t.param : "Lane";
+  return { target: t, label, group: "", short: label, range: { toNorm: (v) => v, fromNorm: (n) => n, format: (v) => v.toFixed(2), parse: (text) => (Number.isFinite(parseFloat(text)) ? parseFloat(text) : null), value: 0 } };
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 /** Height in a lane (top `y0`, height `h`, a small margin kept) for a value. */
-/** Frequencies span the lane on a log scale (an octave is the same height everywhere). */
-const isLog = (r: LaneRange) => r.unit === "hz" && r.min > 0 && r.max > r.min;
-
-/** Where a value sits in its range, 0 (min) to 1 (max). */
-export function toUnit(v: number, r: LaneRange): number {
-  if (!(r.max > r.min)) return 0.5;
-  const c = clamp(v, r.min, r.max);
-  return isLog(r) ? Math.log(c / r.min) / Math.log(r.max / r.min) : (c - r.min) / (r.max - r.min);
-}
-
-export function fromUnit(t: number, r: LaneRange): number {
-  const u = clamp(t, 0, 1);
-  return isLog(r) ? r.min * Math.pow(r.max / r.min, u) : r.min + u * (r.max - r.min);
-}
-
 export function valueToY(v: number, r: LaneRange, y0: number, h: number, pad = 4): number {
-  return y0 + pad + (1 - toUnit(v, r)) * (h - 2 * pad);
+  return y0 + pad + (1 - clamp(r.toNorm(v), 0, 1)) * (h - 2 * pad);
 }
 
 export function yToValue(y: number, r: LaneRange, y0: number, h: number, pad = 4): number {
-  return fromUnit(1 - (y - y0 - pad) / Math.max(1, h - 2 * pad), r);
+  return r.fromNorm(clamp(1 - (y - y0 - pad) / Math.max(1, h - 2 * pad), 0, 1));
 }
 
 /** The lane's value at a beat, as the engine plays it: holds outside, curved segments inside. */
@@ -173,7 +126,7 @@ export function dragCurve(curve: number, dy: number, rising: boolean, px = 80): 
 
 /** Rounds what the UI sends, so the log reads cleanly. */
 export function tidyPoint(p: AutomationPoint, r: LaneRange): AutomationPoint {
-  const span = Math.abs(r.max - r.min) || 1;
+  const span = Math.abs(r.fromNorm(1) - r.fromNorm(0)) || 1;
   const digits = span >= 100 ? 1 : span >= 2 ? 2 : 3;
   const f = 10 ** digits;
   return { beat: Math.round(p.beat * 1e6) / 1e6, value: Math.round(p.value * f) / f, ...(p.curve ? { curve: p.curve } : {}) };
@@ -219,13 +172,4 @@ export function laneCounts(project: Pick<Project, "tracks"> & { automation?: Aut
     if (t != null) out.set(t, (out.get(t) ?? 0) + 1);
   }
   return out;
-}
-
-/** A value as the lane header shows it. */
-export function formatValue(v: number, r: LaneRange): string {
-  if (r.unit === "dB") return v <= -144 ? "-inf dB" : `${v.toFixed(1)} dB`;
-  if (r.unit === "pan") return Math.abs(v) < 0.005 ? "C" : `${Math.round(Math.abs(v) * 100)}${v < 0 ? "L" : "R"}`;
-  if (r.unit === "hz") return v >= 1000 ? `${(v / 1000).toFixed(2)} kHz` : `${v.toFixed(0)} Hz`;
-  const span = Math.abs(r.max - r.min);
-  return v.toFixed(span >= 100 ? 0 : span >= 2 ? 1 : 2);
 }

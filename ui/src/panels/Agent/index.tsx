@@ -3,9 +3,12 @@ import { api } from "../../api/client";
 import type { ActionEntry } from "../../api/types";
 import { useStudio } from "../../store";
 import { toast } from "../../overlays/toasts";
+import { runShortcut } from "../../shortcuts";
+import { namesIn, otherSong } from "../ActionLog/names";
 import { relTime } from "../ActionLog/nav";
-import { pendingTurn, plural, review, turns, verdictDetail, type Review, type Turn } from "./turns";
+import { itemLines, pendingTurn, plural, review, turns, verdictDetail, type Review, type Turn } from "./turns";
 import "./agent.css";
+import { clock, stamp } from "../../lib/when";
 
 const LIMIT = 400;
 const POLL_MS = 2500;
@@ -14,6 +17,8 @@ const LIVE_MS = 20_000;
 /** Turns and lines per turn shown before "more". */
 const TURNS_SHOWN = 30;
 const ITEMS_SHOWN = 6;
+/** One line more than that is shown: “+1 more” would take its place without saying anything. */
+const folds = (lines: number) => lines > ITEMS_SHOWN + 1;
 
 const REVIEWED_KEY = "nervess.agent.reviewed";
 function savedReviewed(): number {
@@ -29,6 +34,7 @@ const STATE_LABEL: Record<Review["state"], string> = {
   accepted: "accepted",
   blocked: "applied",
   undone: "undone",
+  earlier: "earlier",
   none: "no edits",
 };
 
@@ -39,6 +45,7 @@ export function AgentPanel() {
   const open = useStudio((s) => s.ui.agentOpen);
   const setUi = useStudio((s) => s.setUi);
   const [entries, setEntries] = useState<ActionEntry[]>([]);
+  const [read, setRead] = useState(false);
   const [failed, setFailed] = useState(false);
   const [reviewed, setReviewedState] = useState(savedReviewed);
   const [busy, setBusy] = useState(false);
@@ -63,6 +70,7 @@ export function AgentPanel() {
       .actions(LIMIT)
       .then((e) => {
         setEntries(Array.isArray(e) ? e : []);
+        setRead(true);
         setFailed(false);
       })
       .catch(() => setFailed(true))
@@ -90,8 +98,9 @@ export function AgentPanel() {
     return () => clearInterval(t);
   }, [open]);
 
-  const ctx = { project, devices };
-  const list = useMemo(() => turns(entries, ctx), [entries, project, devices]);
+  const names = useMemo(() => namesIn(entries), [entries]);
+  const ctx = { project, devices, names };
+  const list = useMemo(() => turns(entries, ctx), [entries, names, project, devices]);
   const reviews = useMemo(() => review(entries, list, reviewed), [entries, list, reviewed]);
   const pending = pendingTurn(list, reviews);
   const latest = list[0];
@@ -154,7 +163,8 @@ export function AgentPanel() {
         <span className={`agent-dot${live ? " is-live" : ""}`} aria-hidden />
         <span>Agent</span>
         {latest && <span className="agent-who">{live ? `${latest.agent} working…` : latest.agent}</span>}
-        {pending && (
+        {/* Open, the proposal itself is right below. */}
+        {pending && !open && (
           <span className="agent-badge" title="Edits waiting for your verdict">
             1 proposal
           </span>
@@ -174,23 +184,36 @@ export function AgentPanel() {
           )}
           <div className="agent-feed" role="log" aria-live="polite" aria-label="What the agent did, newest first">
             {failed && entries.length === 0 && <div className="muted">The action log is not reachable.</div>}
-            {!failed && list.length === 0 && <div className="muted">No agent has acted yet. Connect one over MCP (nervess mcp-config).</div>}
+            {!failed && !read && <div className="muted">Reading the log…</div>}
+            {!failed && read && list.length === 0 && (
+              <div className="muted">
+                No agent has acted yet.
+                <button type="button" className="agent-connect" title="How to connect Claude Code or another agent to this project (Ctrl+Alt+A)" onClick={() => void runShortcut("Connect an agent…")}>
+                  Connect an agent…
+                </button>
+              </div>
+            )}
             {list.slice(0, TURNS_SHOWN).map((t) => {
               const r = reviews.get(t.id)!;
               const all = expanded.has(t.id);
-              const items = all ? t.items : t.items.slice(0, ITEMS_SHOWN);
+              const elsewhere = otherSong(names, t.id);
+              const lines = itemLines(t, ctx);
+              const items = all || !folds(lines.length) ? lines : lines.slice(0, ITEMS_SHOWN);
               return (
                 <section key={t.id} className={`agent-turn is-${r.state}`} aria-label={`${t.agent}, ${plural(t.edits, "edit")}`}>
-                  <header className="agent-turn-head" title={`${new Date(t.firstMs).toLocaleString()} → ${new Date(t.lastMs).toLocaleTimeString()} · via ${t.source}`}>
+                  <header className="agent-turn-head" title={`${stamp(t.firstMs)} → ${clock(t.lastMs, true)} · via ${t.source}`}>
                     <span className="agent-name">{t.agent}</span>
                     <span className="agent-time">{relTime(t.lastMs, now)}</span>
                     <span className="agent-sum">
-                      {t.edits ? `${t.applied}/${plural(t.edits, "edit")} applied` : plural(t.items.length, "action")}
+                      {t.edits ? t.applied === t.edits ? plural(t.edits, "edit") : `${t.applied} of ${t.edits} left` : plural(t.items.length, "action")}
                     </span>
-                    <span className={`agent-state is-${r.state}`} title={r.reason}>
-                      {STATE_LABEL[r.state]}
+                    <span
+                      className={`agent-state is-${r.state}`}
+                      title={elsewhere ? `Made in ${elsewhere === "another song" ? elsewhere : `another song, “${elsewhere}”`}: this song does not have these edits` : r.reason}
+                    >
+                      {elsewhere ? `in ${elsewhere}` : STATE_LABEL[r.state]}
                     </span>
-                    {t.edits > 0 && r.state !== "pending" && r.state !== "undone" && (
+                    {t.edits > 0 && r.state !== "pending" && r.state !== "undone" && r.state !== "earlier" && (
                       <button type="button" className="agent-btn" disabled title={r.reason} aria-label={`Reject: ${r.reason}`}>
                         Reject
                       </button>
@@ -201,19 +224,18 @@ export function AgentPanel() {
                       <li
                         key={it.entry.seq}
                         className={`agent-item is-${it.entry.action}${it.applied === false ? " is-off" : ""}`}
-                        title={`#${it.entry.seq} · ${new Date(it.entry.at_ms).toLocaleTimeString()} · ${it.tool} via ${it.entry.source}${it.entry.error ? `\n${it.entry.error}` : ""}${it.applied === false ? "\nNo longer applied (undone)" : it.applied ? "\nOn the undo stack" : ""}`}
+                        title={`${it.line}\n#${it.entry.seq} · ${clock(it.entry.at_ms, true)} · ${it.tool} via ${it.entry.source}${it.applied === false ? "\nNo longer applied (undone)" : it.applied ? "\nApplied" : ""}`}
                       >
                         <span className={`agent-mark${it.applied ? " is-on" : ""}`} aria-label={it.applied ? "applied" : it.applied === false ? "undone" : undefined}>
                           {it.applied === null ? "·" : it.applied ? "●" : "○"}
                         </span>
                         <span className="agent-line">{it.line}</span>
-                        <span className="agent-tool">{it.tool}</span>
                       </li>
                     ))}
                   </ul>
-                  {t.items.length > ITEMS_SHOWN && (
+                  {folds(lines.length) && (
                     <button type="button" className="agent-more" onClick={() => toggleItems(t.id)}>
-                      {all ? "less" : `+${t.items.length - ITEMS_SHOWN} more`}
+                      {all ? "less" : `+${lines.length - ITEMS_SHOWN} more`}
                     </button>
                   )}
                 </section>

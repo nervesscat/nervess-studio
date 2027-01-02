@@ -1,15 +1,20 @@
 import { useState } from "react";
 import type { Command, Id, MixerScene, Project } from "../../api/types";
 import { useStudio } from "../../store";
+import { askText } from "../../overlays/questions";
 import { sceneChanges } from "./console";
 
-/** The mixer header's scenes: store the console, recall, update or remove a scene. */
+/** The mixer header's scenes: store the console, recall, update, rename or remove a scene. */
 export function Scenes({ project }: { project: Project }) {
   const run = useStudio((s) => s.run);
   const scenes = project.scenes ?? [];
   const [picked, setPicked] = useState<Id | null>(null);
   const current = scenes.find((s) => s.id === picked) ?? scenes[scenes.length - 1];
   const changes = current ? sceneChanges(project, current) : 0;
+  const rename = async (s: MixerScene) => {
+    const name = (await askText("Scene name", s.name, "Rename"))?.trim();
+    if (name && name !== s.name) void run({ type: "rename_mixer_scene", scene: s.id, name });
+  };
   return (
     <span className="mx-scenes" role="group" aria-label="Mixer scenes">
       <button
@@ -30,7 +35,7 @@ export function Scenes({ project }: { project: Project }) {
             className="mx-scene-pick"
             value={current.id}
             aria-label="Scene"
-            title="The scene to recall"
+            title={`The scene to recall: ${current.name}`}
             onKeyDown={(e) => e.stopPropagation()}
             onChange={(e) => setPicked(Number(e.target.value))}
           >
@@ -50,6 +55,9 @@ export function Scenes({ project }: { project: Project }) {
           </button>
           <button className="mx-head-btn" title={`Update ${current.name} to the console as it is`} onClick={() => void run({ type: "save_mixer_scene", name: null, scene: current.id })}>
             Update
+          </button>
+          <button className="mx-head-btn" title={`Rename ${current.name}`} onClick={() => void rename(current)}>
+            Rename…
           </button>
           <button className="mx-head-btn" title={`Remove ${current.name}`} aria-label={`Remove ${current.name}`} onClick={() => void run({ type: "remove_mixer_scene", scene: current.id })}>
             ×

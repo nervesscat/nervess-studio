@@ -21,6 +21,32 @@ fn add_synth_track(s: &mut Session) -> Id {
 }
 
 #[test]
+fn a_new_track_never_has_the_colour_of_the_one_beside_it() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let b = add_synth_track(&mut s);
+    s.execute(&me, Source::Ui, Command::RemoveTrack { track: a })
+        .unwrap();
+    // One track is left, as when the second was added: the next must not repeat its colour.
+    let c = add_synth_track(&mut s);
+    let color = |s: &Session, t| s.project().track(t).unwrap().color.clone();
+    assert_ne!(color(&s, b), color(&s, c));
+    // With every colour in use, one put on top still differs from the track below it.
+    for _ in 0..7 {
+        add_synth_track(&mut s);
+    }
+    let add = Command::AddTrack {
+        name: "Top".into(),
+        kind: TrackKind::Instrument,
+        color: None,
+        index: Some(0),
+    };
+    let top = s.execute(&me, Source::Ui, add).unwrap().created[0];
+    assert_ne!(color(&s, top), color(&s, b));
+}
+
+#[test]
 fn notes_go_into_a_clip_and_undo_restores() {
     let mut s = session();
     let me = Actor::agent("test");
@@ -81,6 +107,36 @@ fn a_failed_command_changes_nothing() {
     assert_eq!(err, Err(CommandError::NoTrack(99)));
     assert_eq!(s.project(), &before);
     assert!(!s.can_undo());
+}
+
+#[test]
+fn a_removal_says_what_it_removed() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let name = s.project().track(t).unwrap().name.clone();
+    let effect = Command::AddEffect {
+        track: Some(t),
+        kind: "fx.delay".into(),
+        name: Some("Echo".into()),
+        index: None,
+    };
+    let device = s.execute(&me, Source::Ui, effect).unwrap().created[0];
+    let clip = Command::AddMidiClip {
+        track: t,
+        start: 0.0,
+        length: 4.0,
+        name: Some("Riff".into()),
+    };
+    let clip = s.execute(&me, Source::Ui, clip).unwrap().created[0];
+    for (c, want) in [
+        (Command::RemoveClip { clip }, "Riff".to_string()),
+        (Command::RemoveDevice { device }, "Echo".to_string()),
+        (Command::RemoveTrack { track: t }, name),
+    ] {
+        let out = s.execute(&me, Source::Ui, c).unwrap();
+        assert_eq!(out.removed, Some(want));
+    }
 }
 
 #[test]
@@ -1709,6 +1765,42 @@ fn note_transforms_change_the_notes_and_undo() {
     }
     assert_eq!(s.project(), &before);
     assert!(transform(&mut s, c, vec![9999], NoteTransform::Legato).is_err());
+}
+
+#[test]
+fn legato_holds_a_chord_played_by_hand_to_the_next_one() {
+    let (mut s, _, c) = arrangement();
+    let me = Actor::human();
+    let old: Vec<Id> = notes_of(&s, c).iter().map(|n| n.id).collect();
+    let note = |pitch, start| NoteSpec {
+        pitch,
+        start,
+        length: 0.5,
+        velocity: 0.8,
+    };
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::RemoveNotes {
+            clip: c,
+            notes: old,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddNotes {
+            clip: c,
+            notes: vec![note(60, 0.0), note(64, 0.02), note(62, 2.0), note(65, 2.01)],
+        },
+    )
+    .unwrap();
+    transform(&mut s, c, vec![], NoteTransform::Legato).unwrap();
+    let lengths: Vec<f64> = notes_of(&s, c).iter().map(|n| n.length).collect();
+    for (got, want) in lengths.iter().zip([2.0, 1.98, 0.5, 0.5]) {
+        assert!((got - want).abs() < 1e-9, "{lengths:?}");
+    }
 }
 
 #[test]

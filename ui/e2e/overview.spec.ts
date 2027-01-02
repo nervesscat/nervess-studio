@@ -4,7 +4,7 @@ test("the song overview scrolls the playlist and fits the song on double-click",
   const exec = async (commands: object[]) => (await (await request.post("/api/commands", { data: { commands } })).json()).outcomes;
   const track = (await exec([{ type: "add_track", name: "Drums", kind: "instrument", color: null, index: null }]))[0].created[0];
   await exec([0, 64, 128, 192].map((start) => ({ type: "add_midi_clip", track, start, length: 32, name: null })));
-  await expect(page.getByText("1 tracks · 4 clips")).toBeVisible();
+  await expect(page.getByText("1 track · 4 clips")).toBeVisible();
 
   const lanes = page.getByTestId("playlist-lanes");
   const scroll = async () => Number(await lanes.getAttribute("data-scroll-x"));

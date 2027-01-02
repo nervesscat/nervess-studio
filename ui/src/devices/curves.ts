@@ -93,8 +93,9 @@ export function magnitudeDb(f: Biquad, hz: number, sr = SAMPLE_RATE): number {
 export const cascadeDb = (sections: readonly Biquad[], freqs: readonly number[], sr = SAMPLE_RATE): number[] =>
   freqs.map((hz) => sections.reduce((db, s) => db + magnitudeDb(s, hz, sr), 0));
 
-/** Butterworth Qs for a 2nd- or 4th-order cut. */
-export const butterworthQs = (order: 2 | 4): number[] => (order === 2 ? [Math.SQRT1_2] : [0.5412, 1.3066]);
+/** Butterworth Qs for a 2nd-, 4th- or 8th-order cut. */
+export const butterworthQs = (order: 2 | 4 | 8): number[] =>
+  order === 2 ? [Math.SQRT1_2] : order === 4 ? [0.5412, 1.3066] : [0.5098, 0.6013, 0.9, 2.5629];
 
 /** First-order (6 dB/oct) sections by the bilinear transform. */
 export function onePoleLow(hz: number, sr = SAMPLE_RATE): Biquad {
@@ -106,7 +107,7 @@ export function onePoleHigh(hz: number, sr = SAMPLE_RATE): Biquad {
   return { b0: 1 / (1 + k), b1: -1 / (1 + k), b2: 0, a1: (k - 1) / (k + 1), a2: 0 };
 }
 
-/** A Butterworth cut of 1..4 poles pairs' worth (6 dB/oct per order) as cascaded sections. */
+/** A Butterworth cut of order 1 to 4, or 8 (6 dB/oct per order) as cascaded sections. */
 export function butterworthCut(kind: "high" | "low", hz: number, order: number, sr = SAMPLE_RATE): Biquad[] {
   const two = (q: number) => (kind === "high" ? highPass(hz, q, sr) : lowPass(hz, q, sr));
   const one = () => (kind === "high" ? onePoleHigh(hz, sr) : onePoleLow(hz, sr));
@@ -114,6 +115,7 @@ export function butterworthCut(kind: "high" | "low", hz: number, order: number, 
     case 1: return [one()];
     case 3: return [one(), two(1)];
     case 4: return butterworthQs(4).map(two);
+    case 8: return butterworthQs(8).map(two);
     default: return [two(Math.SQRT1_2)];
   }
 }
@@ -141,6 +143,16 @@ export function compressorOut(inDb: number, threshold: number, ratio: number, kn
 export const gainReduction = (inDb: number, threshold: number, ratio: number, knee: number): number =>
   inDb - compressorOut(inDb, threshold, ratio, knee);
 
+/**
+ * An expander's static output level (dB): unity above the threshold, and below it `ratio` times
+ * as far down, or upward 1/ratio as far, by `range` dB at the most.
+ */
+export function expanderOut(inDb: number, threshold: number, ratio: number, knee: number, range: number, upward: boolean): number {
+  const under = threshold - inDb;
+  const shaped = knee > 0 && Math.abs(under) <= knee / 2 ? (under + knee / 2) ** 2 / (2 * knee) : Math.max(under, 0);
+  return inDb + (upward ? Math.min(shaped * (1 - 1 / ratio), range) : -Math.min(shaped * (ratio - 1), range));
+}
+
 /** Points as an SVG path. */
 export const linePath = (pts: readonly (readonly [number, number])[]): string =>
   pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
@@ -150,26 +162,6 @@ export const FREQ_GRID = [50, 100, 200, 500, 1000, 2000, 5000, 10_000];
 export const freqLabel = (hz: number): string => (hz >= 1000 ? `${hz / 1000}k` : `${hz}`);
 
 export type SvfMode = "low" | "high" | "band" | "notch" | "peak";
-
-/**
- * A state-variable filter's response (analog prototype) in dB: damping `k` (Q = 1/k), cutoff
- * `f0`. Band is normalised to a 0 dB peak; peak is low minus high, as fx.filter mixes them.
- */
-export function svfDb(mode: SvfMode, hz: number, f0: number, k: number): number {
-  const w = hz / f0;
-  // D(jw) = 1 - w² + j k w (normalised to w0 = 1).
-  const dr = 1 - w * w, di = k * w;
-  const d2 = dr * dr + di * di;
-  let n2: number;
-  switch (mode) {
-    case "low": n2 = 1; break;
-    case "high": n2 = w ** 4; break;
-    case "band": n2 = k * k * w * w; break;
-    case "notch": n2 = (1 - w * w) ** 2; break;
-    case "peak": n2 = (1 + w * w) ** 2; break;
-  }
-  return 10 * Math.log10(Math.max(n2 / Math.max(d2, 1e-30), 1e-30));
-}
 
 /** fx.filter's choice labels to a mode. */
 export function svfModeOf(label: string): SvfMode {

@@ -1,5 +1,6 @@
 import type { Id, Send } from "../../api/types";
 import { Knob, Toggle } from "../../components";
+import { formatValue } from "../../components/scale";
 import { useStudio } from "../../store";
 import { SEND_DEFAULT_DB, SEND_MAX_DB, SEND_MIN_DB, sendCommand } from "./helpers";
 
@@ -12,7 +13,7 @@ export interface SendsProps {
 
 /**
  * A strip's sends: one row per return or group track, a level knob and a pre/post switch. A target
- * with no send shows its knob dimmed at the bottom; turning it up adds the send, turning it
+ * with no send shows its name whole and its knob dimmed at the bottom; turning it up adds the send, turning it
  * all the way down (or Alt-clicking the row) removes it. Each change is one command.
  */
 export function Sends({ track, trackName, sends, returns }: SendsProps) {
@@ -31,7 +32,7 @@ export function Sends({ track, trackName, sends, returns }: SendsProps) {
               if (e.altKey && send) void run({ type: "remove_send", track, target: r.id });
             }}
           >
-            <span className="mx-send-name">{r.name}</span>
+            <span className="mx-send-name">{send ? r.name.replace(/^Return (?=\S)/, "") : r.name}</span>
             <Knob
               value={send?.level_db ?? SEND_MIN_DB}
               min={SEND_MIN_DB}
@@ -39,16 +40,19 @@ export function Sends({ track, trackName, sends, returns }: SendsProps) {
               default={SEND_DEFAULT_DB}
               unit="db"
               size={18}
+              bipolar={false}
+              format={(db) => (db <= SEND_MIN_DB ? "Off" : formatValue(db, "db"))}
               ariaLabel={`${trackName} send to ${r.name}`}
               onCommit={(db) => void run(sendCommand(track, r.id, db, send?.pre_fader ?? false))}
             />
-            <Toggle
-              on={!!send?.pre_fader}
-              label="pre"
-              disabled={!send}
-              title={send?.pre_fader ? "Pre-fader: the send ignores this track's fader and pan" : "Post-fader: the send follows this track's fader and pan"}
-              onChange={(pre) => send && void run({ type: "set_send", track, target: r.id, level_db: send.level_db, pre_fader: pre })}
-            />
+            {send && (
+              <Toggle
+                on={send.pre_fader}
+                label="pre"
+                title={send.pre_fader ? "Pre-fader: the send ignores this track's fader and pan" : "Post-fader: the send follows this track's fader and pan"}
+                onChange={(pre) => void run({ type: "set_send", track, target: r.id, level_db: send.level_db, pre_fader: pre })}
+              />
+            )}
           </div>
         );
       })}

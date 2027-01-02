@@ -78,6 +78,12 @@ fn num(v: f64) -> String {
     }
 }
 
+/// "120–128", or "-9 to 1" below zero, where a dash reads as another minus.
+fn span(min: f64, max: f64) -> String {
+    let dash = if min < 0.0 { " to " } else { "–" };
+    format!("{}{dash}{}", num(min), num(max))
+}
+
 fn stat_fact(key: &str, s: &Stats, unit: &str) -> Fact {
     let u = if unit.is_empty() {
         String::new()
@@ -88,7 +94,7 @@ fn stat_fact(key: &str, s: &Stats, unit: &str) -> Fact {
         key: key.to_owned(),
         value: json!(round(s.recent)),
         text: if s.count > 1 && s.max > s.min {
-            format!("{}{u} ({}–{})", num(s.recent), num(s.min), num(s.max))
+            format!("{}{u} ({})", num(s.recent), span(s.min, s.max))
         } else {
             format!("{}{u}", num(s.recent))
         },
@@ -180,9 +186,9 @@ pub fn brief_with_devices(p: &TasteProfile, c: &Corrections, defaults: Defaults)
             "every track centred".to_owned()
         } else {
             format!(
-                "{} of tracks off centre, |pan| up to {}",
+                "{} of tracks off centre, panned up to {}",
                 pct(m.panned_share),
-                num(s.max)
+                pct(s.max)
             )
         };
         facts.push(f);
@@ -806,13 +812,15 @@ mod tests {
             "{}",
             agent.text
         );
+        assert_eq!(span(-9.0, 1.0), "-9 to 1");
+        assert_eq!(span(120.0, 128.0), "120–128");
         let mut p = profile();
         p.mix.pan_abs = Stats::of(&[0.0, 0.0, 0.5]);
         p.mix.panned_share = 1.0 / 3.0;
         let w = brief(&p, &Corrections::default());
         assert_eq!(
             w.get("mix:width").unwrap().text,
-            "33% of tracks off centre, |pan| up to 0.5"
+            "33% of tracks off centre, panned up to 50%"
         );
         p.mix.pan_abs = Stats::of(&[0.0]);
         p.mix.panned_share = 0.0;

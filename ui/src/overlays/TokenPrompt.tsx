@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { onTokenNeeded, tokenNeeded, tokenUrl } from "../api/auth";
+import { useDialogKeys } from "../components/DialogClose";
 import "./overlays.css";
 
 /**
@@ -11,6 +12,7 @@ export function TokenPrompt() {
   const [open, setOpen] = useState(tokenNeeded());
   const [token, setToken] = useState("");
   const ref = useRef<HTMLInputElement>(null);
+  useDialogKeys(ref, open);
 
   useEffect(() => onTokenNeeded(setOpen), []);
   useEffect(() => {

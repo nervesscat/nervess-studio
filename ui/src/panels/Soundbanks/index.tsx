@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useKept } from "../../lib/useKept";
 import { soundbanksApi } from "../../api/soundbanks";
 import type { DiscoverySource, Soundbank, SoundbankFormat, SoundbankStatus } from "../../api/types";
 import { Segmented } from "../../components/Segmented";
 import { Select } from "../../components/Select";
+import { OFFLINE } from "../../lib/errors";
 import { useStudio } from "../../store";
-import { CLASS_LABEL, discoveryText, familiesOf, filterBanks, fmtBytes, groupBySource, isFound, licenceTone, percent, progressText, safeHref, STATE_LABEL, type Scope } from "./model";
+import { askConfirm } from "../../overlays/questions";
+import { CLASS_LABEL, discoveryText, familiesOf, filterBanks, fmtBytes, formatName, plainName, groupBySource, isFound, licenceTone, percent, progressText, safeHref, STATE_LABEL, type Scope } from "./model";
 import "./soundbanks.css";
+import { Loading } from "../../components/Loading";
 
 const SCOPES: Scope[] = ["all", "mine", "available", "found"];
 const SCOPE_LABELS = ["All", "Mine", "Catalog", "Found"];
@@ -26,9 +30,9 @@ export function Soundbanks() {
   const [banks, setBanks] = useState<Soundbank[]>([]);
   const [status, setStatus] = useState<SoundbankStatus | null>(null);
   const [sources, setSources] = useState<DiscoverySource[]>([]);
-  const [text, setText] = useState("");
-  const [family, setFamily] = useState("");
-  const [scope, setScope] = useState<Scope>("all");
+  const [text, setText] = useKept("banks.text", "");
+  const [family, setFamily] = useKept("banks.family", "");
+  const [scope, setScope] = useKept<Scope>("banks.scope", "all");
   const [selected, setSelected] = useState<string | null>(null);
   const [programs, setPrograms] = useState<string[]>([]);
   const [preset, setPreset] = useState("");
@@ -43,6 +47,7 @@ export function Soundbanks() {
       .then((l) => {
         setBanks(l.soundbanks);
         setLoaded(true);
+        setError((e) => (e === OFFLINE ? null : e));
       })
       .catch((e: Error) => setError(e.message));
     soundbanksApi
@@ -55,7 +60,11 @@ export function Soundbanks() {
       .catch(() => undefined);
   }, []);
   // Load on open, and again when the project's links change (assign, undo, open another project).
-  useEffect(refresh, [refresh, links]);
+  // And when the studio is back after it was away.
+  const connected = useStudio((s) => s.connected);
+  useEffect(() => {
+    if (connected || !loaded) refresh();
+  }, [refresh, links, connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // While a download runs, follow it; when one ends, the list changes.
   const discovering = status?.discovery?.state === "running";
@@ -140,10 +149,14 @@ export function Soundbanks() {
         title={b.notes || b.name}
       >
         <span className="sbk-name">
-          {b.name}
-          <small>{b.family}</small>
+          {plainName(b.name)}
+          <small>
+            {b.family}
+            {/* In a narrow pane the format and the size have no column: they stand here. */}
+            <span className="sbk-more"> · {formatName(b.format)}{b.size_bytes ? ` · ${fmtBytes(b.size_bytes)}` : ""}</span>
+          </small>
         </span>
-        <span className="sbk-fmt">{b.format === "wav_folder" ? "WAV" : b.format.toUpperCase()}</span>
+        <span className="sbk-fmt">{formatName(b.format)}</span>
         <span className="sbk-r sbk-dim">{fmtBytes(b.size_bytes)}</span>
         <span className={`sbk-lic ${licenceTone(b)}`} title={b.discovery ? `${CLASS_LABEL[b.discovery.class]}: ${b.attribution || b.licence.name || b.licence.id}` : b.attribution || b.licence.name || b.licence.id}>
           {b.licence.id}
@@ -224,7 +237,7 @@ export function Soundbanks() {
         </button>
         <span className="sbk-dim" title={trouble.join("\n") || undefined}>
           {discoveryText(status?.discovery) ||
-            (lastReports.length ? `Last run: ${lastReports.reduce((n, r) => n + r.found, 0)} found in ${lastReports.length} sources` : "Searches public sources; nothing is downloaded")}
+            (lastReports.length ? `Last run: ${lastReports.reduce((n, r) => n + r.found, 0)} found in ${lastReports.length} sources` : "")}
         </span>
       </div>
       {adding && (
@@ -268,7 +281,7 @@ export function Soundbanks() {
             ))
           : shown.map(row)}
         {loaded && shown.length === 0 && <div className="sbk-empty">No soundbanks match. Add one from disk, or clear the search.</div>}
-        {!loaded && !error && <div className="sbk-empty">Loading the library…</div>}
+        {!loaded && !error && <Loading className="sbk-empty" />}
       </div>
       {current && (
         <div className="sbk-detail" data-testid="soundbank-detail">
@@ -368,7 +381,9 @@ export function Soundbanks() {
                       ? "Forget it (the files on your disk stay)"
                       : "Delete the downloaded files"
                 }
-                onClick={() => {
+                onClick={async () => {
+                  const downloaded = !isFound(current) && !current.linked_path;
+                  if (downloaded && !(await askConfirm(`Remove “${current.name}”?`, "Remove", { hint: "Its downloaded files are deleted. You can download it again.", danger: true }))) return;
                   run(soundbanksApi.remove(current.id));
                   setSelected(null);
                 }}
@@ -380,7 +395,11 @@ export function Soundbanks() {
         </div>
       )}
       <div className="sbk-status">
-        {banks.filter((b) => b.state === "downloaded" || b.state === "linked").length} in your library · {banks.filter((b) => b.state === "available" && !b.discovery).length} in the catalog · {banks.filter(isFound).length} found
+        {loaded && (
+          <>
+            {banks.filter((b) => b.state === "downloaded" || b.state === "linked").length} in your library · {banks.filter((b) => b.state === "available" && !b.discovery).length} in the catalog · {banks.filter(isFound).length} found
+          </>
+        )}
       </div>
     </div>
   );

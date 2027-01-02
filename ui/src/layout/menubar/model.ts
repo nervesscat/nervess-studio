@@ -3,9 +3,11 @@
 // the key the person has bound, and greys out when nothing answers to that label (a panel that
 // is not mounted). A few items with no key run an action of their own.
 
-import { SEPARATOR, tidyEntries, type MenuEntry, type MenuItem } from "../../overlays/ContextMenu/menu";
+import { isItem, SEPARATOR, tidyEntries, type MenuEntry, type MenuItem } from "../../overlays/ContextMenu/menu";
 import { HELP_LINKS, manualUrl } from "./help";
 import { undoText } from "../../lib/undoLabel";
+import { twinHint } from "../../lib/recent";
+import { TABS } from "../BottomArea";
 
 /** A shortcut as the bar needs it: what it is called, its keys in effect, and how to run it. */
 export interface MenuShortcut {
@@ -24,8 +26,15 @@ export interface MenuState {
   logOpen: boolean;
   bottomOpen: boolean;
   bottomTab: string;
+  /** The workspace showing (Arrange, Edit, Mix, Sound design). */
+  workspace?: string;
   hasProject: boolean;
   hasTrack: boolean;
+  /** The agent panel showing, the playlist following the playhead, the selected track muted / soloed. */
+  agentOpen?: boolean;
+  follow?: boolean;
+  muted?: boolean;
+  soloed?: boolean;
   dirty: boolean;
   /** The session has a step to undo / redo (Edit greys the item out otherwise). */
   canUndo?: boolean;
@@ -57,6 +66,8 @@ export interface MenuActions {
   audioFiles: () => void;
   previousVersions: () => void;
   startPage: () => void;
+  /** Looks in the plugin folders again, for plugins installed since the studio started. */
+  rescanPlugins: () => void;
   projectInfo: () => void;
   saveCopy: () => void;
   revert: () => void;
@@ -88,6 +99,59 @@ export function shortcutItem(
   return { keys: s.keys[0] ? format(s.keys[0]) : undefined, run: s.run, ...extra, label: text };
 }
 
+const PASTE = "Paste clips at the playhead (onto the selected track)";
+/** The Edit menu's clip edits, and what each is called in the piano roll. */
+const EDITS: readonly [clips: string, notes: string][] = [
+  ["Cut clips", "Cut notes"],
+  ["Copy clips", "Copy notes"],
+  [PASTE, "Paste at the cursor"],
+  ["Duplicate clips after themselves", "Duplicate after the selection"],
+  ["Delete clips", "Delete notes"],
+  ["Select all clips", "Select all notes"],
+];
+const NEED_CLIPS = ["Cut clips", "Copy clips", "Duplicate clips after themselves", "Delete clips", "Split selected clips at the playhead", "Join the selected clips of a track"];
+const RENAME = "Rename the selected clip or track";
+
+/** What there is to act on: a menu item that needs what is not there shows greyed. */
+export interface Present {
+  clips: boolean;
+  copiedClips: boolean;
+  copiedNotes: boolean;
+  /** The selected track is a group, or in one. */
+  group: boolean;
+  markers: boolean;
+  /** The playhead is in a section (a marker and something after it). */
+  section: boolean;
+}
+const ALL: Present = { clips: true, copiedClips: true, copiedNotes: true, group: true, markers: true, section: true };
+const NEEDS: readonly [keyof Present, string[]][] = [
+  ["clips", ["Select all clips"]],
+  ["copiedClips", [PASTE]],
+  ["copiedNotes", ["Paste at the cursor"]],
+  ["group", ["Ungroup: dissolve a group, or take a track out of one", "Fold / unfold the selected group"]],
+  ["markers", ["Previous marker", "Next marker"]],
+  ["section", ["Loop the section at the playhead"]],
+];
+
+/**
+ * The shortcuts as the Edit menu means them: while the piano roll is in use, Cut, Copy, Delete and
+ * the like are its notes', as its keys are; what needs something that is not there is left out
+ * (and shows greyed).
+ */
+export function editShortcuts(all: readonly MenuShortcut[], area: string | null, clipSelected: boolean, trackSelected = false, present: Present = ALL): MenuShortcut[] {
+  const of = new Map(all.map((s) => [s.label, s]));
+  for (const [what, labels] of NEEDS) if (!present[what]) for (const label of labels) of.delete(label);
+  for (const label of NEED_CLIPS) if (!clipSelected) of.delete(label);
+  if (!clipSelected && !trackSelected) of.delete(RENAME);
+  if (area === "pianoroll")
+    for (const [clips, notes] of EDITS) {
+      const s = of.get(notes);
+      if (s) of.set(clips, { ...s, label: clips });
+      else if (notes === "Paste at the cursor" && !present.copiedNotes) of.delete(clips);
+    }
+  return [...of.values()];
+}
+
 /** The menus, for the shortcuts registered right now and the studio's state. */
 export function buildMenus(
   shortcuts: readonly MenuShortcut[],
@@ -113,7 +177,7 @@ export function buildMenus(
         "Open project…",
         state.recent.length > 0 && SEPARATOR,
         state.recent.length > 0 && { label: "Recent projects", disabled: true },
-        ...state.recent.slice(0, 8).map((r): MenuItem => ({ label: r.name, run: () => actions.openRecent(r.path) })),
+        ...state.recent.slice(0, 8).map((r): MenuItem => ({ label: r.name, keys: twinHint(r, state.recent), run: () => actions.openRecent(r.path) })),
         SEPARATOR,
         sc("Save project", { label: state.dirty ? "Save project ●" : "Save project", disabled: noProject }),
         "Save as…",
@@ -133,6 +197,7 @@ export function buildMenus(
         { label: "Export score (MusicXML)", disabled: noProject, run: () => actions.exportScore() },
         { label: "Export score (compressed MXL)", disabled: noProject, run: () => actions.exportScore(true) },
         SEPARATOR,
+        { label: "Look for new plugins", run: actions.rescanPlugins },
         "Preferences…",
       ]),
     },
@@ -147,13 +212,14 @@ export function buildMenus(
         SEPARATOR,
         sc("Cut clips", { label: "Cut" }),
         sc("Copy clips", { label: "Copy" }),
-        sc("Paste clips at the playhead (onto the selected track)", { label: "Paste at playhead" }),
+        sc("Paste clips at the playhead (onto the selected track)", { label: "Paste" }),
         sc("Duplicate clips after themselves", { label: "Duplicate" }),
         sc("Delete clips", { label: "Delete", danger: true }),
         SEPARATOR,
         sc("Select all clips", { label: "Select all" }),
         sc("Split selected clips at the playhead", { label: "Split at playhead" }),
-        sc("Rename clip", { label: "Rename clip" }),
+        sc("Join the selected clips of a track", { label: "Join clips" }),
+        sc(RENAME, { label: "Rename…" }),
         SEPARATOR,
         sc("Search devices and presets", { label: "Find device or preset…" }),
         "Command palette",
@@ -165,21 +231,19 @@ export function buildMenus(
       mnemonic: "V",
       items: list([
         sc("Focus playlist", { label: "Playlist" }),
-        tab("Piano roll", "pianoroll", "Piano roll"),
-        tab("Mixer", "mixer", "Mixer"),
-        tab("Device rack", "rack", "Device rack"),
-        tab("Presets", "presets", "Presets"),
+        ...TABS.map((t) => tab(t.shortcut ?? t.label, t.id, t.label)),
         SEPARATOR,
         sc("Browser", { checked: state.browserOpen }),
         sc("Action log", { checked: state.logOpen }),
+        sc("Agent panel", { checked: state.agentOpen }),
         sc("Hide / show side panes", { label: "Hide / show side panes" }),
         sc("Focus the next panel", { label: "Next panel" }),
         sc("Focus the previous panel", { label: "Previous panel" }),
         SEPARATOR,
-        sc("Layout: arrange", { label: "Workspace: Arrange" }),
-        sc("Layout: edit", { label: "Workspace: Edit" }),
-        sc("Layout: mix", { label: "Workspace: Mix" }),
-        sc("Layout: sound design", { label: "Workspace: Sound design" }),
+        sc("Workspace: Arrange", { checked: state.workspace === "arrange" }),
+        sc("Workspace: Edit", { checked: state.workspace === "edit" }),
+        sc("Workspace: Mix", { checked: state.workspace === "mix" }),
+        sc("Workspace: Sound design", { checked: state.workspace === "sound" }),
         sc("Maximise / restore the editor area", { label: "Maximise editor area" }),
         sc("Swap the side panes (browser ⇄ log)", { label: "Swap side panes" }),
         sc("Reset layout", { label: "Reset layout" }),
@@ -187,7 +251,7 @@ export function buildMenus(
         sc("Zoom in"),
         sc("Zoom out"),
         sc("Zoom to fit"),
-        sc("Follow playhead on / off", { label: "Follow playhead" }),
+        sc("Follow playhead on / off", { label: "Follow playhead", checked: state.follow }),
         SEPARATOR,
         sc("Next colour theme", { label: "Next colour theme" }),
       ]),
@@ -220,8 +284,8 @@ export function buildMenus(
         sc("Ungroup: dissolve a group, or take a track out of one", { label: "Ungroup", disabled: noTrack }),
         sc("Fold / unfold the selected group", { label: "Fold / unfold group", disabled: noTrack }),
         SEPARATOR,
-        sc("Mute selected track", { label: "Mute", disabled: noTrack }),
-        sc("Solo selected track", { label: "Solo", disabled: noTrack }),
+        sc("Mute selected track", { label: "Mute", checked: state.muted, disabled: noTrack }),
+        sc("Solo selected track", { label: "Solo", checked: state.soloed, disabled: noTrack }),
         SEPARATOR,
         sc("Previous track"),
         sc("Next track"),
@@ -272,6 +336,14 @@ export function buildMenus(
       ]),
     },
   ];
+}
+
+/** The items only the menus have: what no shortcut runs (Export MIDI, Start page…), to be found by name as well. */
+export function ownItems(menus: readonly TopMenu[], shortcuts: readonly MenuShortcut[]): { menu: string; label: string; run: () => void }[] {
+  const keyed = new Set(shortcuts.map((s) => s.run));
+  return menus.flatMap((m) =>
+    m.items.flatMap((i) => (isItem(i) && i.run && !i.disabled && !keyed.has(i.run) ? [{ menu: m.label, label: i.label, run: i.run }] : [])),
+  );
 }
 
 /** The menu `dir` steps from `id`, wrapping (ArrowLeft / ArrowRight across the bar). */

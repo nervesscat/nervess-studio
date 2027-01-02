@@ -35,4 +35,16 @@ test("piano roll: strum a chord up with a 1/64-note spread, undo in one step", a
 
   await page.keyboard.press("Control+z");
   await expectProject(request, (p) => notesOf(p).every((n) => n.start === 0 && n.length === 1), "one undo");
+
+  // The keys are still the piano roll's. Escape closes the settings and leaves the notes they are for selected; one note is no chord.
+  const count = page.locator(".pr-count");
+  await page.keyboard.press("Control+a");
+  await expect(count).toContainText("3 / 3");
+  await page.locator(".pianoroll").getByRole("button", { name: "Strum…" }).click();
+  await page.keyboard.press("Escape");
+  await expect(pop).toBeHidden();
+  await expect(count).toContainText("3 / 3");
+  await request.post("/api/commands", { data: { commands: [{ type: "remove_notes", clip: p0.clips[0].id, notes: notesOf(p).slice(1).map((n) => n.id) }] } });
+  await page.locator(".pianoroll").getByRole("button", { name: "Strum…" }).click();
+  await expect(pop.getByRole("button", { name: "No chords to strum" })).toBeDisabled();
 });

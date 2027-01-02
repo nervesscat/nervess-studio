@@ -15,7 +15,9 @@ describe("length tools", () => {
     const notes = [n(1, 0, 0.25), n(2, 0, 0.25), n(3, 1, 0.25), n(4, 2, 0.5)];
     expect(legatoWithGap(notes, notes, 0).map((x) => x.length)).toEqual([1, 1, 1, 0.5]);
     expect(legatoWithGap(notes, notes, 0.125).map((x) => x.length)).toEqual([0.875, 0.875, 0.875, 0.5]);
-    expect(applyLength({ kind: "legato", gap: -0.0625 }, notes, notes)[0].length).toBe(1.0625);
+    expect(applyLength({ kind: "legato", gap: -0.0625 }, notes, notes, 4)[0].length).toBe(1.0625);
+    // A bar is the clip's: three beats in 3/4.
+    expect(applyLength({ kind: "bar" }, notes, notes, 3)[0].length).toBe(3);
     // Only the given notes change, but the next start comes from every note.
     expect(legatoWithGap([notes[0]], notes, 0)[0].length).toBe(1);
   });

@@ -1,4 +1,9 @@
 .ac-toolbar { gap: 6px; }
+/* A button and the value it works with break to the next line together. */
+.ac-pair { display: inline-flex; align-items: center; gap: 6px; }
 .ac-toolbar .w-toggle.is-wide { min-width: 30px; font-weight: 500; padding: 0 6px; }
+.pr-toolbar.ac-toolbar > .pr-clip { flex-basis: 120px; }
 .ac-source { max-width: 180px; overflow: hidden; text-overflow: ellipsis; font: var(--fs-tiny) var(--mono); color: var(--muted); }
 .ac-toolbar .pr-btn:disabled { opacity: .45; }
+/* In place of the waveform when the file cannot be read. */
+.ac-missing { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 10px; max-width: 90%; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: 4px; background: var(--panel); color: var(--warn-text); }

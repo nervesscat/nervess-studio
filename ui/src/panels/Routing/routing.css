@@ -10,11 +10,13 @@
 .rt-swatch { display: inline-block; width: 6px; height: 10px; margin-right: 4px; border-radius: 1px; vertical-align: -1px; }
 .rt-cell { text-align: center; cursor: pointer; color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .rt-cell:hover { background: var(--hover, rgba(127, 127, 127, .12)); }
-.rt-cell.is-on { color: var(--accent); font-weight: 600; }
+.rt-cell.is-on { color: var(--accent-text); font-weight: 600; }
 .rt-send.is-pre { color: var(--accent-2); }
 .rt-send sup { font-size: 8px; margin-left: 1px; }
 .rt-cell.is-off { cursor: default; background: transparent; }
 .rt-row.is-group .rt-name { font-weight: 700; }
 .rt-row.is-return .rt-name { font-style: italic; }
 .rt-row.is-master .rt-name { font-weight: 700; }
-.rt-keys { color: var(--text-dim); max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.rt-keys .rack-key { margin-right: 10px; }
+.rt-keys .w-select { height: 16px; }
+.rt-send .w-knob-input { width: 40px; margin: 0 -4px; }

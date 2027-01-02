@@ -36,6 +36,16 @@ let store: KeyStore = defaultStore();
 let overrides: Overrides = load(store);
 const listeners = new Set<() => void>();
 
+/** Actions that had another name when a person may have given them a key. */
+const RENAMED: Record<string, string> = {
+  "global:Layout: arrange": "global:Workspace: Arrange",
+  "global:Layout: edit": "global:Workspace: Edit",
+  "global:Layout: mix": "global:Workspace: Mix",
+  "global:Layout: sound design": "global:Workspace: Sound design",
+  "playlist:Rename clip": "playlist:Rename the selected clip or track",
+  "global:Routing matrix": "global:Routing",
+};
+
 /** Reads overrides, dropping anything malformed. */
 export function load(s: KeyStore): Overrides {
   try {
@@ -45,7 +55,7 @@ export function load(s: KeyStore): Overrides {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     const out: Overrides = {};
     for (const [id, keys] of Object.entries(parsed as Record<string, unknown>)) {
-      if (Array.isArray(keys) && keys.every((k) => typeof k === "string" && parseCombo(k).key)) out[id] = keys as string[];
+      if (Array.isArray(keys) && keys.every((k) => typeof k === "string" && parseCombo(k).key)) out[RENAMED[id] ?? id] = keys as string[];
     }
     return out;
   } catch {
@@ -156,6 +166,25 @@ export function conflicts(
     if (asList(def.keys).some((k) => canonical(k) === want)) out.add(def.label);
   }
   return [...out];
+}
+
+type Entry = { scope: string; def: { label: string; keys: string | string[] } };
+
+/**
+ * Gives an action these keys (null: its defaults again) and takes them from whatever else in its
+ * scope had them, so that a key runs one thing. Returns the actions that lost a key, as told.
+ * `entries`: every shortcut with its keys in effect.
+ */
+export function assignKeys(entries: readonly Entry[], scope: string, label: string, keys: string[] | null, defaults: string[] = []): string[] {
+  const want = (keys ?? defaults).map(canonical);
+  const lost = [...new Set(want.flatMap((k) => conflicts(entries, scope, label, k)))];
+  for (const other of lost) {
+    const left = entries.filter((e) => e.scope === scope && e.def.label === other).flatMap((e) => asList(e.def.keys));
+    setBinding(scope, other, left.filter((k) => !want.includes(canonical(k))));
+  }
+  if (keys) setBinding(scope, label, keys);
+  else resetBinding(scope, label);
+  return lost;
 }
 
 /** For tests: swap the storage and reload from it. */

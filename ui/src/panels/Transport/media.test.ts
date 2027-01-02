@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MediaFile } from "../../api/types";
-import { parseFolders, size, sortPool } from "./media";
+import { parseFolders, size, sortPool, splitPath } from "./media";
 
 const f = (source: string, exists: boolean): MediaFile => ({ source, path: source, exists, bytes: null, uses: 1, tracks: [] });
 
@@ -18,5 +18,13 @@ describe("audio files", () => {
 
   it("reads typed folders", () => {
     expect(parseFolders(" /a \n\n/b;/c ")).toEqual(["/a", "/b", "/c"]);
+  });
+});
+
+describe("splitPath", () => {
+  it("parts a file's name from its folder, on any system", () => {
+    expect(splitPath("samples/drums/kick.wav")).toEqual({ name: "kick.wav", folder: "samples/drums" });
+    expect(splitPath("C:\\music\\kick.wav")).toEqual({ name: "kick.wav", folder: "C:\\music" });
+    expect(splitPath("kick.wav")).toEqual({ name: "kick.wav", folder: "" });
   });
 });

@@ -2,7 +2,7 @@
 //! `get_tempo_map` reads it with bar positions and clock times; `set_tempo_map` lays it out in one
 //! undoable step, ramps (accelerando, ritardando) included as steps of `step` beats.
 
-use crate::notation::{beats_per_bar, format_position, parse_position};
+use crate::notation::{format_position, parse_position, Bars, Meter};
 use crate::plan::{reply, Plan};
 use crate::{args, Ctx, Tool};
 use serde_json::{json, Value};
@@ -48,13 +48,13 @@ fn round(x: f64, places: i32) -> f64 {
 
 /// The map as the tools answer it.
 pub fn tempo_map(p: &Project) -> Value {
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let changes: Vec<Value> = p
         .tempo_changes
         .iter()
         .map(|c| {
             json!({
-                "at": format_position(c.beat, bpb),
+                "at": format_position(c.beat, &ruler),
                 "beat": c.beat,
                 "bpm": c.bpm,
                 "seconds": round(p.beats_to_seconds(c.beat), 2),
@@ -71,7 +71,7 @@ pub fn tempo_map(p: &Project) -> Value {
 }
 
 /// A `{bar}` or `{at}` position.
-fn position(v: &Value, bpb: f64, what: &str) -> Result<Beats, String> {
+fn position(v: &Value, ruler: &Bars, what: &str) -> Result<Beats, String> {
     match (
         v.get("bar").filter(|b| !b.is_null()),
         v.get("at").filter(|a| !a.is_null()),
@@ -82,9 +82,9 @@ fn position(v: &Value, bpb: f64, what: &str) -> Result<Beats, String> {
                 .as_u64()
                 .filter(|b| *b >= 1)
                 .ok_or_else(|| format!("{what}: `bar` is a whole number from 1, got {b}"))?;
-            Ok((bar - 1) as f64 * bpb)
+            Ok(ruler.bar(bar as f64).0)
         }
-        (None, Some(a)) => parse_position(a, bpb).map_err(|e| format!("{what}: {e}")),
+        (None, Some(a)) => parse_position(a, ruler).map_err(|e| format!("{what}: {e}")),
         (None, None) => Err(format!("{what}: needs `bar` or `at`")),
     }
 }
@@ -96,7 +96,7 @@ fn bpm_of(v: &Value, what: &str) -> Result<f64, String> {
 
 fn set_tempo_map(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let start_bpm = args::opt_f64(a, "bpm")?
         .map(|b| args::in_range("bpm", b, MIN_BPM, MAX_BPM))
         .transpose()?;
@@ -134,7 +134,7 @@ fn set_tempo_map(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     };
     for (i, c) in list.unwrap_or(&[]).iter().enumerate() {
         let what = format!("change {}", i + 1);
-        let at = position(c, bpb, &what)?;
+        let at = position(c, &ruler, &what)?;
         let bpm = bpm_of(c, &what)?;
         match c.get("ramp_to").filter(|r| !r.is_null()) {
             None => {
@@ -146,7 +146,7 @@ fn set_tempo_map(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
                 put(&mut map, at, bpm);
             }
             Some(r) => {
-                let to = position(r, bpb, &format!("{what} ramp_to"))?;
+                let to = position(r, &ruler, &format!("{what} ramp_to"))?;
                 let step = args::in_range("step", args::f64_or(c, "step", 1.0)?, 0.25, 16.0)?;
                 if to <= at + step - 1e-9 {
                     return Err(format!(

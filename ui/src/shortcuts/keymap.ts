@@ -65,9 +65,9 @@ export const GLOBAL_KEYS = {
     { keys: "Ctrl+Shift+ArrowDown", label: "Tempo −0.1 BPM", group: "Transport", repeat: true },
 
     // Edit
-    { keys: "Ctrl+Z", label: "Undo", group: "Edit", repeat: true },
+    { keys: "Ctrl+Z", label: "Undo", group: "Edit", doc: "(a drag under way first)", repeat: true },
     { keys: ["Ctrl+Shift+Z", "Ctrl+Y"], label: "Redo", group: "Edit", repeat: true },
-    { keys: "Escape", label: "Close sheet / clear selection", group: "Edit", doc: "(the open dialog or keyboard map, else the clip selection)" },
+    { keys: "Escape", label: "Close sheet / clear selection", group: "Edit", doc: "(a drag under way first, then the open dialog or keyboard map, then the clip selection)" },
     { keys: ["Shift+F10", "ContextMenu"], label: "Open the menu of the focused item", group: "Edit" },
 
     // File
@@ -81,8 +81,8 @@ export const GLOBAL_KEYS = {
     { keys: "Ctrl+O", label: "Open project…", group: "File", inInputs: true },
     { keys: "Ctrl+S", label: "Save project", group: "File", inInputs: true },
     { keys: "Ctrl+Shift+S", label: "Save as…", group: "File", inInputs: true },
-    { keys: "Ctrl+I", label: "Import MIDI, audio or DAWproject…", group: "File" },
-    { keys: "Ctrl+Shift+E", label: "Export…", group: "File" },
+    { keys: "Ctrl+I", label: "Import MIDI, audio or DAWproject…", group: "File", inInputs: true },
+    { keys: "Ctrl+Shift+E", label: "Export…", group: "File", inInputs: true },
 
     // View (FL's F-keys)
     { keys: "F5", label: "Focus playlist", group: "View" },
@@ -93,9 +93,10 @@ export const GLOBAL_KEYS = {
     { keys: ["F7", "Alt+1"], label: "Piano roll", group: "View", doc: "(again: hide the editor area)" },
     { keys: "Alt+4", label: "Presets", group: "View", doc: "(again: hide the editor area)" },
     { keys: "Alt+9", label: "Taste profile", group: "View", doc: "(again: hide the editor area)" },
-    { keys: "Alt+0", label: "Routing matrix", group: "View", doc: "(again: hide the editor area)" },
+    { keys: "Alt+0", label: "Routing", group: "View", doc: "(again: hide the editor area)" },
     { keys: ["F8", "Ctrl+B"], label: "Browser", group: "View", doc: "on / off" },
     { keys: ["F9", "Alt+2"], label: "Mixer", group: "View", doc: "(again: hide the editor area)" },
+    { keys: "Alt+M", label: "Meters", group: "View", doc: "(again: hide the editor area)" },
     { keys: ["F10", "Ctrl+Shift+L"], label: "Action log", group: "View", doc: "on / off" },
     { keys: "Alt+5", label: "Agent panel", group: "View", doc: "(again: fold it)" },
     { keys: "Alt+6", label: "Input (MIDI, audio, mappings)", group: "View", doc: "(again: hide the editor area)" },
@@ -106,10 +107,10 @@ export const GLOBAL_KEYS = {
     { keys: ["F1", "?"], label: "Keyboard map", group: "View" },
 
     // Layout
-    { keys: "Ctrl+Alt+1", label: "Layout: arrange", group: "Layout" },
-    { keys: "Ctrl+Alt+2", label: "Layout: edit", group: "Layout" },
-    { keys: "Ctrl+Alt+3", label: "Layout: mix", group: "Layout" },
-    { keys: "Ctrl+Alt+4", label: "Layout: sound design", group: "Layout" },
+    { keys: "Ctrl+Alt+1", label: "Workspace: Arrange", group: "Layout" },
+    { keys: "Ctrl+Alt+2", label: "Workspace: Edit", group: "Layout" },
+    { keys: "Ctrl+Alt+3", label: "Workspace: Mix", group: "Layout" },
+    { keys: "Ctrl+Alt+4", label: "Workspace: Sound design", group: "Layout" },
     { keys: "Ctrl+Shift+F", label: "Hide / show side panes", group: "Layout" },
     { keys: "Ctrl+Alt+0", label: "Reset layout", group: "Layout" },
     { keys: "Ctrl+Shift+Enter", label: "Maximise / restore the editor area", group: "Layout" },
@@ -174,7 +175,8 @@ export const PLAYLIST_KEYS = {
     { keys: "Ctrl+L", label: "Loop the selected clips (else loop on / off)" },
     { keys: ["Insert", "N"], label: "New clip at the playhead (on the selected track)" },
     { keys: "Ctrl+E", label: "Split selected clips at the playhead" },
-    { keys: "F2", label: "Rename clip" },
+    { keys: "Ctrl+J", label: "Join the selected clips of a track" },
+    { keys: "F2", label: "Rename the selected clip or track" },
     { keys: "ArrowUp", label: "Previous track", repeat: true },
     { keys: "ArrowDown", label: "Next track", repeat: true },
     { keys: "Ctrl+G", label: "Group the selected track (or the selected clips' tracks)", group: "Tracks" },
@@ -255,6 +257,7 @@ export const MIXER_KEYS = {
   defs: [
     { keys: "M", label: "Mute the selected track" },
     { keys: "S", label: "Solo the selected track" },
+    { keys: "F2", label: "Rename the selected track" },
     { keys: "ArrowLeft", label: "Previous track", repeat: true },
     { keys: "ArrowRight", label: "Next track", repeat: true },
     { keys: "Shift+0", label: "Store the console as a new scene" },

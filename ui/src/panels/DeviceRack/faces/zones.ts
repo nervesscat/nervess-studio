@@ -261,3 +261,14 @@ export function editZoneCommand(device: Id, format: ZoneFormat, old: string, z: 
 export function editOpcodeCommand(device: Id, key: string, old: string, set: Record<string, string | undefined>): Command {
   return { type: "set_device_data", device, key, value: formatOpcodes(withOpcodes(parseOpcodes(old), set)) };
 }
+
+export type ZoneEdge = "lo" | "hi" | "velLo" | "velHi";
+
+/** A zone with one edge dragged to `at` (a key or a velocity); it stops at the opposite edge. */
+export function dragZoneEdge(z: Zone, edge: ZoneEdge, at: number): Zone {
+  const v = clampKey(at);
+  if (edge === "lo") return { ...z, lo: Math.min(v, z.hi) };
+  if (edge === "hi") return { ...z, hi: Math.max(v, z.lo) };
+  if (edge === "velLo") return { ...z, velLo: Math.min(v, z.velHi) };
+  return { ...z, velHi: Math.max(v, z.velLo) };
+}

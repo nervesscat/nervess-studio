@@ -19,6 +19,8 @@ export interface WarpStripProps {
   view: View;
   /** Snap grid in beats. */
   grid: number;
+  /** The beat the grid is counted from: where the meter at the clip starts. */
+  gridFrom: number;
   color: string;
   /** The markers a drag shows (null when none is under way), so the waveform can follow it. */
   onPreview: (markers: WarpMarker[] | null) => void;
@@ -81,12 +83,13 @@ export function WarpStrip(p: WarpStripProps) {
     p.onPreview(ms);
   };
   const dragged = (d: Drag, x: number, free: boolean) =>
-    dragMarkers(p.clip, p.bpm, p.markers, d.marker.id, d.x, x, p.view, p.grid, { slip: d.slip, free });
+    dragMarkers(p.clip, p.bpm, p.markers, d.marker.id, d.x, x, p.view, p.grid, { from: p.gridFrom, slip: d.slip, free });
 
   return (
     <canvas
       ref={canvas}
       className="ac-warp-strip"
+      data-hint="Double-click: add · Drag: move (Alt: off the grid, Shift: slide) · Right-click: remove"
       style={{ height: STRIP_H, width: "100%", display: "block", touchAction: "none" }}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
@@ -111,6 +114,10 @@ export function WarpStrip(p: WarpStripProps) {
         const after = dragged(d, localX(e), e.altKey).find((m) => m.id === d.marker.id);
         if (!after) return preview(null);
         void p.run(moveCommand(p.clip, d.marker, after, d.slip)).finally(() => preview(null));
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+        preview(null);
       }}
       onDoubleClick={(e) => {
         const x = localX(e);

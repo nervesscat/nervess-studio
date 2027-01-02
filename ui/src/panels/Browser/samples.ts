@@ -52,7 +52,11 @@ export async function placeSample(s: SamplePayload, at: Beats, track?: Track | n
   const onTrack = track?.kind === "audio" ? track.id : undefined;
   try {
     const ext = /\.flac$/i.test(s.path) ? "flac" : "wav";
-    await api.placeSample(s.path, { name: `${s.name}.${ext}`, start: at, ...(onTrack !== undefined ? { track: onTrack } : { add_track: true }) });
+    const placed = await api.placeSample(s.path, { name: `${s.name}.${ext}`, start: at, ...(onTrack !== undefined ? { track: onTrack } : { add_track: true }) });
+    // The new clip (and its track) selected, so it shows where the sample went.
+    const ids = (placed.outcomes ?? []).flatMap((o) => o.created);
+    const clip = ids.at(-1);
+    if (clip !== undefined) st.select({ selectedTrack: onTrack ?? ids[0], selectedClips: [clip], selectedClip: clip });
     st.note("sample_place", { sample: s.name, seconds: s.seconds, track: onTrack ?? null, at });
   } catch (e) {
     st.setError(`${s.name}: ${e instanceof Error ? e.message : e}`);

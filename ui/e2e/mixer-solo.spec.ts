@@ -56,3 +56,12 @@ test("mixer: fader drag, solo and exclusive solo, mute others, strip inserts", a
   await strip(b.id).getByTitle("Enable").first().click();
   await expectProject(request, (p) => !track(p, b.id).bus.effects[0].bypass, "and enabled again");
 });
+
+test("Shift-click on S makes a track solo safe in the playlist as in the mixer", async ({ studio: page, request }) => {
+  const made = await request.post("/api/commands", { data: { commands: [{ type: "add_track", name: "Keys", kind: "instrument" }] } });
+  const id = (await made.json()).outcomes[0].created[0] as number;
+  const s = page.locator(`[data-testid="track-header"][data-track-id="${id}"]`).getByRole("button", { name: "S", exact: true });
+  await s.click({ modifiers: ["Shift"] });
+  await expectProject(request, (p) => p.tracks[0].solo_safe === true && !p.tracks[0].solo, "safe, not soloed");
+  await expect(s).toHaveAttribute("title", /now on/);
+});

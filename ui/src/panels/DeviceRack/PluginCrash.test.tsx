@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { RunningPlugin } from "../../api/types";
-import { PluginCrashNotice, SandboxSwitchView, runningOf } from "./PluginCrash";
+import type { Project, RunningPlugin } from "../../api/types";
+import { crashNotice, PluginCrashNotice, SandboxSwitchView, runningOf } from "./PluginCrash";
 
 const plugin = (over: Partial<RunningPlugin> = {}): RunningPlugin => ({
   device: 7,
@@ -64,5 +64,19 @@ describe("sandbox switch", () => {
 
   it("says why an error happened", () => {
     expect(view({ error: "not a plugin kind" })).toContain("not a plugin kind");
+  });
+});
+
+describe("a crash told anywhere in the window", () => {
+  const dev = (id: number, name: string) => ({ id, name, kind: "clap:x", bypass: false, params: {} });
+  const project = {
+    tracks: [{ name: "Bass", instrument: dev(7, "Vital"), bus: { effects: [dev(8, "Big Verb")] } }],
+    master: { effects: [dev(9, "Glue")] },
+  } as unknown as Project;
+  it("names the plugin, the track and what it does to the sound", () => {
+    expect(crashNotice(project, plugin({ device: 7, crashed: true }))).toBe("Vital crashed. Bass is silent until it is loaded again.");
+    expect(crashNotice(project, plugin({ device: 8, crashed: true, hung: true }))).toBe("Big Verb stopped responding. Bass plays without it until it is loaded again.");
+    expect(crashNotice(project, plugin({ device: 9, crashed: true }))).toBe("Glue crashed. The master plays without it until it is loaded again.");
+    expect(crashNotice(project, plugin({ device: 99, crashed: true }))).toBeNull();
   });
 });

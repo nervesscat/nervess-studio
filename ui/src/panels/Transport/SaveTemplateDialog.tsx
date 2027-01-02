@@ -1,8 +1,12 @@
+import { toast } from "../../overlays/toasts";
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { Template } from "../../api/types";
 import { useStudio } from "../../store";
 import { parseTags } from "../Presets/model";
+import { DialogClose, FormOverlay } from "../../components";
+import { askConfirm } from "../../overlays/questions";
+import { useNameSelected } from "../../lib/useNameSelected";
 
 /** File > Save as template: the open project becomes a template that new projects (and the
  * start page) start from. Without "keep the clips" only tracks, devices and the mix are kept. */
@@ -19,6 +23,7 @@ export function SaveTemplateDialog() {
   const [existing, setExisting] = useState<Template[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const field = useNameSelected(dialog === "saveTemplate", name, projectName);
 
   useEffect(() => {
     if (dialog !== "saveTemplate") return;
@@ -38,7 +43,7 @@ export function SaveTemplateDialog() {
   const save = async () => {
     if (!name.trim()) return;
     if (clash?.builtin) return setError(`"${clash.name}" is a built-in template: pick another name.`);
-    if (clash && !window.confirm(`Replace your template "${clash.name}"?`)) return;
+    if (clash && !(await askConfirm(`Replace your template “${clash.name}”?`, "Replace"))) return;
     setBusy(true);
     setError(null);
     try {
@@ -51,6 +56,7 @@ export function SaveTemplateDialog() {
         overwrite: !!clash,
       });
       useStudio.getState().note("template_saved", { name: name.trim(), keep_clips: keepClips });
+      toast(`Saved the template “${name.trim()}”: start a song from it on the start page`, "success");
       close();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -60,7 +66,7 @@ export function SaveTemplateDialog() {
   };
 
   return (
-    <div className="overlay" onPointerDown={close}>
+    <FormOverlay onClose={close}>
       <div
         className="fd"
         role="dialog"
@@ -72,14 +78,12 @@ export function SaveTemplateDialog() {
       >
         <div className="help-head">
           Save as template
-          <button className="icon-btn" onClick={close}>
-            ×
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="fd-body">
           <label className="fd-path-row">
             <span>Name</span>
-            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void save()} />
+            <input ref={field} autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void save()} />
           </label>
           <label className="fd-path-row">
             <span>Genre</span>
@@ -93,7 +97,7 @@ export function SaveTemplateDialog() {
             <span>About</span>
             <input value={description} placeholder="What it is for" onChange={(e) => setDescription(e.target.value)} />
           </label>
-          <label className="fd-path-row">
+          <label className="fd-check">
             <input type="checkbox" checked={keepClips} onChange={(e) => setKeepClips(e.target.checked)} />
             <span>Keep the clips (otherwise tracks, devices and the mix only)</span>
           </label>
@@ -107,6 +111,6 @@ export function SaveTemplateDialog() {
           </button>
         </div>
       </div>
-    </div>
+    </FormOverlay>
   );
 }

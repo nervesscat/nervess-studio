@@ -1,3 +1,6 @@
+import { retryPeaks } from "./lib/peaks";
+import { useCrashNotice } from "./panels/DeviceRack/PluginCrash";
+import { useMissingNotice } from "./lib/missingNotice";
 import { useEffect, useLayoutEffect } from "react";
 import { api, subscribe } from "./api/client";
 import { useStudio } from "./store";
@@ -14,6 +17,7 @@ import { Browser } from "./panels/Browser";
 import { Playlist } from "./panels/Playlist";
 import { PianoRoll } from "./panels/PianoRoll";
 import { Mixer } from "./panels/Mixer";
+import { Meters } from "./panels/Meters";
 import { DeviceRack } from "./panels/DeviceRack";
 import { ActionLog } from "./panels/ActionLog";
 import { Inbox } from "./panels/Inbox";
@@ -23,13 +27,21 @@ import { ControllersPanel } from "./panels/Controllers";
 import { MidiMonitor } from "./panels/MidiMonitor";
 import { UndoHistory } from "./overlays/UndoHistory";
 import { ContextMenuHost } from "./overlays/ContextMenu";
+import { Ask } from "./overlays/Ask";
 import { AskAgent } from "./overlays/AskAgent";
 import { ConnectAgent } from "./overlays/ConnectAgent";
+import { keepFocus } from "./layout/focus";
+import { loadUserPresets } from "./lib/userPresets";
+import { installCancelDrag } from "./lib/cancelDrag";
+import { installSongPlace } from "./layout/songPlace";
+import { installSongView } from "./layout/songView";
+import { installSongReplaced } from "./overlays/songReplaced";
 import { Preferences } from "./overlays/Preferences";
 import { Toasts } from "./overlays/Toasts";
 import { toast } from "./overlays/toasts";
 import { Welcome } from "./overlays/Welcome";
 import { Presets } from "./panels/Presets";
+import { SavePresetHost } from "./panels/Presets/SavePreset";
 import { receiveExportMessage } from "./panels/Export/job";
 import { Taste } from "./panels/Taste";
 import { Routing } from "./panels/Routing";
@@ -41,6 +53,8 @@ function WindowTitle() {
   useEffect(() => {
     document.title = title;
   }, [title]);
+  useMissingNotice();
+  useCrashNotice();
   return null;
 }
 
@@ -48,20 +62,32 @@ function WindowTitle() {
 export function App() {
   useEffect(() => {
     const s = useStudio.getState();
-    api.devices().then(s.setDevices).catch(() => {});
+    const readDevices = () => void api.devices().then(s.setDevices).catch(() => {});
+    readDevices();
     const unsubscribe = subscribe({
       project: s.setProject,
       transport: s.setTransport,
       io: s.setIo,
       export: receiveExportMessage,
+      devices: readDevices,
       connection: (connected) => {
         s.setConnected(connected);
         // Ask again on every (re)connect: the studio may have been restarted or upgraded.
-        if (connected) void s.loadIo();
+        if (connected) {
+          void s.loadIo();
+          retryPeaks();
+          void loadUserPresets();
+        }
       },
       shutdown: () => toast("The studio is stopping (unsaved changes were autosaved); reconnecting when it is back", "info"),
     });
+    // Before the shortcuts: an Escape that ends a drag is not theirs.
+    const undrag = installCancelDrag();
     const uninstall = installShortcuts();
+    const unkeep = keepFocus();
+    const unview = installSongView();
+    const untell = installSongReplaced();
+    const unplace = installSongPlace();
     const unregister = registerShortcuts("global", globalShortcuts());
     // Every registered shortcut, the panels' too, so the native Track and Insert menus reach them.
     const uninstallMenu = installDesktopMenu(() => listShortcuts().map((s) => s.def));
@@ -70,10 +96,15 @@ export function App() {
     const uninstallGuard = installCloseGuard(() => !!useStudio.getState().project?.file?.dirty);
     return () => {
       uninstallGuard();
+      untell();
       uninstallDrop();
       uninstallMenu();
       unsubscribe();
       uninstall();
+      undrag();
+      unkeep();
+      unview();
+      unplace();
       unregister();
     };
   }, []);
@@ -89,7 +120,7 @@ export function App() {
         transport={<TransportBar />}
         browser={<Browser />}
         playlist={<Playlist />}
-        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack />, presets: <Presets />, taste: <Taste />, input: <InputPanel />, controllers: <ControllersPanel />, midimon: <MidiMonitor />, routing: <Routing /> }}
+        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, meters: <Meters />, rack: <DeviceRack />, presets: <Presets />, taste: <Taste />, input: <InputPanel />, controllers: <ControllersPanel />, midimon: <MidiMonitor />, routing: <Routing /> }}
         log={
           <div className="side-stack">
             <Inbox />
@@ -102,6 +133,8 @@ export function App() {
       <ContextMenuHost />
       <Toasts />
       <AskAgent />
+      <Ask />
+      <SavePresetHost />
       <ConnectAgent />
       <Welcome />
       <Preferences />

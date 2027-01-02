@@ -52,11 +52,6 @@ export function clearSoloCommands(project: Project): Command[] {
   return project.tracks.filter((t) => t.solo).map((t) => ({ type: "set_track_solo", track: t.id, solo: false }));
 }
 
-/** Whether a track is heard under the current solos: solo safe counts as soloed. */
-export function isHeard(track: Track, anySolo: boolean): boolean {
-  return !track.mute && (!anySolo || track.solo || !!track.solo_safe);
-}
-
 /** The VCA a track is on, if it still exists. */
 export function trackVca(project: Project, track: Track) {
   return track.vca == null ? undefined : project.vcas?.find((v) => v.id === track.vca);
@@ -114,6 +109,11 @@ export function parseWidth(text: string): number | null {
   if (!t || !Number.isFinite(v)) return null;
   const w = text.includes("%") || v > 2 ? v / 100 : v;
   return Math.max(0, Math.min(2, w));
+}
+
+/** The VCA that is spilled, if it is there and holds a track: an empty one would leave an empty mixer. */
+export function spilledVca(project: Project, vca: Id | null): Id | null {
+  return vca !== null && project.vcas?.some((v) => v.id === vca) && vcaMembers(project, vca).length ? vca : null;
 }
 
 /** The tracks the mixer shows: all, or while a VCA is spilled its tracks, the groups they sit in and the returns. */

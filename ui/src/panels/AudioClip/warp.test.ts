@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Clip, Warp, WarpMarker } from "../../api/types";
 import { PLAIN_WARP } from "../../lib/warp";
 import { PAD, type View } from "./geometry";
-import { addCommands, dragMarkers, fitLength, hitMarker, moveCommand, scaledBpm, warpedSecondsAt } from "./warp";
+import { addCommands, bpmInName, dragMarkers, fitLength, hitMarker, moveCommand, playsToEnd, scaledBpm, warpedSecondsAt } from "./warp";
 
 const view: View = { pxPerBeat: 100, scrollBeat: 0, width: 800, height: 120 };
 const mk = (id: number, sample_seconds: number, beat: number): WarpMarker => ({ id, sample_seconds, beat });
@@ -28,6 +28,20 @@ function clip(warp?: Partial<Warp>, extra: Partial<Extract<Clip["content"], { ty
 }
 
 describe("audio clip warp", () => {
+  it("reads the tempo a file name states", () => {
+    expect(bpmInName("/data/samples/101 Bassline 120 BPM Em-85ba00eea5af0028.flac")).toBe(120);
+    expect(bpmInName("loop_90bpm.wav")).toBe(90);
+    expect(bpmInName("/120 bpm/Kick 12.wav")).toBeUndefined();
+    expect(bpmInName("Bpm test 9 bpm.wav")).toBeUndefined();
+  });
+
+  it("knows a clip that plays its whole sample", () => {
+    // 4 s of sample from the start, over 8 beats: at 120 to its end, at 128 not.
+    const c = { ...clip(), length: 8 };
+    expect(playsToEnd(c, 0, 120, 4)).toBe(true);
+    expect(playsToEnd(c, 0, 128, 4)).toBe(false);
+  });
+
   it("draws a warped clip's pixels through its warp, and leaves others alone", () => {
     expect(warpedSecondsAt(clip(), 120, 100)).toBeUndefined();
     // 60 bpm sample in a clip: one beat is one second of it.

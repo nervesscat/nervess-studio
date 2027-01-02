@@ -19,7 +19,7 @@ How keys resolve:
   by position, so Alt+1 works on any layout.
 - **Global** keys work everywhere. **Panel** keys work while that panel has focus (click it, or
   F5 playlist, F7 piano roll, F9 mixer, F6 rack), and win over a global key with the same combo.
-- In text fields only the keys marked *in fields* fire; everything else types.
+- In text fields only the studio-wide F keys and the keys marked *in fields* fire; everything else types.
 - Keys marked *repeat* keep firing while held.
 `;
 
@@ -29,17 +29,18 @@ These are handled by the widget itself, so they are not in the keyboard map.
 
 | Where | Keys | Action |
 | --- | --- | --- |
-| Device rack (focused) | Delete, Backspace | Remove the selected device |
+| Device rack (focused) | Delete, Backspace | Remove the selected device; on a step, a pad, a zone or a band of an EQ: clear that |
+| Drum steps (focused) | Arrows, Space / Enter (Shift: accent), A, Delete / Backspace | Walk the steps, set or clear one, accent, clear |
 | Menu bar | Alt+F / E / V / I / K / R / H, ← / → while open | Open File, Edit, View, Insert, Track, Transport or Help; move along the bar |
 | Automation lane (focused) | Delete, Backspace; Ctrl+C / Ctrl+X / Ctrl+V; Esc | Remove, copy, cut the selected range, paste at it (else at the pointer); clear the range |
 | Automation point (focused) | ↑ / ↓ (Shift: coarser), ← / →, Delete, Backspace | Change the value, move by a snap step, remove the point |
 | Computer keyboard as piano (⌨ in the transport bar, on) | A W S E D F T G Y H U J K O L P ;, Z / X, C / V | Play notes from C to the E an octave up, octave down / up, velocity down / up (by position, so any layout; text fields and modified keys pass through) |
 | Browser list | ↑ / ↓, ← / →, Enter, Shift+Enter | Move, close/open or go to parent, add, add replacing the instrument ([Browser](browser.md#keys-list-focused)) |
-| Browser search | ↓ / Enter / Esc | Into the list / add the first match / clear |
+| Browser search | ↓ / Enter / Esc | Into the list / add the best match (marked ↵) / clear |
 | Command palette | ↑ / ↓, Enter, Esc | Move, run, close |
 | Keyboard map | Esc, F1 | Clear the filter, then close / close |
 | Knobs, faders | ↑ / ↓ / ← / → (Shift: fine), Enter (knob: type a value) | See [Transport](transport.md#knobs-faders-and-number-fields) |
-| Number fields | ↑ / ↓ (Shift: ×10), Enter (type) | |
+| Number fields | ↑ / ↓ (Shift: ×10), Enter or a number (type) | |
 | Name fields, dialogs | Enter / Esc | Confirm / cancel |
 | Action log filter | Esc | Clear |
 
@@ -57,6 +58,7 @@ const SCOPE_TITLES: Record<string, string> = {
 
 const NAMED: Record<string, string> = {
   space: "Space",
+  contextmenu: "Menu",
   escape: "Esc",
   arrowleft: "←",
   arrowright: "→",

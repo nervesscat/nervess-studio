@@ -5,7 +5,7 @@
 //! that clone (solo semantics) and never touch the session.
 
 use super::render::{bar_frames, range, SAMPLE_RATE};
-use crate::notation::{beats_per_bar, format_position};
+use crate::notation::{format_position, Bars, Meter};
 use crate::{resolve, Ctx, Tool};
 use serde_json::{json, Value};
 use studio_core::{Id, Project, Source};
@@ -179,13 +179,14 @@ pub(crate) fn peak_rms(a: &Stereo) -> (f64, f64) {
 /// render tail after the song's last clip joins the last section instead of opening its own
 /// (a 16-bar song is "bars 1-8" and "bars 9-16", not also "bars 17-24").
 fn sections(p: &Project, audio: &Stereo, from: f64) -> Vec<Value> {
-    let bpb = beats_per_bar(p.time_signature);
-    let end = from + audio.seconds() * p.tempo_bpm / 60.0;
+    let ruler = Bars::of(p);
+    let start = p.beats_to_seconds(from);
+    let end = p.seconds_to_beats(start + audio.seconds());
     let mut starts: Vec<(String, f64)> = if p.markers.is_empty() {
         // From the section the range starts in, not from beat 0: a start far into the song
         // would otherwise list every section before it (billions for `from_beats: 1e12`).
-        let len = bpb * SECTION_BARS as f64;
-        let first = (from / len).floor();
+        let group = SECTION_BARS as f64;
+        let first = ((ruler.locate(from).0 - 1.0) / group).floor();
         let song_end = p.length_beats();
         // A range that starts past the song keeps its sections: it has no song to fold into.
         let stop = if song_end > from {
@@ -194,10 +195,11 @@ fn sections(p: &Project, audio: &Stereo, from: f64) -> Vec<Value> {
             end
         };
         (0..MAX_SECTIONS)
-            .map(|i| (first + i as f64) * len)
-            .take_while(|&b| b < stop)
-            .map(|b| {
-                let bar = ((b / bpb).round() as usize).saturating_add(1);
+            .map(|i| (first + i as f64) * group + 1.0)
+            .map(|bar| (bar, ruler.bar(bar).0))
+            .take_while(|&(_, b)| b < stop)
+            .map(|(bar, b)| {
+                let bar = bar as usize;
                 let last = bar.saturating_add(SECTION_BARS - 1);
                 (format!("bars {bar}-{last}"), b)
             })
@@ -213,7 +215,7 @@ fn sections(p: &Project, audio: &Stereo, from: f64) -> Vec<Value> {
     };
     starts.push((String::new(), f64::INFINITY));
     let frame = |beat: f64| {
-        ((beat - from).max(0.0) * 60.0 / p.tempo_bpm * audio.sample_rate as f64).round() as usize
+        ((p.beats_to_seconds(beat) - start).max(0.0) * audio.sample_rate as f64).round() as usize
     };
     starts
         .windows(2)
@@ -226,7 +228,7 @@ fn sections(p: &Project, audio: &Stereo, from: f64) -> Vec<Value> {
             let (peak_db, rms_db) = peak_rms(&part);
             Some(json!({
                 "name": w[0].0,
-                "start": format_position(w[0].1, bpb),
+                "start": format_position(w[0].1, &ruler),
                 "peak_db": peak_db,
                 "rms_db": rms_db,
                 "loudness_lufs": lufs(loudness_lufs(&part)),

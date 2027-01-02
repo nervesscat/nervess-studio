@@ -1,5 +1,6 @@
 import type { Id, Project, Track } from "../../api/types";
 import { Knob, Toggle } from "../../components";
+import { formatValue } from "../../components/scale";
 import { useStudio } from "../../store";
 import { formatWidth, linkLetter, parseWidth } from "./console";
 
@@ -27,7 +28,7 @@ export function ConsoleRow({ track, project, narrow }: ConsoleRowProps) {
           size={18}
           bipolar
           ariaLabel={`${track.name} input trim`}
-          title="Input trim, before the inserts (double-click: 0 dB)"
+          title={`Input trim: ${formatValue(b.trim_db ?? 0, "db")}, before the inserts (double-click: 0 dB)`}
           onCommit={(trim_db) => void run({ type: "set_track_trim", track: id, trim_db })}
         />
         <Toggle
@@ -45,10 +46,12 @@ export function ConsoleRow({ track, project, narrow }: ConsoleRowProps) {
             default={1}
             unit="generic"
             size={18}
+            bipolar
+            centre={1}
             format={formatWidth}
             parse={parseWidth}
             ariaLabel={`${track.name} stereo width`}
-            title="Stereo width after the inserts: 0% mono, 100% as is, 200% wide"
+            title={`Stereo width: ${formatWidth(b.width ?? 1)}, after the inserts (0% mono, 100% as is, 200% wide)`}
             onCommit={(width) => void run({ type: "set_track_width", track: id, width })}
           />
         )}
@@ -62,7 +65,7 @@ export function ConsoleRow({ track, project, narrow }: ConsoleRowProps) {
           onKeyDown={(e) => e.stopPropagation()}
           onChange={(e) => void run({ type: "set_track_link", track: id, link: e.target.value === "" ? null : Number(e.target.value) })}
         >
-          <option value="">link</option>
+          <option value="">Link</option>
           {Array.from({ length: 8 }, (_, i) => (
             <option key={i} value={i}>
               {linkLetter(i)}
@@ -78,7 +81,7 @@ export function ConsoleRow({ track, project, narrow }: ConsoleRowProps) {
             onKeyDown={(e) => e.stopPropagation()}
             onChange={(e) => void run({ type: "set_track_vca", track: id, vca: e.target.value === "" ? null : Number(e.target.value) })}
           >
-            <option value="">vca</option>
+            <option value="">VCA</option>
             {vcas.map((v) => (
               <option key={v.id} value={v.id}>
                 {v.name}

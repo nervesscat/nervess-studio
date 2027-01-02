@@ -258,6 +258,8 @@ pub struct Clipper {
     output: f32,
     mix: f32,
     delta: bool,
+    /// The loudest sample of the last block after the input gain, for the meter.
+    peak: f32,
     ch: [Channel; 2],
 }
 
@@ -271,6 +273,7 @@ impl Clipper {
             output: 1.0,
             mix: 1.0,
             delta: false,
+            peak: 0.0,
             ch: [Channel::new(), Channel::new()],
         }
     }
@@ -330,10 +333,12 @@ impl Effect for Clipper {
         let (out, mix, delta) = (self.output, self.mix, self.delta);
         let inv = 1.0 / ceil;
         let lat = self.latency();
+        let mut peak = 0.0f32;
         for (c, buf) in self.ch.iter_mut().zip([&mut *left, &mut *right]) {
             let oversampled = c.os.factor() > 1;
             for s in buf.iter_mut() {
                 let x = *s;
+                peak = peak.max((x * gain).abs());
                 c.dry[c.pos] = x;
                 let dry = c.dry[(c.pos + DRY_LEN - lat) % DRY_LEN];
                 c.pos = (c.pos + 1) % DRY_LEN;
@@ -349,9 +354,11 @@ impl Effect for Clipper {
                 };
             }
         }
+        self.peak = peak;
     }
 
     fn reset(&mut self) {
+        self.peak = 0.0;
         self.ch.iter_mut().for_each(Channel::reset);
     }
 
@@ -361,6 +368,16 @@ impl Effect for Clipper {
             os.latency() + PeakGuard::LATENCY
         } else {
             0
+        }
+    }
+
+    fn gain_reduction_db(&self) -> f32 {
+        // How far the loudest sample of the last block stood over the ceiling.
+        let over = self.peak / self.ceiling;
+        if over.is_finite() && over > 1.0 {
+            20.0 * over.log10()
+        } else {
+            0.0
         }
     }
 

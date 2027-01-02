@@ -6,7 +6,7 @@
 .br-row.is-cursor { background: var(--sel); }
 .br-list:focus .br-row.is-cursor { box-shadow: inset 2px 0 0 var(--accent-2); }
 .br-section { font-weight: 700; font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); height: 22px; }
-.br-category { color: var(--accent); font-weight: 600; font-size: var(--fs-small); }
+.br-category { color: var(--accent-text); font-weight: 600; font-size: var(--fs-small); }
 .br-device[draggable="true"], .br-preset[draggable="true"] { cursor: grab; }
 .br-preset { color: var(--muted); font-size: var(--fs-small); }
 .br-preset.applies { color: var(--text); }
@@ -19,17 +19,26 @@
 .br-icon.effect { background: var(--accent-2); }
 .br-label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .br-count { color: var(--dim); font: var(--fs-tiny) var(--mono); }
+/* What Enter in the search field adds, while the field has the focus. */
+.br-enter { display: none; flex: none; color: var(--accent-text); font-size: var(--fs-tiny); }
+.br-search:focus-within ~ .br-list .br-enter { display: inline; }
 .br-badge { color: var(--dim); font: var(--fs-tiny) var(--mono); border: 1px solid var(--line-2); border-radius: 2px; padding: 0 3px; margin-right: 4px; }
 /* A fixed height: the list must not shrink when a row is selected, or a double-click near its
    bottom lands on the info pane instead. */
-.br-info { flex: none; border-top: 1px solid var(--line); padding: 6px 8px; background: var(--panel-2); height: 120px; overflow: auto; }
+.br-info { flex: none; border-top: 1px solid var(--line); padding: 6px 8px; background: var(--panel-2); overflow: auto; }
+/* One height for every device, so the list does not move while you walk it; nine in ten fit whole. */
+.br-info.has-device { height: 170px; }
 .br-info-name { font-weight: 600; color: var(--text-bright); }
-.br-info-preset { color: var(--accent); font-weight: 400; }
+.br-info-preset { color: var(--accent-text); font-weight: 400; }
 .br-info-kind { font: var(--fs-tiny) var(--mono); color: var(--muted); margin: 2px 0; }
 .br-info-desc { color: var(--muted); font-size: var(--fs-small); user-select: text; }
 .br-icon.sample { background: var(--ok); }
 .br-sample { cursor: grab; font-size: var(--fs-small); }
 .br-empty { color: var(--dim); font-size: var(--fs-small); padding: 2px 8px 6px 18px; white-space: normal; }
-.br-tabs { display: flex; gap: 2px; }
+.br-tabs { display: flex; gap: 2px; container-type: inline-size; }
+/* At the pane's narrowest the three tabs still fit before its hide button. */
+@container (max-width: 205px) {
+  .br-tabs > .br-tab { margin: 0 -2px; padding: 0 3px; font-size: var(--fs-micro); letter-spacing: 0; }
+}
 .br-tab { background: none; border: none; padding: 0 6px; font: inherit; color: var(--dim); cursor: pointer; text-transform: inherit; letter-spacing: inherit; }
 .br-tab.on { color: var(--text-bright); box-shadow: inset 0 -2px 0 var(--accent); }

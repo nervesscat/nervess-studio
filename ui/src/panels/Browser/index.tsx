@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useKept } from "../../lib/useKept";
 import type { DeviceInfoWithPresets } from "../../api/types";
 import { addDevice, defaultTarget, presetParams, setDevicePayload, type DevicePayload } from "../../lib/devices";
 import { useStudio } from "../../store";
-import { buildRows, formatLabel, parentRow, stepRow, type Row } from "./tree";
+import { bestMatch, buildRows, formatLabel, parentRow, stepRow, type Row } from "./tree";
 import { Samples } from "./Samples";
 import { SampleBrowser } from "../SampleBrowser";
 import { Soundbanks } from "../Soundbanks";
@@ -26,7 +27,7 @@ export function Browser() {
   const project = useStudio((s) => s.project);
   const selectedTrack = useStudio((s) => s.selectedTrack);
   const selectedDevice = useStudio((s) => s.selectedDevice);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useKept("devices.query", "");
   const [tab, setTab] = useState<"devices" | "samples" | "soundbanks">(() => {
     try {
       const t = localStorage.getItem("nervess.browserTab");
@@ -43,11 +44,12 @@ export function Browser() {
       /* private mode */
     }
   };
-  const [flipped, setFlipped] = useState<Set<string>>(new Set());
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [flipped, setFlipped] = useKept<Set<string>>("devices.flipped", new Set());
+  const [cursor, setCursor] = useKept<string | null>("devices.cursor", null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const rows = useMemo(() => buildRows(devices, query, flipped), [devices, query, flipped]);
+  const best = useMemo(() => (query.trim() ? bestMatch(rows, query) : null), [rows, query]);
   const current = rows.find((r) => r.key === cursor) ?? null;
   const shownInfo: DeviceInfoWithPresets | undefined = current?.info;
 
@@ -147,8 +149,8 @@ export function Browser() {
   const target = (() => {
     const t = project?.tracks.find((x) => x.id === selectedTrack);
     const role = current?.role ?? "instrument";
-    if (role === "effect") return t ? `effect → ${t.name}` : "effect → Master";
-    return t && t.kind === "instrument" && !t.instrument ? `instrument → ${t.name}` : "instrument → new track";
+    if (role === "effect") return t ? `goes on ${t.name}` : "goes on the master";
+    return t && t.kind === "instrument" && !t.instrument ? `goes on ${t.name}` : "gets a new track";
   })();
 
   const tabs = (
@@ -193,9 +195,8 @@ export function Browser() {
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown" || e.key === "Enter") {
-              const first = rows.find((r) => r.type === "device" || r.type === "preset");
-              if (first && e.key === "Enter") activate(first, e.shiftKey);
-              else moveTo(first ?? null);
+              if (best && e.key === "Enter") activate(best, e.shiftKey);
+              else moveTo(rows.find((r) => r.type === "device" || r.type === "preset") ?? null);
               listRef.current?.focus();
               e.preventDefault();
             }
@@ -209,7 +210,7 @@ export function Browser() {
         ref={listRef}
         tabIndex={0}
         onKeyDown={onKey}
-        data-hint="Double-click or Enter: add (an instrument on a new or the selected empty track, an effect on the selected track) · Shift+Enter: replace the selected track's instrument · Drag onto a track"
+        data-hint="Double-click: add · Shift+Enter: replace the instrument · Drag: onto a track"
       >
         {devices.length === 0 && <div className="muted">Loading devices…</div>}
         {devices.length > 0 && rows.length === 0 && <div className="muted">No devices match “{query}”.</div>}
@@ -234,7 +235,7 @@ export function Browser() {
               onContextMenu={(e) => openMenu(e, r)}
               title={
                 r.type === "device"
-                  ? `${r.info?.description ?? ""}\nDouble-click or Enter: add (${target}). Shift+Enter: replace the selected track's instrument. Drag onto a track.`
+                  ? `${r.info?.description ?? ""}\nDouble-click or Enter: add (it ${target}). Shift+Enter: replace the selected track's instrument. Drag onto a track.`
                   : r.type === "preset"
                     ? applies
                       ? "Click: apply to the selected device"
@@ -256,6 +257,11 @@ export function Browser() {
               )}
               {r.type === "device" && <span className={`br-icon ${r.role}`}>{r.role === "instrument" ? "♪" : "fx"}</span>}
               <span className="br-label">{r.label}</span>
+              {r === best && (
+                <span className="br-enter" title="Enter in the search field adds this one">
+                  ↵
+                </span>
+              )}
               {r.badge && <span className="br-badge">{r.badge}</span>}
               {r.count !== undefined && r.count > 0 && <span className="br-count">{r.count}</span>}
             </div>
@@ -263,7 +269,7 @@ export function Browser() {
         })}
         <Samples query={query} />
       </div>
-      <div className="br-info">
+      <div className={`br-info${shownInfo ? " has-device" : ""}`}>
         {shownInfo ? (
           <>
             <div className="br-info-name">
@@ -273,13 +279,13 @@ export function Browser() {
             <div className="br-info-kind">
               {shownInfo.plugin &&
                 `${formatLabel(shownInfo)}${shownInfo.plugin.vendor ? ` · ${shownInfo.plugin.vendor}` : ""}${shownInfo.plugin.version ? ` ${shownInfo.plugin.version}` : ""} · `}
-              {shownInfo.kind} · {shownInfo.category} · {shownInfo.params.length} params
-              {shownInfo.presets?.length ? ` · ${shownInfo.presets.length} presets` : ""}
+              {shownInfo.category}
+              {shownInfo.presets?.length ? ` · ${shownInfo.presets.length} ${shownInfo.presets.length === 1 ? "preset" : "presets"}` : ""}
             </div>
             <div className="br-info-desc">{shownInfo.description}</div>
           </>
         ) : (
-          <div className="br-info-desc">Double-click or drag a device onto a track. {target}.</div>
+          <div className="br-info-desc">Drag a device onto a track, or double-click it: {(current?.role ?? "instrument") === "effect" ? "an effect" : "an instrument"} {target}.</div>
         )}
       </div>
     </div>

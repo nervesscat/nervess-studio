@@ -791,10 +791,13 @@ fn default_velocity() -> f32 {
     0.8
 }
 
-/// What a command did, beyond changing the project: the ids it created.
+/// What a command did, beyond changing the project: the ids it created, and for a removed track,
+/// clip or device its name (the project no longer has it, and the log should still say it).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Outcome {
     pub created: Vec<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize)]
@@ -818,6 +821,23 @@ pub enum CommandError {
 const TRACK_COLORS: &[&str] = &[
     "#e0a030", "#d0563b", "#4ea1d3", "#7bc47f", "#b07cd8", "#e57aa3", "#56c2b5", "#c9c36a",
 ];
+
+/// The colour for something new in a row of coloured things: never that of a neighbour at `at`, and
+/// the one used least, so that after a removal two in a row do not look the same.
+fn next_color<'a>(row: impl ExactSizeIterator<Item = &'a str>, at: usize) -> String {
+    let row: Vec<&str> = row.collect();
+    let n = TRACK_COLORS.len();
+    let beside = |c: &str| {
+        let near = [at.checked_sub(1), Some(at)];
+        near.into_iter().flatten().any(|i| row.get(i) == Some(&c))
+    };
+    // From where a list nothing was ever removed from would go on, so that one keeps its order.
+    (0..n)
+        .map(|i| TRACK_COLORS[(row.len() + i) % n])
+        .min_by_key(|c| (beside(c), row.iter().filter(|r| r == &c).count()))
+        .unwrap_or(TRACK_COLORS[0])
+        .into()
+}
 
 /// Applies a command to the project. On error the project is left unchanged.
 pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
@@ -1041,9 +1061,10 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             index,
         } => {
             let id = p.alloc_id();
+            let at = index.unwrap_or(p.tracks.len()).min(p.tracks.len());
             let color = color
                 .clone()
-                .unwrap_or_else(|| TRACK_COLORS[p.tracks.len() % TRACK_COLORS.len()].into());
+                .unwrap_or_else(|| next_color(p.tracks.iter().map(|t| t.color.as_str()), at));
             let track = Track {
                 id,
                 name: name.clone(),
@@ -1063,7 +1084,6 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 icon: None,
                 automation_mode: AutomationMode::Read,
             };
-            let at = index.unwrap_or(p.tracks.len()).min(p.tracks.len());
             p.tracks.insert(at, track);
             out.created.push(id);
         }
@@ -1086,6 +1106,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 }
             }
             prune_automation(p);
+            out.removed = Some(removed.name);
         }
         DuplicateTrack { track, name } => {
             let i = track_index(p, *track)?;
@@ -1172,7 +1193,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 id,
                 name: name.clone().unwrap_or_else(|| format!("Group {n}")),
                 kind: TrackKind::Group,
-                color: TRACK_COLORS[p.tracks.len() % TRACK_COLORS.len()].into(),
+                color: next_color(p.tracks.iter().map(|t| t.color.as_str()), at),
                 instrument: None,
                 bus: Bus::default(),
                 mute: false,
@@ -1240,7 +1261,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             p.vcas.push(Vca {
                 id,
                 name: name.clone().unwrap_or_else(|| format!("VCA {n}")),
-                color: TRACK_COLORS[(n - 1) % TRACK_COLORS.len()].into(),
+                color: next_color(p.vcas.iter().map(|v| v.color.as_str()), n - 1),
                 volume_db: 0.0,
                 mute: false,
             });
@@ -1423,7 +1444,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let color = p
                 .track(tracks[0])
                 .map(|t| t.color.clone())
-                .unwrap_or_else(|| TRACK_COLORS[p.tracks.len() % TRACK_COLORS.len()].into());
+                .unwrap_or_else(|| next_color(p.tracks.iter().map(|t| t.color.as_str()), at));
             p.tracks.insert(
                 at,
                 Track {
@@ -1573,22 +1594,22 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             out.created.push(id);
         }
         RemoveDevice { device } => {
-            let mut found = false;
+            let mut removed = None;
             for t in &mut p.tracks {
-                if t.instrument.as_ref().is_some_and(|d| d.id == *device) {
-                    t.instrument = None;
-                    found = true;
+                if let Some(d) = t.instrument.take_if(|d| d.id == *device) {
+                    removed = Some(d.name);
                 }
-                let before = t.bus.effects.len();
-                t.bus.effects.retain(|d| d.id != *device);
-                found |= t.bus.effects.len() != before;
             }
-            let before = p.master.effects.len();
-            p.master.effects.retain(|d| d.id != *device);
-            found |= p.master.effects.len() != before;
-            if !found {
+            let chains = p.tracks.iter_mut().map(|t| &mut t.bus.effects);
+            for chain in chains.chain([&mut p.master.effects]) {
+                if let Some(at) = chain.iter().position(|d| d.id == *device) {
+                    removed = Some(chain.remove(at).name);
+                }
+            }
+            if removed.is_none() {
                 return Err(CommandError::NoDevice(*device));
             }
+            out.removed = removed;
             prune_automation(p);
         }
         MoveEffect { device, index } => {
@@ -2083,11 +2104,9 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         LinkClips { clips } => crate::links::link(p, clips)?,
         MakeClipUnique { clip } => crate::links::make_unique(p, *clip)?,
         RemoveClip { clip } => {
-            let before = p.clips.len();
-            p.clips.retain(|c| c.id != *clip);
-            if p.clips.len() == before {
-                return Err(CommandError::NoClip(*clip));
-            }
+            let at = p.clips.iter().position(|c| c.id == *clip);
+            let at = at.ok_or(CommandError::NoClip(*clip))?;
+            out.removed = Some(p.clips.remove(at).name);
         }
 
         AddNotes { clip, notes } => {
@@ -2628,6 +2647,10 @@ fn copy_name(p: &Project, name: &str) -> String {
         .unwrap_or_else(|| format!("{base} copy"))
 }
 
+/// Notes closer together than this (in beats, under a 64th) are one chord: played by hand or
+/// humanised, they never start at the same instant. The UI's `TOGETHER` is the same.
+pub const CHORD_SPREAD: Beats = 0.06;
+
 /// Applies a note transform to `notes[i]` for each `i` in `chosen`; on error nothing is kept.
 fn transform_notes(
     notes: &mut [Note],
@@ -2671,7 +2694,7 @@ fn transform_notes(
                 let next = chosen
                     .iter()
                     .map(|&j| notes[j].start)
-                    .filter(|&s| s > start + 1e-9)
+                    .filter(|&s| s >= start + CHORD_SPREAD)
                     .fold(f64::INFINITY, f64::min);
                 if next.is_finite() {
                     notes[i].length = next - start;
@@ -3465,12 +3488,15 @@ fn check_span(start: Beats, length: Beats) -> Result<(), CommandError> {
 /// A clip may only go on a track of its kind: MIDI on instrument tracks, audio on audio tracks.
 fn check_fits(p: &mut Project, clip: &Clip, track: Id) -> Result<(), CommandError> {
     let kind = track_mut(p, track)?.kind;
-    let clip_kind = match clip.content {
-        ClipContent::Midi { .. } => TrackKind::Instrument,
-        ClipContent::Audio { .. } => TrackKind::Audio,
+    let (clip_kind, why) = match clip.content {
+        ClipContent::Midi { .. } => (
+            TrackKind::Instrument,
+            "a clip with notes goes on an instrument track",
+        ),
+        ClipContent::Audio { .. } => (TrackKind::Audio, "an audio clip goes on an audio track"),
     };
     if kind != clip_kind {
-        return Err(CommandError::Invalid("clip does not fit that track".into()));
+        return Err(CommandError::Invalid(why.into()));
     }
     Ok(())
 }

@@ -1,11 +1,14 @@
 import { type KeyboardEvent, type ReactNode, type RefObject, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useKept } from "../../lib/useKept";
 import { api } from "../../api/client";
 import type { ActionEntry, ForgetPreview, ForgetRange } from "../../api/types";
 import { Select } from "../../components";
 import { useVirtualRows } from "../../components/useVirtualRows";
 import { useStudio } from "../../store";
 import { TasteView } from "./TasteView";
-import { agentNames, rows, stats, targetOf, toJsonl, type Filter, type Kind, type Row } from "./describe";
+import { agentNames, describe, describeStep, rows, stats, targetOf, toJsonl, type Context, type Filter, type Kind, type Row } from "./describe";
+import { dropKeptTaste } from "./keptTaste";
+import { elsewhere, namesIn } from "./names";
 import { moveCursor, relTime, undoIndex, undosBefore } from "./nav";
 import { shownEntries, toJson } from "./search";
 import { FORGET_PRESETS, forgetQuestion, forgetRange, type ForgetPreset } from "./privacy";
@@ -13,6 +16,7 @@ import "./actionlog.css";
 import { tip, useShortcutTips } from "../../shortcuts/tip";
 import { Icon } from "../../components/Icon";
 import { undoText } from "../../lib/undoLabel";
+import { clock, stamp } from "../../lib/when";
 
 const LIMIT = 400;
 const POLL_MS = 4000;
@@ -50,16 +54,18 @@ function savedView(): View {
 
 const time = (ms: number) => {
   const d = new Date(ms);
-  const t = d.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  });
+  const t = clock(ms, true);
   return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${t}`;
 };
 
 /** Saves text as a file through a temporary link. */
+/** A row's tooltip: its line, and each thing it was done to when one step did it to several. */
+function inWords(r: Row, ctx: Context): string {
+  if (r.entries.length === r.count) return r.line;
+  const each = r.entries.slice(0, 12).map((e) => describe(e, ctx));
+  return [`${r.line}:`, ...each.reverse(), ...(r.entries.length > each.length ? ["…"] : [])].join("\n");
+}
+
 function download(name: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement("a");
@@ -102,10 +108,12 @@ export function ActionLog() {
   const undo = useStudio((s) => s.undo);
   const redo = useStudio((s) => s.redo);
   const [entries, setEntries] = useState<ActionEntry[]>([]);
+  /** The studio has answered once: an empty list is empty, not on its way. */
+  const [read, setRead] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [actor, setActor] = useState("all");
-  const [kinds, setKinds] = useState<Set<Kind>>(() => new Set(["edit", "history", "event", "rejected"]));
-  const [text, setText] = useState("");
+  const [actor, setActor] = useKept("log.actor", "all");
+  const [kinds, setKinds] = useKept<Set<Kind>>("log.kinds", new Set(["edit", "history", "event", "rejected"]));
+  const [text, setText] = useKept("log.text", "");
   const [view, setViewState] = useState<View>(savedView);
   const setView = (v: View) => {
     setViewState(v);
@@ -161,6 +169,7 @@ export function ActionLog() {
           lastKey.current = key;
           setEntries(next);
         }
+        setRead(true);
         setFailed(false);
       })
       .catch(() => setFailed(true))
@@ -180,9 +189,8 @@ export function ActionLog() {
 
   // Every project change is an action: refetch shortly after one, and poll for events.
   const revision = project?.revision;
-  // The list is only read while it is shown (the Taste view has its own reads).
+  // The Taste view has its own reads, and says in this list's words what an agent's edit did.
   useEffect(() => {
-    if (view !== "log") return undefined;
     const t = setTimeout(() => refresh.current(), 120);
     return () => clearTimeout(t);
   }, [revision, view]);
@@ -192,6 +200,7 @@ export function ActionLog() {
       if (document.visibilityState === "hidden") return;
       // An agent or another window may pause logging too.
       void loadPrivacy();
+      // Events without an edit (play, audition) are for the list alone.
       if (viewRef.current === "log") refresh.current();
     }, POLL_MS);
     return () => clearInterval(t);
@@ -229,6 +238,7 @@ export function ActionLog() {
     api.log
       .forget(f.range)
       .then(() => {
+        dropKeptTaste();
         setForgetting(null);
         setMarks(new Map());
       })
@@ -249,7 +259,10 @@ export function ActionLog() {
   // Typing stays responsive on a long log: the list catches up with the query when React is idle.
   const query = useDeferredValue(text);
   const filter: Filter = { actor, kinds, text: query };
-  const list = useMemo(() => rows(entries, { project, devices }, filter), [entries, project, devices, actor, kinds, query]);
+  const names = useMemo(() => namesIn(entries), [entries]);
+  /** An entry of the log in words, as the log itself puts it; null when it is not read in. */
+  const lineOf = (seq: number, commands: number) => describeStep(entries, seq, commands, { project, devices, names });
+  const list = useMemo(() => rows(entries, { project, devices, names }, filter), [names, entries, project, devices, actor, kinds, query]);
   const exportShown = (lines: boolean) => {
     const shown = shownEntries(list);
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
@@ -262,8 +275,8 @@ export function ActionLog() {
   const agentEdits = Object.entries(taste.edits).filter(([n]) => n !== "human");
 
   const open = (r: Row) => {
+    if (!project || elsewhere(names, r.entry.seq)) return;
     const t = targetOf(r.entry, project);
-    if (!project) return;
     const patch: Parameters<typeof select>[0] = {};
     if (t.track !== undefined && project.tracks.some((x) => x.id === t.track)) patch.selectedTrack = t.track;
     if (t.clip !== undefined && project.clips.some((x) => x.id === t.clip)) {
@@ -388,12 +401,14 @@ export function ActionLog() {
               Forget…
             </button>
           )}
-          <button className="alog-btn" title={tip(undoText("Undo", project?.undo_label), "Undo")} disabled={project?.can_undo === false} aria-label="Undo" onClick={() => void undo()}>
-            <Icon name="undo" size={12} />
-          </button>
-          <button className="alog-btn" title={tip(undoText("Redo", project?.redo_label), "Redo")} disabled={project?.can_redo === false} aria-label="Redo" onClick={() => void redo()}>
-            <Icon name="redo" size={12} />
-          </button>
+          <span className="alog-pair">
+            <button className="alog-btn" title={tip(undoText("Undo", project?.undo_label), "Undo")} disabled={project?.can_undo === false} aria-label="Undo" onClick={() => void undo()}>
+              <Icon name="undo" size={12} />
+            </button>
+            <button className="alog-btn" title={tip(undoText("Redo", project?.redo_label), "Redo")} disabled={project?.can_redo === false} aria-label="Redo" onClick={() => void redo()}>
+              <Icon name="redo" size={12} />
+            </button>
+          </span>
           {view === "log" && (
             <button
               className="alog-btn"
@@ -409,7 +424,7 @@ export function ActionLog() {
         </span>
       </div>
       {view === "taste" ? (
-        <TasteView />
+        <TasteView line={lineOf} />
       ) : (
         <>
           {forgetting && (
@@ -456,7 +471,7 @@ export function ActionLog() {
             <input
               className="alog-search"
               type="search"
-              placeholder="Filter… (words, command type)"
+              placeholder="Filter…"
               aria-label="Filter actions by text or command type"
               value={text}
               onChange={(e) => setText(e.target.value)}
@@ -495,7 +510,7 @@ export function ActionLog() {
             onKeyDown={onListKey}
           >
             {failed && entries.length === 0 && <div className="muted">The action log is not reachable.</div>}
-            {!failed && list.length === 0 && <div className="muted">{entries.length ? "Nothing matches the filter." : "No actions yet."}</div>}
+            {!failed && list.length === 0 && <div className="muted">{entries.length ? "Nothing matches the filter." : read ? "No actions yet." : "Reading the log…"}</div>}
             <AlogWindow box={listRef} count={list.length}>
               {(start, end) =>
                 list.slice(start, end).map((r, j) => {
@@ -507,7 +522,7 @@ export function ActionLog() {
                   id={`alog-row-${r.entry.seq}`}
                   data-seq={r.entry.seq}
                   className={`alog-row is-${r.entry.action} is-${r.entry.actor.kind}${r.entry.what === "session_start" ? " is-session" : ""}${i === cursor ? " is-cursor" : ""}${marks.has(r.entry.seq) ? " is-marked" : ""}`}
-                  title={`#${r.entry.seq} · ${r.entry.actor.name} via ${r.entry.source}${r.entry.error ? `\n${r.entry.error}` : ""}\nCtrl/Shift-click: mark as an end of a span to forget`}
+                  title={`${inWords(r, { project, devices, names })}\n#${r.entry.seq} · ${r.entry.actor.name} via ${r.entry.source}\nCtrl/Shift-click: mark as an end of a span to forget`}
                   onClick={(e) => {
                     setCursorSeq(r.entry.seq);
                     if (e.ctrlKey || e.metaKey || e.shiftKey) toggleMark(r);
@@ -516,7 +531,7 @@ export function ActionLog() {
                 >
                   <span
                     className="alog-time"
-                    title={relative ? new Date(r.entry.at_ms).toLocaleString() : "Click: relative times"}
+                    title={relative ? stamp(r.entry.at_ms) : "Click: relative times"}
                     onClick={(e) => {
                       e.stopPropagation();
                       setRelative(!relative);
@@ -526,7 +541,7 @@ export function ActionLog() {
                   </span>
                   <span className={`alog-actor is-${r.entry.actor.kind}`}>{r.entry.actor.kind === "human" ? "you" : r.entry.actor.name}</span>
                   <span className="alog-line">
-                    {r.line}
+                    <span className="alog-words">{r.line}</span>
                     {r.count > 1 && <span className="alog-repeat">×{r.count}</span>}
                   </span>
                   {undoable && (

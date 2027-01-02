@@ -3,11 +3,15 @@ import { api } from "../../api/client";
 import type { FileEntry } from "../../api/types";
 import { useStudio } from "../../store";
 import { DemoList } from "./DemoList";
-import { Icon } from "../../components/Icon";
 import { FolderBrowser } from "./FolderBrowser";
 import { inFolder, replaces } from "./saveTarget";
+import { DialogClose } from "../../components";
+import { askConfirm } from "../../overlays/questions";
+import { leaveSong } from "./actions";
+import { when } from "../../lib/when";
+import { Loading } from "../../components/Loading";
+import { useNameSelected } from "../../lib/useNameSelected";
 
-const when = (at: number) => new Date(at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 /** Modal "Open project" (recent, autosaves, a path) and "Save as" (a name or path). */
 export function FileDialog() {
@@ -20,8 +24,11 @@ export function FileDialog() {
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** How the lists came: null while they are on their way, "ok", or what went wrong. */
+  const [listed, setListed] = useState<string | null>(null);
   /** The folder the browser shows; relative names in Save as go there. */
   const [folder, setFolder] = useState("");
+  const field = useNameSelected(dialog === "saveAs", path, projectName);
   const onFolder = useCallback((d: string) => setFolder(d), []);
 
   useEffect(() => {
@@ -30,8 +37,16 @@ export function FileDialog() {
     setPath(dialog === "saveAs" ? projectName : "");
     api.files.current().then((c) => setDir(c.projects_dir ?? ""), () => {});
     // Save as reads the recents too: to ask before replacing another project's file.
-    api.files.recent().then(setRecent, () => setRecent([]));
-    if (dialog === "open") api.files.autosaves().then(setAutosaves, () => setAutosaves([]));
+    setListed(null);
+    const recents = api.files.recent().then(setRecent, (e) => {
+      setRecent([]);
+      throw e;
+    });
+    const saved = dialog === "open" ? api.files.autosaves().then(setAutosaves, () => setAutosaves([])) : null;
+    Promise.all([recents, saved]).then(
+      () => setListed("ok"),
+      () => setListed("Could not read the recent projects."),
+    );
   }, [dialog, projectName]);
 
   if (dialog !== "open" && dialog !== "saveAs") return null;
@@ -40,6 +55,7 @@ export function FileDialog() {
   const go = async (typed: string) => {
     if (!typed.trim()) return;
     const target = dialog === "saveAs" ? inFolder(folder, typed) : typed;
+    if (dialog === "open" && !(await leaveSong())) return;
     setBusy(true);
     setError(null);
     try {
@@ -48,7 +64,7 @@ export function FileDialog() {
         useStudio.getState().note("project_open", { path: target });
       } else {
         const other = replaces(recent, dir, target, useStudio.getState().project?.file?.path ?? null);
-        if (other && !window.confirm(`"${other.name}" is already saved at ${other.path}. Replace it?`)) return;
+        if (other && !(await askConfirm(`Replace “${other.name}”?`, "Replace", { hint: `It is already saved at ${other.path}.`, danger: true }))) return;
         await api.files.saveAs(target);
       }
       close();
@@ -74,7 +90,7 @@ export function FileDialog() {
             >
               <span className="fd-name">{f.name}</span>
               <span className="fd-path">{f.path}</span>
-              <span className="fd-when">{when(f.at)}</span>
+              <span className="fd-when">{when(f.at * 1000)}</span>
             </button>
           ))}
         </div>
@@ -93,14 +109,14 @@ export function FileDialog() {
       >
         <div className="help-head">
           {dialog === "open" ? "Open project" : "Save project as"}
-          <button className="icon-btn" title="Close (Esc)" aria-label="Close" onClick={close}>
-            <Icon name="close" size={12} />
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="fd-body">
           {dialog === "open" && list("Recent", recent)}
           {dialog === "open" && list("Autosaves", autosaves)}
-          {dialog === "open" && recent.length === 0 && autosaves.length === 0 && (
+          {dialog === "open" && listed === null && <Loading />}
+          {dialog === "open" && listed !== null && listed !== "ok" && <div className="fd-error">{listed}</div>}
+          {dialog === "open" && listed === "ok" && recent.length === 0 && autosaves.length === 0 && (
             <div className="muted">No recent projects yet. Open a demo song, or type a path below.</div>
           )}
           {dialog === "open" && <DemoList onOpened={close} />}
@@ -118,6 +134,7 @@ export function FileDialog() {
           <label className="fd-path-row">
             <span>{dialog === "open" ? "Path" : "Name or path"}</span>
             <input
+              ref={field}
               autoFocus
               value={path}
               placeholder={dialog === "open" ? "song.nervess or /full/path.nervess" : "My song"}

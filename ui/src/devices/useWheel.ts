@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { wheelTurnOn } from "../components/wheel";
 
 /**
  * A wheel handler that may prevent the page scrolling: React's own wheel listeners are
@@ -17,9 +18,10 @@ export function useWheel<T extends Element>(onWheel: (dir: number, fine: boolean
     const h = (e: Event) => {
       const w = e as WheelEvent;
       // Not over anything it edits: let the page scroll.
-      if (!w.deltaY || !on.current()) return;
+      const turn = wheelTurnOn(el, w);
+      if (!turn || !on.current()) return;
       w.preventDefault();
-      cb.current(w.deltaY < 0 ? 1 : -1, w.shiftKey);
+      cb.current(turn, w.shiftKey);
     };
     el.addEventListener("wheel", h, { passive: false });
     return () => el.removeEventListener("wheel", h);

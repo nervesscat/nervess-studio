@@ -48,6 +48,8 @@ export interface Project {
 export interface ProjectFileStatus {
   path: string | null;
   dirty: boolean;
+  /** Unix ms when this song was opened: another number, another opening. Older studios leave it out. */
+  opened_at_ms?: number;
 }
 
 /** `GET /api/files/current` (and the reply of new, open, recover, save, save-as). */
@@ -714,8 +716,8 @@ export interface ActionEntry {
   source: "ui" | "mcp" | "api" | "script";
   action: "command" | "rejected" | "undo" | "redo" | "event";
   command?: Command;
-  /** What a `command` action created (ids), as studio-core's `Outcome`. */
-  outcome?: { created: Id[] };
+  /** What a `command` action created (ids) and the name of what it removed, as studio-core's `Outcome`. */
+  outcome?: { created: Id[]; removed?: string };
   /**
    * Whether a `command` joined the undo step of the command before it (a batch's later commands,
    * a gesture's further steps). Missing in logs written before the session recorded it.
@@ -760,6 +762,8 @@ export interface InboxRequest {
   id: number;
   text: string;
   track?: Id;
+  /** The song it was written in, when that is not the one open: `track` is one of that song's. */
+  song?: string;
   /** Who posted it: "human" or an agent's name. */
   by: string;
   at_ms: number;
@@ -1018,7 +1022,10 @@ export interface MidiImportResult {
   notes: number;
   /** Controller messages (CC, pitch bend, channel aftertouch) brought in as clip lanes. */
   controller_events?: number;
-  tempo_bpm?: number;
+  /** The tempo taken from the file; null when the song kept its own. */
+  tempo_bpm?: number | null;
+  /** The tempo the file was written at, taken or not. */
+  file_tempo_bpm?: number | null;
   length_beats?: number;
 }
 
@@ -1089,6 +1096,8 @@ export interface SampleInfo {
   sample_rate: number;
   channels: number;
   bits_per_sample: number;
+  /** When it was also placed: what each command made (the new track, if one was asked for, then the clip). */
+  outcomes?: { created: Id[] }[];
 }
 
 /**
@@ -1618,6 +1627,8 @@ export interface Exported {
   format: string;
   bit_depth: string;
   sample_rate: number;
+  /** A lossy file's bitrate. */
+  bitrate_kbps?: number | null;
   channels: number | string;
   seconds: number;
   bytes: number;
@@ -1654,6 +1665,8 @@ export type ServerMessage =
   | ({ type: "midi_in" } & MidiInEvent)
   | ({ type: "controllers" } & ControllersStatus)
   | ExportMessage
+  /** The known plugins changed (a rescan): read `/api/devices` again. */
+  | { type: "devices" }
   /** The studio is stopping (it autosaved first); the socket closes next. */
   | { type: "shutdown" };
 

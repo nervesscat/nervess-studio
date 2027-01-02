@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Note } from "../../api/types";
 import {
-  beatToX, clampShift, clampTranspose, gridOf, hitNote, inScale, KEYS_W, notesInRect, pitchName, pitchToY,
+  barsText, parseBars,
+  beatToX, clampShift, clampTranspose, gridOf, hitNote, inScale, KEYS_W, notesInRect, parsePitch, pitchName, pitchToY,
   quantise, RULER_H, swingRound, snapFloor, snapRound, xToBeat, yToPitch, clampView, noteUpdates, overlayCaughtUp, type View,
 } from "./geometry";
 
@@ -89,6 +90,9 @@ describe("snapping and edits", () => {
   it("names keys and knows scales", () => {
     expect(pitchName(60)).toBe("C4");
     expect(pitchName(69)).toBe("A4");
+    for (const p of [0, 40, 60, 61, 127]) expect(parsePitch(pitchName(p))).toBe(p);
+    expect([parsePitch("bb3"), parsePitch("60"), parsePitch("E 2")]).toEqual([58, 60, 40]);
+    expect(parsePitch("H2")).toBeNaN();
     expect(inScale(61, 0, "Major")).toBe(false);
     expect(inScale(62, 2, "Minor")).toBe(true);
     expect(inScale(61, 0, "Chromatic")).toBe(true);
@@ -125,5 +129,19 @@ describe("overlayCaughtUp", () => {
     expect(overlayCaughtUp(held(note(-1, 60, 0, 1)), [note(3, 62, 0, 1)])).toBe(true);
     // The studio stores velocity as f32: a rounding difference still counts as caught up.
     expect(overlayCaughtUp(held(note(1, 60, 0, 1)), [{ ...note(1, 60, 0, 1), velocity: 0.800000011920929 }])).toBe(true);
+  });
+
+  it("reads a clip length the way it is shown, in bars", () => {
+    expect([parseBars("4", 4), parseBars("4 bars", 4), parseBars("1:2.5", 4), parseBars("6 beats", 4), parseBars("2", 3)]).toEqual([16, 16, 6.5, 6, 6]);
+    for (const b of [0.25, 4, 6.5, 32]) expect(parseBars(barsText(b, 4), 4)).toBe(b);
+    expect(parseBars("long", 4)).toBeNaN();
+  });
+
+  it("counts quarters in a bar of 7/8 from the bar line", () => {
+    expect([0.4, 2.9, 3.2, 3.4, 3.9, 4.6].map((b) => snapRound(b, 1, 3.5))).toEqual([0, 3, 3, 3.5, 3.5, 4.5]);
+    expect([3.4, 3.6, 4.6].map((b) => snapFloor(b, 1, 3.5))).toEqual([3, 3.5, 4.5]);
+    // Sixteenths divide the bar: as ever.
+    expect(snapRound(3.6, 0.25, 3.5)).toBe(3.5);
+    expect(snapRound(3.2, 1, 4)).toBe(3);
   });
 });

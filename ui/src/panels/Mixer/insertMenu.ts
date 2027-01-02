@@ -4,7 +4,8 @@
 import type { Command, Device, DeviceInfo } from "../../api/types";
 import { noteEvent } from "../../components/taste";
 import type { MenuEntry } from "../../overlays/ContextMenu/menu";
-import { matchingPreset, presetsOf, presetValues, setParamsCommand } from "../DeviceRack/helpers";
+import { askSavePreset } from "../Presets/SavePreset";
+import { matchingPreset, presetCommands, presetsOf, setParamsCommand } from "../DeviceRack/helpers";
 import { deviceMenu } from "../DeviceRack/menus";
 
 export function insertMenu(
@@ -23,9 +24,10 @@ export function insertMenu(
   const applyPreset = (name: string) => {
     if (!info) return;
     const preset = presets.find((p) => p.name === name) ?? null;
-    moveTo(presetValues(info, preset));
+    const cmds = presetCommands(device, info, preset);
+    if (cmds.length) run(...cmds);
     if (preset) noteEvent("preset_load", { device: device.id, kind: device.kind, preset: preset.name });
   };
   const current = info ? matchingPreset(device, info) : "";
-  return deviceMenu({ device, info, isEffect: true, index, count, presets, current, vertical: true }, { run, applyPreset, moveTo, open });
+  return deviceMenu({ device, info, isEffect: true, index, count, presets, current, vertical: true }, { run, applyPreset, moveTo, open, savePreset: () => askSavePreset(device) });
 }

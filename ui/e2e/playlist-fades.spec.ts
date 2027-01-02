@@ -24,7 +24,7 @@ test("an audio clip's fade-out handle in the playlist drags out a fade, one undo
   const r = await request.post("/api/import/audio?name=tone.wav&add_track=true", { headers: { "content-type": "audio/wav" }, data: wav(4) });
   expect(r.ok()).toBe(true);
   await expectProject(request, (p) => p.clips.length === 1);
-  await expect(page.getByText("1 tracks · 1 clips")).toBeVisible();
+  await expect(page.getByText("1 track · 1 clip")).toBeVisible();
   const { lanes, position } = await lanesAt(page, 4, 0);
   const box = (await lanes.boundingBox())!;
   const ppb = Number(await lanes.getAttribute("data-px-per-beat"));

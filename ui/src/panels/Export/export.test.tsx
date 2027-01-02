@@ -6,6 +6,8 @@ import { useStudio } from "../../store";
 import { ExportDialogBody } from ".";
 import { useExportJob } from "./job";
 import {
+  folderOf,
+  intoFolder,
   applyPreset,
   buildRequest,
   DEFAULT_OPTIONS,
@@ -17,7 +19,7 @@ import {
   saveOptions,
   stemRows,
 } from "./options";
-import { ProgressView, ResultView } from "./Report";
+import { fileFacts, ProgressView, ResultView } from "./Report";
 
 const FORMATS: ExportFormat[] = [
   { id: "wav", name: "WAV", ext: "wav", bit_depths: ["16", "24", "32f"], lossy: false, bitrates_kbps: [] },
@@ -131,7 +133,7 @@ describe("export request", () => {
     expect(isrcOk("US-AB-26-0001")).toBe(false);
     const p = project();
     expect(problem({ ...DEFAULT_OPTIONS, range: "loop" }, p, FORMATS)).toMatch(/loop/i);
-    expect(problem({ ...DEFAULT_OPTIONS, range: "selection", fromBeats: 4, toBeats: 4 }, p, FORMATS)).toMatch(/selection/i);
+    expect(problem({ ...DEFAULT_OPTIONS, range: "selection", fromBeats: 4, toBeats: 4 }, p, FORMATS)).toMatch(/must end after/);
     expect(problem({ ...DEFAULT_OPTIONS, meta: { ...DEFAULT_OPTIONS.meta, isrc: "nope" } }, p, FORMATS)).toMatch(/ISRC/);
     expect(problem(DEFAULT_OPTIONS, p, FORMATS)).toBeNull();
   });
@@ -145,8 +147,8 @@ describe("export request", () => {
   it("remembers options but not the title or the tracks, and survives broken storage", () => {
     const mem = new Map<string, string>();
     const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
-    saveOptions({ ...DEFAULT_OPTIONS, format: "flac", tracks: [1], meta: { ...DEFAULT_OPTIONS.meta, title: "X", artist: "A" } }, storage);
-    const back = loadOptions(storage);
+    saveOptions({ ...DEFAULT_OPTIONS, format: "flac", tracks: [1], meta: { ...DEFAULT_OPTIONS.meta, title: "X", artist: "A" } }, "/a.nervess", storage);
+    const back = loadOptions("/a.nervess", storage);
     expect(back.format).toBe("flac");
     expect(back.tracks).toBeNull();
     expect(back.meta).toMatchObject({ title: "", artist: "A" });
@@ -158,8 +160,35 @@ describe("export request", () => {
         throw new Error("denied");
       },
     };
-    expect(loadOptions(broken)).toEqual(DEFAULT_OPTIONS);
-    expect(() => saveOptions(DEFAULT_OPTIONS, broken)).not.toThrow();
+    expect(loadOptions("", broken)).toEqual(DEFAULT_OPTIONS);
+    expect(() => saveOptions(DEFAULT_OPTIONS, "", broken)).not.toThrow();
+  });
+});
+
+describe("the options in another song", () => {
+  const data = new Map<string, string>();
+  const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+  it("keep the folder but not the file, which would be written over", () => {
+    const meta = { ...DEFAULT_OPTIONS.meta, artist: "Me", isrc: "AA-BBB-27-00001", track_number: "3" };
+    saveOptions({ ...DEFAULT_OPTIONS, format: "flac", range: "selection", path: "/music/out/beat.flac", meta }, "/beat.nervess", storage);
+    expect(loadOptions("/beat.nervess", storage)).toMatchObject({ path: "/music/out/beat.flac", range: "selection", meta: { isrc: "AA-BBB-27-00001", track_number: "3" } });
+    expect(loadOptions("/other.nervess", storage)).toMatchObject({ path: "/music/out", range: "song", format: "flac", meta: { artist: "Me", isrc: "", track_number: "" } });
+  });
+  it("keep a folder as it is", () => {
+    saveOptions({ ...DEFAULT_OPTIONS, path: "/music/out/" }, "/beat.nervess", storage);
+    expect(loadOptions("/other.nervess", storage).path).toBe("/music/out");
+  });
+});
+
+describe("choosing the folder", () => {
+  it("starts where the typed path is, and keeps the file name of a mix", () => {
+    expect(folderOf("/music/out/song.wav")).toBe("/music/out");
+    expect(folderOf("/music/out/")).toBe("/music/out");
+    expect(folderOf("song.wav")).toBe("");
+    expect(intoFolder("/music/out/song.wav", "/tmp/x", "mix")).toBe("/tmp/x/song.wav");
+    expect(intoFolder("song.wav", "/", "mix")).toBe("/song.wav");
+    expect(intoFolder("", "/tmp/x", "mix")).toBe("/tmp/x");
+    expect(intoFolder("/a/b.wav", "/tmp/x", "stems")).toBe("/tmp/x");
   });
 });
 
@@ -189,7 +218,7 @@ describe("export job", () => {
     s.receive({ type: "export", job: 3, state: "running", progress: { stage: "x", file: "x", index: 0, count: 1, fraction: 0.9 } });
     expect(useExportJob.getState().progress).toBeNull();
     s.receive({ type: "export", job: 7, state: "running", progress: { stage: "Rendering", file: "02 Bass.wav", index: 1, count: 5, fraction: 0.42 } });
-    const html = renderToStaticMarkup(<ProgressView progress={useExportJob.getState().progress} onCancel={() => {}} />);
+    const html = renderToStaticMarkup(<ProgressView progress={useExportJob.getState().progress} />);
     expect(html).toContain("Rendering");
     expect(html).toContain("2/5");
     expect(html).toContain("02 Bass.wav");
@@ -209,7 +238,7 @@ describe("export job", () => {
   it("an error reply shows inline", async () => {
     fetchMock.mockResolvedValueOnce(reply(400, { error: "cover: not a PNG or JPEG" }));
     await useExportJob.getState().start(buildRequest(DEFAULT_OPTIONS, FORMATS));
-    expect(useExportJob.getState()).toMatchObject({ phase: "failed", error: "cover: not a PNG or JPEG" });
+    expect(useExportJob.getState()).toMatchObject({ phase: "failed", error: "Cover: not a PNG or JPEG" });
   });
 
   it("cancel posts to the job, and the cancelled message ends it", async () => {
@@ -233,9 +262,22 @@ describe("export job", () => {
 });
 
 describe("export report", () => {
+  it("names each section of a sections export, and the one file of a whole song the mix", () => {
+    const html = (...files: Parameters<typeof exported>[0][]) => renderToStaticMarkup(<ResultView files={files.map((f) => exported(f))} />);
+    expect(html({ name: "Intro", path: "/s/01 Intro.wav" }, { name: "Verse", path: "/s/02 Verse.wav" })).toMatch(/>Intro<.*>Verse</);
+    expect(html({ name: "Song" })).toContain(">Mix<");
+  });
+
+  it("says which stem is silent", () => {
+    const quiet = exported({ track: 2, name: "Bass", path: "/s/02 Bass.wav" });
+    const html = renderToStaticMarkup(<ResultView files={[exported(), { ...quiet, loudness: { ...quiet.loudness, integrated_lufs: null, sample_peak_db: -200 } }]} />);
+    expect(html.match(/>Silent</g)).toHaveLength(1);
+  });
+
   it("done shows the loudness numbers, the sparkline and the platforms", () => {
     const html = renderToStaticMarkup(<ResultView files={[exported({ track: 2, name: "Bass", path: "/s/02 Bass.wav" }), exported()]} />);
     expect(html).toContain("Mix");
+    expect(html).toContain("Copy path");
     expect(html).toContain("-14.0 LUFS");
     expect(html).toContain("-11.4 LUFS");
     expect(html).toContain("5.3 LU");
@@ -245,7 +287,7 @@ describe("export report", () => {
     expect((html.match(/d="([^"]*)"/)?.[1].match(/M/g) ?? []).length).toBe(2);
     expect(html).toContain("Apple Music");
     expect(html).toContain("turned down 2.0 dB");
-    expect(html).toContain("TP over");
+    expect(html).toMatch(/Peak (too high|[\d.]+ dB over)/);
     expect(html).toContain("-2.0 dB");
   });
 });
@@ -362,6 +404,9 @@ describe("presets, sections and wrap tail", () => {
     expect(problem(sections, project({ markers: [] }), FORMATS)).toMatch(/markers/);
     const marked = project({ markers: [{ id: 1, beat: 0, name: "Intro", color: "" }] });
     expect(problem(sections, marked, FORMATS)).toBeNull();
+    // A range or an empty track list left from another render does not stand in the way.
+    expect(problem({ ...sections, range: "loop" }, marked, FORMATS)).toBeNull();
+    expect(problem({ ...sections, range: "selection", fromBeats: 4, toBeats: 4, tracks: [] }, marked, FORMATS)).toBeNull();
     const req = buildRequest(sections, FORMATS);
     expect(req.kind).toBe("sections");
     expect(req.stems).toBeUndefined();
@@ -370,3 +415,9 @@ describe("presets, sections and wrap tail", () => {
   });
 });
 
+describe("a file's facts", () => {
+  it("name the units, and a lossy file's bitrate in place of its depth", () => {
+    expect(fileFacts(exported({ format: "wav", bit_depth: "24", sample_rate: 48000, channels: 2 }))).toBe("WAV · 24-bit · 48 kHz · stereo");
+    expect(fileFacts(exported({ format: "mp3", bitrate_kbps: 320, sample_rate: 44100, channels: 1 }))).toBe("MP3 · 320 kbps · 44.1 kHz · mono");
+  });
+});

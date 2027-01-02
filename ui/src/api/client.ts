@@ -1,5 +1,6 @@
 import { noteStatus } from "./auth";
 import type {
+  LoudnessReadout,
   SandboxChoice,
   Vst3Presets,
   TrackPreset,
@@ -83,6 +84,23 @@ import type {
   RecordStopResult, MidiOutputs, InputRoute, PerformanceProfile, ProfileStatus } from "./types";
 import { decodePeaks } from "./peaksBinary";
 import { wakeFrames } from "../components/ticker";
+import { plainError, request } from "../lib/errors";
+import { openHere } from "../lib/openedHere";
+
+// Every request here says it in words when it never reaches the studio.
+const fetch = request;
+
+/** The studio answered with a failure: `status` tells an older studio without the route (404) from a read that failed. */
+export class ReplyError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+/** The studio has no such route: an older one. */
+export const isMissing = (e: unknown) => e instanceof ReplyError && e.status === 404;
 
 /** A reply's JSON body; a failed one throws its `{error}` (or status) as an Error. */
 export async function json<T>(res: Response): Promise<T> {
@@ -96,7 +114,7 @@ export async function json<T>(res: Response): Promise<T> {
   }
   if (!res.ok) {
     const msg = (body as { error?: string } | null)?.error ?? (typeof body === "string" && body) ?? res.statusText;
-    throw new Error(msg || `HTTP ${res.status}`);
+    throw new ReplyError(msg ? plainError(msg) : `HTTP ${res.status}`, res.status);
   }
   return body as T;
 }
@@ -134,9 +152,9 @@ export const api = {
   profile: () => fetch("/api/profile").then((r) => json<ProfileStatus>(r)),
   setProfile: (profile: PerformanceProfile) =>
     post("/api/profile", { profile }).then((r) => json<ProfileStatus>(r)),
-  /** Runs commands as one undo step. */
-  execute: (commands: Command[]) =>
-    post("/api/commands", { commands }).then((r) => json<{ outcomes: { created: number[] }[] }>(r)),
+  /** Runs commands as one undo step; requests in a row with the same `gesture` share theirs. */
+  execute: (commands: Command[], gesture?: string) =>
+    post("/api/commands", { commands, gesture }).then((r) => json<{ outcomes: { created: number[] }[] }>(r)),
   /** Runs one of the studio's music tools (the MCP's) on the project as the human: one undo step. */
   music: (tool: string, args: Record<string, unknown>) => post(`/api/music/${tool}`, args).then((r) => json<Record<string, unknown>>(r)),
   undo: () => post("/api/undo").then((r) => json<{ undone: boolean }>(r)),
@@ -177,6 +195,8 @@ export const api = {
   /** The master's integrated loudness, range and true peak start afresh. */
   resetLoudness: () => post("/api/loudness/reset").then((r) => {
     if (!r.ok) throw new Error(`loudness reset: ${r.status}`);
+    meters.loudness = null;
+    wakeFrames();
   }),
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
   server: () => fetch("/api/server").then((r) => json<ServerInfo>(r)),
@@ -201,6 +221,8 @@ export const api = {
   inbox: {
     list: () => fetch("/api/inbox").then((r) => json<InboxRequest[]>(r)),
     post: (text: string, track?: number) => post("/api/inbox", { text, track }).then((r) => json<InboxRequest>(r)),
+    /** Takes back a request no agent has handled. */
+    withdraw: (id: number) => post("/api/inbox/withdraw", { id }).then((r) => json<InboxRequest>(r)),
   },
   event: (what: string, detail: unknown = null) => post("/api/event", { what, detail }).then((r) => json<unknown>(r)),
   /** The project's audio files: which are missing, where they went, relinking. */
@@ -232,21 +254,21 @@ export const api = {
     /** The open project's previous versions with what each holds, newest first. */
     versions: () => fetch("/api/files/versions").then((r) => json<ProjectVersion[]>(r)),
     /** Opens a previous version as unsaved changes to the open file. */
-    restoreVersion: (path: string) => post("/api/files/versions/restore", { path }).then((r) => json<FileStatus>(r)),
-    new: (name?: string) => post("/api/files/new", name ? { name } : {}).then((r) => json<FileStatus>(r)),
+    restoreVersion: (path: string) => openHere(post("/api/files/versions/restore", { path }).then((r) => json<FileStatus>(r))),
+    new: (name?: string) => openHere(post("/api/files/new", name ? { name } : {}).then((r) => json<FileStatus>(r))),
     /** Absolute, or relative to the studio's projects folder. */
-    open: (path: string) => post("/api/files/open", { path }).then((r) => json<FileStatus>(r)),
+    open: (path: string) => openHere(post("/api/files/open", { path }).then((r) => json<FileStatus>(r))),
     /** Saves to the project's file; fails (409) while it has none: use `saveAs`. */
     save: () => post("/api/files/save").then((r) => json<FileStatus>(r)),
     saveAs: (path: string) => post("/api/files/save-as", { path }).then((r) => json<FileStatus>(r)),
     /** Writes the project to another file and stays on the open one. */
     saveCopy: (path: string) => post("/api/files/save-copy", { path }).then((r) => json<{ path: string }>(r)),
     /** Opens the project's file again, dropping the unsaved changes (autosaved first). */
-    revert: () => post("/api/files/revert").then((r) => json<FileStatus>(r)),
+    revert: () => openHere(post("/api/files/revert").then((r) => json<FileStatus>(r))),
     /** Autosaves newer than their file, and whether the last session crashed. */
     unsaved: () => fetch("/api/files/unsaved").then((r) => json<UnsavedWork>(r)),
     /** Opens an autosave as unsaved changes to the file it came from. */
-    recoverUnsaved: (autosave: string) => post("/api/files/unsaved/open", { autosave }).then((r) => json<FileStatus>(r)),
+    recoverUnsaved: (autosave: string) => openHere(post("/api/files/unsaved/open", { autosave }).then((r) => json<FileStatus>(r))),
     /** Deletes one autosave, or all of them without an argument. */
     discardUnsaved: (autosave?: string) =>
       post("/api/files/unsaved/discard", autosave ? { autosave } : {}).then((r) => json<UnsavedWork>(r)),
@@ -258,7 +280,7 @@ export const api = {
     /** The demo songs built into the studio. */
     demos: () => fetch("/api/files/demos").then((r) => json<DemoEntry[]>(r)),
     /** Opens a demo unsaved, with no file: Save asks where to put it. */
-    openDemo: (id: string) => post("/api/files/demos/open", { id }).then((r) => json<FileStatus>(r)),
+    openDemo: (id: string) => openHere(post("/api/files/demos/open", { id }).then((r) => json<FileStatus>(r))),
   },
   /** Adds a MIDI file's tracks and clips (one undo step). */
   importMidi: (file: Blob, opts: MidiImportOptions = {}) => {
@@ -356,6 +378,8 @@ export const api = {
   render: (opts: { from_beats?: number; seconds?: number } = {}) =>
     post("/api/render", opts).then((r) => json<Analysis | null>(r)),
   plugins: {
+    /** Looks in the plugin folders again; `new` names what was not there before. */
+    rescan: () => post("/api/plugins/rescan", {}).then((r) => json<{ plugins: number; new: string[]; blocked: number }>(r)),
     running: () => fetch("/api/plugins/running").then((r) => json<{ running: RunningPlugin[] }>(r)),
     /** Opens (or closes) a hosted plugin device's own editor window. */
     editor: (device: number, open: boolean) =>
@@ -421,7 +445,7 @@ export const api = {
     rename: (from: string, to: string) => post("/api/templates/rename", { from, to }).then((r) => json<Template>(r)),
     delete: (name: string) => post("/api/templates/delete", { name }).then((r) => json<unknown>(r)),
     /** Replaces the open project with a new one from the template. */
-    new: (name: string) => post("/api/templates/new", { name }).then((r) => json<FileStatus>(r)),
+    new: (name: string) => openHere(post("/api/templates/new", { name }).then((r) => json<FileStatus>(r))),
   },
   /** The human's privacy controls for the action log. */
   log: {
@@ -505,7 +529,12 @@ export function presetParams(p: PresetInfo): Record<string, number> {
  * state: meter widgets read this from `requestAnimationFrame`. `at` is `performance.now()` of the
  * frame; treat a frame older than ~300 ms as silence.
  */
-export const meters: { latest: MeterFrame | null; at: number } = { latest: null, at: 0 };
+export const meters: {
+  latest: MeterFrame | null;
+  at: number;
+  /** The last loudness heard. What counts "since the reset" still holds once the sound stops. */
+  loudness: LoudnessReadout | null;
+} = { latest: null, at: 0, loudness: null };
 
 /** A `{type:"meters"}` socket message as a frame: every field the studio sends, defaults filled. */
 export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
@@ -552,6 +581,8 @@ export interface StudioHandlers {
   controllers?: (s: ControllersStatus) => void;
   export?: (m: ExportMessage) => void;
   connection?: (connected: boolean) => void;
+  /** The studio knows other plugins than before. */
+  devices?: () => void;
   /** The studio said it is stopping; reconnecting continues until it is back. */
   shutdown?: () => void;
 }
@@ -572,6 +603,7 @@ export function dispatchMessage(msg: ServerMessage, handlers: StudioHandlers) {
       const frame = meterFrameOf(msg);
       meters.latest = frame;
       meters.at = performance.now();
+      if (frame.loudness) meters.loudness = frame.loudness;
       handlers.meters?.(frame);
       break;
     }
@@ -600,6 +632,9 @@ export function dispatchMessage(msg: ServerMessage, handlers: StudioHandlers) {
     }
     case "export":
       handlers.export?.(msg);
+      break;
+    case "devices":
+      handlers.devices?.();
       break;
     case "shutdown":
       handlers.shutdown?.();

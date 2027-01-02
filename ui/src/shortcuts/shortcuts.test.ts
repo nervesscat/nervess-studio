@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatCombo, matches, parseCombo, isTextTarget } from "./keys";
-import { _registrations, registerShortcuts, resolve } from "./registry";
+import { _registrations, registerShortcuts, resolve, takeTyped } from "./registry";
 
 const ev = (key: string, mods: Partial<{ ctrl: boolean; shift: boolean; alt: boolean; code: string; repeat: boolean }> = {}) => ({
   key,
@@ -37,6 +37,15 @@ describe("combos", () => {
 });
 
 describe("registry", () => {
+  it("runs a studio-wide function key from a text field, for it types nothing, but not a panel's own", () => {
+    const offs = [registerShortcuts("global", [{ keys: ["F9", "Alt+2"], label: "mixer", run: () => {} }]), registerShortcuts("playlist", [{ keys: "F2", label: "rename", run: () => {} }])];
+    const regs = _registrations();
+    expect(resolve(regs, ["playlist"], ev("F9"), true)?.label).toBe("mixer");
+    expect(resolve(regs, [], ev("2", { alt: true }), true)).toBeNull();
+    expect(resolve(regs, ["playlist"], ev("F2"), true)).toBeNull();
+    for (const off of offs) off();
+  });
+
   it("prefers the focused scope, then global, and skips text fields and repeats", () => {
     const hits: string[] = [];
     const offA = registerShortcuts("global", [
@@ -62,5 +71,45 @@ describe("the plus key", () => {
     expect(parseCombo("Ctrl++").key).toBe("+");
     expect(matches(parseCombo("+"), { key: "+", ctrlKey: false, metaKey: false, altKey: false, shiftKey: true })).toBe(true);
     expect(formatCombo("+")).toBe("+");
+  });
+});
+
+describe("a studio-wide key pressed in a field", () => {
+  const field = (stays: boolean) => {
+    const calls: string[] = [];
+    const body = {};
+    const doc = { body, activeElement: null as unknown };
+    const el = {
+      tagName: "INPUT",
+      isConnected: true,
+      blur: () => {
+        calls.push("taken");
+        doc.activeElement = body;
+        el.isConnected = stays;
+      },
+      focus: () => calls.push("back"),
+    };
+    doc.activeElement = el;
+    vi.stubGlobal("document", doc);
+    return { el: el as unknown as HTMLElement, calls, doc };
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("takes what was typed first, and gives a search field the keyboard back", async () => {
+    const search = field(true);
+    takeTyped(search.el);
+    await Promise.resolve();
+    expect(search.calls).toEqual(["taken", "back"]);
+  });
+  it("leaves the keyboard where the key put it, and a field that is gone alone", async () => {
+    const moved = field(true);
+    takeTyped(moved.el);
+    moved.doc.activeElement = {};
+    await Promise.resolve();
+    expect(moved.calls).toEqual(["taken"]);
+    const name = field(false);
+    takeTyped(name.el);
+    await Promise.resolve();
+    expect(name.calls).toEqual(["taken"]);
   });
 });

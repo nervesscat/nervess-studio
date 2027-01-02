@@ -1,14 +1,15 @@
+import { onAnotherSong } from "../../../lib/anotherSong";
 import { useMemo, useState } from "react";
 import type { Id, ParamInfo } from "../../../api/types";
 import { NumberDrag, ParamControl, Select } from "../../../components";
 import { useStudio } from "../../../store";
 import { groupParams } from "../helpers";
-import { isBlackKey, pitchName } from "../../PianoRoll/geometry";
+import { isBlackKey, parsePitch, pitchName } from "../../PianoRoll/geometry";
 import { isSourceDrag, readDrop, resolveDrop } from "./drop";
 import { libraryDrop } from "./soundfont";
-import { baseName } from "./pads";
+import { baseName, fileName } from "./pads";
 import type { FaceProps } from "./types";
-import { dropZoneCommands, editOpcodeCommand, editZoneCommand, opcode, parseOpcodes, zoneFormat, zonesOf, type Zone, type ZoneFormat } from "./zones";
+import { dragZoneEdge, dropZoneCommands, editOpcodeCommand, editZoneCommand, opcode, parseOpcodes, zoneFormat, zonesOf, type Zone, type ZoneEdge, type ZoneFormat } from "./zones";
 
 /** Pixels per key across the map, and the map's height (velocity 0 at the bottom). */
 const KEY_W = 5;
@@ -18,6 +19,7 @@ const WIDTH = 128 * KEY_W;
 
 /** The selected zone's data key per device: UI state only. */
 const selection = new Map<Id, string>();
+onAnotherSong(() => selection.clear());
 
 const LOOP_MODES = ["", "no_loop", "one_shot", "loop_continuous", "loop_sustain"] as const;
 const LOOP_LABELS = ["Sample's own", "No loop", "One shot", "Loop", "Loop while held"];
@@ -30,6 +32,7 @@ const velY = (v: number) => MAP_H - ((v + 1) / 128) * MAP_H;
  * A sampler's zone map: keys across, velocity up, every zone a rectangle with a mark on its
  * root key. Click a zone to select it and edit its ranges, root, tune, volume and pan (and on
  * the multisampler, its loop and trigger); every edit rewrites that zone's one data entry.
+ * Drag the selected zone's edges to change its keys and velocities.
  * Drop samples on a key to make zones there (Alt spreads one over the free keys around it).
  */
 export function ZonesFace(props: FaceProps) {
@@ -38,11 +41,14 @@ export function ZonesFace(props: FaceProps) {
   return <ZoneMap {...props} format={format} />;
 }
 
-function ZoneMap({ device, info, value, set, usual, format }: FaceProps & { format: ZoneFormat }) {
+function ZoneMap({ device, info, value, set, usual, control: rackControl, format }: FaceProps & { format: ZoneFormat }) {
   const run = useStudio((s) => s.run);
   const setError = useStudio((s) => s.setError);
   const data = useMemo(() => device.data ?? {}, [device.data]);
-  const zones = useMemo(() => zonesOf(format, data), [format, data]);
+  const stored = useMemo(() => zonesOf(format, data), [format, data]);
+  // The zone whose edge is being dragged, as it would be if let go now.
+  const [dragged, setDragged] = useState<Zone | null>(null);
+  const zones = dragged ? stored.map((z) => (z.key === dragged.key ? dragged : z)) : stored;
   const [sel, setSelState] = useState<string | null>(() => selection.get(device.id) ?? null);
   const [over, setOver] = useState<number | null>(null);
   const select = (key: string | null) => {
@@ -51,6 +57,7 @@ function ZoneMap({ device, info, value, set, usual, format }: FaceProps & { form
     setSelState(key);
   };
   const zone = zones.find((z) => z.key === sel) ?? null;
+  const remove = () => zone && void run({ type: "set_device_data", device: device.id, key: zone.key, value: "" }).then(() => select(null));
   const sfz = format.prefix === "region.";
   const source = sfz ? data.sfz : data.folder;
 
@@ -62,15 +69,43 @@ function ZoneMap({ device, info, value, set, usual, format }: FaceProps & { form
   const edit = (z: Zone, patch: Partial<Zone>) => void run(editZoneCommand(device.id, format, data[z.key] ?? "", { ...z, ...patch }));
   const editOp = (z: Zone, set: Record<string, string | undefined>) => void run(editOpcodeCommand(device.id, z.key, data[z.key] ?? "", set));
 
-  const control = (p: ParamInfo) => <ParamControl key={p.id} param={p} value={value(p)} size={24} usual={usual?.(p)} onCommit={(v) => set(p, v)} />;
+  const edgeAt = (e: React.PointerEvent, edge: ZoneEdge) => {
+    const r = (e.currentTarget as SVGElement).ownerSVGElement!.getBoundingClientRect();
+    return edge === "lo" || edge === "hi" ? Math.floor((e.clientX - r.left) / KEY_W) : Math.round((1 - (e.clientY - r.top) / MAP_H) * 128) - (edge === "velHi" ? 1 : 0);
+  };
+  /** One edge of the selected zone: a strip a little wider than its line, past the zone so that a zone of one key has both. */
+  const handle = (z: Zone, edge: ZoneEdge, x: number, y: number, w: number, h: number) => (
+    <rect
+      key={edge}
+      className={`fx-zone-edge is-${edge}`}
+      x={x}
+      y={y}
+      width={w}
+      height={h}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDragged(z);
+      }}
+      onPointerMove={(e) => dragged && setDragged(dragZoneEdge(z, edge, edgeAt(e, edge)))}
+      onPointerUp={() => {
+        const was = stored.find((s) => s.key === z.key);
+        if (dragged && was && dragged[edge] !== was[edge]) edit(was, { [edge]: dragged[edge] });
+        setDragged(null);
+      }}
+      onPointerCancel={() => setDragged(null)}
+    />
+  );
 
-  const field = (label: string, v: number, onCommit: (v: number) => void, opts: { min?: number; max?: number; step?: number; format?: (v: number) => string } = {}) => (
+  const control = (p: ParamInfo) => rackControl?.(p, 24) ?? <ParamControl key={p.id} param={p} value={value(p)} size={24} usual={usual?.(p)} onCommit={(v) => set(p, v)} />;
+
+  const field = (label: string, v: number, onCommit: (v: number) => void, opts: { min?: number; max?: number; step?: number; format?: (v: number) => string; parse?: (text: string) => number } = {}) => (
     <label className="fx-zone-field">
       <span>{label}</span>
-      <NumberDrag value={v} min={opts.min ?? 0} max={opts.max ?? 127} step={opts.step ?? 1} format={opts.format} width={44} title={label} onCommit={onCommit} />
+      <NumberDrag value={v} min={opts.min ?? 0} max={opts.max ?? 127} step={opts.step ?? 1} format={opts.format} parse={opts.parse} width={44} title={label} onCommit={onCommit} />
     </label>
   );
-  const keyField = (label: string, v: number, onCommit: (v: number) => void) => field(label, v, onCommit, { format: (n) => `${pitchName(Math.round(n))}` });
+  const keyField = (label: string, v: number, onCommit: (v: number) => void) => field(label, v, onCommit, { format: (n) => `${pitchName(Math.round(n))}`, parse: parsePitch });
 
   const ops = zone && sfz ? parseOpcodes(data[zone.key] ?? "") : [];
   const loopMode = opcode(ops, "loop_mode") ?? opcode(ops, "loopmode") ?? "";
@@ -84,13 +119,13 @@ function ZoneMap({ device, info, value, set, usual, format }: FaceProps & { form
     <div className="fx-face fx-zones-face">
       <div className="fx-zones-main">
         <div className="fx-zones-bar">
-          <span className="fx-zones-count">{`${zones.length} ${zones.length === 1 ? "zone" : "zones"}`}</span>
+          {zones.length > 0 && <span className="fx-zones-count">{`${zones.length} ${zones.length === 1 ? "zone" : "zones"}`}</span>}
           {source && (
             <span className="fx-zones-source" title={source}>
               + {sfz ? "SFZ" : "folder"} {baseName(source)}
             </span>
           )}
-          <span className="fx-zones-hint">Drop samples on a key (Alt: fill the gap)</span>
+          <span className="fx-zones-hint">{zones.length || !sfz ? "Drop samples on a key (Alt: fill the gap)" : "Drop samples on a key, or a SoundFont or SFZ file"}</span>
         </div>
         <div
           className={`fx-zones-map${over !== null ? " is-over" : ""}`}
@@ -121,7 +156,21 @@ function ZoneMap({ device, info, value, set, usual, format }: FaceProps & { form
             });
           }}
         >
-          <svg width={WIDTH} height={MAP_H + KEYS_H} className="fx-zones-svg" role="img" aria-label={`${info.name} zone map`}>
+          <svg
+            width={WIDTH}
+            height={MAP_H + KEYS_H}
+            className="fx-zones-svg"
+            role="img"
+            aria-label={`${info.name} zone map`}
+            tabIndex={0}
+            // The zone picked here, not the device it is in.
+            onKeyDown={(e) => {
+              if (e.key !== "Delete" && e.key !== "Backspace") return;
+              e.preventDefault();
+              e.stopPropagation();
+              if (zone) remove();
+            }}
+          >
             {Array.from({ length: 11 }, (_, o) => (
               <line key={o} className="fx-zones-octave" x1={o * 12 * KEY_W} x2={o * 12 * KEY_W} y1={0} y2={MAP_H} />
             ))}
@@ -143,6 +192,14 @@ function ZoneMap({ device, info, value, set, usual, format }: FaceProps & { form
                 </g>
               );
             })}
+            {zone &&
+              (() => {
+                const x = zone.lo * KEY_W;
+                const w = (zone.hi - zone.lo + 1) * KEY_W;
+                const y = velY(zone.velHi);
+                const h = velY(zone.velLo - 1) - y;
+                return [handle(zone, "velHi", x, y - 2, w, 6), handle(zone, "velLo", x, y + h - 4, w, 6), handle(zone, "lo", x - 5, y, 7, h), handle(zone, "hi", x + w - 2, y, 7, h)];
+              })()}
             {over !== null && <rect className="fx-zones-drop" x={over * KEY_W} y={0} width={KEY_W} height={MAP_H} />}
             {Array.from({ length: 128 }, (_, k) => (
               <rect key={k} className={`fx-zones-key${isBlackKey(k) ? " is-black" : ""}${zone && k >= zone.lo && k <= zone.hi ? " is-in" : ""}`} x={k * KEY_W} y={MAP_H + 1} width={KEY_W - 0.5} height={isBlackKey(k) ? KEYS_H * 0.6 : KEYS_H - 1} />
@@ -158,17 +215,17 @@ function ZoneMap({ device, info, value, set, usual, format }: FaceProps & { form
         </div>
       </div>
       <section className="fx-zone-edit" aria-label="Zone settings">
-        {!zone && <div className="fx-panel-name">{zones.length ? "Click a zone to edit it" : "No zones yet: drop samples on the keys"}</div>}
+        {!zone && zones.length > 0 && <div className="fx-panel-name">Click a zone to edit it</div>}
         {zone && (
           <>
             <div className="fx-panel-name">
               {zone.key.slice(format.prefix.length)}
-              <button type="button" className="fx-pad-clear" title="Delete this zone" onClick={() => void run({ type: "set_device_data", device: device.id, key: zone.key, value: "" }).then(() => select(null))}>
+              <button type="button" className="fx-pad-clear" title="Delete this zone" onClick={remove}>
                 ✕
               </button>
             </div>
             <div className="fx-pad-path" title={zone.sample}>
-              {zone.sample}
+              {fileName(zone.sample)}
             </div>
             <div className="fx-zone-fields">
               {keyField("Low", zone.lo, (v) => edit(zone, { lo: v }))}

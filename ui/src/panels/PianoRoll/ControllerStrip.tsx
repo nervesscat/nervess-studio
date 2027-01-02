@@ -26,22 +26,38 @@ export interface LanePrefs {
 }
 
 export const DEFAULT_LANE_PREFS: LanePrefs = { lane: "velocity", tool: "pencil", shape: "exp", height: 96 };
-const MIN_H = 40;
+export const MIN_H = 40;
 const MAX_H = 320;
 /** The curve tool's bend before Alt changes it. */
 const DEFAULT_BEND = 3;
 
-/** The lane picker, at the velocity lane's header (over the roll's canvas, bottom left). */
-export function LaneSelect({ clip, lane, onPick }: { clip: Clip; lane: cl.LaneChoice; onPick: (l: cl.LaneChoice) => void }) {
+/** What an open lane leaves the note grid, in px: in a short roll the velocity lane goes, then the lane shrinks. */
+const MIN_GRID = 96;
+
+/**
+ * How an open lane shares `total` px (ruler, notes, velocity and the lane) with the roll: whether
+ * the velocity lane still has room, and the tallest the controller lane may be. `automation`: the
+ * automation lane is open too (its height is not in `total`).
+ */
+export function laneRoom(total: number, prefs: LanePrefs, automation = false): { velocity: boolean; max: number } {
+  const open = !!cl.parseControllerKey(prefs.lane);
+  if ((!open && !automation) || total <= 0) return { velocity: true, max: MAX_H };
+  const velocity = total - (open ? prefs.height : 0) - g.RULER_H - g.VEL_H >= MIN_GRID;
+  const max = total - g.RULER_H - MIN_GRID - (velocity ? g.VEL_H : 0);
+  return { velocity, max: Math.min(MAX_H, Math.max(MIN_H, max)) };
+}
+
+/** The lane picker: at the velocity lane's header, or in the open controller lane's bar. */
+export function LaneSelect({ clip, lane, onPick, inBar }: { clip: Clip; lane: cl.LaneChoice; onPick: (l: cl.LaneChoice) => void; inBar?: boolean }) {
   const options = cl.laneOptions(clip, lane);
   const index = Math.max(0, options.findIndex((o) => o.value === lane));
   return (
     <select
-      className="w-select pr-lane-select"
+      className={`w-select ${inBar ? "pr-cc-name" : "pr-lane-select"}`}
       aria-label="Controller lane"
       title="Lane under the notes: velocity, or a controller (● has data)"
       value={index}
-      style={{ bottom: g.VEL_H - 36 }}
+      style={inBar ? undefined : { bottom: g.VEL_H - 22 }}
       onChange={(e) => {
         const o = options[Number(e.target.value)];
         if (!o) return;
@@ -94,6 +110,8 @@ interface StripProps {
   clipLength: number;
   prefs: LanePrefs;
   setPrefs: (p: Partial<LanePrefs>) => void;
+  /** The tallest the lane may be (laneRoom). */
+  max: number;
 }
 
 /** The open controller lane, under the roll (nothing while the picker says Velocity). */
@@ -103,7 +121,7 @@ export function ControllerStrip(props: StripProps) {
   return <Strip key={props.prefs.lane} {...props} controllerKey={props.prefs.lane} />;
 }
 
-function Strip({ clip, view, setView, grid, bar, color, clipLength, prefs, setPrefs, controllerKey }: StripProps & { controllerKey: string }) {
+function Strip({ clip, view, setView, grid, bar, color, clipLength, prefs, setPrefs, max, controllerKey }: StripProps & { controllerKey: string }) {
   const controller = useMemo(() => cl.parseControllerKey(controllerKey)!, [controllerKey]);
   const run = useStudio((s) => s.run);
   const playing = useStudio((s) => s.transport.playing);
@@ -119,7 +137,7 @@ function Strip({ clip, view, setView, grid, bar, color, clipLength, prefs, setPr
   const [marquee, setMarquee] = useState<g.Rect | null>(null);
   const [hover, setHover] = useState<{ y: number; value: number } | null>(null);
   const [liveH, setLiveH] = useState<number | null>(null);
-  const height = liveH ?? prefs.height;
+  const height = Math.min(max, liveH ?? prefs.height);
   const points = preview ?? committed;
   // What the next edit starts from: a held preview (an edit the studio has not answered yet)
   // over the clip's lane, so quick edits in a row build on each other rather than on stale data.
@@ -211,7 +229,7 @@ function Strip({ clip, view, setView, grid, bar, color, clipLength, prefs, setPr
     const r = canvas.current!.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   };
-  const beatAt = (x: number, snap: boolean) => Math.max(0, g.snapRound(g.xToBeat(x, view), snap ? grid : 0));
+  const beatAt = (x: number, snap: boolean) => Math.max(0, g.snapRound(g.xToBeat(x, view), snap ? grid : 0, bar));
   const valueAt = (y: number) => cl.yToValue(y, controller, box);
 
   const start = (e: React.PointerEvent, kind: Gesture["kind"], x: number, y: number, more: Partial<Gesture> = {}) => {
@@ -338,7 +356,7 @@ function Strip({ clip, view, setView, grid, bar, color, clipLength, prefs, setPr
       case "move": {
         const a = d.base[d.anchor];
         const raw = a.beat + (x - d.x) / view.beatPx;
-        const dBeat = (snap ? g.snapRound(raw, grid) : raw) - a.beat;
+        const dBeat = (snap ? g.snapRound(raw, grid, bar) : raw) - a.beat;
         const dValue = valueAt(y) - valueAt(d.y);
         const moved = cl.movePoints(d.base, d.sel, e.shiftKey ? 0 : dBeat, dValue, controller);
         show(moved.points);
@@ -407,16 +425,25 @@ function Strip({ clip, view, setView, grid, bar, color, clipLength, prefs, setPr
     e.preventDefault();
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
     const y0 = e.clientY;
-    const h0 = prefs.height;
-    const move = (ev: PointerEvent) => setLiveH(Math.round(Math.min(MAX_H, Math.max(MIN_H, h0 + y0 - ev.clientY))));
-    const up = (ev: PointerEvent) => {
+    const h0 = height;
+    const move = (ev: PointerEvent) => setLiveH(Math.round(Math.min(max, Math.max(MIN_H, h0 + y0 - ev.clientY))));
+    const off = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      setPrefs({ height: Math.round(Math.min(MAX_H, Math.max(MIN_H, h0 + y0 - ev.clientY))) });
+      window.removeEventListener("pointercancel", cancel);
+    };
+    const cancel = () => {
+      off();
+      setLiveH(null);
+    };
+    const up = (ev: PointerEvent) => {
+      off();
+      setPrefs({ height: Math.round(Math.min(max, Math.max(MIN_H, h0 + y0 - ev.clientY))) });
       setLiveH(null);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
   };
 
   const tools: [LaneTool, string, string][] = [
@@ -430,7 +457,7 @@ function Strip({ clip, view, setView, grid, bar, color, clipLength, prefs, setPr
     <div className="pr-cc" data-testid="controller-strip">
       <div className="pr-cc-resize" title="Drag to resize the lane" onPointerDown={onResizeDown} />
       <div className="pr-toolbar pr-cc-bar">
-        <span className="pr-cc-name">{cl.controllerLabel(controller)}</span>
+        <LaneSelect clip={clip} lane={prefs.lane} onPick={(lane) => setPrefs({ lane })} inBar />
         {isCc && (
           <label className="pr-field">
             CC
@@ -504,7 +531,11 @@ function Strip({ clip, view, setView, grid, bar, color, clipLength, prefs, setPr
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
+          onPointerCancel={() => {
+            gesture.current = null;
+            setMarquee(null);
+            setPreview(null);
+          }}
           onPointerLeave={() => !gesture.current && setHover(null)}
           onKeyDown={onKeyDown}
           onContextMenu={(e) => e.preventDefault()}

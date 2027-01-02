@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DeviceInfoWithPresets } from "../../api/types";
-import { buildRows, parentRow, stepRow } from "./tree";
+import { bestMatch, buildRows, parentRow, stepRow } from "./tree";
 
 const dev = (kind: string, name: string, role: "instrument" | "effect", category: string, presets: string[] = []): DeviceInfoWithPresets => ({
   kind,
@@ -51,6 +51,29 @@ describe("browser tree", () => {
     expect(stepRow(rows, "dev:fx.delay", 5)?.key).toBe("dev:fx.delay");
     expect(stepRow(rows, null, 1)?.key).toBe("sec:instrument");
     expect(parentRow(rows, rows[2])?.key).toBe("cat:instrument:Analog");
+  });
+});
+
+describe("what Enter in the search adds", () => {
+  const fx = [dev("fx.hall", "Hall", "effect", "Reverb", ["Concert Hall"]), dev("fx.plate", "Plate Reverb", "effect", "Reverb", ["Bright Plate"])].map((d) =>
+    d.kind === "fx.hall" ? { ...d, description: "A hall, bigger than a plate" } : d,
+  );
+  const best = (q: string) => bestMatch(buildRows(fx, q, new Set()), q)?.label;
+  it("is the best name, not the first row", () => {
+    expect(best("plate")).toBe("Plate Reverb");
+    expect(best("bright pl")).toBe("Bright Plate");
+    expect(best("bigger")).toBe("Hall");
+    expect(best("zzz")).toBeUndefined();
+  });
+
+  it("is the preset that has the tags, not the device it belongs to", () => {
+    const acid = { ...dev("synth.acid", "Acid", "instrument", "Analog"), presets: [{ name: "Rubber", tags: ["round", "bass"], params: {} }] };
+    expect(bestMatch(buildRows([acid], "round bass", new Set()), "round bass")?.label).toBe("Rubber");
+  });
+
+  it("is the instrument's preset, not an effect's setting for that instrument", () => {
+    const all = [dev("synth.dx", "DX", "instrument", "FM", ["Tine Piano"]), dev("fx.glue", "Glue", "effect", "Dynamics", ["Piano Smooth"])];
+    expect(bestMatch(buildRows(all, "piano", new Set()), "piano")?.label).toBe("Tine Piano");
   });
 });
 

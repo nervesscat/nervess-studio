@@ -4,6 +4,8 @@ import type { ExportBitDepth, ExportFormat, ExportPreset } from "../../api/types
 import { useStudio } from "../../store";
 import { useExportJob } from "./job";
 import {
+  folderOf,
+  intoFolder,
   applyPreset,
   buildRequest,
   defaultStems,
@@ -11,6 +13,7 @@ import {
   formatById,
   isrcOk,
   loadOptions,
+  songOf,
   LUFS_PRESETS,
   problem,
   SAMPLE_RATES,
@@ -23,6 +26,10 @@ import {
 } from "./options";
 import { ProgressView, ResultView } from "./Report";
 import "./export.css";
+import { FolderBrowser } from "../Transport/FolderBrowser";
+import { DialogClose } from "../../components";
+import { formatPositionIn, meterRuns, parsePositionIn } from "../../lib/meter";
+import { holdKeys } from "../../shortcuts";
 
 const DEPTH_LABEL: Record<ExportBitDepth, string> = { "16": "16-bit", "24": "24-bit", "32f": "32-bit float" };
 
@@ -44,7 +51,7 @@ export function ExportDialogBody() {
   const [presets, setPresets] = useState<ExportPreset[]>([]);
   const [o, setO] = useState<ExportOptions>(() => {
     const s = useStudio.getState();
-    const base = loadOptions();
+    const base = loadOptions(songOf(s.project));
     const span = selectionSpan(s.project, s.selectedClips);
     return {
       ...base,
@@ -54,6 +61,8 @@ export function ExportDialogBody() {
     };
   });
   const [moreTags, setMoreTags] = useState(false);
+  /** The folder being browsed for the file ("" while the studio is asked for its own); null when closed. */
+  const [folder, setFolder] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
 
   useEffect(() => {
@@ -75,6 +84,9 @@ export function ExportDialogBody() {
   const setMeta = (patch: Partial<MetaFields>) => setO((cur) => ({ ...cur, meta: { ...cur.meta, ...patch } }));
   const fmt = formatById(formats, o.format);
   const loop = project?.loop_region ?? null;
+  // Positions as the ruler writes them: "5", or "5:3" inside a bar.
+  const runs = meterRuns(project?.time_signature ?? [4, 4], project?.meter_changes);
+  const at = (beat: number) => formatPositionIn(runs, beat).replace(/:000$/, "").replace(/:1$/, "");
   const rows = useMemo(() => stemRows(project?.tracks ?? []), [project?.tracks]);
   const chosen = new Set(o.tracks ?? defaultStems(project?.tracks ?? []));
   const blocked = problem(o, project, formats);
@@ -83,7 +95,7 @@ export function ExportDialogBody() {
 
   const go = () => {
     if (blocked || busy) return;
-    saveOptions(o);
+    saveOptions(o, songOf(project));
     void job.start(buildRequest(o, formats));
   };
   const cancel = () => {
@@ -97,8 +109,8 @@ export function ExportDialogBody() {
     set({ tracks: rows.map((r) => r.track.id).filter((t) => next.has(t)) });
   };
 
-  const radio = <T extends string>(name: string, value: T, cur: T, onPick: (v: T) => void, label: ReactNode, disabled = false) => (
-    <label className={`ex-radio${disabled ? " disabled" : ""}`}>
+  const radio = <T extends string>(name: string, value: T, cur: T, onPick: (v: T) => void, label: ReactNode, disabled = false, title?: string) => (
+    <label className={`ex-radio${disabled ? " disabled" : ""}`} title={title}>
       <input type="radio" name={name} checked={cur === value} disabled={disabled} onChange={() => onPick(value)} />
       {label}
     </label>
@@ -132,16 +144,14 @@ export function ExportDialogBody() {
         aria-label="Export"
         onPointerDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
-          e.stopPropagation();
+          holdKeys(e);
           if (e.key === "Escape") close();
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && showForm) go();
         }}
       >
         <div className="help-head">
           Export
-          <button className="icon-btn" onClick={close} title="Close (an export keeps running)">
-            ×
-          </button>
+          <DialogClose onClose={close} title="Close (an export keeps running)" />
         </div>
 
         {showForm && (
@@ -171,10 +181,10 @@ export function ExportDialogBody() {
 
             <span className="ex-label">Render</span>
             <div className="ex-row">
-              {radio("what", "mix", o.what, (what) => set({ what }), "Mix")}
-              {radio("what", "stems", o.what, (what) => set({ what }), "Stems")}
+              {radio("what", "mix", o.what, (what) => set({ what }), "Mix", false, "The whole song in one file")}
+              {radio("what", "stems", o.what, (what) => set({ what }), "Stems", false, "One file per track, for mixing elsewhere")}
               {radio("what", "both", o.what, (what) => set({ what }), "Mix + stems")}
-              {radio("what", "sections", o.what, (what) => set({ what }), "Sections", !(project?.markers.length ?? 0))}
+              {radio("what", "sections", o.what, (what) => set({ what }), project?.markers.length ? "Sections" : "Sections (no markers)", !project?.markers.length, project?.markers.length ? "One file per section between the markers" : "Add markers on the ruler first: each section becomes a file")}
             </div>
 
             {(o.what === "stems" || o.what === "both") && (
@@ -203,11 +213,11 @@ export function ExportDialogBody() {
                     <button className="exd-small" onClick={() => set({ tracks: null })} title="Top-level unmuted tracks and the returns">
                       Default
                     </button>
-                    <label className="ex-inline">
+                    <label className="ex-inline" title="Each stem has the master's effects on it. Off, for someone who will mix the song again.">
                       <input type="checkbox" checked={o.masterFx} onChange={(e) => set({ masterFx: e.target.checked })} />
                       through the master chain
                     </label>
-                    <label className="ex-inline">
+                    <label className="ex-inline" title="Every stem is turned up or down by the same amount as the mix, so that together they sound like it">
                       <input type="checkbox" checked={o.sameGainAsMix} onChange={(e) => set({ sameGainAsMix: e.target.checked })} />
                       same gain as the mix (stems sum back to it)
                     </label>
@@ -218,16 +228,24 @@ export function ExportDialogBody() {
 
             <span className="ex-label">Range</span>
             <div className="ex-row">
-              {radio("range", "song", o.range, (range) => set({ range }), "Song")}
-              {radio("range", "loop", o.range, (range) => set({ range }), loop ? `Loop (${loop[0]}–${loop[1]})` : "Loop (none set)", !loop)}
-              {radio("range", "selection", o.range, (range) => set({ range }), "Selection")}
-              {o.range === "selection" && (
+              {o.what === "sections" ? (
+                // One file per marker, whatever range was chosen for a mix.
+                <span>{`${project?.markers.length ?? 0} ${project?.markers.length === 1 ? "section" : "sections"}, each up to the next marker`}</span>
+              ) : (
+                <>
+                  {radio("range", "song", o.range, (range) => set({ range }), "Song")}
+                  {radio("range", "loop", o.range, (range) => set({ range }), loop ? `Loop (bar ${at(loop[0])} to ${at(loop[1])})` : "Loop (none set)", !loop, loop ? undefined : "Drag along the top of the playlist's ruler to set a loop first")}
+                  {radio("range", "selection", o.range, (range) => set({ range }), "Bars")}
+                </>
+              )}
+              {o.range === "selection" && o.what !== "sections" && (
                 <span className="ex-inline">
-                  beats {numIn(o.fromBeats, (fromBeats) => set({ fromBeats }), { min: 0, step: 1, label: "From beat", width: 60 })}–
-                  {numIn(o.toBeats, (toBeats) => set({ toBeats }), { min: 0, step: 1, label: "To beat", width: 60 })}
+                  <BarInput beat={o.fromBeats} show={at} read={(s) => parsePositionIn(runs, s)} onBeat={(fromBeats) => set({ fromBeats })} label="From bar" />
+                  to
+                  <BarInput beat={o.toBeats} show={at} read={(s) => parsePositionIn(runs, s)} onBeat={(toBeats) => set({ toBeats })} label="To bar" />
                 </span>
               )}
-              <label className="ex-inline">
+              <label className="ex-inline" title="Seconds kept after the end, so reverbs and echoes can ring out">
                 tail {numIn(o.tailSeconds, (tailSeconds) => set({ tailSeconds }), { min: 0, max: 60, step: 0.5, label: "Tail seconds" })}s
               </label>
               <label className="ex-inline" title="Fold the tail back onto the start, so an exported loop repeats without a gap">
@@ -272,7 +290,7 @@ export function ExportDialogBody() {
                 ))}
               </select>
               {showsDither(fmt, o.bitDepth) && (
-                <label className="ex-inline">
+                <label className="ex-inline" title="A trace of noise that hides the rounding when the file has fewer bits than the mix. Leave it on, except for a file that will be worked on further.">
                   dither
                   <select aria-label="Dither" value={o.dither} onChange={(e) => set({ dither: e.target.value as ExportOptions["dither"] })}>
                     <option value="none">none</option>
@@ -289,9 +307,9 @@ export function ExportDialogBody() {
 
             <span className="ex-label">Normalise</span>
             <div className="ex-row">
-              {radio("norm", "none", o.normalize, (normalize) => set({ normalize }), "Off")}
-              {radio("norm", "peak", o.normalize, (normalize) => set({ normalize }), "Peak")}
-              {radio("norm", "lufs", o.normalize, (normalize) => set({ normalize }), "Loudness")}
+              {radio("norm", "none", o.normalize, (normalize) => set({ normalize }), "Off", false, "The level stays as mixed")}
+              {radio("norm", "peak", o.normalize, (normalize) => set({ normalize }), "Peak", false, "Turns the whole file up or down until its highest peak is at the level you give")}
+              {radio("norm", "lufs", o.normalize, (normalize) => set({ normalize }), "Loudness", false, "Turns the whole file up or down to a loudness, as streaming services measure it")}
               {o.normalize === "peak" && (
                 <label className="ex-inline">
                   to {numIn(o.peakDb, (peakDb) => set({ peakDb }), { max: 0, label: "Peak dB" })} dB
@@ -299,13 +317,13 @@ export function ExportDialogBody() {
               )}
               {o.normalize === "lufs" && (
                 <>
-                  <label className="ex-inline">
+                  <label className="ex-inline" title="Loudness in LUFS: closer to 0 is louder. Streaming services play at about -14.">
                     to {numIn(o.lufs, (lufs) => set({ lufs }), { min: -40, max: 0, step: 0.5, label: "Target LUFS" })} LUFS
                   </label>
-                  <label className="ex-inline">
+                  <label className="ex-inline" title="No peak goes above this, also after the file is turned into MP3 and the like">
                     ceiling {numIn(o.truePeakDb, (truePeakDb) => set({ truePeakDb }), { min: -10, max: 0, label: "True peak ceiling" })} dBTP
                   </label>
-                  <label className="ex-inline">
+                  <label className="ex-inline" title="Holds back the peaks that would go over the ceiling. Off, the file stays quieter instead.">
                     <input type="checkbox" checked={o.limit} onChange={(e) => set({ limit: e.target.checked })} />
                     limiter
                   </label>
@@ -334,7 +352,7 @@ export function ExportDialogBody() {
               {text("title", "Title")}
               {text("artist", "Artist")}
               {text("album", "Album")}
-              <label className={`exd-meta-field${isrcOk(o.meta.isrc) ? "" : " bad"}`}>
+              <label className={`exd-meta-field${isrcOk(o.meta.isrc) ? "" : " bad"}`} title="The recording's own code, given by a distributor or label. Leave it empty if you have none.">
                 <span>ISRC</span>
                 <input value={o.meta.isrc} placeholder="CC-XXX-YY-NNNNN" onChange={(e) => setMeta({ isrc: e.target.value })} />
               </label>
@@ -370,7 +388,28 @@ export function ExportDialogBody() {
                 onChange={(e) => set({ path: e.target.value })}
                 placeholder={o.what === "mix" ? "file or folder (empty: the studio's exports folder)" : "folder (empty: the studio's exports folder)"}
               />
+              <button aria-expanded={folder !== null} onClick={() => setFolder(folder === null ? folderOf(o.path) : null)}>
+                Choose folder…
+              </button>
             </div>
+            {folder !== null && (
+              <>
+                <span />
+                <div className="ex-folder">
+                  <FolderBrowser dir={folder} onDir={setFolder} selected="" onPick={() => {}} onOpen={() => {}} canMakeFolder />
+                  <button
+                    className="on"
+                    disabled={!folder}
+                    onClick={() => {
+                      set({ path: intoFolder(o.path, folder, o.what) });
+                      setFolder(null);
+                    }}
+                  >
+                    Use this folder
+                  </button>
+                </div>
+              </>
+            )}
 
             {(job.error || formatsError || (blocked && formats.length > 0)) && (
               <>
@@ -391,7 +430,7 @@ export function ExportDialogBody() {
 
         {busy && (
           <div className="fd-body">
-            <ProgressView progress={job.progress} onCancel={cancel} cancelling={cancelling || job.phase === "starting"} />
+            <ProgressView progress={job.progress} />
             {job.error && <div className="fd-error">{job.error}</div>}
           </div>
         )}
@@ -404,7 +443,14 @@ export function ExportDialogBody() {
 
         <div className="fd-foot">
           {job.phase === "done" && <button onClick={() => job.reset()}>Change options</button>}
-          <button onClick={close}>{busy ? "Hide" : "Close"}</button>
+          {busy && (
+            <button onClick={cancel} disabled={cancelling || job.phase === "starting"}>
+              {cancelling ? "Cancelling…" : "Cancel export"}
+            </button>
+          )}
+          <button onClick={close} title={busy ? "Close this; the export goes on" : undefined}>
+            {busy ? "Hide" : "Close"}
+          </button>
           {showForm && (
             <button className="on" disabled={!!blocked || !formats.length} onClick={go} title="Ctrl+Enter">
               Export
@@ -424,5 +470,25 @@ export function ExportDialogBody() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** A place in the song typed as the ruler shows it: a bar, or a bar and beat ("5", "5:3"). */
+function BarInput({ beat, show, read, onBeat, label }: { beat: number; show: (beat: number) => string; read: (text: string) => number | null; onBeat: (beat: number) => void; label: string }) {
+  const [text, setText] = useState<string | null>(null);
+  return (
+    <input
+      className="exd-place"
+      aria-label={label}
+      title={`${label}, as on the ruler: 5, or 5:3 for its third beat`}
+      value={text ?? show(beat)}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => {
+        setText(e.target.value);
+        const b = read(e.target.value);
+        if (b !== null) onBeat(b);
+      }}
+      onBlur={() => setText(null)}
+    />
   );
 }

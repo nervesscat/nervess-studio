@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Device, DeviceInfo, ParamInfo, Project } from "../../api/types";
-import { abCopyAToB, abSwitch, byCategory, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, ownerOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { editorTrouble, abCopyAToB, abHeard, abSwitch, byCategory, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, ownerOf, presetCommands, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { useUserPresets } from "../../lib/userPresets";
 
 const param = (id: string, group: string, def = 0.5): ParamInfo => ({ id, name: id, min: 0, max: 1, default: def, unit: "normal", choices: [], group });
 
@@ -77,6 +78,18 @@ describe("A/B compare", () => {
     expect(back.command).toEqual({ type: "set_params", device: 9, params: { a: 0.2, b: 0.5 } });
   });
 
+  it("shows the slot that is heard after the switch was undone, and keeps both", () => {
+    const onB = abSwitch(emptyAb(), device({ a: 0.2 }), info).ab;
+    const back = abSwitch(onB, device({ a: 0.9 }), info).ab;
+    expect(abHeard(back, device({ a: 0.2 }), info).active).toBe("a");
+    const undone = abHeard(back, device({ a: 0.9 }), info);
+    expect(undone.active).toBe("b");
+    const again = abSwitch(undone, device({ a: 0.9 }), info);
+    expect(again.command).toEqual({ type: "set_params", device: 9, params: { a: 0.2 } });
+    // Turned by hand on A: still A.
+    expect(abHeard(back, device({ a: 0.4 }), info).active).toBe("a");
+  });
+
   it("copies A to B, applying it when B is live", () => {
     const onA = abCopyAToB(emptyAb(), device({ a: 0.3 }), info);
     expect(onA.command).toBeNull();
@@ -121,5 +134,35 @@ describe("isHostedKind", () => {
     expect(isHostedKind("vst3:0123456789ABCDEF0123456789ABCDEF")).toBe(true);
     expect(isHostedKind("synth.basic")).toBe(false);
     expect(isHostedKind("clap:")).toBe(false);
+  });
+});
+
+describe("saved presets in a device's own list", () => {
+  const info = { kind: "fx.x", name: "X", params: [{ id: "mix", name: "Mix", group: "", min: 0, max: 1, default: 0.5, unit: "normal", choices: [] }], presets: [{ name: "Dry", tags: [], params: { mix: 0 } }, { name: "Wet", tags: [], params: { mix: 1 } }] } as unknown as DeviceInfo;
+  const dev = (params: Record<string, number>, data: Record<string, string> = {}) => ({ id: 4, kind: "fx.x", name: "X", params, data, bypass: false });
+  const saved = (name: string, mix: number, data: Record<string, string> = {}) => ({ name, kind: "fx.x", tags: [], category: "", params: { mix }, data, created: 0, modified: 0, favourite: false });
+
+  it("come first, take the place of a factory one with their name, and load with their samples", () => {
+    useUserPresets.setState({ list: [saved("Mine", 0.3, { kit: "/a" }), saved("Wet", 0.9), { ...saved("Other", 0), kind: "fx.y" }] });
+    try {
+      const all = presetsOf(info);
+      expect(all.map((p) => p.name)).toEqual(["Mine", "Wet", "Dry"]);
+      expect(presetCommands(dev({ mix: 0.3 }, { old: "/b" }), info, all[0])).toEqual([
+        { type: "set_device_data", device: 4, key: "kit", value: "/a" },
+        { type: "set_device_data", device: 4, key: "old", value: "" },
+      ]);
+      expect(matchingPreset(dev({ mix: 0.3 }), info)).toBe("");
+      expect(matchingPreset(dev({ mix: 0.3 }, { kit: "/a" }), info)).toBe("Mine");
+      expect(matchingPreset(dev({ mix: 0.9 }), info)).toBe("Wet");
+    } finally {
+      useUserPresets.setState({ list: [] });
+    }
+  });
+});
+
+describe("a plugin's own window", () => {
+  it("says why it did not open, and where the controls are when it has none", () => {
+    expect(editorTrouble("Vital", "the plugin has no editor")).toBe("Vital has no window of its own. Its controls are on its card here.");
+    expect(editorTrouble("Vital", "No display")).toBe("Vital's window did not open: No display");
   });
 });

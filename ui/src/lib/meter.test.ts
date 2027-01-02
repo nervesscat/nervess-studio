@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { barAt, barStart, formatPositionIn, gridLines, meterAt, meterRuns, parsePositionIn, snapToBar } from "./meter";
+import { snapStep } from "./time";
+import { barAt, barStart, formatPositionIn, gridLines, meterAt, meterRuns, parsePositionIn, snapInMeter, snapToBar, stepBarIn, stepInMeter } from "./meter";
 
 // 2 bars of 4/4, then 7/8 (3.5 beats a bar) from beat 8, then 3/4 from beat 15.
 const runs = meterRuns([4, 4], [
@@ -8,6 +9,32 @@ const runs = meterRuns([4, 4], [
 ]);
 
 describe("meter", () => {
+  it("steps the playhead bar by bar", () => {
+    expect(stepBarIn(meterRuns([4, 4]), 0, 1)).toBe(4);
+    expect(stepBarIn(meterRuns([4, 4]), 4, 1)).toBe(8);
+    expect(stepBarIn(meterRuns([4, 4]), 5.5, 1)).toBe(8);
+    expect(stepBarIn(meterRuns([4, 4]), 5.5, -1)).toBe(4);
+    expect(stepBarIn(meterRuns([4, 4]), 4, -1)).toBe(0);
+    expect(stepBarIn(meterRuns([4, 4]), 0, -1)).toBe(0);
+    expect(stepBarIn(meterRuns([4, 4]), 7.9999999, 1)).toBe(12);
+    expect(stepBarIn(meterRuns([3, 4]), 3, -1)).toBe(0);
+    // Through the changes: 4/4, 7/8 from beat 8, 3/4 from beat 15.
+    expect(stepBarIn(runs, 8, 1)).toBe(11.5);
+    expect(stepBarIn(runs, 15, 1)).toBe(18);
+    expect(stepBarIn(runs, 15, -1)).toBe(11.5);
+  });
+
+  it("snaps to the lines of the meter in force, counted from its change", () => {
+    // A bar: 4 beats at first, 3.5 from beat 8, 3 from beat 15.
+    expect([5, 10, 12, 19].map((b) => snapInMeter(runs, b, 4, "floor"))).toEqual([4, 8, 11.5, 18]);
+    expect(snapInMeter(runs, 14, 4)).toBe(15);
+    expect(snapInMeter(runs, 17, 4, "ceil")).toBe(18);
+    // A beat is an eighth in 7/8.
+    expect(snapInMeter(runs, 9.2, 1, "floor")).toBe(9);
+    expect(snapInMeter(runs, 9.6, 1, "floor")).toBe(9.5);
+    expect(snapInMeter(runs, 9.7, 0)).toBe(9.7);
+  });
+
   it("counts bars through the meter changes as the core does", () => {
     expect(runs.map((r) => [r.at, r.len, r.firstBar])).toEqual([
       [0, 4, 1],
@@ -46,7 +73,7 @@ describe("meter", () => {
     ]);
     // Beats inside a 7/8 bar stop at the bar's end.
     const inside = gridLines(runs, 8, 11.5, 1).map((l) => l.beat);
-    expect(inside).toEqual([8, 9, 10, 11, 11.5]);
+    expect(inside).toEqual([8, 8.5, 9, 9.5, 10, 10.5, 11, 11.5]);
     // Every second bar when zoomed out (the first bar of a meter always shows).
     expect(gridLines(runs, 0, 18, 100, 2).map((l) => l.number)).toEqual([1, 3, 5]);
   });
@@ -58,5 +85,22 @@ describe("meter", () => {
     expect(parsePositionIn(runs, "4:2")).toBe(12);
     expect(parsePositionIn(runs, "6")).toBe(18);
     expect(parsePositionIn(runs, "x")).toBeNull();
+  });
+
+  it("a grid step is as long as the meter there makes it", () => {
+    const runs = meterRuns([7, 8], [{ beat: 28, numerator: 3, denominator: 4 }]);
+    expect([stepInMeter(runs, 0, 3.5), stepInMeter(runs, 28, 3.5), stepInMeter(runs, 28, 0.5)]).toEqual([3.5, 3, 1]);
+  });
+
+  it("draws lines exactly where Auto snaps", () => {
+    for (const px of [1, 6, 11, 14, 22, 30, 60, 200]) {
+      const step = snapStep("auto", [4, 4], px);
+      for (const l of gridLines(runs, 0, 30, step, Math.round(step / 4))) expect(snapInMeter(runs, l.beat, step)).toBeCloseTo(l.beat, 6);
+    }
+    const seven = meterRuns([7, 8]);
+    for (const l of gridLines(seven, 0, 14, 1)) expect(snapInMeter(seven, l.beat, 1)).toBeCloseTo(l.beat, 6);
+    expect([snapInMeter(seven, 3.4, 1), snapInMeter(seven, 3.2, 1), snapInMeter(seven, 3.4, 1, "floor"), snapInMeter(seven, 3.2, 1, "ceil")]).toEqual([3.5, 3, 3, 3.5]);
+    // 7/8 zoomed out: quarters, not straight to whole bars.
+    expect(snapStep("auto", [7, 8], 22)).toBe(1);
   });
 });

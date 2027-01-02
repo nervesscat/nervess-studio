@@ -161,3 +161,18 @@ export function installKeyboardPiano(piano: KeyboardPiano): () => void {
     piano.releaseAll();
   };
 }
+
+/** A note played on the computer keys. */
+export interface PlayedKey {
+  pitch: number;
+  /** 0..1 */
+  velocity: number;
+  on: boolean;
+}
+const keyListeners = new Set<(k: PlayedKey) => void>();
+/** Hears every note of the computer keys until the returned function is called (as `onMidiIn` does a keyboard's). */
+export function onPlayedKey(listener: (k: PlayedKey) => void): () => void {
+  keyListeners.add(listener);
+  return () => void keyListeners.delete(listener);
+}
+export const playedKey = (k: PlayedKey) => keyListeners.forEach((l) => l(k));

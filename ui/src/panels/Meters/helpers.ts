@@ -28,6 +28,16 @@ export function dbPos(db: number, min = LEVEL_MIN_DB, max = LEVEL_MAX_DB): numbe
 /** Tick marks for the level scale, in dB. */
 export const LEVEL_TICKS: readonly number[] = [6, 0, -3, -6, -12, -18, -24, -36, -48, -60];
 
+/** The ticks with room for their number on a scale `height` px tall: 0 and the ends first, then from the top down. */
+export function labelledTicks(height: number, lineHeight: number): number[] {
+  const at = (db: number) => dbPos(db) * height;
+  const out: number[] = [];
+  for (const t of [0, LEVEL_MAX_DB, LEVEL_MIN_DB, ...LEVEL_TICKS]) {
+    if (!out.includes(t) && out.every((o) => Math.abs(at(o) - at(t)) >= lineHeight)) out.push(t);
+  }
+  return out;
+}
+
 /** What the panel shows of the master, or null when the frame is missing or stale. */
 export interface MasterReading {
   peak: StereoLevel;
@@ -46,6 +56,15 @@ export function readMaster(frame: MeterFrame | null, at: number, now: number): M
   };
 }
 
+/** The loudness figures since the reset (integrated, range, true peak): the last heard, once stopped. */
+export function sinceReset(m: MasterReading | null, kept: LoudnessReadout | null): Pick<LoudnessReadout, "integrated" | "range" | "true_peak"> {
+  const l = m?.loudness ?? kept;
+  return { integrated: l?.integrated ?? null, range: l?.range ?? null, true_peak: l?.true_peak ?? null };
+}
+
+/** A loudness range as text: "7.4", or "—" when there is none. */
+export const fmtLu = (lu: number | null | undefined): string => (lu == null || !Number.isFinite(lu) ? NO_DATA : lu.toFixed(1));
+
 /** A dB figure as fixed text: "-6.0", "+0.4", "-inf", or "—" when there is no figure. */
 export function fmtDb(db: number | null | undefined, digits = 1): string {
   if (db === null || db === undefined || Number.isNaN(db)) return NO_DATA;
@@ -63,10 +82,10 @@ export const fmtLufs = (v: number | null | undefined): string => fmtDb(v);
 
 /** The loudness slots, in display order. */
 export const LOUDNESS_SLOTS: readonly { key: keyof LoudnessReadout; label: string; unit: string; title: string }[] = [
-  { key: "momentary", label: "M", unit: "LUFS", title: "Momentary loudness (400 ms)" },
-  { key: "short_term", label: "S", unit: "LUFS", title: "Short-term loudness (3 s)" },
-  { key: "integrated", label: "I", unit: "LUFS", title: "Integrated loudness since reset" },
-  { key: "true_peak", label: "TP", unit: "dBTP", title: "True peak (oversampled)" },
+  { key: "momentary", label: "Momentary", unit: "LUFS", title: "Momentary loudness (400 ms)" },
+  { key: "short_term", label: "Short-term", unit: "LUFS", title: "Short-term loudness (3 s)" },
+  { key: "integrated", label: "Integrated", unit: "LUFS", title: "Integrated loudness since reset" },
+  { key: "true_peak", label: "True peak", unit: "dBTP", title: "True peak (oversampled)" },
 ];
 
 /** Correlation -1..+1 → 0..1 across the meter (0.5 = unrelated); 0.5 when unknown. */

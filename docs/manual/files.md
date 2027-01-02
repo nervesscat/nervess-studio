@@ -16,9 +16,9 @@ extension.
 
 | Action | UI | What happens |
 | --- | --- | --- |
-| New | File → New project (Ctrl+N or Ctrl+Alt+N; browsers often keep Ctrl+N) | Asks first if there are unsaved changes; the current project is autosaved, then an empty *Untitled* project (120 BPM, 4/4) replaces it. |
+| New | File → New project (Ctrl+N or Ctrl+Alt+N; browsers often keep Ctrl+N) | With unsaved changes it asks whether to save them first, as opening another song does; then an empty *Untitled* project (120 BPM, 4/4) replaces it. |
 | Open | File → Open… (Ctrl+O) | Dialog with **Recent** and **Autosaves** (click to pick, double-click to open) and a **Path** field. |
-| Open recent | File menu, **Recent** (last 8) | Opens straight away; unsaved changes of the current project are autosaved first. |
+| Open recent | File menu, **Recent** (last 8) | Unsaved changes of the current project can be saved first; without saving they stay in its autosave. |
 | Save | File → Save (Ctrl+S) | Writes to the project's file; with no file yet, opens Save as. |
 | Save as | File → Save as… (Ctrl+Shift+S) | A name (saved in the projects folder) or a full path. |
 | Rename | Double-click the name in the transport bar | Changes the project name (an undoable edit), not the file name. |
@@ -70,7 +70,7 @@ UI: File → **Export audio…** (Ctrl+Shift+E).
 
 | Option | Choices |
 | --- | --- |
-| Render | **Mix**, **Stems**, or **Mix + stems**. Stems have a track checklist (groups with their tracks indented, returns included); **Default** is every top-level unmuted track and the returns. Stems can go through the master chain and keep the mix's gain so they sum back to it. |
+| Render | **Mix**, **Stems**, **Mix + stems** or **Sections**. Stems have a track checklist (groups with their tracks indented, returns included); **Default** is every top-level unmuted track and the returns. Stems can go through the master chain and keep the mix's gain so they sum back to it. **Sections** writes one file per marker, each up to the next marker; the range does not apply. |
 | Range | **Song** (to the end of the last clip), **Loop** (when a loop region is set) or **Selection** (from/to beats, starting at the selected clips' span), plus a tail in seconds. |
 | Format | What the studio can write (`GET /api/export/formats`): bit depth for PCM formats, bitrate for lossy ones; 44.1 to 192 kHz; dither (none, TPDF, noise-shaped) at 16 and 24 bit; stereo or mono. |
 | Normalise | Off, peak to a dB level, or loudness to a LUFS target (presets: Spotify −14, Apple −16, broadcast −23) with a true-peak ceiling and an optional limiter. |
@@ -80,11 +80,20 @@ UI: File → **Export audio…** (Ctrl+Shift+E).
 The export runs as a job on the studio: the dialog shows its stage, which file of how many,
 and a progress bar with **Cancel**. Closing the dialog leaves it running; reopening finds it.
 When it is done the dialog shows each file and, for the one picked (the mix first), its
-loudness: integrated, short-term and momentary max, LRA, true and sample peak, PLR, a
-short-term loudness curve, and how each streaming platform would turn it up or down (flagged
-when its true peak would go over the platform's ceiling). The last options are remembered.
+loudness: integrated, short-term and momentary max, loudness range, true and sample peak, peak to
+loudness (rest on a figure to see what it says), **Copy path** for the file, a short-term loudness curve, and how each streaming platform would turn it up or down (flagged
+when its true peak would go over the platform's ceiling). The last options are remembered;
+in another song the folder is kept but not the file name, so one song never replaces the other.
 
 Audio clips render with their offset, gain and fades, resampled to the render's rate.
+
+## Missing audio files
+
+When a song opens and a recording or sample it plays is not where it was, a window lists what is
+missing and looks for it by name in the song's folder, the studio's folders and your Music folder.
+**Use the file found** takes what it found (one undo step). To look elsewhere, choose a folder and
+press **Look here**. Close it and the clip says *File missing*; **Find it…** in the clip editor, or
+File → Audio files…, opens the window again.
 
 ## Audio import
 

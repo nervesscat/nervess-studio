@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api/client";
 import type { SampleEntry } from "../../api/types";
-import { beatsPerBar, snapTo } from "../../lib/time";
+import { barOf } from "../../lib/meter";
 import { currentBeat, useStudio } from "../../store";
 import { filterSamples, formatSeconds, placeSample, setSamplePayload } from "./samples";
 
@@ -29,8 +29,7 @@ export function Samples({ query }: { query: string }) {
   const place = (s: SampleEntry) => {
     const st = useStudio.getState();
     const track = st.project?.tracks.find((t) => t.id === st.selectedTrack) ?? null;
-    const bar = beatsPerBar(st.project?.time_signature ?? [4, 4]);
-    void placeSample(s, snapTo(currentBeat(), bar, "floor"), track);
+    void placeSample(s, barOf(st.project, currentBeat()), track);
   };
 
   return (

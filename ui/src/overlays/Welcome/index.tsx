@@ -2,9 +2,12 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { AudioInfo, DemoEntry } from "../../api/types";
 import { useStudio } from "../../store";
+import { leaveSong } from "../../panels/Transport/actions";
 import { hasSeenWelcome, markWelcomeSeen, onShowWelcome } from "./seen";
-import { cardPosition, spotlight, stepTo, TOUR_STEPS, type Box } from "./tour";
+import { clipToShow, cardPosition, spotlight, stepTo, TOUR_STEPS, type Box } from "./tour";
 import "./welcome.css";
+import { DialogClose } from "../../components";
+import { noSound, startedSilent } from "../../lib/noSound";
 
 const st = useStudio.getState;
 const GETTING_STARTED = "https://github.com/nervesscat/nervess-studio/blob/main/docs/manual/getting-started.md";
@@ -75,25 +78,32 @@ function WelcomeSheet({ onClose, onTour }: { onClose: () => void; onTour: () => 
       >
         <div className="help-head">
           Welcome to nervess studio
-          <button className="icon-btn" title="Close" onClick={onClose}>
-            ×
-          </button>
+          <DialogClose onClose={onClose} />
         </div>
         <div className="fd-body">
           <section>
             <h4>Audio output</h4>
             {audio ? (
-              <div className={audio.device ? "" : "welcome-warn"}>
-                {audio.device
-                  ? `${audio.device}, ${audio.sample_rate / 1000} kHz, ${audio.channels} channels`
-                  : `No output device: ${audio.fallback ?? "playing silently"}`}
+              <div className={audio.device ? "" : startedSilent(audio) ? "muted" : "welcome-warn"}>
+                {noSound(audio) ?? `${audio.device}, ${audio.sample_rate / 1000} kHz, ${audio.channels} channels`}
               </div>
             ) : (
               <div className="muted">Asking the studio…</div>
             )}
             <div className="welcome-row">
-              <button disabled={busy} onClick={() => api.reopenAudio().then(setAudio, fail)} title="Reopen the default output device">
-                Reopen output
+              {audio && !audio.device && !startedSilent(audio) && (
+                <button disabled={busy} onClick={() => api.reopenAudio().then(setAudio, fail)} title="Open the default output device again">
+                  Try again
+                </button>
+              )}
+              <button
+                disabled={busy}
+                onClick={() => {
+                  onClose();
+                  st().setDialog("audio");
+                }}
+              >
+                Audio settings…
               </button>
               <button onClick={() => window.open(GETTING_STARTED, "_blank", "noopener,noreferrer")}>Getting started guide</button>
             </div>
@@ -117,8 +127,9 @@ function WelcomeSheet({ onClose, onTour }: { onClose: () => void; onTour: () => 
                   disabled={busy}
                   title={`Open the demo “${d.name}” (unsaved: Save asks where to keep your copy)`}
                   onClick={start(async () => {
+                    if (!(await leaveSong())) return;
                     await api.files.openDemo(d.id);
-                    st().note("project_open", { demo: d.id });
+                    st().note("project_open", { demo: d.id, name: d.name });
                   })}
                 >
                   <b>{d.name}</b>
@@ -145,6 +156,8 @@ function Tour({ index, onStep }: { index: number; onStep: (i: number | null) => 
 
   useLayoutEffect(() => {
     if (step.show) st().setUi(step.show);
+    const clip = step.id === "pianoroll" && st().selectedClip === null ? clipToShow(st().project) : null;
+    if (clip) st().select(clip);
     const measure = () => {
       const el = document.querySelector(step.target);
       const r = el?.getBoundingClientRect();

@@ -2,16 +2,9 @@ import { useState } from "react";
 import { GLOBAL, useShortcuts } from "../shortcuts";
 import { bindKeys, CONNECT_AGENT_KEYS } from "../shortcuts/keymap";
 import { claudeCodeCommand, clientConfig, mcpUrl, STDIO_COMMAND } from "./connect";
-import { toast } from "./toasts";
+import { copyText } from "./copy";
 import "./overlays.css";
-
-/** Copies `text` and says so. */
-function copy(text: string, what: string) {
-  navigator.clipboard?.writeText(text).then(
-    () => toast(`${what} copied`, "success"),
-    () => toast(`Could not copy: select the text and copy it`, "error"),
-  );
-}
+import { DialogClose } from "../components";
 
 function Row({ label, value, what, block }: { label: string; value: string; what: string; block?: boolean }) {
   return (
@@ -19,7 +12,7 @@ function Row({ label, value, what, block }: { label: string; value: string; what
       <div className="ca-label">{label}</div>
       <div className="ca-value">
         {block ? <pre className="ca-code">{value}</pre> : <code className="ca-code">{value}</code>}
-        <button className="ca-copy" onClick={() => copy(value, what)}>
+        <button className="ca-copy" onClick={() => copyText(value, what)}>
           Copy
         </button>
       </div>
@@ -52,9 +45,7 @@ export function ConnectAgent() {
           <span className="ask-title">Connect an agent</span>
           <span className="muted">Agents compose, edit and mix this project over MCP</span>
           <span className="tabbar-fill" />
-          <button className="icon-btn" title="Close (Esc)" aria-label="Close" autoFocus onClick={close}>
-            ×
-          </button>
+          <DialogClose onClose={close} autoFocus />
         </div>
         <div className="ca-body">
           <Row label="MCP endpoint (streamable HTTP)" value={mcpUrl(origin)} what="Endpoint" />

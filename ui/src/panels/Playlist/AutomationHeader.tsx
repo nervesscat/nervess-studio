@@ -1,6 +1,8 @@
 import type { AutomationLane, Track } from "../../api/types";
+import { LANE_HINT } from "../../automation/hint";
+import { Select } from "../../components";
 import { useStudio } from "../../store";
-import { describeTarget, formatValue, laneTargets, targetKey, valueAt } from "./automation";
+import { describeTarget, laneTargets, targetKey, valueAt } from "./automation";
 
 const INDENT = 12;
 
@@ -26,6 +28,7 @@ export function AutomationLaneHeader({ track, lane, depth, height, beat }: LaneP
       className={`pl-track pl-auto${lane.enabled ? "" : " is-off"}`}
       style={{ height, paddingLeft: depth * INDENT + 14 }}
       data-testid="automation-header"
+      data-hint={LANE_HINT}
       data-lane-id={lane.id}
     >
       <span className="pl-auto-bar" style={{ background: track.color }} />
@@ -34,7 +37,7 @@ export function AutomationLaneHeader({ track, lane, depth, height, beat }: LaneP
           {d.label}
         </span>
         <span className="pl-auto-meta">
-          <span className="mono">{formatValue(now, d.range)}</span> · {lane.points.length} {lane.points.length === 1 ? "point" : "points"}
+          <span className="mono">{d.range.format(now)}</span> · {lane.points.length} {lane.points.length === 1 ? "point" : "points"}
         </span>
       </div>
       <button
@@ -77,27 +80,24 @@ export function AutomationAddHeader({ track, depth, height }: AddProps) {
   const run = useStudio((s) => s.run);
   if (!project) return null;
   const used = new Set((project.automation ?? []).map((l) => targetKey(l.target)));
-  const options = laneTargets(track, devices).filter((t) => !used.has(targetKey(t.target)));
+  const options = laneTargets(track, devices, project.tracks).filter((t) => !used.has(targetKey(t.target)));
   return (
-    <div className="pl-track pl-auto pl-auto-add" style={{ height, paddingLeft: depth * INDENT + 14 }} data-testid="automation-add">
+    <div className="pl-track pl-auto pl-auto-add" style={{ height, paddingLeft: depth * INDENT + 14 }} data-testid="automation-add" data-hint={LANE_HINT}>
       <span className="pl-auto-bar" style={{ background: track.color }} />
-      <select
-        aria-label={`Automate on ${track.name}`}
+      <Select<string>
+        label={`Automate on ${track.name}`}
         value=""
         disabled={!options.length}
-        onChange={(e) => {
-          const t = options.find((o) => targetKey(o.target) === e.target.value);
+        width={150}
+        options={[
+          { value: "", label: options.length ? "+ Automate…" : "Everything is automated" },
+          ...options.map((o) => ({ value: targetKey(o.target), label: o.short, group: o.group })),
+        ]}
+        onChange={(key) => {
+          const t = options.find((o) => targetKey(o.target) === key);
           if (t) void run({ type: "add_automation_lane", target: t.target, points: [] });
         }}
-      >
-        <option value="">{options.length ? "+ Automate…" : "Everything is automated"}</option>
-        {options.map((o) => (
-          <option key={targetKey(o.target)} value={targetKey(o.target)}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      <span className="pl-auto-meta">click: add a point · drag: move (Shift: value only) · Alt-drag a segment: bend · right-click: delete</span>
+      />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import type { Command, ProjectInfo } from "../../api/types";
 import { useStudio } from "../../store";
 import { EMPTY_INFO, infoCommand, parseTags } from "./projectInfo";
+import { DialogClose, FormOverlay } from "../../components";
 
 /** File > Project info and notes: the song's name, artist, genre, key, tags and free notes.
  * Applying sends one undo step (`set_project_name` and `set_project_info`, only what changed). */
@@ -56,7 +57,7 @@ export function ProjectInfoDialog() {
   );
 
   return (
-    <div className="overlay" onPointerDown={close}>
+    <FormOverlay onClose={close}>
       <div
         className="fd"
         role="dialog"
@@ -69,9 +70,7 @@ export function ProjectInfoDialog() {
       >
         <div className="help-head">
           Project info and notes
-          <button className="icon-btn" onClick={close}>
-            ×
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="fd-body">
           <label className="pi-row">
@@ -86,8 +85,16 @@ export function ProjectInfoDialog() {
             <input value={tags} placeholder="comma, separated" onChange={(e) => setTags(e.target.value)} />
           </label>
           <div className="pi-meta muted">
-            {Math.round(project.tempo_bpm * 100) / 100} bpm · {project.time_signature[0]}/{project.time_signature[1]} · {project.tracks.length} tracks
-            {project.file?.path ? ` · ${project.file.path}` : " · not saved yet"}
+            <span>
+              {Math.round(project.tempo_bpm * 100) / 100} bpm · {project.time_signature[0]}/{project.time_signature[1]} · {project.tracks.length} track{project.tracks.length === 1 ? "" : "s"} ·
+            </span>
+            {project.file?.path ? (
+              <span className="fd-path" title={project.file.path}>
+                {project.file.path}
+              </span>
+            ) : (
+              <span>not saved yet</span>
+            )}
           </div>
           <label className="pi-notes">
             <span>Notes</span>
@@ -107,6 +114,6 @@ export function ProjectInfoDialog() {
           </button>
         </div>
       </div>
-    </div>
+    </FormOverlay>
   );
 }

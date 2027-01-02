@@ -1,8 +1,6 @@
-import { useRef } from "react";
-import { meters } from "../../api/client";
-import { fmtCorrelation, fmtLufs } from "../Meters/helpers";
+import { api, meters } from "../../api/client";
+import { fmtCorrelation, fmtLu, fmtLufs, sinceReset } from "../Meters/helpers";
 import { Correlation, useReadouts } from "../Meters";
-import { addReading, clearLog, emptyLog, fmtLu, integratedOf, rangeOf } from "./master";
 
 const SLOTS = [
   { k: "lm", label: "M", title: "Momentary loudness (400 ms), LUFS" },
@@ -13,23 +11,17 @@ const SLOTS = [
 
 /**
  * The console's master section, pinned beside the master strip: loudness (momentary,
- * short-term, and integrated and range since its own reset) and a correlation meter.
+ * short-term, and integrated and range since the reset, the same figures as the Meters panel's) and a correlation meter.
  */
 export function MasterSection() {
-  const log = useRef(emptyLog());
-  const seen = useRef(0);
   const root = useReadouts((m) => {
     const l = m?.loudness;
-    // Each frame counts once, however many animation frames show it.
-    if (m && meters.at !== seen.current) {
-      seen.current = meters.at;
-      addReading(log.current, l?.momentary, l?.short_term);
-    }
+    const since = sinceReset(m, meters.loudness);
     return {
       lm: fmtLufs(l?.momentary),
       ls: fmtLufs(l?.short_term),
-      li: fmtLufs(integratedOf(log.current)),
-      lra: fmtLu(rangeOf(log.current)),
+      li: fmtLufs(since.integrated),
+      lra: fmtLu(since.range),
       corr: fmtCorrelation(m?.analysis?.correlation),
     };
   });
@@ -37,7 +29,7 @@ export function MasterSection() {
     <div className="mx-master-section" ref={root} data-testid="mixer-master-section">
       <div className="mx-ms-head">
         <span>Loudness</span>
-        <button className="mx-ms-reset" title="Start the integrated loudness and range again" onClick={() => clearLog(log.current)}>
+        <button className="mx-ms-reset" title="Start the integrated loudness and range again" onClick={() => void api.resetLoudness().catch(() => undefined)}>
           Reset
         </button>
       </div>

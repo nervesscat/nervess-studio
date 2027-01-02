@@ -10,7 +10,10 @@ export interface PopoverProps {
   children: ReactNode;
 }
 
-/** A small settings panel under a button; closes on a click outside or Escape. */
+/**
+ * A small settings panel under a button; closes on a click outside or Escape. That Escape is the
+ * popover's alone: the selection its settings are for stays.
+ */
 export function Popover({ anchor, open, onClose, title, children }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: 0, top: 0 });
@@ -34,13 +37,17 @@ export function Popover({ anchor, open, onClose, title, children }: PopoverProps
       close.current();
     };
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close.current();
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      close.current();
+      anchor.current?.focus();
     };
     window.addEventListener("pointerdown", down);
-    window.addEventListener("keydown", key);
+    window.addEventListener("keydown", key, true);
     return () => {
       window.removeEventListener("pointerdown", down);
-      window.removeEventListener("keydown", key);
+      window.removeEventListener("keydown", key, true);
     };
   }, [open, anchor]);
 

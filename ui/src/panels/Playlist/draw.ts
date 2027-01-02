@@ -1,14 +1,17 @@
 // Canvas painting for the playlist: lanes with grid and clips, and the ruler.
 
-import type { AudioClipProps, Clip, Id, Marker, MeterChange, Note, SamplePeaks, Track, Warp } from "../../api/types";
-import { beatsPerBar, type TimeSig } from "../../lib/time";
+import type { AudioClipProps, Clip, Id, Marker, MeterChange, Note, SamplePeaks, TempoChange, Track, Warp } from "../../api/types";
+import { beatsPerBar, snapStep, type TimeSig } from "../../lib/time";
 import { gridLines, meterRuns } from "../../lib/meter";
+import { beatsToSeconds, tempoAt } from "../Transport/clock";
 import { beatToX, clipRect, gainY, gridStep, labelEvery, noteRange, rowTop, type Rect, type View } from "./geometry";
+import { compTake, laneTakes } from "./comp";
 import { flagWidth, MARKER_STRIP } from "./markers";
-import { peaksFor } from "../../lib/peaks";
+import { missingFile, peaksFor } from "../../lib/peaks";
 import { warpBadge, warpMap } from "../../lib/warp";
 import { dbToGain, PEAK_LEVELS, peakLevel, secondsPerPx } from "./waveform";
 import { DEFAULT_PROPS, type FadeEdge, type Fades } from "../AudioClip/geometry";
+import { isDrumKind } from "../PianoRoll/drummap";
 import { clipColumns, clipPeak, clipRms, normalizeGainFor, type ClipWave } from "../AudioClip/wave";
 import { crossfades, fadeCurvePoints, handleX, HANDLE_PX, overlapsByIndex, playedFades, shapeColumns, showsHandles, type Crossfade } from "./fades";
 
@@ -26,6 +29,9 @@ export interface Palette {
   loop: string;
   marker: string;
 }
+
+/** The widest a drum hit is drawn in a clip, in pixels. */
+const HIT_W = 3;
 
 let cached: Palette | null = null;
 /** The theme `cached` was read under. */
@@ -82,7 +88,12 @@ export interface OverviewBar {
   color: string;
   lane: number;
   lanes: number;
+  /** Its track is not heard: drawn dim, as its clips are. */
+  muted?: boolean;
 }
+
+/** Where a clip's name `wide` px wide is written when the clip starts left of the view: at its edge, until the clip ends. */
+export const stickyX = (r: Pick<Rect, "x" | "w">, inset: number, wide: number): number => Math.max(r.x + inset, Math.min(4, r.x + r.w - wide - inset));
 
 export interface LanesScene {
   width: number;
@@ -91,12 +102,15 @@ export interface LanesScene {
   sig: TimeSig;
   /** Time signature changes after the start: bar lines follow them. */
   meters?: readonly MeterChange[];
-  /** Project tempo: audio clips' waveforms are laid out in seconds. */
+  /** The song's tempo and its changes: audio clips' waveforms are laid out in seconds. */
   bpm: number;
+  tempos?: readonly TempoChange[];
   tracks: readonly Track[];
   clips: readonly ClipDraw[];
   selected: ReadonlySet<Id>;
   selectedTrack: Id | null;
+  /** Tracks not heard though not muted themselves (`silencedTracks`): their clips are dimmed too. */
+  silenced?: ReadonlySet<Id>;
   loop: [number, number] | null;
   marquee: Rect | null;
   /** Row a drop would land in (drag-and-drop highlight). */
@@ -151,9 +165,9 @@ export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
       const by = y + 4 + o.lane * laneH;
       const bh = Math.max(1, laneH - 1);
       ctx.fillStyle = o.color;
-      ctx.globalAlpha = 0.5;
+      ctx.globalAlpha = o.muted ? 0.18 : 0.5;
       ctx.fillRect(x0 + 0.5, by, Math.max(1, x1 - x0 - 1), bh);
-      ctx.globalAlpha = 0.95;
+      ctx.globalAlpha = o.muted ? 0.35 : 0.95;
       ctx.fillRect(x0 + 0.5, by, Math.max(1, x1 - x0 - 1), Math.min(2, bh));
     }
     ctx.globalAlpha = 1;
@@ -169,14 +183,22 @@ export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
 
   // Grid
   const bar = beatsPerBar(s.sig);
-  const step = gridStep(v.pxPerBeat, bar);
+  // The lines are where a drag snaps to in Auto: a line nothing lands on would mislead.
+  const step = snapStep("auto", s.sig, v.pxPerBeat);
   const runs = meterRuns(s.sig, s.meters);
   const lines = gridLines(runs, v.scrollX / v.pxPerBeat - step, (v.scrollX + w) / v.pxPerBeat, step, Math.round(step / bar));
+  // The selected lane is as light as the beat lines: there the lines are drawn lighter still.
+  const selRow = s.tracks.findIndex((t) => t.id === s.selectedTrack);
+  const selTop = selRow < 0 ? 0 : rowTop(selRow, v);
   for (const { beat: b, bar: isBar } of lines) {
-    const x = Math.round(beatToX(b, v)) + 0.5;
+    const x = Math.round(beatToX(b, v));
     ctx.fillStyle = isBar ? p.lineStrong : p.line;
     ctx.globalAlpha = isBar ? 1 : 0.55;
-    ctx.fillRect(x - 0.5, 0, 1, Math.min(h, Math.max(0, lanesBottom)));
+    ctx.fillRect(x, 0, 1, Math.min(h, Math.max(0, lanesBottom)));
+    if (selRow < 0) continue;
+    ctx.fillStyle = isBar ? p.muted : p.lineStrong;
+    ctx.globalAlpha = isBar ? 0.35 : 0.65;
+    ctx.fillRect(x, selTop, 1, v.trackH - 1);
   }
   ctx.globalAlpha = 1;
 
@@ -255,7 +277,7 @@ function drawClip(
   fades: Fades | null,
 ) {
   const color = t.color || p.accent;
-  const muted = t.mute;
+  const muted = t.mute || !!s.silenced?.has(t.id);
   ctx.save();
   ctx.globalAlpha = d.ghost ? 0.5 : muted ? 0.45 : 1;
   // Body
@@ -271,18 +293,23 @@ function drawClip(
   ctx.rect(r.x, r.y, r.w, r.h);
   ctx.clip();
   if (r.w > 18 && head >= 9) {
-    ctx.fillStyle = selected ? "#fff" : "rgba(255,255,255,.88)";
+    const dark = darkInkOn(color);
+    ctx.fillStyle = dark ? "#101216" : selected ? "#fff" : "rgba(255,255,255,.88)";
     // A linked clip (one pattern shared by its copies) wears a link mark before its name.
     const name = d.clip.name || (d.clip.content.type === "audio" ? "Audio" : "Pattern");
     const label = d.clip.link !== undefined ? `∞ ${name}` : name;
-    ctx.fillText(label, r.x + 4, r.y + 2);
+    // An audio clip's first corner is its fade handle's.
+    const inset = d.clip.content.type === "audio" && showsHandles(r) ? HANDLE_PX + 3 : 4;
+    // Scrolled past the clip's start, the name stays at the edge of the view as long as there is clip for it.
+    const at = r.x + inset >= 4 ? r.x + inset : stickyX(r, inset, ctx.measureText(label).width);
+    ctx.fillText(label, at, r.y + 2);
     // A warped or transposed audio clip says so at the strip's right end, room permitting.
     const badge = d.clip.content.type === "audio" ? warpBadge(d.clip.content.warp) : "";
     if (badge) {
       const bw = ctx.measureText(badge).width;
-      if (r.w > ctx.measureText(label).width + bw + 16) {
-        ctx.fillStyle = "rgba(255,255,255,.6)";
-        ctx.fillText(badge, r.x + r.w - bw - 4, r.y + 2);
+      if (r.x + r.w - at > ctx.measureText(label).width + bw + inset + 8) {
+        ctx.fillStyle = dark ? "rgba(16,18,22,.75)" : "rgba(255,255,255,.6)";
+        ctx.fillText(badge, r.x + r.w - bw - inset, r.y + 2);
       }
     }
   }
@@ -296,6 +323,8 @@ function drawClip(
       const ppb = r.w / d.length;
       const span = hi - lo + 1;
       const nh = Math.max(1, Math.min(4, ch / span));
+      // A drum hit has no length that matters: a mark where it falls, as the piano roll draws it.
+      const hit = isDrumKind(t.instrument?.kind) ? Math.max(1, Math.min(HIT_W, ppb / 8)) : Infinity;
       // Only the part of the clip on screen is painted (the rest is clipped away anyway).
       const left = Math.max(r.x, 0);
       const right = Math.min(r.x + r.w, ctx.canvas.width);
@@ -310,7 +339,7 @@ function drawClip(
         if (ns >= d.length || ns < 0) continue;
         const nx = r.x + ns * ppb;
         if (nx > right) continue;
-        const nw = Math.max(1, Math.min(n.length, d.length - ns) * ppb - 0.5);
+        const nw = Math.min(hit, Math.max(1, Math.min(n.length, d.length - ns) * ppb - 0.5));
         if (nx + nw < left) continue;
         if (cells && nw <= 1) {
           const col = Math.max(0, Math.floor(nx - left));
@@ -327,9 +356,9 @@ function drawClip(
     } else {
       // A trim or gain drag in progress shows the sound where it will be.
       const a = d.clip.content;
-      const offset = Math.max(0, a.offset_seconds + ((d.shift ?? 0) * 60) / (s.bpm || 120));
+      const offset = Math.max(0, a.offset_seconds + ((d.shift ?? 0) * 60) / tempoAt(d.start, s.bpm || 120, s.tempos));
       const f = fades ?? playedFades(a);
-      drawWaveform(ctx, { ...a, offset_seconds: offset, gain_db: d.gain ?? a.gain_db }, d.length, f, r, top, ch, color, s);
+      drawWaveform(ctx, { ...a, offset_seconds: offset, gain_db: d.gain ?? a.gain_db }, d.start, d.length, f, r, top, ch, color, s);
       if (!d.ghost) drawFades(ctx, { x: r.x, y: top, w: r.w, h: ch }, f, d.length, s.view.pxPerBeat);
     }
   }
@@ -365,6 +394,7 @@ function drawClip(
 function drawWaveform(
   ctx: CanvasRenderingContext2D,
   audio: { source: string; offset_seconds: number; gain_db: number; props?: AudioClipProps; warp?: Warp },
+  start: number,
   length: number,
   fades: Fades,
   r: Rect,
@@ -377,7 +407,11 @@ function drawWaveform(
   const half = ch / 2;
   const dpr = Math.max(1, ctx.getTransform().a);
   const step = 1 / dpr;
-  const spp = secondsPerPx(s.view.pxPerBeat, s.bpm);
+  // The tempo where the clip stands; one that changes inside it bends the time under its pixels.
+  const bpm = tempoAt(start, s.bpm || 120, s.tempos);
+  const seconds = (beat: number) => beatsToSeconds(start + beat, s.bpm || 120, s.tempos) - beatsToSeconds(start, s.bpm || 120, s.tempos);
+  const bent = (s.tempos ?? []).some((t) => t.beat > start && t.beat < start + length);
+  const spp = secondsPerPx(s.view.pxPerBeat, bpm);
   const peaks = peaksFor(audio.source, peakLevel(spp * step), PEAK_LEVELS);
   // Columns on device pixels: the clip's edge rounded to one (less than a pixel of time).
   const x0 = Math.round(r.x * dpr) / dpr;
@@ -387,21 +421,28 @@ function drawWaveform(
   ctx.fillRect(r.x, Math.round(mid * dpr) / dpr, r.w, step);
   ctx.restore();
   if (peaks === "failed") {
-    ctx.fillStyle = "rgba(255,255,255,.55)";
-    if (r.w > 60 && ch >= 12) ctx.fillText("sample not found", r.x + 4, top + 1);
+    ctx.fillStyle = "rgba(255,255,255,.95)";
+    if (r.w > 60 && ch >= 12) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(r.x, top, r.w - 2, ch);
+      ctx.clip();
+      ctx.fillText(`⚠ ${missingFile(audio.source)}`, r.x + 4, top + 3);
+      ctx.restore();
+    }
     return;
   }
   if (!peaks) return;
   const props = audio.props ?? DEFAULT_PROPS;
-  const warp = audio.warp?.enabled && !props.reversed ? warpMap(audio.warp, audio.offset_seconds, s.bpm) : null;
+  const warp = audio.warp?.enabled && !props.reversed ? warpMap(audio.warp, audio.offset_seconds, bpm) : null;
   const wave: ClipWave = {
     secondsPerPx: spp,
     offsetSeconds: audio.offset_seconds,
-    clipSeconds: (length * 60) / (s.bpm || 120),
+    clipSeconds: seconds(length),
     reversed: props.reversed,
     reverseAnchor: props.reverse_anchor,
     // A warped clip's sample is drawn through its warp, as it plays.
-    secondsAt: warp ? (px) => warp.secondsAt(px / s.view.pxPerBeat) : undefined,
+    secondsAt: warp ? (px) => warp.secondsAt(px / s.view.pxPerBeat) : bent ? (px) => audio.offset_seconds + seconds(px / s.view.pxPerBeat) : undefined,
   };
   const mode = props.normalize_mode ?? "peak";
   const norm = props.normalize
@@ -436,12 +477,15 @@ function drawWaveform(
   ctx.fill();
 }
 
-/** "2/3" for a clip playing its second of three takes; null with fewer than two. */
+/** "2/3" for a clip playing its second of three takes, "Comp" while it plays their comp; null with fewer than two. */
 export function takeBadge(clip: Pick<Clip, "takes" | "active_take">): string | null {
   const takes = clip.takes ?? [];
   if (takes.length < 2) return null;
-  const at = takes.findIndex((t) => t.id === clip.active_take);
-  return `${at < 0 ? "?" : at + 1}/${takes.length}`;
+  const comp = compTake(clip);
+  if (comp && comp.id === clip.active_take) return "Comp";
+  const lanes = laneTakes(clip);
+  const at = lanes.findIndex((t) => t.id === clip.active_take);
+  return `${at < 0 ? "?" : at + 1}/${lanes.length}`;
 }
 
 /**
@@ -689,6 +733,22 @@ function cellsFor(n: number): Uint8Array {
 
 /** `shade` results: a frame shades every clip's colour four times, and there are few colours. */
 const shades = new Map<string, string>();
+
+const inks = new Map<string, boolean>();
+
+/** Whether a name on `hex` reads better dark than white: on a yellow or a light green, white is lost. */
+export function darkInkOn(hex: string): boolean {
+  const known = inks.get(hex);
+  if (known !== undefined) return known;
+  const [r, g, b] = (shade(hex, 0).match(/\d+/g) ?? ["0", "0", "0"]).map((v) => {
+    const c = Number(v) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const dark = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.38;
+  if (inks.size >= 512) inks.clear();
+  inks.set(hex, dark);
+  return dark;
+}
 
 /** Lightens (amt > 0) or darkens (amt < 0) a #rgb / #rrggbb colour. */
 export function shade(hex: string, amt: number): string {

@@ -8,21 +8,24 @@ Lanes are part of the project: the engine plays them in live playback and in eve
 bounce, they are saved with the project, and every change to them is an undoable command in the
 [action log](action-log.md). You draw them in the playlist's automation lanes or the
 [piano roll](piano-roll.md)'s automation lane, and agents and scripts write them with
-commands (below). Knobs that follow their automation while playing and a write mode that
-records knob moves are not there yet (see the [roadmap](../ROADMAP.md)).
+commands (below). With **Write** on in the [device rack](device-rack.md), a knob you move while
+the song plays is recorded into its lane.
 
 ## In the playlist
 
 Under the tracks, the **automation lanes** (fold them open with their fold button) line up with
 the playlist's zoom and scroll. They show the lanes of the selected track, or of the master
 with **Master** on: one row per automated target, with its value at the playhead, **On / Off**
-and remove. **+ Lane…** adds a lane for any target that has none.
+and remove. **+ Automate…** adds a lane for any target that has none. Right-clicking a knob or fader
+in the [device rack](device-rack.md) or the [mixer](mixer.md) offers **Automate**, which opens its
+lane here.
 
 | Gesture | Does |
 | --- | --- |
-| Click | Adds a point, snapped to the grid (Alt: free). |
+| Click | Adds a point, snapped to the grid (Alt: free). Keep holding to drag it into place; Esc takes it back. |
 | Drag a point | Moves it (Shift keeps its beat). |
-| Right-click or double-click a point | Removes it. |
+| Double-click a point, or Enter on it | Types its exact value (`-6`, `2.4k`). |
+| Right-click a point | Removes it. |
 | Ctrl-drag a segment | Bends its curve; Ctrl-click straightens it. |
 | Shift-drag | Selects a range: Delete removes its points, Ctrl+C / Ctrl+X / Ctrl+V copy, cut and paste them. |
 
@@ -35,9 +38,11 @@ in its menu; targets that already have a lane are marked ●.
 
 | Gesture | Does |
 | --- | --- |
-| Click | Adds a breakpoint (the first one creates the lane). |
-| Drag a point | Moves it in time and value. |
-| Right-click, double-click or Delete on a point | Removes it (removing the last one removes the lane). |
+| Click | Adds a breakpoint (the first one creates the lane). Keep holding to drag it into place; Esc takes it back. |
+| Drag a point | Moves it in time and value (Shift keeps its beat). |
+| Ctrl-drag between two points | Bends the curve; Ctrl-click straightens it. |
+| Double-click or Enter on a point | Types its exact value. |
+| Right-click or Delete on a point | Removes it (removing the last one removes the lane). |
 | Arrow keys | Move the focused point. |
 | On / Off | Turns the lane off without losing its points: the parameter plays its own value. |
 

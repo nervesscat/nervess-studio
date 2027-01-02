@@ -2,11 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { InboxRequest } from "../../api/types";
 import { Select } from "../../components";
+import { Icon } from "../../components/Icon";
+import { setAskDraft, useAskDraft } from "../../lib/askDraft";
 import { useStudio } from "../../store";
 import { ordered } from "./order";
 import { newlyHandled, replyText } from "../../overlays/inboxReplies";
 import { toast } from "../../overlays/toasts";
 import "./inbox.css";
+import { stamp } from "../../lib/when";
 
 const POLL_MS = 3000;
 const SHUT_KEY = "nervess.inbox.closed";
@@ -25,7 +28,7 @@ export function Inbox() {
   const project = useStudio((s) => s.project);
   const setError = useStudio((s) => s.setError);
   const [list, setList] = useState<InboxRequest[]>([]);
-  const [text, setText] = useState("");
+  const { text, track } = useAskDraft();
   const [closed, setClosed] = useState(loadClosed);
   const toggle = () => {
     setClosed(!closed);
@@ -35,7 +38,6 @@ export function Inbox() {
       /* no storage */
     }
   };
-  const [track, setTrack] = useState<number>(-1);
   const inflight = useRef(false);
   const last = useRef<InboxRequest[] | null>(null);
   const lastKey = useRef("");
@@ -76,17 +78,35 @@ export function Inbox() {
   const rows = useMemo(() => ordered(list), [list]);
   const open = list.filter((r) => !r.handled).length;
 
+  const sending = useRef(false);
   const send = () => {
     const t = text.trim();
-    if (!t) return;
+    if (!t || sending.current) return;
+    sending.current = true;
     api.inbox
       .post(t, tracks.some((x) => x.id === track) ? track : undefined)
       .then(() => {
-        setText("");
+        setAskDraft({ text: "" });
         refresh.current();
       })
-      .catch((e: Error) => setError(e.message));
+      .catch((e: Error) => setError(e.message))
+      .finally(() => (sending.current = false));
   };
+
+  const field = useRef<HTMLTextAreaElement>(null);
+  /** Takes a request back; its words return to the box, to be sent again put right. */
+  const takeBack = (r: InboxRequest) =>
+    void api.inbox
+      .withdraw(r.id)
+      .then(() => {
+        setList((l) => l.filter((x) => x.id !== r.id));
+        if (!text.trim()) {
+          setAskDraft({ text: r.text, track: r.song === undefined ? (r.track ?? -1) : -1 });
+          field.current?.focus();
+        }
+      })
+      .catch((e: Error) => setError(e.message))
+      .finally(() => refresh.current());
 
   return (
     <div className={`panel inbox${closed ? " is-closed" : ""}`}>
@@ -108,23 +128,29 @@ export function Inbox() {
       {!closed && (
         <>
           <div className="inbox-form">
-            <input
+            <textarea
+              ref={field}
               className="inbox-text"
+              rows={1}
               placeholder="Ask an agent… (Enter)"
               aria-label="Ask an agent"
               value={text}
               maxLength={2000}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => setAskDraft({ text: e.target.value })}
               onKeyDown={(e) => {
-                if (e.key === "Enter") send();
-                if (e.key === "Escape") setText("");
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  send();
+                }
+                // Out of the field; the words stay until they are sent.
+                if (e.key === "Escape") e.currentTarget.blur();
               }}
             />
             <Select
               value={track}
               title="The track it is about"
               options={[{ value: -1, label: "Any track" }, ...tracks.map((t) => ({ value: t.id, label: t.name }))]}
-              onChange={setTrack}
+              onChange={(track) => setAskDraft({ track })}
             />
           </div>
           <div className="inbox-list">
@@ -132,12 +158,22 @@ export function Inbox() {
               <div
                 key={r.id}
                 className={`inbox-row${r.handled ? " is-done" : ""}`}
-                title={`#${r.id} · ${new Date(r.at_ms).toLocaleString()}`}
+                title={`#${r.id} · ${stamp(r.at_ms)}`}
               >
+                {!r.handled && (
+                  <button type="button" className="inbox-back" title="Take it back: the words return to the box" aria-label={`Take back request ${r.id}`} onClick={() => takeBack(r)}>
+                    <Icon name="close" size={10} />
+                  </button>
+                )}
                 <span className="inbox-meta">
                   #{r.id}
-                  {r.track !== undefined && ` ${trackName(r.track) ?? `track ${r.track}`}`}
+                  {r.song === undefined && r.track !== undefined && ` ${trackName(r.track) ?? `track ${r.track}`}`}
                 </span>
+                {r.song !== undefined && (
+                  <span className="inbox-song" title={`Written while “${r.song}” was open`}>
+                    in {r.song}
+                  </span>
+                )}
                 {r.text}
                 {r.handled && (
                   <span className="inbox-reply">

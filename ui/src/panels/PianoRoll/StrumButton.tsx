@@ -4,6 +4,7 @@
 import { useRef, useState } from "react";
 import type { Note } from "../../api/types";
 import { Popover, Select } from "../../components";
+import { chordsOf } from "./harmony";
 import { STRUM_DIRECTIONS, strumChords, type StrumDirection, type StrumOptions } from "./strum";
 
 /** Spreads as note values (a 1/64 note is a sixteenth of a beat). */
@@ -29,6 +30,7 @@ export function StrumButton({ notes, apply }: StrumButtonProps) {
   const [open, setOpen] = useState(false);
   const [o, setO] = useState<StrumOptions>(saved);
   const set = (p: Partial<StrumOptions>) => setO((x) => (saved = { ...x, ...p }));
+  const chords = chordsOf(notes).some((c) => c.length > 1);
   return (
     <>
       <button ref={anchor} className="pr-btn" title="Strum the selected chords (or every chord)" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
@@ -50,12 +52,13 @@ export function StrumButton({ notes, apply }: StrumButtonProps) {
           </label>
           <button
             className="pr-btn"
+            disabled={!chords}
             onClick={() => {
               apply([...notes], strumChords(notes, o));
               setOpen(false);
             }}
           >
-            Strum
+            {chords ? "Strum" : "No chords to strum"}
           </button>
         </div>
       </Popover>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  bandPass, cascadeDb, compressorOut, freqToX, gainReduction, highPass, highShelf, lowPass, lowShelf, magnitudeDb, peaking, svfDb, xToFreq,
+  bandPass, cascadeDb, compressorOut, freqToX, gainReduction, highPass, highShelf, lowPass, lowShelf, magnitudeDb, peaking, xToFreq,
 } from "./curves";
 
 describe("curves", () => {
@@ -44,15 +44,6 @@ describe("curves", () => {
     expect(mid).toBeLessThan(-18);
     expect(mid).toBeGreaterThan(-18 - 1);
     expect(gainReduction(-40, -18, 20, 12)).toBe(0);
-  });
-
-  it("the state-variable filter: low pass passes below, resonance peaks at the cutoff", () => {
-    expect(svfDb("low", 50, 2000, 1.4)).toBeCloseTo(0, 1);
-    expect(svfDb("low", 16_000, 2000, 1.4)).toBeLessThan(-30);
-    expect(svfDb("low", 2000, 2000, 0.1)).toBeCloseTo(20, 0);
-    expect(svfDb("high", 50, 2000, 1.4)).toBeLessThan(-50);
-    expect(svfDb("band", 2000, 2000, 0.5)).toBeCloseTo(0, 5);
-    expect(svfDb("notch", 2000, 2000, 0.5)).toBeLessThan(-100);
   });
 });
 

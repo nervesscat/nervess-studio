@@ -8,6 +8,7 @@ import { StepInputPanel } from "./StepInput";
 import { latencyText } from "./latency";
 import { MidiSync, RouteControls } from "./MidiSync";
 import "./input.css";
+import { Loading } from "../../components/Loading";
 
 const st = useStudio.getState;
 const call = (f: () => Promise<IoStatus>) => void st().ioCall(f);
@@ -39,11 +40,14 @@ export function describeMidiIn(e: MidiInEvent): string {
 export function InputPanel() {
   const io = useStudio((s) => s.io);
   const available = useStudio((s) => s.ioAvailable);
+  const unread = useStudio((s) => (s.io ? null : s.ioError));
   return (
     <div className="panel io" data-testid="input-panel">
       {available === false && (
         <div className="io-note">This studio has no live input (an older server): recording, MIDI controllers and audio input are unavailable. Mappings saved in the project are listed below.</div>
       )}
+      {!io && !unread && available === null && <Loading className="io-empty" />}
+      {unread && <div className="io-note" role="status">Could not read the inputs, trying again: {unread}</div>}
       {io && !io.hardware && (
         <div className="io-note">Built without hardware input support: the computer keyboard (⌨ in the transport bar) still plays and records.</div>
       )}
@@ -93,7 +97,11 @@ function MidiInputs({ io }: { io: IoStatus }) {
         </button>
       </div>
       <div className="io-list">
-        {io.midi_inputs.length === 0 && <div className="io-empty">No MIDI inputs found.</div>}
+        {io.midi_inputs.length === 0 && (
+          <div className="io-empty">
+            No MIDI keyboard or controller found. Plug one in, then press Rescan. Without one, the computer keys play notes: ⌨ in the transport bar.
+          </div>
+        )}
         {io.midi_inputs.map((p) => (
           <div key={p.id} className="io-row" data-testid="midi-port">
             <Toggle
@@ -175,11 +183,15 @@ function AudioInput({ io }: { io: IoStatus }) {
           <Meter getLevel={inputLevel} height={36} width={12} title="Input level" />
         </div>
         <span className="io-label">Latency</span>
-        <div className="io-inline" title="Latency compensation: what was played along to the speakers lands this much earlier">
-          <span className="io-dim">Audio</span>
-          <NumberDrag value={io.settings.audio_offset_ms ?? 0} min={0} max={1000} step={0.5} width={52} format={ms} title="Audio latency compensation (ms)" onCommit={(v) => call(() => api.io.settings({ audio_offset_ms: v }))} />
-          <span className="io-dim">MIDI</span>
-          <NumberDrag value={io.settings.midi_offset_ms ?? 0} min={0} max={1000} step={0.5} width={52} format={ms} title="MIDI latency compensation (ms)" onCommit={(v) => call(() => api.io.settings({ midi_offset_ms: v }))} />
+        <div className="io-inline io-wrap" title="Latency compensation: what was played along to the speakers lands this much earlier">
+          <span className="io-pair">
+            <span className="io-dim">Audio</span>
+            <NumberDrag value={io.settings.audio_offset_ms ?? 0} min={0} max={1000} step={0.5} width={48} format={ms} title="Audio latency compensation (ms)" onCommit={(v) => call(() => api.io.settings({ audio_offset_ms: v }))} />
+          </span>
+          <span className="io-pair">
+            <span className="io-dim">MIDI</span>
+            <NumberDrag value={io.settings.midi_offset_ms ?? 0} min={0} max={1000} step={0.5} width={48} format={ms} title="MIDI latency compensation (ms)" onCommit={(v) => call(() => api.io.settings({ midi_offset_ms: v }))} />
+          </span>
           <span className="io-dim" data-testid="latency-devices" title="What the devices report; recordings move earlier by the input plus the output (the offsets add to that)">
             {latencyText(io.latency)}
           </span>
@@ -199,8 +211,6 @@ function Mappings() {
       <div className="io-head">
         <span>MIDI mappings</span>
         <span className="io-dim">{mappings.length || ""}</span>
-        <span className="tabbar-fill" />
-        <span className="io-dim" title="Right-click (or Alt-click) a knob or fader → MIDI learn">Right-click (or Alt-click) a knob or fader → MIDI learn</span>
       </div>
       {learn && (
         <div className="io-learning" data-testid="learning">
@@ -211,7 +221,7 @@ function Mappings() {
         </div>
       )}
       <div className="io-list">
-        {mappings.length === 0 && <div className="io-empty">No mappings yet.</div>}
+        {mappings.length === 0 && <div className="io-empty">No mappings yet. Right-click (or Alt-click) a knob or fader, then MIDI learn.</div>}
         {mappings.map((m) => (
           <div key={m.id} className="io-row" data-testid="midi-mapping">
             <span className="io-cc">{describeCc(m)}</span>

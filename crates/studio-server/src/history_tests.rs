@@ -135,3 +135,19 @@ async fn undoing_back_to_the_saved_state_is_not_unsaved() {
     let (_, cur) = call(&app, "GET", "/api/files/current", None).await;
     assert!(dirty(&cur));
 }
+
+#[tokio::test]
+async fn requests_of_one_gesture_are_one_undo_step() {
+    let (app, _) = studio("history-gesture");
+    let post = |commands: Value| json!({ "commands": [commands], "gesture": "add" });
+    let (_, out) = call(&app, "POST", "/api/commands", Some(post(add_track("Keys")))).await;
+    let track = &out["outcomes"][0]["created"][0];
+    let synth = json!({ "type": "set_instrument", "track": track, "kind": "synth.poly" });
+    call(&app, "POST", "/api/commands", Some(post(synth))).await;
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(p["tracks"][0]["instrument"]["kind"], "synth.poly");
+
+    call(&app, "POST", "/api/undo", None).await;
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert!(p["tracks"].as_array().unwrap().is_empty());
+}

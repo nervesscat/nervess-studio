@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Note } from "../../api/types";
 import { NumberDrag, Select, Toggle } from "../../components";
-import { NOTE_NAMES, pitchName, SCALES, SNAPS } from "./geometry";
+import { barsText, NOTE_NAMES, parseBars, parsePitch, pitchName, SCALES, SNAPS } from "./geometry";
 import { CHORD_NAMES, FUNCTIONS, type NoteFunction } from "./tools";
 import { TOOLS, type Tool } from "./toolset";
 
@@ -51,8 +51,6 @@ export interface ToolbarProps {
   /** Drum map mode: GM drum names, the kit's rows, notes as hits. */
   drums: boolean;
   setDrums: (on: boolean) => void;
-  /** The hovered row's drum name, in drum map mode. */
-  rowName: string | null;
   /** Where ghosts come from, and the choices (see ghosts.ts). */
   ghostSource?: string;
   ghostSources?: { value: string; label: string }[];
@@ -75,33 +73,28 @@ export interface ToolbarProps {
 
 const pct = (v: number) => `${v}%`;
 
-const fmtBeats = (bar: number) => (b: number) => {
-  const bars = Math.floor(b / bar + 1e-9);
-  const rest = Math.round((b - bars * bar) * 100) / 100;
-  return rest ? `${bars}:${rest}` : `${bars} bar${bars === 1 ? "" : "s"}`;
-};
-
 /** Tools, snap, scale, clip length and quantise; chord stamp, functions and the note inspector. */
 export function Toolbar(p: ToolbarProps) {
   return (
-    <>
+    <div className="pr-bars">
       <MainBar {...p} />
       <SubBar {...p} />
-    </>
+    </div>
   );
 }
 
 function SubBar(p: ToolbarProps) {
   const n = p.inspected;
   const off = !n;
+  const digits = String(p.noteCount).length;
   return (
     <div className="pr-toolbar pr-subbar">
       <label className="pr-field" title="What the draw and paint tools stamp">
         Chord
-        <Select value={p.chord} options={CHORD_NAMES.map((c) => ({ value: c, label: c }))} onChange={p.setChord} />
+        <Select value={p.chord} options={CHORD_NAMES.map((c) => ({ value: c, label: c }))} onChange={p.setChord} width={72} />
       </label>
       <select
-        className="w-select"
+        className="w-select pr-functions"
         value=""
         title="Apply to the selection (or every note)"
         onChange={(e) => e.target.value && p.onFunction(e.target.value as NoteFunction)}
@@ -118,26 +111,17 @@ function SubBar(p: ToolbarProps) {
       {p.strum}
       <Toggle on={p.ghosts} onChange={p.setGhosts} label="Ghosts" wide title="Show other clips' notes behind" />
       {p.ghostSources && p.setGhostSource && (
-        <Select value={p.ghostSource ?? "track"} options={p.ghostSources} onChange={p.setGhostSource} title="Ghost notes from" />
+        <Select value={p.ghostSource ?? "track"} options={p.ghostSources} onChange={p.setGhostSource} title="Ghost notes from" width={82} />
       )}
       <Toggle on={p.fold || p.drums} onChange={p.setFold} label="Fold" wide disabled={p.drums} title="Show only the rows of the pitches the clip uses" />
       <Toggle on={p.drums} onChange={p.setDrums} label="Drums" wide title="Drum map: General MIDI drum names, the kit's rows, notes as hits" />
-      {p.drums && (
-        <span className="pr-rowname" data-testid="pianoroll-row-name" aria-live="polite">
-          {p.rowName ?? ""}
-        </span>
-      )}
-      {p.setChords && <Toggle on={!!p.chords} onChange={p.setChords} label="Chords" wide title="Name the chords along the top of the grid" />}
-      <Toggle on={p.follow} onChange={p.setFollow} label="Follow" wide color="var(--accent-2)" title="Scroll with the playhead" />
+      {p.setChords && !p.drums && <Toggle on={!!p.chords} onChange={p.setChords} label="Chords" wide title="Name the chords along the top of the grid" />}
+      <Toggle on={p.follow} onChange={p.setFollow} label="Follow" wide title="Scroll with the playhead" />
       {p.extra}
-      <span className="pr-sep" />
-      <span className="pr-chord" title="The chord the selection spells" aria-live="polite">
-        {p.chordName ?? ""}
-      </span>
       <div className={`pr-inspector${off ? " is-off" : ""}`} title={off ? "Select notes to edit them here" : "Selected notes"}>
         <label className="pr-field">
           Pitch
-          <NumberDrag value={n?.pitch ?? 60} min={0} max={127} step={1} format={pitchName} width={44} disabled={off} onCommit={(v) => p.onInspect("pitch", v)} />
+          <NumberDrag value={n?.pitch ?? 60} min={0} max={127} step={1} format={pitchName} parse={parsePitch} width={44} disabled={off} onCommit={(v) => p.onInspect("pitch", v)} />
         </label>
         <label className="pr-field">
           Start
@@ -163,6 +147,17 @@ function SubBar(p: ToolbarProps) {
           />
         </label>
       </div>
+      <span className="pr-chord" title={p.chordName ? `The selection spells ${p.chordName}` : undefined} aria-live="polite">
+        {p.chordName && <span>{p.chordName}</span>}
+      </span>
+      {/* As wide with a selection as without: a wider count would break the line and push the notes down mid-click. */}
+      <span
+        className="pr-count"
+        style={{ minWidth: `${Math.max(2 * digits + 3, digits + 6)}ch` }}
+        title={p.selectedCount ? `${p.selectedCount} of ${p.noteCount} notes selected${p.chordName ? `: ${p.chordName}` : ""}` : undefined}
+      >
+        {p.selectedCount ? `${p.selectedCount} / ${p.noteCount}` : `${p.noteCount} ${p.noteCount === 1 ? "note" : "notes"}`}
+      </span>
     </div>
   );
 }
@@ -198,7 +193,7 @@ function MainBar(p: ToolbarProps) {
       <label className="pr-field" title="Scale highlight">
         Scale
         <Select value={p.root} options={NOTE_NAMES.map((n, i) => ({ value: i, label: n }))} onChange={p.setRoot} width={46} />
-        <Select value={p.scale} options={Object.keys(SCALES).map((s) => ({ value: s, label: s }))} onChange={p.setScale} />
+        <Select value={p.scale} options={Object.keys(SCALES).map((s) => ({ value: s, label: s }))} onChange={p.setScale} width={98} />
       </label>
       {p.onDetectKey && (
         <button className="pr-btn" title="Detect the key and scale from the clip's notes" onClick={p.onDetectKey}>
@@ -215,7 +210,7 @@ function MainBar(p: ToolbarProps) {
       />
       <label className="pr-field" title="Clip length (drag the orange marker on the ruler too)">
         Length
-        <NumberDrag value={p.clipLength} min={0.25} max={4096} step={0.25} pixelsPerStep={2} format={fmtBeats(p.bar)} width={64} onCommit={p.onLength} />
+        <NumberDrag value={p.clipLength} min={0.25} max={4096} step={0.25} pixelsPerStep={2} format={(b) => barsText(b, p.bar)} parse={(s) => parseBars(s, p.bar)} width={64} onCommit={p.onLength} />
       </label>
       <button className="pr-btn" title="Quantise the selection, or every note, to the grid (Q; Shift+Q also ends)" onClick={p.onQuantise}>
         Quantise
@@ -231,22 +226,19 @@ function MainBar(p: ToolbarProps) {
         Swing
         <NumberDrag value={Math.round(p.qSwing * 100)} min={0} max={75} step={1} pixelsPerStep={2} format={pct} parse={(t) => parseFloat(t)} width={40} onCommit={(v) => p.setQSwing(v / 100)} />
       </label>
-      <span className="pr-fill" />
-      <span className="pr-count">
-        {p.selectedCount ? `${p.selectedCount} / ` : ""}
-        {p.noteCount} notes
-      </span>
-      {p.onFit && (
-        <button className="pr-btn" title="Zoom to fit the selection, or the notes (F)" onClick={p.onFit}>
-          Fit
+      <div className="pr-view">
+        {p.onFit && (
+          <button className="pr-btn" title="Zoom to fit the selection, or the notes (F)" onClick={p.onFit}>
+            Fit
+          </button>
+        )}
+        <button className="pr-btn" title="Zoom out (Ctrl+wheel)" onClick={() => p.onZoom(1 / 1.5)}>
+          −
         </button>
-      )}
-      <button className="pr-btn" title="Zoom out (Ctrl+wheel)" onClick={() => p.onZoom(1 / 1.5)}>
-        −
-      </button>
-      <button className="pr-btn" title="Zoom in (Ctrl+wheel)" onClick={() => p.onZoom(1.5)}>
-        +
-      </button>
+        <button className="pr-btn" title="Zoom in (Ctrl+wheel)" onClick={() => p.onZoom(1.5)}>
+          +
+        </button>
+      </div>
     </div>
   );
 }

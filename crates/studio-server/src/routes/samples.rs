@@ -137,10 +137,11 @@ fn placement_commands(
             id
         }
     };
+    let start = place.start.max(0.0);
     commands.push(Command::AddAudioClip {
         track,
-        start: place.start.max(0.0),
-        length: (info.seconds * project.tempo_bpm / 60.0).max(1.0 / 64.0),
+        start,
+        length: project.beats_for(start, info.seconds).max(1.0 / 64.0),
         source: info.path.to_string_lossy().into_owned(),
         name: clip_name,
     });
@@ -175,5 +176,22 @@ mod tests {
         assert_eq!(p.tracks[0].kind, TrackKind::Audio);
         assert_eq!(p.tracks[0].name, "Loop");
         assert_eq!((p.clips[0].start, p.clips[0].length), (4.0, 4.0));
+        // After a tempo change the same two seconds are two beats: none of the sound is cut off.
+        apply(
+            &mut p,
+            &Command::AddTempoChange {
+                beat: 16.0,
+                bpm: 60.0,
+            },
+        )
+        .unwrap();
+        let later = Placement {
+            track: Some(p.tracks[0].id),
+            start: 16.0,
+            ..Default::default()
+        };
+        let cmds = placement_commands(&p, &info, "Loop.wav", &later).unwrap();
+        apply(&mut p, &cmds[0]).unwrap();
+        assert_eq!((p.clips[1].start, p.clips[1].length), (16.0, 2.0));
     }
 }

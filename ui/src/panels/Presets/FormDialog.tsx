@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { FormOverlay } from "../../components";
 
 export interface Field {
   id: string;
@@ -44,7 +45,7 @@ export function FormDialog({ title, fields, submit, onSubmit, onClose }: FormDia
   const set = (id: string, v: string | boolean) => setValues((s) => ({ ...s, [id]: v }));
 
   return (
-    <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+    <FormOverlay onClose={onClose}>
       <form
         className="ps-dialog"
         role="dialog"
@@ -69,7 +70,7 @@ export function FormDialog({ title, fields, submit, onSubmit, onClose }: FormDia
                 {f.type === "textarea" ? (
                   <textarea value={String(values[f.id])} placeholder={f.placeholder} onChange={(e) => set(f.id, e.target.value)} rows={3} />
                 ) : (
-                  <input value={String(values[f.id])} placeholder={f.placeholder} autoFocus={i === 0} onChange={(e) => set(f.id, e.target.value)} />
+                  <input value={String(values[f.id])} placeholder={f.placeholder} autoFocus={i === 0} onFocus={(e) => i === 0 && e.target.select()} onChange={(e) => set(f.id, e.target.value)} />
                 )}
               </label>
             ),
@@ -85,6 +86,6 @@ export function FormDialog({ title, fields, submit, onSubmit, onClose }: FormDia
           </button>
         </div>
       </form>
-    </div>
+    </FormOverlay>
   );
 }

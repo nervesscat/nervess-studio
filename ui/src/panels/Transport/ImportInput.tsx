@@ -1,5 +1,5 @@
 import { importFiles } from "../../lib/files";
-import { beatsPerBar, snapTo } from "../../lib/time";
+import { barOf } from "../../lib/meter";
 import { currentBeat, useStudio } from "../../store";
 
 /** The hidden file picker File → Import opens (`openImport`): always mounted with the transport. */
@@ -17,7 +17,7 @@ export function ImportInput() {
         const st = useStudio.getState();
         const p = st.project;
         // At the bar of the playhead (the file's tempo is taken into an empty project at 0).
-        const at = p ? snapTo(currentBeat(), beatsPerBar(p.time_signature), "floor") : 0;
+        const at = barOf(p, currentBeat());
         const track = p?.tracks.find((t) => t.id === st.selectedTrack) ?? null;
         if (files.length) void importFiles(files, { midiAt: at, audioAt: at, track });
       }}

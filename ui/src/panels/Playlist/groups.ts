@@ -1,7 +1,7 @@
 // Track groups (folders) in the playlist: the rows the track list shows, and the commands that
 // reordering and grouping turn into. Pure, no DOM.
 
-import type { Command, Id, Track } from "../../api/types";
+import type { Command, Id, Track, Vca } from "../../api/types";
 
 export interface TrackRow {
   track: Track;
@@ -131,26 +131,30 @@ export function ungroupCommands(
 }
 
 /**
- * Tracks silent without being muted themselves: a group they sit in is muted, or something
- * else is soloed (soloing a group plays its tracks; soloing a track keeps its groups open).
- * Mirrors the engine's rule.
+ * Tracks silent without being muted themselves: a group they sit in or a VCA is muted, or another
+ * track is soloed. Soloing a group plays its tracks, soloing a track keeps its groups open, a
+ * solo-safe track counts as soloed, and a return is silenced by the solo of a return only.
+ * Mirrors the engine's rule (studio-engine, `renderer.rs`).
  */
-export function silencedTracks(tracks: readonly Track[]): Set<Id> {
-  const up = new Map(tracks.map((t) => [t.id, ancestors(tracks, t.id)]));
-  const soloed = new Set<Id>();
-  for (const t of tracks) {
-    if (!t.solo) continue;
-    soloed.add(t.id);
-    for (const a of up.get(t.id) ?? []) soloed.add(a);
-  }
-  const anySolo = soloed.size > 0;
+export function silencedTracks(tracks: readonly Track[], vcas: readonly Vca[] = []): Set<Id> {
   const byId = new Map(tracks.map((t) => [t.id, t]));
+  const up = new Map(tracks.map((t) => [t.id, t.kind === "return" ? [] : ancestors(tracks, t.id)]));
+  const kept = (t: Track) => t.solo || !!t.solo_safe;
+  const open = new Set<Id>();
+  for (const t of tracks) {
+    if (!kept(t)) continue;
+    open.add(t.id);
+    for (const a of up.get(t.id)!) open.add(a);
+  }
+  const soloed = tracks.some((t) => t.solo);
+  const soloedReturn = tracks.some((t) => t.solo && t.kind === "return");
+  const mutedByVca = (t: Track) => vcas.some((v) => v.id === t.vca && v.mute);
   const out = new Set<Id>();
   for (const t of tracks) {
-    const ups = up.get(t.id) ?? [];
-    const groupMuted = ups.some((a) => byId.get(a)?.mute);
-    const heard = soloed.has(t.id) || ups.some((a) => byId.get(a)?.solo);
-    if (groupMuted || (anySolo && !heard)) out.add(t.id);
+    const ups = up.get(t.id)!.map((a) => byId.get(a)!);
+    const muted = mutedByVca(t) || ups.some((a) => a.mute || mutedByVca(a));
+    const shut = t.kind === "return" ? soloedReturn && !kept(t) : soloed && !open.has(t.id) && !ups.some(kept);
+    if (muted || shut) out.add(t.id);
   }
   return out;
 }

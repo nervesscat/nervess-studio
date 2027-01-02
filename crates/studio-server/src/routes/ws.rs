@@ -47,6 +47,7 @@ struct MsgKey {
     redo_label: Option<String>,
     path: Option<std::path::PathBuf>,
     dirty: bool,
+    opened_at_ms: u64,
 }
 
 /// The last project message written, shared by every socket.
@@ -66,6 +67,7 @@ fn project_msg(st: &AppState) -> Arc<str> {
             redo_label: s.session.redo_label().map(str::to_string),
             path: s.path.clone(),
             dirty: s.dirty(),
+            opened_at_ms: s.opened_at_ms,
         };
         if let Some((k, text)) = LAST.lock().unwrap().as_ref() {
             if *k == key {
@@ -115,7 +117,7 @@ fn write_project_msg(key: &MsgKey, project: &studio_core::Project) -> String {
             can_redo: key.can_redo,
             undo_label: &key.undo_label,
             redo_label: &key.redo_label,
-            file: json!({ "path": key.path, "dirty": key.dirty }),
+            file: json!({ "path": key.path, "dirty": key.dirty, "opened_at_ms": key.opened_at_ms }),
         },
     };
     let mut out = Vec::with_capacity(256 * 1024);
@@ -236,6 +238,7 @@ mod project_msg_tests {
             redo_label: s.session.redo_label().map(str::to_string),
             path: s.path.clone(),
             dirty: s.dirty(),
+            opened_at_ms: s.opened_at_ms,
         };
         let new: serde_json::Value =
             serde_json::from_str(&write_project_msg(&key, s.session.project())).unwrap();

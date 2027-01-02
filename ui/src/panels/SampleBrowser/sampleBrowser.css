@@ -10,7 +10,7 @@
 .sb-tag { font-size: var(--fs-tiny); border-color: var(--line); flex: none; }
 .sb-tag.on { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 .sb-filters select { height: 18px; font-size: var(--fs-tiny); max-width: 80px; }
-.sb-toggle { display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-tiny); color: var(--muted); }
+.sb-toggle { display: inline-flex; align-items: center; gap: 3px; margin-right: 5px; font-size: var(--fs-tiny); color: var(--muted); }
 .sb-volume { width: 52px; height: 12px; }
 .sb-folders { flex: none; padding: 2px 4px; border-bottom: 1px solid var(--line); font-size: var(--fs-small); color: var(--dim); max-height: 96px; overflow: auto; }
 .sb-crumb { padding: 0 2px; }
@@ -21,16 +21,17 @@
 .sb-head { flex: none; height: 18px; border-bottom: 1px solid var(--line); }
 .sb-head .sb-fav { grid-column: 1 / span 2; }
 .sb-col { all: unset; cursor: pointer; text-align: left; padding: 0; font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .05em; color: var(--dim); }
-.sb-col.sorted { color: var(--accent); }
+.sb-col.sorted { color: var(--accent-text); }
 .sb-col.sb-bpm, .sb-col.sb-len { text-align: right; }
 .sb-list { flex: 1; min-height: 0; overflow: auto; outline: none; }
 .sb-row { height: 20px; cursor: grab; font-size: var(--fs-small); color: var(--text); white-space: nowrap; }
 .sb-row:hover { background: var(--hover); }
 .sb-row.is-cursor { background: var(--sel); }
 .sb-list:focus .sb-row.is-cursor { box-shadow: inset 2px 0 0 var(--accent-2); }
-.sb-row.playing .sb-name { color: var(--accent); }
-.sb-fav { background: none; border: none; padding: 0; color: var(--dim); cursor: pointer; font-size: 11px; line-height: 1; }
-.sb-fav.on { color: var(--accent); }
+.sb-row.playing .sb-name { color: var(--accent-text); }
+.sb-fav { background: none; border: none; padding: 0; height: 18px; color: var(--dim); cursor: pointer; font-size: 11px; line-height: 1; }
+/* The shared look of a lit button would box it, taller than the row. */
+.sb-fav.on { background: none; color: var(--accent); }
 .sb-icon { font: 700 9px/12px var(--mono); text-align: center; border-radius: 2px; color: var(--on-accent); }
 .sb-icon.loop { background: var(--accent-2); }
 .sb-icon.shot { background: var(--ok); }
@@ -40,10 +41,15 @@
 .sb-bpm, .sb-key, .sb-len { font: var(--fs-tiny) var(--mono); color: var(--muted); text-align: right; }
 .sb-key { text-align: center; }
 .sb-empty { color: var(--dim); font-size: var(--fs-small); padding: 8px; white-space: normal; }
+.sb-empty.is-error { color: var(--danger); }
 .sb-status { flex: none; border-top: 1px solid var(--line); padding: 3px 8px; font: var(--fs-tiny) var(--mono); color: var(--muted); background: var(--panel-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @container (max-width: 300px) {
-  .sb-head, .sb-row { grid-template-columns: 12px 12px minmax(40px, 1fr) 28px 24px 24px 32px; gap: 2px; }
-  .sb-thumb { width: 28px; }
+  /* The name comes first: the waveform of the one picked is drawn under the list. */
+  .sb-head, .sb-row { grid-template-columns: 12px 12px minmax(40px, 1fr) 22px 20px 30px; gap: 3px; }
+  .sb-thumb { display: none; }
+  /* A hit has no tempo and no key: its name takes their room. */
+  .sb-row.is-plain .sb-name { grid-column: span 3; }
+  .sb-row.is-plain .sb-bpm, .sb-row.is-plain .sb-key { display: none; }
   .sb-volume { display: none; }
 }
 .sb-utag { margin-left: 4px; padding: 0 3px; border-radius: 2px; font-size: var(--fs-tiny); color: var(--accent-2); border: 1px solid var(--line); }

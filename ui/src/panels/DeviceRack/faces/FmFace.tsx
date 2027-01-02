@@ -65,7 +65,7 @@ export function FmFace({ info, value, set, setMany, usual, control: rackControl 
               </div>
               {env && (
                 <>
-                  <EnvelopeEditor env={env} value={value} label={`${o.name} envelope`} onCommit={setMany} />
+                  <EnvelopeEditor env={env} value={value} seg={50} label={`${o.name} envelope`} onCommit={setMany} />
                   <div className="fx-fm-env-knobs">{envelopeParams(env).map((p) => control(p, 20))}</div>
                 </>
               )}

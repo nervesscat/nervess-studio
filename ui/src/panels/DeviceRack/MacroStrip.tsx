@@ -5,6 +5,7 @@ import { noteEvent } from "../../components";
 import { MACROS, clickPosition, describeChanges, formatAmount, macroAmount, macroTitle, soundWords } from "./macros";
 import { useMacroDrag } from "./useMacroDrag";
 import "./macros.css";
+import { errorText } from "../../overlays/toasts";
 
 /** Semantic macros under a device: brighter, warmer, more space... each one undoable step. */
 export function MacroStrip({ device, info }: { device: Device; info: DeviceInfo | undefined }) {
@@ -37,7 +38,7 @@ export function MacroStrip({ device, info }: { device: Device; info: DeviceInfo 
         setStatus(`${label(id)} ${formatAmount(amount)}${dryRun ? " (release to apply)" : ""}: ${describeChanges(r.changes, info?.params)}`);
         if (!dryRun) noteEvent("macro", { device: device.id, kind: device.kind, adjective: id, amount });
       })
-      .catch((err: unknown) => setStatus(String(err)));
+      .catch((err: unknown) => setStatus(errorText(err)));
   const runTo = (id: string, to: number) =>
     api
       .adjectiveTo({ device: device.id }, id, to)
@@ -45,7 +46,7 @@ export function MacroStrip({ device, info }: { device: Device; info: DeviceInfo 
         setStatus(`${label(id)} → ${Math.round(to * 100)}%: ${describeChanges(r.changes, info?.params)}`);
         noteEvent("macro", { device: device.id, kind: device.kind, adjective: id, to });
       })
-      .catch((err: unknown) => setStatus(String(err)));
+      .catch((err: unknown) => setStatus(errorText(err)));
   const { drag, handlers } = useMacroDrag(
     (id, amount) => void run(id, amount),
     (id, amount) => void run(id, amount, true),

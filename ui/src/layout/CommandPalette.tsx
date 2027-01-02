@@ -6,11 +6,15 @@ import { formatCombo, listShortcuts } from "../shortcuts";
 import { useStudio } from "../store";
 import { focusArea } from "./focus";
 import { fuzzyFilter } from "./fuzzy";
-import { loadRecent, recordRecent, withRecentFirst } from "../commands/recent";
+import { loadRecent, recordRecent, withRecentFirst, withUsualFirst } from "../commands/recent";
 import { devicePresetEntries, selectedPresetEntries, trackEntries, type PaletteEntry } from "../commands/paletteEntries";
 import { macroEntries } from "../commands/macroEntries";
 import { api } from "../api/client";
 import { helpEntries } from "./menubar/help";
+import { menuOnly } from "./menubar/MenuBar";
+import { askText } from "../overlays/questions";
+import { isItem } from "../overlays/ContextMenu/menu";
+import { trackMenuOf } from "../panels/Playlist/openTrackMenu";
 
 interface Entry {
   id: string;
@@ -63,6 +67,20 @@ export function CommandPalette() {
     out.push(...trackEntries(project, selectedTrack).map(act));
     out.push(...macroEntries(project, selectedDevice, selectedTrack).map(act));
     out.push(...helpEntries().map(act));
+    // Insert's tracks are here as "Add track: …".
+    for (const m of menuOnly()) if (m.menu !== "Insert" && !out.some((e) => e.label === m.label)) out.push({ id: `menu:${m.menu}:${m.label}`, label: m.label, group: m.menu, run: m.run });
+    out.push({ id: "dlg:audio", label: "Audio settings…", group: "File", run: () => st().setDialog("audio") });
+    const track = tracks?.find((t) => t.id === selectedTrack);
+    if (track) {
+      const rename = async () => {
+        const name = (await askText("Track name", track.name, "Rename"))?.trim();
+        if (name && name !== track.name) void st().run({ type: "rename_track", track: track.id, name });
+      };
+      // What has a key, or is in the Track menu, is listed already.
+      const listed = /^(Duplicate|Mute|Solo|Delete|Open instrument)/;
+      for (const i of trackMenuOf(track, { rename }))
+        if (isItem(i) && i.run && !i.disabled && !listed.test(i.label)) out.push({ id: `trkmenu:${i.label}`, label: i.label.startsWith("Colour all") ? i.label : `Track ${track.name}: ${i.label}`, group: "Tracks", run: i.run });
+    }
     for (const d of devices) {
       out.push({
         id: `dev:${d.kind}`,
@@ -96,11 +114,11 @@ export function CommandPalette() {
     return out;
   }, [open, devices, tracks, markers, project, selectedTrack, selectedDevice]);
 
-  // Opening the palette shows what was used last first; typing ranks by match alone.
+  // Opening the palette shows what was used last first, then what most people come for; typing ranks by match alone.
   const recent = useMemo(() => (open ? loadRecent() : []), [open]);
   const recentSet = useMemo(() => new Set(recent), [recent]);
   const shown = useMemo(
-    () => fuzzyFilter(query.trim() ? entries : withRecentFirst(entries, recent), query, (e) => `${e.label} ${e.group}`),
+    () => fuzzyFilter(query.trim() ? entries : withRecentFirst(withUsualFirst(entries), recent), query, (e) => `${e.label} ${e.group}`),
     [entries, query, recent],
   );
   const cur = Math.min(index, Math.max(0, shown.length - 1));
@@ -154,7 +172,7 @@ export function CommandPalette() {
               {e.keys && <kbd>{formatCombo(e.keys[0])}</kbd>}
             </div>
           ))}
-          {shown.length === 0 && <div className="muted">Nothing matches.</div>}
+          {shown.length === 0 && <div className="palette-none muted">Nothing matches.</div>}
         </div>
       </div>
     </div>

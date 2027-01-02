@@ -81,6 +81,8 @@ fn call(st: &AppState, headers: HeaderMap, body: Bytes) -> Response {
             st: &st,
             path: &mut studio.path,
             saved_revision: &mut studio.saved_revision,
+            untitled_autosave: &mut studio.untitled_autosave,
+            data_dir: data_dir.clone(),
             loaded: false,
         };
         let mut ctx = studio_mcp::Ctx::new(&mut studio.session, Actor::agent(name), data_dir);
@@ -89,6 +91,9 @@ fn call(st: &AppState, headers: HeaderMap, body: Bytes) -> Response {
         let actor_name = ctx.actor.name.clone();
         drop(ctx);
         let loaded = host.loaded;
+        if loaded {
+            studio.opened();
+        }
         let mut new_sid = None;
         if initialize {
             let id = format!("s{}-{}", boot_id(), s.next_mcp);
@@ -187,6 +192,9 @@ struct Host<'a> {
     st: &'a AppState,
     path: &'a mut Option<std::path::PathBuf>,
     saved_revision: &'a mut u64,
+    /// As in [`crate::state::Studio`].
+    untitled_autosave: &'a mut Option<std::path::PathBuf>,
+    data_dir: std::path::PathBuf,
     /// The project was replaced (open, new): the transport goes back to the top.
     loaded: bool,
 }
@@ -214,6 +222,11 @@ impl studio_mcp::Host for Host<'_> {
     fn set_project_file(&mut self, path: Option<std::path::PathBuf>, revision: u64) {
         *self.path = path;
         *self.saved_revision = revision;
+    }
+
+    fn autosave_target(&mut self, project: &studio_core::Project) -> Option<std::path::PathBuf> {
+        let free = || studio_files::project::free_autosave_path(&self.data_dir, project);
+        Some(self.untitled_autosave.get_or_insert_with(free).clone())
     }
 
     fn project_loaded(&mut self) {

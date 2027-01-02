@@ -2,7 +2,7 @@
 //! fader, pan, sends (to returns by name) and, as a track template, its clips. Saving and
 //! deleting touch files only; adding one is one undoable step.
 
-use crate::notation::{beats_per_bar, position_arg};
+use crate::notation::{position_arg, Bars};
 use crate::plan::{self, reply};
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Value};
@@ -141,7 +141,7 @@ fn find(ctx: &Ctx, name: &str) -> Result<TrackPreset, String> {
 fn add_track_from_preset(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let preset = find(ctx, args::str(a, "preset")?)?;
     let p = ctx.session.project();
-    let at = position_arg(a, "at", beats_per_bar(p.time_signature))?.unwrap_or(0.0);
+    let at = position_arg(a, "at", &Bars::of(p))?.unwrap_or(0.0);
     let index = args::opt_u64(a, "index")?.map(|i| i as usize);
     let (cmds, track) = track_commands(p, &preset, index, at)?;
     plan::run(ctx, cmds)?;

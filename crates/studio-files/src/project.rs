@@ -265,15 +265,32 @@ pub fn file_stem(name: &str) -> String {
     }
 }
 
-/// Where the autosave of a project goes: `<data>/autosave/<file stem or project name>.nervess`.
+/// Where the autosave of a project goes: `<data>/autosave/<file stem or project name>.nervess`,
+/// with a number when another song has that one: two files called `Song` in two folders, or an
+/// unsaved project of that name, each keep their unsaved work.
 pub fn autosave_path(data_dir: &Path, path: Option<&Path>, project: &Project) -> PathBuf {
+    let dir = data_dir.join("autosave");
     let stem = path
         .and_then(|p| p.file_stem())
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| file_stem(&project.name));
-    data_dir
-        .join("autosave")
-        .join(format!("{stem}.{EXTENSION}"))
+    let Some(path) = path else {
+        return dir.join(format!("{stem}.{EXTENSION}"));
+    };
+    let source = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let named = |n: u32| match n {
+        1 => dir.join(format!("{stem}.{EXTENSION}")),
+        n => dir.join(format!("{stem} {n}.{EXTENSION}")),
+    };
+    // The one this file has already; one from before the sidecars is taken to be its own.
+    let own = |p: &PathBuf| {
+        p.exists() && crate::recovery::meta(p).is_none_or(|m| m.source.as_ref() == Some(&source))
+    };
+    (1..100)
+        .map(named)
+        .find(own)
+        .or_else(|| (1..100).map(named).find(|p| !p.exists()))
+        .unwrap_or_else(|| named(1))
 }
 
 pub fn autosave(data_dir: &Path, path: Option<&Path>, project: &Project) -> Result<PathBuf> {
@@ -595,6 +612,21 @@ mod tests {
         assert_eq!(b, dir.join("autosave").join("My Mix.nervess"));
         assert_eq!(autosaves(&dir).len(), 2);
         assert_eq!(open(&b).unwrap(), p);
+    }
+
+    #[test]
+    fn files_of_one_name_in_two_folders_have_an_autosave_each() {
+        let dir = tmp_dir("autosave-twins");
+        let p = sample();
+        let sketch = autosave(&dir, None, &p).unwrap();
+        let one = autosave(&dir, Some(Path::new("/one/Song.nervess")), &p).unwrap();
+        let two = autosave(&dir, Some(Path::new("/two/Song.nervess")), &p).unwrap();
+        assert_eq!(autosaves(&dir).len(), 3);
+        assert!(sketch != one && one != two);
+        // Each goes on with its own, also when one before it is gone.
+        crate::recovery::discard(&dir, &sketch).unwrap();
+        let again = autosave(&dir, Some(Path::new("/two/Song.nervess")), &p).unwrap();
+        assert_eq!(again, two);
     }
 
     #[test]

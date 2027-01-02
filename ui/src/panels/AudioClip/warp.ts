@@ -55,7 +55,7 @@ export function dragMarkers(
   x: number,
   v: View,
   grid: number,
-  opts: { slip: boolean; free: boolean },
+  opts: { slip: boolean; free: boolean; from?: number },
 ): WarpMarker[] {
   const m = markers.find((k) => k.id === id);
   if (!m) return [...markers];
@@ -66,7 +66,7 @@ export function dragMarkers(
     return markers.map((k) => (k.id === id ? { ...k, sample_seconds: Math.max(0, s) } : k));
   }
   const raw = xToBeat(x, v);
-  return withMarkerBeat(markers, id, opts.free ? raw : snapClipBeat(raw, clip.start, grid));
+  return withMarkerBeat(markers, id, opts.free ? raw : snapClipBeat(raw, clip.start - (opts.from ?? 0), grid));
 }
 
 /** The command that lands a drag (the marker as `dragMarkers` left it). */
@@ -100,6 +100,17 @@ export function addCommands(clip: Clip, bpm: number, x: number, v: View): Comman
 export function scaledBpm(bpm: number, factor: number): number {
   return Math.min(999, Math.max(20, Math.round(bpm * factor * 1000) / 1000));
 }
+
+/** The tempo a sample's file name states ("Break 120 BPM"), as the library reads it. */
+export function bpmInName(source: string): number | undefined {
+  const name = source.split(/[\\/]/).pop() ?? "";
+  const m = /(?:^|[^\p{L}\p{N}.])(\d{2,3})[^\p{L}\p{N}]*bpm(?![\p{L}\p{N}])/iu.exec(name);
+  const bpm = m ? Number(m[1]) : NaN;
+  return bpm >= 40 && bpm <= 300 ? bpm : undefined;
+}
+
+/** Whether a clip that is not warped yet plays its sample to the end (within 20 ms). */
+export const playsToEnd = (clip: Clip, offset: number, bpm: number, sampleSeconds: number): boolean => offset + (clip.length * 60) / bpm >= sampleSeconds - 0.02;
 
 /** The length (beats) at which a warped clip ends where its `sampleSeconds`-long sample ends. */
 export function fitLength(clip: Clip, bpm: number, sampleSeconds: number): number | null {

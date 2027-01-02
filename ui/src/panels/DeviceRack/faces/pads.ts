@@ -2,6 +2,7 @@
 // MPC-style 4×4 order they sit in, what each pad plays (its `pad.<n>` data, else its factory
 // sound) and the commands a drop or a clear sends. Pure functions; the face renders them.
 
+import { soundName } from "../../../lib/soundName";
 import type { Command, Device, Id, ParamInfo } from "../../../api/types";
 import { groupParams } from "../helpers";
 
@@ -61,10 +62,10 @@ export function mpcOrder<T>(pads: readonly T[], cols = 4): T[] {
 }
 
 /** "kick" for "/kits/808/kick.wav" or "C:\\kits\\kick.wav". */
-export const baseName = (path: string): string => {
-  const file = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? path;
-  return file.replace(/\.(wav|flac|aiff?|ogg|mp3)$/i, "");
-};
+export const baseName = soundName;
+
+/** A sample's file, without the folders it is in. */
+export const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 
 const AUDIO = /\.(wav|flac|aiff?|ogg|mp3)$/i;
 

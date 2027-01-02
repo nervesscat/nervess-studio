@@ -12,7 +12,7 @@ How keys resolve:
   by position, so Alt+1 works on any layout.
 - **Global** keys work everywhere. **Panel** keys work while that panel has focus (click it, or
   F5 playlist, F7 piano roll, F9 mixer, F6 rack), and win over a global key with the same combo.
-- In text fields only the keys marked *in fields* fire; everything else types.
+- In text fields only the studio-wide F keys and the keys marked *in fields* fire; everything else types.
 - Keys marked *repeat* keep firing while held.
 
 ## Global
@@ -40,10 +40,10 @@ How keys resolve:
 
 | Keys | Action |
 | --- | --- |
-| Ctrl+Z | Undo (*repeat*) |
+| Ctrl+Z | Undo (a drag under way first) (*repeat*) |
 | Ctrl+Shift+Z, Ctrl+Y | Redo (*repeat*) |
-| Esc | Close sheet / clear selection (the open dialog or keyboard map, else the clip selection) |
-| Shift+F10, Contextmenu | Open the menu of the focused item |
+| Esc | Close sheet / clear selection (a drag under way first, then the open dialog or keyboard map, then the clip selection) |
+| Shift+F10, Menu | Open the menu of the focused item |
 | Ctrl+Alt+Z | Undo history |
 | Ctrl+Shift+A | Ask the agent… (a note to the agent's inbox) (*in fields*) |
 
@@ -55,8 +55,8 @@ How keys resolve:
 | Ctrl+O | Open project… (*in fields*) |
 | Ctrl+S | Save project (*in fields*) |
 | Ctrl+Shift+S | Save as… (*in fields*) |
-| Ctrl+I | Import MIDI, audio or DAWproject… |
-| Ctrl+Shift+E | Export… |
+| Ctrl+I | Import MIDI, audio or DAWproject… (*in fields*) |
+| Ctrl+Shift+E | Export… (*in fields*) |
 | Ctrl+, | Preferences… (*in fields*) |
 
 ### View
@@ -71,9 +71,10 @@ How keys resolve:
 | F7, Alt+1 | Piano roll (again: hide the editor area) |
 | Alt+4 | Presets (again: hide the editor area) |
 | Alt+9 | Taste profile (again: hide the editor area) |
-| Alt+0 | Routing matrix (again: hide the editor area) |
+| Alt+0 | Routing (again: hide the editor area) |
 | F8, Ctrl+B | Browser on / off |
 | F9, Alt+2 | Mixer (again: hide the editor area) |
+| Alt+M | Meters (again: hide the editor area) |
 | F10, Ctrl+Shift+L | Action log on / off |
 | Alt+5 | Agent panel (again: fold it) |
 | Alt+6 | Input (MIDI, audio, mappings) (again: hide the editor area) |
@@ -87,10 +88,10 @@ How keys resolve:
 
 | Keys | Action |
 | --- | --- |
-| Ctrl+Alt+1 | Layout: arrange |
-| Ctrl+Alt+2 | Layout: edit |
-| Ctrl+Alt+3 | Layout: mix |
-| Ctrl+Alt+4 | Layout: sound design |
+| Ctrl+Alt+1 | Workspace: Arrange |
+| Ctrl+Alt+2 | Workspace: Edit |
+| Ctrl+Alt+3 | Workspace: Mix |
+| Ctrl+Alt+4 | Workspace: Sound design |
 | Ctrl+Shift+F | Hide / show side panes |
 | Ctrl+Alt+0 | Reset layout |
 | Ctrl+Shift+Enter | Maximise / restore the editor area |
@@ -126,7 +127,8 @@ How keys resolve:
 | Ctrl+L | Loop the selected clips (else loop on / off) |
 | Insert, N | New clip at the playhead (on the selected track) |
 | Ctrl+E | Split selected clips at the playhead |
-| F2 | Rename clip |
+| Ctrl+J | Join the selected clips of a track |
+| F2 | Rename the selected clip or track |
 | ↑ | Previous track (*repeat*) |
 | ↓ | Next track (*repeat*) |
 | M | Mute selected track |
@@ -216,6 +218,7 @@ How keys resolve:
 | --- | --- |
 | M | Mute the selected track |
 | S | Solo the selected track |
+| F2 | Rename the selected track |
 | ← | Previous track (*repeat*) |
 | → | Next track (*repeat*) |
 | Shift+0 | Store the console as a new scene |
@@ -246,17 +249,18 @@ These are handled by the widget itself, so they are not in the keyboard map.
 
 | Where | Keys | Action |
 | --- | --- | --- |
-| Device rack (focused) | Delete, Backspace | Remove the selected device |
+| Device rack (focused) | Delete, Backspace | Remove the selected device; on a step, a pad, a zone or a band of an EQ: clear that |
+| Drum steps (focused) | Arrows, Space / Enter (Shift: accent), A, Delete / Backspace | Walk the steps, set or clear one, accent, clear |
 | Menu bar | Alt+F / E / V / I / K / R / H, ← / → while open | Open File, Edit, View, Insert, Track, Transport or Help; move along the bar |
 | Automation lane (focused) | Delete, Backspace; Ctrl+C / Ctrl+X / Ctrl+V; Esc | Remove, copy, cut the selected range, paste at it (else at the pointer); clear the range |
 | Automation point (focused) | ↑ / ↓ (Shift: coarser), ← / →, Delete, Backspace | Change the value, move by a snap step, remove the point |
 | Computer keyboard as piano (⌨ in the transport bar, on) | A W S E D F T G Y H U J K O L P ;, Z / X, C / V | Play notes from C to the E an octave up, octave down / up, velocity down / up (by position, so any layout; text fields and modified keys pass through) |
 | Browser list | ↑ / ↓, ← / →, Enter, Shift+Enter | Move, close/open or go to parent, add, add replacing the instrument ([Browser](browser.md#keys-list-focused)) |
-| Browser search | ↓ / Enter / Esc | Into the list / add the first match / clear |
+| Browser search | ↓ / Enter / Esc | Into the list / add the best match (marked ↵) / clear |
 | Command palette | ↑ / ↓, Enter, Esc | Move, run, close |
 | Keyboard map | Esc, F1 | Clear the filter, then close / close |
 | Knobs, faders | ↑ / ↓ / ← / → (Shift: fine), Enter (knob: type a value) | See [Transport](transport.md#knobs-faders-and-number-fields) |
-| Number fields | ↑ / ↓ (Shift: ×10), Enter (type) | |
+| Number fields | ↑ / ↓ (Shift: ×10), Enter or a number (type) | |
 | Name fields, dialogs | Enter / Esc | Confirm / cancel |
 | Action log filter | Esc | Clear |
 

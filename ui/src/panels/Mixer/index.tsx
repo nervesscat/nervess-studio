@@ -1,7 +1,9 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { silencedTracks } from "../Playlist/groups";
 import type { Command, Id, PanLaw, Project } from "../../api/types";
 import { Select, Toggle, useShared } from "../../components";
 import { useShortcuts } from "../../shortcuts";
+import { renameTrack } from "../Playlist/renameSelected";
 import { bindKeys, MIXER_KEYS } from "../../shortcuts/keymap";
 import { useStudio } from "../../store";
 import {
@@ -21,7 +23,7 @@ import {
   volumeNudgeCommand,
 } from "./helpers";
 import { MasterSection } from "./MasterSection";
-import { addVcaCommand, clearSoloCommands, isHeard, linkedMuteCommands, linkedSoloCommands, linkedVolumeCommands, PAN_LAWS, spillTracks } from "./console";
+import { addVcaCommand, clearSoloCommands, linkedMuteCommands, linkedSoloCommands, linkedVolumeCommands, PAN_LAWS, spilledVca, spillTracks } from "./console";
 import { loadMeterMode, METER_MODES, saveMeterMode, type MeterMode } from "./meterModes";
 import { sceneKeys, Scenes } from "./Scenes";
 import { Strip } from "./Strip";
@@ -29,7 +31,8 @@ import { memberCount, visibleStrips } from "./fold";
 import { VcaStrip } from "./VcaStrip";
 import { hiddenCount, loadView, saveView, viewTracks, type MixerView } from "./views";
 import "./mixer.css";
-import { Connecting } from "../../components/EmptyState";
+import { Connecting, EmptyState } from "../../components/EmptyState";
+import { usePressed } from "../../lib/usePressed";
 
 /** Space the strip uses above and below the fader (colour, name, inserts, pan, strip stages, buttons, peak, the
  * output selector, the gaps between them, its padding and the fader cap that overhangs the track). Measured; when it is
@@ -39,6 +42,10 @@ const CONSOLE_ROW = 40;
 /** The output selector under the fader, with its gap. */
 const OUTPUT_ROW = 20;
 const STRIP_CHROME = 252 + CONSOLE_ROW + OUTPUT_ROW;
+/** What stands over and under the fader in a short pane: colour, name, buttons, peak, readout. */
+const SHORT_CHROME = 98;
+/** The pan knob with its gap. */
+const PAN_H = 46;
 /** The sends box, when there are returns to send to. */
 const SENDS_H = 66;
 
@@ -65,6 +72,20 @@ export function Mixer() {
   const note = useStudio((s) => s.note);
   const select = useStudio((s) => s.select);
   const [body, height] = useHeight<HTMLDivElement>();
+  const tracksBox = useRef<HTMLDivElement>(null);
+  const masterBox = useRef<HTMLDivElement>(null);
+  const moved = useRef<HTMLDivElement | null>(null);
+  /** One of the two was scrolled up or down: take the other along, and leave it at that. */
+  const scrollAlong = (from: RefObject<HTMLDivElement | null>, to: RefObject<HTMLDivElement | null>) => {
+    if (!from.current || !to.current) return;
+    if (moved.current === from.current) {
+      moved.current = null;
+      return;
+    }
+    const was = to.current.scrollTop;
+    to.current.scrollTop = from.current.scrollTop;
+    if (to.current.scrollTop !== was) moved.current = to.current;
+  };
   const [narrow, setNarrowState] = useState(loadNarrow);
   const setNarrow = (on: boolean) => {
     setNarrowState(on);
@@ -83,7 +104,7 @@ export function Mixer() {
     setUi({ collapsedGroups: collapsedGroups.includes(group) ? collapsedGroups.filter((g) => g !== group) : [...collapsedGroups, group] });
   // Spill: the mixer shows only one VCA's tracks (and the returns), until clicked again.
   const [spill, setSpill] = useState<Id | null>(null);
-  const spilled = spill !== null && project?.vcas?.some((v) => v.id === spill) ? spill : null;
+  const spilled = project ? spilledVca(project, spill) : null;
   const [view, setViewState] = useState<MixerView>(loadView);
   const setView = (patch: Partial<MixerView>) => {
     const v = { ...view, ...patch };
@@ -98,8 +119,40 @@ export function Mixer() {
   // Sends go to returns and to groups (buses); shared so strips only re-render when they change.
   const anySendTarget = returnList.length > 0 || (project?.tracks ?? []).some((t) => t.kind === "group");
   const targets = useShared(Object.fromEntries((project?.tracks ?? []).map((t) => [t.id, sendTargets(project?.tracks ?? [], t.id)])));
-  const faderHeight = Math.max(80, Math.min(320, height - STRIP_CHROME - (anySendTarget ? SENDS_H : 0)));
+  const room = height - STRIP_CHROME - (anySendTarget ? SENDS_H : 0);
+  // A short pane (the usual size of the editor area) has no room for the whole strip: the faders
+  // stand right under the names, with the pan over them if it fits; the rest follows by scrolling.
+  const short = height > 0 && room < 80;
+  const shortPan = short && height - SHORT_CHROME - PAN_H >= 100;
+  const faderHeight = Math.max(80, Math.min(320, short ? height - SHORT_CHROME - (shortPan ? PAN_H : 0) : room));
 
+  // In a tall pane a VCA's fader stands in line with the others: under them is the output, and what is
+  // left of the pane once a fader is as long as it gets (measured, less the room `STRIP_CHROME` spares).
+  const underFader = short ? 0 : room - faderHeight - 4;
+
+  // A track selected from elsewhere (the playlist, just added, the arrow keys) brings its strip into view.
+  const pressed = usePressed();
+  const shown = selectedTrack !== null && split.tracks.concat(split.returns).some((t) => t.id === selectedTrack);
+  const showStrip = (selector: string) => {
+    const strip = body.current?.querySelector<HTMLElement>(`.mx-tracks ${selector}`);
+    const row = strip?.parentElement;
+    if (!strip || !row) return;
+    const s = strip.getBoundingClientRect();
+    const r = row.getBoundingClientRect();
+    if (s.left < r.left) row.scrollLeft += s.left - r.left;
+    else if (s.right > r.right) row.scrollLeft += s.right - r.right;
+  };
+  useEffect(() => {
+    if (shown && !pressed.current) showStrip(`[data-track-id="${selectedTrack}"]`);
+  }, [selectedTrack, shown]);
+  // So does a VCA just added: it stands after every track.
+  const [newVca, setNewVca] = useState<Id | null>(null);
+  const vcaThere = newVca !== null && !!project?.vcas?.some((v) => v.id === newVca);
+  useEffect(() => {
+    if (vcaThere) showStrip(`[data-vca-id="${newVca}"]`);
+  }, [newVca, vcaThere]);
+
+  const silenced = useMemo(() => silencedTracks(project?.tracks ?? [], project?.vcas), [project?.tracks, project?.vcas]);
   const anySolo = !!project?.tracks.some((t) => t.solo);
 
   const solo = (p: Project, track: Id, mode: ClickMode) => {
@@ -114,10 +167,20 @@ export function Mixer() {
     const n = project.tracks.filter((t) => t.kind === kind).length + 1;
     const name = kind === "return" ? `Return ${String.fromCharCode(64 + Math.min(26, n))}` : `${kind === "audio" ? "Audio" : "Track"} ${n}`;
     const cmd: Command = { type: "add_track", name, kind, color: null, index: null };
+    // What is added is shown, also when its kind was hidden or a VCA's tracks were alone in view.
+    setView(kind === "return" ? { returns: true } : { tracks: true });
+    setSpill(null);
     void run(cmd).then((created) => {
       const id = created[0]?.[0];
       if (id !== undefined) select({ selectedTrack: id });
     });
+  };
+
+  const addVca = () => {
+    if (!project) return;
+    const on = project.tracks.some((t) => t.id === selectedTrack && t.kind !== "return");
+    setView({ vcas: true });
+    void run(addVcaCommand(on && selectedTrack !== null ? [selectedTrack] : [])).then((created) => setNewVca(created[0]?.[0] ?? null));
   };
 
   const step = (dir: number) => {
@@ -143,6 +206,7 @@ export function Mixer() {
     ...bindKeys(MIXER_KEYS, {
       "Mute the selected track": () => project && selectedTrack !== null && void run(...muteCommands(project, selectedTrack, "single")),
       "Solo the selected track": () => project && selectedTrack !== null && solo(project, selectedTrack, "single"),
+      "Rename the selected track": () => selectedTrack !== null && void renameTrack(selectedTrack),
       "Previous track": () => step(-1),
       "Next track": () => step(1),
       "Store the console as a new scene": () => project && void run({ type: "save_mixer_scene", name: null, scene: null }),
@@ -175,7 +239,7 @@ export function Mixer() {
         <button
           className="mx-head-btn"
           title="Add a VCA fader (with the selected track on it)"
-          onClick={() => project && void run(addVcaCommand(selectedTrack !== null && project.tracks.some((t) => t.id === selectedTrack && t.kind !== "return") ? [selectedTrack] : []))}
+          onClick={addVca}
         >
           + VCA
         </button>
@@ -216,13 +280,13 @@ export function Mixer() {
           Reset peaks
         </button>
       </div>
-      <div className="mx-body" ref={body}>
+      <div className={`mx-body${short ? " is-short" : ""}${shortPan ? " has-pan" : ""}`} ref={body}>
         {!project ? (
           <Connecting />
         ) : (
           <>
-            <div className="mx-tracks">
-              {project.tracks.length === 0 && <div className="muted">No tracks yet.</div>}
+            <div className="mx-tracks" ref={tracksBox} onScroll={() => scrollAlong(tracksBox, masterBox)}>
+              {project.tracks.length === 0 && <EmptyState glyph="▤" title="No tracks yet" hint="Add one with the buttons above, or double-click an instrument in the browser: its fader comes here." />}
               {[...split.tracks, ...split.returns].map((t, i) => (
                 <Strip
                   key={t.id}
@@ -244,7 +308,7 @@ export function Mixer() {
                   foldCount={t.kind === "group" ? memberCount(project.tracks, t.id) : undefined}
                   onFold={t.kind === "group" ? () => toggleFold(t.id) : undefined}
                   alignSends={anySendTarget}
-                  silent={!isHeard(t, anySolo)}
+                  silent={t.mute || silenced.has(t.id)}
                   model={{ track: t, project }}
                   soloSafe={!!t.solo_safe}
                   onSoloSafe={(safe) => void run({ type: "set_track_solo_safe", track: t.id, safe })}
@@ -281,6 +345,7 @@ export function Mixer() {
                   vca={v}
                   project={project}
                   faderHeight={faderHeight}
+                  underFader={underFader}
                   first={i === 0}
                   spilled={spilled === v.id}
                   onSpill={() => setSpill(spilled === v.id ? null : v.id)}
@@ -288,20 +353,22 @@ export function Mixer() {
               ))}
             </div>
             <MasterSection />
-            <Strip
-              track={null}
-              alignConsole
-              alignSends={anySendTarget}
-              name="Master"
-              color="var(--accent)"
-              bus={project.master}
-              automationMode={project.master_automation_mode}
-              selected={false}
-              narrow={false}
-              faderHeight={faderHeight}
-              peakReset={peakReset}
-              meterMode={meterMode}
-            />
+            <div className="mx-master-box" ref={masterBox} onScroll={() => scrollAlong(masterBox, tracksBox)}>
+              <Strip
+                track={null}
+                alignConsole
+                alignSends={anySendTarget}
+                name="Master"
+                color="var(--accent)"
+                bus={project.master}
+                automationMode={project.master_automation_mode}
+                selected={false}
+                narrow={false}
+                faderHeight={faderHeight}
+                peakReset={peakReset}
+                meterMode={meterMode}
+              />
+            </div>
           </>
         )}
       </div>

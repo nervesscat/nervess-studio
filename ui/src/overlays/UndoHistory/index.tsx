@@ -4,18 +4,30 @@ import type { History } from "../../api/types";
 import { useStudio } from "../../store";
 import { GLOBAL, useShortcuts } from "../../shortcuts";
 import { bindKeys, UNDO_HISTORY_KEYS } from "../../shortcuts/keymap";
-import { describe, type Context } from "../../panels/ActionLog/describe";
+import { describe, describeMany, manyKey, type Context } from "../../panels/ActionLog/describe";
 import { fromHistory, historyRows, type HistoryRow, type Step } from "./history";
 import "./undohistory.css";
-import { Icon } from "../../components/Icon";
+import { DialogClose } from "../../components";
+import { clock } from "../../lib/when";
+import { Loading } from "../../components/Loading";
 
-const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-function stepText(step: Step, ctx: Context): string {
-  if (step.named || step.entries.length === 0) return step.label ?? "";
-  const first = describe(step.entries[0], ctx);
+function StepText({ step, ctx }: { step: Step; ctx: Context }) {
   const count = step.count ?? step.entries.length;
-  return count > 1 ? `${first} + ${count - 1} more` : first;
+  const first = step.entries[0] && describe(step.entries[0], ctx);
+  // One action on many notes, clips or tracks reads as one, as in the action log.
+  const key = manyKey(step.entries[0]?.command);
+  const commands = step.entries.flatMap((e) => (e.command && manyKey(e.command) === key ? [e.command] : []));
+  const same = key !== null && count > 1 && commands.length === count;
+  const what = same ? describeMany(commands, ctx) : first && count > 1 ? `${first} + ${count - 1} more` : first;
+  if (!step.named) return <>{what ?? step.label ?? ""}</>;
+  // A named step says what it did too: "Create track" alone does not tell two of them apart.
+  return (
+    <>
+      {step.label}
+      {what && <span className="uh-what"> · {what}</span>}
+    </>
+  );
 }
 
 /**
@@ -105,17 +117,16 @@ export function UndoHistory() {
         <div className="uh-head">
           <span className="uh-title">Undo history</span>
           <span className="uh-count">
-            {stack.position}/{steps}
+            {failed || loading ? "" : `${stack.position}/${steps}`}
             {busy ? " · working…" : ""}
           </span>
-          <button className="icon-btn" title="Close (Esc)" aria-label="Close" onClick={close}>
-            <Icon name="close" size={12} />
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="uh-list" ref={list}>
-          {failed && <div className="uh-note">Could not read the undo history.</div>}
-          {loading && <div className="uh-note">Loading…</div>}
+          {failed && <div className="uh-note is-error">Could not read the undo history.</div>}
+          {loading && <Loading className="uh-note" />}
           {!loading &&
+            !failed &&
             rows.map((r, i) => {
               const base = r.step === null;
               const e = r.step?.entries[0];
@@ -129,9 +140,9 @@ export function UndoHistory() {
                   onClick={() => void jump(r)}
                 >
                   <span className="uh-mark">{r.state === "current" ? "▶" : ""}</span>
-                  <span className="uh-text">{base ? (stack.fromLoad ? "Original project" : "Earlier history (past the undo limit)") : stepText(r.step!, ctx)}</span>
-                  {e && <span className={`uh-actor is-${e.actor.kind}`}>{e.actor.kind === "agent" ? e.actor.name : e.source}</span>}
-                  {e && <span className="uh-time">{clock(e.at_ms)}</span>}
+                  <span className="uh-text">{base ? (stack.fromLoad ? "Original project" : "Earlier history (past the undo limit)") : <StepText step={r.step!} ctx={ctx} />}</span>
+                  {e && <span className={`uh-actor is-${e.actor.kind}`}>{e.actor.kind === "human" ? "you" : e.actor.name}</span>}
+                  {e && <span className="uh-time">{clock(e.at_ms, true)}</span>}
                 </div>
               );
             })}

@@ -3,7 +3,7 @@
 
 import type { ActionEntry } from "../../api/types";
 import { GAP_EVENTS, RESET_EVENTS, undoStack } from "../../overlays/UndoHistory/history";
-import { describe, type Context } from "../ActionLog/describe";
+import { describe, describeAction, oneAction, type Context } from "../ActionLog/describe";
 
 /** A quiet spell this long ends an agent's turn even when nobody else acted in between. */
 export const TURN_GAP_MS = 3 * 60_000;
@@ -86,9 +86,38 @@ export function turns(entries: readonly ActionEntry[], ctx: Context, gapMs = TUR
   return out.reverse();
 }
 
+/** A turn's items as the panel lists them: what one step did to many notes, clips or tracks is one line. */
+export function itemLines(t: Pick<Turn, "items">, ctx: Context): (Item & { entries: ActionEntry[] })[] {
+  const oldest = [...t.items].reverse();
+  const entries = oldest.map((i) => i.entry);
+  const out: (Item & { entries: ActionEntry[] })[] = [];
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const step = oneAction(entries, i);
+    out.push({ ...oldest[i], line: step.length > 1 ? describeAction(step, ctx) : oldest[i].line, entries: step });
+    i -= step.length - 1;
+  }
+  return out;
+}
+
+const isReset = (e: ActionEntry) => e.action === "event" && RESET_EVENTS.includes(e.what ?? "");
+
+/**
+ * The edits that were applied last time anyone could undo them: opening a song starts the undo
+ * history afresh, which does not take back what was in place when it was saved or closed.
+ * `entries` oldest first.
+ */
 function appliedSeqs(entries: readonly ActionEntry[]): Set<number> {
   const s = new Set<number>();
-  for (const step of undoStack(entries).done) for (const e of step.entries) s.add(e.seq);
+  const keep = (part: readonly ActionEntry[]) => {
+    for (const step of undoStack(part).done) for (const e of step.entries) s.add(e.seq);
+  };
+  let from = 0;
+  entries.forEach((e, i) => {
+    if (!isReset(e)) return;
+    keep(entries.slice(from, i));
+    from = i;
+  });
+  keep(entries.slice(from));
   return s;
 }
 
@@ -98,9 +127,10 @@ function appliedSeqs(entries: readonly ActionEntry[]): Set<number> {
  * - `accepted`: on top of the stack, and the human accepted all of it.
  * - `blocked`: some of it is applied, but someone else's edits sit on top of it.
  * - `undone`: it made edits, none of which is applied any more.
+ * - `earlier`: it kept edits, made before the song was last opened: undo no longer reaches them.
  * - `none`: it made no edits (it only listened, analysed or rendered).
  */
-export type TurnState = "pending" | "accepted" | "blocked" | "undone" | "none";
+export type TurnState = "pending" | "accepted" | "blocked" | "undone" | "earlier" | "none";
 
 export interface Review {
   state: TurnState;
@@ -139,6 +169,10 @@ export function review(entries: readonly ActionEntry[], list: readonly Turn[], r
     stack.done.forEach((_, i) => {
       if (lo < 0 && ownerOf(i) === t.id) lo = i;
     });
+    if (lo < 0 && t.applied > 0 && entries.some((e) => isReset(e) && e.seq > t.lastSeq)) {
+      out.set(t.id, { ...base, state: "earlier", reason: "Made before the song was last opened: undo does not go back that far" });
+      continue;
+    }
     if (lo < 0) {
       out.set(t.id, { ...base, state: "undone", reason: "None of this turn's edits is applied any more" });
       continue;

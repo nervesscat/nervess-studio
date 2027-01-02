@@ -1,8 +1,8 @@
-.pr-lane-select { position: absolute; left: 2px; width: 48px; height: 16px; padding: 0 2px; font-size: 9px; z-index: 1; }
+.pr-lane-select { position: absolute; left: 1px; width: 50px; height: 16px; padding: 0 9px 0 2px; background-position: right 1px center; background-size: 7px; font-size: 9px; z-index: 1; }
 .pr-cc { flex: none; display: flex; flex-direction: column; position: relative; border-top: 1px solid var(--line); }
 .pr-cc-resize { position: absolute; top: -3px; left: 0; right: 0; height: 6px; cursor: ns-resize; z-index: 2; }
-.pr-cc-bar { height: 24px; background: var(--panel-2); }
-.pr-cc-name { font-size: 11px; font-weight: 600; min-width: 90px; }
+.pr-cc-bar { min-height: 24px; padding: 1px 6px; background: var(--panel-2); }
+.pr-cc-name { font-weight: 600; min-width: 110px; height: 20px; }
 .pr-cc-number { width: 44px; height: 18px; }
 .pr-cc-bar .pr-btn.is-on { background: var(--accent-2); border-color: var(--accent-2); color: #111; }
 .pr-cc-wrap { position: relative; overflow: hidden; }

@@ -391,6 +391,17 @@ impl Effect for Expander {
         self.lookahead
     }
 
+    fn gain_reduction_db(&self) -> f32 {
+        // Upward it only lifts.
+        let other = if self.link { 0 } else { 1 };
+        let red = -self.gain_db[0].min(self.gain_db[other]);
+        if red.is_finite() {
+            red.max(0.0)
+        } else {
+            0.0
+        }
+    }
+
     fn presets(&self) -> &'static [Preset] {
         PRESETS
     }

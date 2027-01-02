@@ -3,7 +3,7 @@ import { api } from "../../api/client";
 import type { FileEntry } from "../../api/types";
 import { formatCombo } from "../../shortcuts";
 import { download, fileSafe, importFiles } from "../../lib/files";
-import { beatsPerBar, snapTo } from "../../lib/time";
+import { barOf } from "../../lib/meter";
 import { currentBeat, useStudio } from "../../store";
 import { newProject, openImport } from "./actions";
 
@@ -56,7 +56,7 @@ export function FileMenu() {
           e.target.value = "";
           const p = st().project;
           // At the bar of the playhead (the file's tempo is taken into an empty project at 0).
-          const at = p ? snapTo(currentBeat(), beatsPerBar(p.time_signature), "floor") : 0;
+          const at = barOf(p, currentBeat());
           const { selectedTrack } = st();
           const track = p?.tracks.find((t) => t.id === selectedTrack) ?? null;
           if (files.length) void importFiles(files, { midiAt: at, audioAt: at, track });

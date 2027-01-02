@@ -2,7 +2,9 @@ import { useMemo, useRef, useState } from "react";
 import type { AutomationPoint, Clip, Track } from "../../api/types";
 import { Select, Toggle } from "../../components";
 import { useStudio } from "../../store";
-import { addPoint, automatedKeys, laneOf, laneTargets, movePoint, pointsInClip, removePoint, valueAt } from "./automation";
+import { addPoint, automatedKeys, curveFromDrag, laneOf, laneTargets, movePoint, pointsInClip, removePoint, secondPress, segmentAt, setCurve, valueAt } from "./automation";
+import { askPointValue } from "../../automation/askValue";
+import { LANE_HINT } from "../../automation/hint";
 import { KEYS_W, snapRound, type View } from "./geometry";
 
 const LANE_H = 64;
@@ -23,6 +25,8 @@ interface Props {
   view: View;
   /** Snap in beats (0 = off). */
   grid: number;
+  /** Beats per bar at the clip. */
+  bar: number;
 }
 
 interface DragState {
@@ -30,6 +34,8 @@ interface DragState {
   beat: number;
   value: number;
   moved: boolean;
+  /** A new point (after the last): added when it is let go. The beat it began on. */
+  added?: number;
 }
 
 /**
@@ -37,14 +43,19 @@ interface DragState {
  * any param of its devices. Click to add a breakpoint, drag one to move it, right-click or
  * Delete to remove it; arrow keys move the focused point. Each gesture is one command.
  */
-export function AutomationLane({ clip, track, view, grid }: Props) {
+export function AutomationLane({ clip, track, view, grid, bar }: Props) {
   const project = useStudio((s) => s.project);
   const devices = useStudio((s) => s.devices);
   const run = useStudio((s) => s.run);
   const [open, setOpenState] = useState(savedOpen);
   const [picked, setPicked] = useState<string | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
+  /** A segment being bent (Ctrl-drag): its point, where the drag began, and the curve so far. */
+  const [bend, setBend] = useState<{ index: number; y0: number; start: number; curve: number; moved: boolean } | null>(null);
   const svg = useRef<SVGSVGElement>(null);
+  // The point last pressed, and whether twice in a row: a double click that made one asks nothing.
+  const pressed = useRef<{ index: number; twice: boolean } | null>(null);
+  const lastAdd = useRef<{ x: number; y: number; at: number } | null>(null);
 
   const targets = useMemo(() => (track ? laneTargets(track, devices, project?.tracks) : []), [track, devices, project?.tracks]);
   const automated = project ? automatedKeys(project, targets) : new Set<string>();
@@ -73,7 +84,7 @@ export function AutomationLane({ clip, track, view, grid }: Props) {
             title="Automated parameter"
             options={[...targets]
               .sort((a, b) => Number(automated.has(b.key)) - Number(automated.has(a.key)))
-              .map((t) => ({ value: t.key, label: `${automated.has(t.key) ? "● " : ""}${t.label}` }))}
+              .map((t) => (automated.has(t.key) ? { value: t.key, label: `● ${t.label}`, group: "Automated" } : { value: t.key, label: t.label, group: t.group }))}
             onChange={setPicked}
           />
           {lane && (
@@ -101,12 +112,13 @@ export function AutomationLane({ clip, track, view, grid }: Props) {
     const r = svg.current!.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top] as const;
   };
-  const snap = (beat: number, free: boolean) => Math.max(0, Math.min(clip.length, free ? beat : snapRound(beat, grid)));
+  const snap = (beat: number, free: boolean) => Math.max(0, Math.min(clip.length, free ? beat : snapRound(beat, grid, bar)));
 
-  const shown = pointsInClip(lane, clip.start, clip.length).map((p) => (drag && drag.index === p.index ? { ...p, beat: drag.beat, value: drag.value } : p));
+  const fresh = drag?.added !== undefined ? [{ beat: clip.start + drag.beat, value: drag.value }] : [];
+  const shown = [...pointsInClip(lane, clip.start, clip.length), ...(drag && fresh.length ? [{ index: drag.index, beat: drag.beat, value: drag.value }] : [])].map((p) => (drag && drag.index === p.index ? { ...p, beat: drag.beat, value: drag.value } : p));
   // The line across the visible part of the clip, sampled so curves show.
-  const points: AutomationPoint[] = lane
-    ? lane.points.map((p, i) => (drag && drag.index === i ? { ...p, beat: clip.start + drag.beat, value: drag.value } : p)).sort((a, b) => a.beat - b.beat)
+  const points: AutomationPoint[] = lane || fresh.length
+    ? [...(lane?.points ?? []), ...fresh].map((p, i) => (drag && drag.index === i ? { ...p, beat: clip.start + drag.beat, value: drag.value } : bend?.index === i ? { ...p, curve: bend.curve } : p)).sort((a, b) => a.beat - b.beat)
     : [];
   const from = Math.max(0, view.scrollBeat);
   const to = Math.min(clip.length, bOf(view.width));
@@ -121,11 +133,29 @@ export function AutomationLane({ clip, track, view, grid }: Props) {
 
   const commit = (cmd: ReturnType<typeof addPoint>) => void run(cmd);
 
-  const onBackground = (e: React.PointerEvent) => {
+  /** Types the value of a point. */
+  const typeValue = async (index: number) => {
+    const p = lane?.points[index];
+    if (!lane || !p) return;
+    const value = await askPointValue(target, p.value, p.beat);
+    if (value !== null) commit(movePoint(lane, index, { beat: p.beat, value, curve: p.curve ?? 0 }));
+  };
+  const onBackground = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return;
+    pressed.current = null;
     const [x, y] = at(e);
     if (x < KEYS_W) return;
-    commit(addPoint(lane, target.target, { beat: clip.start + snap(bOf(x), e.altKey), value: vOf(y), curve: 0 }));
+    if ((e.ctrlKey || e.metaKey) && lane) {
+      const index = segmentAt(lane.points, clip.start + bOf(x));
+      if (index < 0) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const start = lane.points[index].curve ?? 0;
+      return setBend({ index, y0: y, start, curve: start, moved: false });
+    }
+    if (secondPress(lastAdd, x, y)) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const beat = snap(bOf(x), e.altKey);
+    setDrag({ index: lane?.points.length ?? 0, beat, value: vOf(Math.max(PAD, Math.min(h - PAD, y))), moved: false, added: beat });
   };
 
   const onPointDown = (e: React.PointerEvent, index: number, beat: number, value: number) => {
@@ -134,17 +164,28 @@ export function AutomationLane({ clip, track, view, grid }: Props) {
     if (e.button === 2) return commit(removePoint(lane, index));
     if (e.button !== 0) return;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    pressed.current = { index, twice: pressed.current?.index === index };
     setDrag({ index, beat, value, moved: false });
   };
 
   const onMove = (e: React.PointerEvent) => {
-    if (!drag) return;
     const [x, y] = at(e);
-    setDrag({ ...drag, beat: snap(bOf(x), e.altKey), value: vOf(Math.max(PAD, Math.min(h - PAD, y))), moved: true });
+    if (bend && lane) {
+      const [a, b] = [lane.points[bend.index], lane.points[bend.index + 1]];
+      if (b && (bend.moved || Math.abs(y - bend.y0) >= 2)) setBend({ ...bend, curve: curveFromDrag(bend.start, y - bend.y0, target.toNorm(b.value) > target.toNorm(a.value)), moved: true });
+      return;
+    }
+    if (!drag) return;
+    // Shift keeps the point on its beat, as in the playlist's lanes.
+    setDrag({ ...drag, beat: e.shiftKey && (drag.added !== undefined || lane) ? (drag.added ?? lane!.points[drag.index].beat - clip.start) : snap(bOf(x), e.altKey), value: vOf(Math.max(PAD, Math.min(h - PAD, y))), moved: true });
   };
 
   const onUp = () => {
-    if (drag?.moved && lane) commit(movePoint(lane, drag.index, { beat: clip.start + drag.beat, value: drag.value, curve: lane.points[drag.index]?.curve ?? 0 }));
+    // A Ctrl-click that did not drag makes the segment straight again.
+    if (bend && lane && (bend.moved || bend.start !== 0)) commit(setCurve(lane, bend.index, bend.moved ? bend.curve : 0));
+    setBend(null);
+    if (drag?.added !== undefined) commit(addPoint(lane, target.target, { beat: clip.start + drag.beat, value: drag.value, curve: 0 }));
+    else if (drag?.moved && lane) commit(movePoint(lane, drag.index, { beat: clip.start + drag.beat, value: drag.value, curve: lane.points[drag.index]?.curve ?? 0 }));
     setDrag(null);
   };
 
@@ -159,6 +200,10 @@ export function AutomationLane({ clip, track, view, grid }: Props) {
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       const d = (grid || 0.25) * (e.key === "ArrowRight" ? 1 : -1);
       next = { beat: clip.start + Math.max(0, Math.min(clip.length, p.beat - clip.start + d)), value: p.value };
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      return void typeValue(index);
     } else if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
       e.stopPropagation();
@@ -180,13 +225,18 @@ export function AutomationLane({ clip, track, view, grid }: Props) {
         height={h}
         role="group"
         aria-label={`Automation of ${target.label}`}
+        data-hint={LANE_HINT}
         data-testid="automation-lane"
         data-beat-px={view.beatPx}
         data-scroll-beat={view.scrollBeat}
         onPointerDown={onBackground}
         onPointerMove={onMove}
         onPointerUp={onUp}
-        onPointerCancel={() => setDrag(null)}
+        onPointerCancel={() => {
+          setDrag(null);
+          setBend(null);
+          lastAdd.current = null; // nothing was added: a press at the same place is a new one
+        }}
         onContextMenu={(e) => e.preventDefault()}
       >
         <rect className="pr-auto-bg" x={KEYS_W} y={0} width={Math.max(0, Math.min(end, view.width) - KEYS_W)} height={h} />
@@ -216,10 +266,10 @@ export function AutomationLane({ clip, track, view, grid }: Props) {
               onKeyDown={(e) => onKey(e, p.index)}
               onDoubleClick={(e) => {
                 e.stopPropagation();
-                if (lane) commit(removePoint(lane, p.index));
+                if (pressed.current?.twice) void typeValue(p.index);
               }}
             >
-              <title>{`${target.format(p.value)} at beat ${+(p.beat + 1).toFixed(3)} (drag to move, right-click to remove)`}</title>
+              <title>{`${target.format(p.value)} at beat ${+(p.beat + 1).toFixed(3)} (drag to move, double-click to type, right-click to remove)`}</title>
             </circle>
           );
         })}

@@ -2,6 +2,7 @@
 // and the project's save state.
 
 import type { AudioInfo, DiskInfo, ProjectFileStatus } from "../../api/types";
+import { noSound } from "../../lib/noSound";
 
 /** "48 kHz", "44.1 kHz". */
 export function formatRate(hz: number): string {
@@ -56,9 +57,8 @@ export const SAVE_LABEL: Record<SaveState, string> = {
 
 /** The audio segment's tooltip. */
 export function describeOutput(a: AudioInfo): string {
-  const dev = a.device ?? `Silent clock${a.fallback ? ` (${a.fallback})` : ""}`;
   return [
-    `Output: ${dev}`,
+    noSound(a) ?? `Output: ${a.device}`,
     `${formatRate(a.sample_rate)}, ${a.channels} ch`,
     `Buffer: ${formatBuffer(a.block_frames, a.sample_rate)}`,
     `${a.xruns} dropout${a.xruns === 1 ? "" : "s"} since the output opened`,

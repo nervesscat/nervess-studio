@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { noteEvent } from "../../components";
 import { useStudio } from "../../store";
+import { keepTaste, keptTaste } from "./keptTaste";
 import { FATES, editLine, fetchTaste, kindName, lately, percent, segments, topDevices, type Taste } from "./taste";
 
 const DEVICE_FATES = ["kept", "removed", "undone"] as const;
@@ -29,22 +30,24 @@ function Bar({ counts, order, label }: { counts: Partial<Record<string, number>>
  * adjusted, reverted, undone), which devices stay in their projects and which get thrown out,
  * their habits (tempo, key, levels), and what they said, with a box to say more.
  */
-export function TasteView() {
+export function TasteView({ line }: { line: (seq: number, commands: number) => string | null }) {
   const revision = useStudio((s) => s.project?.revision);
   const devices = useStudio((s) => s.devices);
-  const projectTracks = useStudio((s) => s.project?.tracks);
-  const [taste, setTaste] = useState<Taste | null>(null);
+  const [taste, setTaste] = useState<Taste | null>(() => keptTaste<Taste>("view"));
   const [failed, setFailed] = useState(false);
   const [text, setText] = useState("");
   const [sentiment, setSentiment] = useState<string | null>(null);
   const busy = useRef(false);
 
+  // Read again when the studio is back after it was away.
+  const connected = useStudio((s) => s.connected);
   const refresh = useRef(() => {});
   refresh.current = () => {
     if (busy.current) return;
     busy.current = true;
     fetchTaste()
       .then((t) => {
+        keepTaste("view", t);
         setTaste(t);
         setFailed(false);
       })
@@ -57,10 +60,9 @@ export function TasteView() {
   useEffect(() => {
     const t = setTimeout(() => refresh.current(), 600);
     return () => clearTimeout(t);
-  }, [revision]);
+  }, [revision, connected]);
 
   const names = useMemo(() => new Map(devices.map((d) => [d.kind, d.name])), [devices]);
-  const tracks = useMemo(() => new Map((projectTracks ?? []).map((t) => [t.id, `“${t.name}”`])), [projectTracks]);
 
   const say = () => {
     const t = text.trim();
@@ -110,7 +112,7 @@ export function TasteView() {
             {recent.map((e) => (
               <li key={e.seq} className={`taste-edit is-${e.fate}`} title={`#${e.seq} by ${e.agent}${e.decided_by ? `, decided by #${e.decided_by}` : ""}`}>
                 <span className={`taste-fate is-${e.fate}`}>{e.fate}</span>
-                <span className="taste-edit-line">{editLine(e, names, tracks)}</span>
+                <span className="taste-edit-line" title={editLine(e, names, line(e.seq, e.commands))}>{editLine(e, names, line(e.seq, e.commands))}</span>
               </li>
             ))}
           </ul>
@@ -123,7 +125,7 @@ export function TasteView() {
         {devs.map((d) => {
           const preset = [...d.presets].sort((a, b) => b.kept - a.kept || b.loaded - a.loaded)[0];
           return (
-            <div key={d.kind} className="taste-row" title={`${d.kind}: added ${d.added} (you ${d.added_by_human}, agents ${d.added_by_agent})${preset ? `\nPreset: ${preset.name}, kept ${preset.kept}` : ""}`}>
+            <div key={d.kind} className="taste-row" title={`${kindName(d.kind, names)}: added ${d.added} (you ${d.added_by_human}, agents ${d.added_by_agent})${preset ? `\nPreset: ${preset.name}, kept ${preset.kept}` : ""}`}>
               <span className="taste-name">{kindName(d.kind, names)}</span>
               <Bar counts={d as unknown as Record<string, number>} order={DEVICE_FATES} label={kindName(d.kind, names)} />
               <span className="taste-num" title={d.recent_kept_ratio !== undefined ? `${percent(d.recent_kept_ratio)} kept lately` : undefined}>
@@ -173,7 +175,7 @@ export function TasteView() {
           {topChain && (
             <>
               <dt>Chain</dt>
-              <dd title={`${topChain.count} tracks`}>{topChain.name.split(/\s*[>,→]\s*/).map((k) => kindName(k, names)).join(" → ")}</dd>
+              <dd title={`${topChain.count} ${topChain.count === 1 ? "track" : "tracks"}`}>{topChain.name.split(/\s*[>,→]\s*/).map((k) => kindName(k, names)).join(" → ")}</dd>
             </>
           )}
         </dl>

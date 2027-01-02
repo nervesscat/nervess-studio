@@ -7,8 +7,22 @@ button.status-seg:hover { background: var(--hover); color: var(--text); }
 .status-save.is-unsaved .status-led { background: var(--warn); }
 .status-save.is-never .status-led { background: var(--dim); }
 .status-seg.is-disk-low, .status-seg.is-disk-low b { color: var(--danger); }
-.status-seg.is-cpu-warn b { color: var(--warn); }
+.status-seg.is-cpu-warn b { color: var(--warn-text); }
 .status-seg.is-cpu-hot b, .status-seg.is-xruns b { color: var(--danger); }
 .status-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .status-midi-led { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); }
 .status-midi-led.is-lit { background: var(--ok); box-shadow: 0 0 4px var(--ok); }
+.status-profile select { height: 16px; font-size: var(--fs-tiny); }
+/* One line: the track's name gives way first, then the hint; nothing breaks under the bar. */
+.status-bar > * { flex: none; white-space: nowrap; }
+.status-bar > .status-track, .status-bar > .status-info { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.status-bar > .tabbar-fill { flex: 1 1 0; }
+/* A small window keeps what changes or needs you, and the workspace buttons. The save button's
+   tooltip still says when it autosaved, and a low disk always shows. */
+/* What is fine goes before the name of the track you work on is cut to two letters. */
+@media (max-width: 1800px) { .status-seg.is-disk-ok { display: none; } }
+/* The time of the last autosave gives its room to what the mouse does. */
+@media (max-width: 1800px) { .status-info ~ .status-save > .status-dim { display: none; } }
+@media (max-width: 1440px) { .status-save > .status-dim { display: none; } }
+@media (max-width: 1150px) { .status-fixed, .status-audio { display: none; } }
+@media (max-width: 900px) { .status-profile { display: none; } }

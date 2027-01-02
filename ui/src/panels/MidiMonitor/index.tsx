@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api } from "../../api/client";
+import { api, isMissing } from "../../api/client";
+import { errorText } from "../../overlays/toasts";
 import type { MonitoredMidi } from "../../api/types";
 import { Segmented, Select } from "../../components";
+import { EmptyState } from "../../components/EmptyState";
 import { useStudio } from "../../store";
 import {
   ALL_CATEGORIES,
@@ -21,6 +23,7 @@ import {
   timeOf,
 } from "./monitor";
 import "./midimonitor.css";
+import { Loading } from "../../components/Loading";
 
 /** How often the open, unpaused monitor asks the studio for new messages. */
 const POLL_MS = 100;
@@ -35,12 +38,13 @@ const DRAWN = 500;
 export function MidiMonitor() {
   const visible = useStudio((s) => s.ui.bottomOpen && s.ui.bottomTab === "midimon");
   const io = useStudio((s) => s.io);
+  const available = useStudio((s) => s.ioAvailable);
   const [view, setView] = useState<MonitorView>(EMPTY_VIEW);
   const [paused, setPaused] = useState(false);
   const [hex, setHex] = useState(false);
   const [categories, setCategories] = useState<ReadonlySet<Category>>(ALL_CATEGORIES);
   const [port, setPort] = useState<string>("");
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const since = useRef(0);
   since.current = view.since;
 
@@ -52,10 +56,10 @@ export function MidiMonitor() {
       try {
         const page = await api.io.midiMonitor(since.current);
         if (stop) return;
-        setFailed(false);
+        setFailed(null);
         setView((v) => mergePage(v, page));
-      } catch {
-        if (!stop) setFailed(true);
+      } catch (e) {
+        if (!stop) setFailed(isMissing(e) ? "This studio has no MIDI monitor (an older server)." : `Could not read the MIDI messages, trying again: ${errorText(e)}`);
       }
       if (!stop) timer = setTimeout(poll, POLL_MS);
     };
@@ -143,9 +147,21 @@ export function MidiMonitor() {
           <span className="mmon-ch">Ch</span>
           <span>{hex ? "Bytes" : "Data"}</span>
         </div>
-        {failed && <div className="mmon-empty">This studio has no MIDI monitor (an older server).</div>}
+        {failed && <div className="mmon-empty">{failed}</div>}
         {!failed && view.messages.length === 0 && (
-          <div className="mmon-empty">{connected ? "Waiting for MIDI…" : "No MIDI input connected: connect one in the Input tab."}</div>
+          <div className="mmon-empty">
+            {!io && available === null ? (
+              <Loading />
+            ) : connected ? (
+              <EmptyState title="Waiting for MIDI…" hint="Play a note or move a knob: each message shows here." />
+            ) : (
+              <EmptyState
+                title="No MIDI input connected"
+                hint="Connect a keyboard or controller to see every message it sends."
+                actions={<button onClick={() => useStudio.getState().setUi({ bottomOpen: true, bottomTab: "input" })}>Open Input</button>}
+              />
+            )}
+          </div>
         )}
         {shown.map((m) => (
           <Row key={m.seq} m={m} hex={hex} />

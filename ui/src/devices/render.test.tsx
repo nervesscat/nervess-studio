@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { DeviceInfo, ParamInfo } from "../api/types";
 import { cascadeDb } from "./curves";
 import { DeviceViewStrip, viewFor, viewsFor } from "./index";
-import { bandSections, eqLayout } from "./layouts";
+import { bandSections, compLayout, compOut, eqLayout, makeupDb } from "./layouts";
 
 const p = (id: string, name: string, group: string, extra: Partial<ParamInfo> = {}): ParamInfo => ({
   id, name, group, min: 0, max: 1, default: 0.5, unit: "normal", choices: [], ...extra,
@@ -62,6 +62,30 @@ describe("device views", () => {
     expect(bandSections(eq.bands[0], (q) => (q.id === "lc_on" ? 1 : q.id === "lc_slope" ? 1 : q.default), -1)).toHaveLength(2);
   });
 
+  it("EQ: a band is drawn as its type says, not at all while off, and with the EQ's gain scale", () => {
+    const TYPES = ["Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut", "Notch", "Band Pass", "Tilt"];
+    const pro = eqLayout([1, 2].flatMap((n) => [
+      p(`b${n}_on`, "On", `Band ${n}`, { unit: "toggle", default: 0 }),
+      p(`b${n}_type`, "Type", `Band ${n}`, { unit: "choice", choices: TYPES, max: 7, default: 0 }),
+      ...band(n, 1000),
+      p(`b${n}_slope`, "Slope", `Band ${n}`, { unit: "choice", choices: ["12 dB/oct", "24 dB/oct", "48 dB/oct"], max: 2, default: 2 }),
+    ]).concat(p("gain_scale", "Gain Scale", "Output", { max: 2, default: 1 })))!;
+    const at = (type: string, hz: number, on = 1, scale = 1) =>
+      cascadeDb(bandSections(pro.bands[0], (q) => ({ b1_on: on, b1_type: TYPES.indexOf(type), b1_gain: 6 })[q.id] ?? q.default, 0, scale), [hz])[0];
+    expect(at("Bell", 1000, 0)).toBe(0);
+    expect(at("Bell", 1000)).toBeCloseTo(6, 1);
+    expect(at("Bell", 1000, 1, 0.5)).toBeCloseTo(3, 1);
+    expect(at("Low Shelf", 30)).toBeCloseTo(6, 0);
+    expect(at("High Shelf", 30)).toBeCloseTo(0, 0);
+    // 48 dB an octave.
+    expect(at("Low Cut", 250) - at("Low Cut", 125)).toBeCloseTo(48, 0);
+    expect(at("High Cut", 100)).toBeCloseTo(0, 1);
+    expect(at("Notch", 1000)).toBeLessThan(-60);
+    expect(at("Band Pass", 1000)).toBeCloseTo(0, 1);
+    expect([at("Tilt", 30), at("Tilt", 15_000)].map(Math.round)).toEqual([-3, 3]);
+    expect(pro.scale?.id).toBe("gain_scale");
+  });
+
   it("compressor: a transfer curve with its threshold handle and gain reduction rows", () => {
     const html = render(COMP);
     expect(html).toContain("dv-comp");
@@ -69,6 +93,19 @@ describe("device views", () => {
     expect(html).toContain("dv-knee");
     // -6 dBFS into -18 dB at 4:1 with a 6 dB knee: 9 dB down.
     expect(html).toContain("-9.0");
+  });
+
+  it("an expander works below its threshold, up to its range; auto makeup lifts a compressor's curve", () => {
+    const e = compLayout([...COMP.params, p("range", "Range", "Expander", { max: 60, default: 12, unit: "db" }), p("mode", "Mode", "Expander", { unit: "choice", choices: ["Downward", "Upward"], default: 0 })])!;
+    const at = (v: Record<string, number>) => (q: ParamInfo) => ({ threshold: -40, ratio: 2, knee: 0, ...v })[q.id] ?? q.default;
+    expect(compOut(e, at({}), -20)).toBe(-20);
+    expect(compOut(e, at({}), -50)).toBeCloseTo(-60);
+    expect(compOut(e, at({}), -58)).toBeCloseTo(-70);
+    expect(compOut(e, at({ mode: 1 }), -50)).toBeCloseTo(-45);
+    const auto = compLayout([...COMP.params, p("auto_makeup", "Auto Makeup", "Output", { unit: "toggle", default: 1 })])!;
+    // 4:1 over -18 dB takes 13.5 dB from a full-scale signal.
+    expect(makeupDb(auto, (q) => (q.id === "knee" ? 0 : q.default))).toBeCloseTo(6.75);
+    expect(makeupDb(compLayout(COMP.params)!, (q) => q.default)).toBe(0);
   });
 
   it("filter: a response curve with a cutoff handle", () => {
@@ -121,6 +158,8 @@ describe("dynamics meter", () => {
     expect(render(limiter)).toContain("dv-gr-live");
     const opto = fx("fx.opto", [p("peak_reduction", "Peak Reduction", "Leveler", { max: 100, unit: "generic" })]);
     expect(viewFor(opto)?.name).toBe("dynamics");
+    const gatedVerb = fx("fx.gated_verb", [p("decay", "Decay", "Reverb", { min: 0.1, max: 10, unit: "seconds" }), p("threshold", "Threshold", "Gate", { min: -60, max: 0, unit: "db" })]);
+    expect(viewsFor(gatedVerb).map((v) => v.name)).toEqual(["reverb"]);
     expect(viewFor(fx("fx.utility", [p("reduction", "Noise Reduction", "", { unit: "generic" })]))).toBeNull();
   });
 });

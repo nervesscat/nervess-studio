@@ -1,4 +1,4 @@
-import { expect, expectProject, shot, test } from "./fixtures";
+import { answerNext, expect, expectProject, shot, test } from "./fixtures";
 
 // The arranger lane under the ruler: sections (marker to marker) as blocks.
 test("drags a section into a new place, duplicates and deletes one", async ({ studio: page, request }, testInfo) => {
@@ -51,7 +51,7 @@ test("drags a section into a new place, duplicates and deletes one", async ({ st
   // Insert an empty section before the chorus: it opens as long as the chorus, with its marker.
   const before = (await (await request.get("/api/project")).json()) as { markers: { name: string; beat: number }[] };
   const chorusAt = before.markers.find((m) => m.name === "Chorus")!.beat;
-  page.once("dialog", (d) => void d.accept("Break"));
+  void answerNext(page, "Break");
   await lane.locator('[data-section="Chorus"]').click({ button: "right" });
   await page.getByText("Insert empty section before").click();
   await expectProject(

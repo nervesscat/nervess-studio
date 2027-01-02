@@ -20,6 +20,29 @@ export function withRecentFirst<T extends { id: string }>(items: readonly T[], r
   return [...first, ...items.filter((x) => !taken.has(x.id))];
 }
 
+/** What most people come for, in the order of making a song: first while nothing was used yet. */
+export const USUAL = [
+  "Play / stop",
+  "Record / stop recording",
+  "Add track: Instrument",
+  "Add track: Audio",
+  "New clip at the playhead (on the selected track)",
+  "Ask the agent…",
+  "Undo",
+  "Undo history",
+  "Save project",
+  "Export…",
+  "Keyboard map",
+  "Preferences…",
+];
+
+/** The usual entries first, then the rest as they were. Pure. */
+export function withUsualFirst<T extends { label: string }>(items: readonly T[]): T[] {
+  const first = USUAL.flatMap((l) => items.find((x) => x.label === l) ?? []);
+  const taken = new Set(first);
+  return [...first, ...items.filter((x) => !taken.has(x))];
+}
+
 export function loadRecent(): string[] {
   try {
     const v: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");

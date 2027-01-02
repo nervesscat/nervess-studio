@@ -4,17 +4,22 @@
 // arrangement time; the piano roll shows them in the clip's time (beat 0 = the clip's start).
 
 import type { AutomationLane, AutomationPoint, AutomationTarget, Beats, Bus, Command, CurveShape, DeviceInfo, Project, Track } from "../api/types";
-import { dbToFader, faderToDb, formatDb, formatPan, formatValue, fromNorm, SILENT_DB, toNorm, type ScaleParam } from "../components";
+import { dbToFader, FADER_MAX_DB, faderToDb, formatDb, formatPan, formatValue, fromNorm, parseDb, parsePan, parseValue, SILENT_DB, toNorm, type ScaleParam } from "../components";
 
 export interface LaneTarget {
   /** Stable key for the target picker. */
   key: string;
   label: string;
+  /** In a list: the heading it stands under (the track's own controls, or its device) and its name there. */
+  group: string;
+  short: string;
   target: AutomationTarget;
   /** Value ↔ 0..1 height, and its readout. */
   toNorm: (v: number) => number;
   fromNorm: (n: number) => number;
   format: (v: number) => string;
+  /** Typed text as a value, in the unit the readout has at `shown`; null when it cannot be read. */
+  parse: (text: string, shown: number) => number | null;
   /** The target's value when it has no lane (where a new lane starts). */
   current: number;
 }
@@ -34,7 +39,11 @@ export const targetKey = (t: AutomationTarget): string => {
   }
 };
 
-const volumeScale = { toNorm: dbToFader, fromNorm: (n: number) => Math.max(SILENT_DB, faderToDb(n)), format: formatDb };
+const parseLevel = (text: string) => {
+  const db = parseDb(text);
+  return db === null ? null : Math.min(FADER_MAX_DB, db);
+};
+const volumeScale = { toNorm: dbToFader, fromNorm: (n: number) => Math.max(SILENT_DB, faderToDb(n)), format: formatDb, parse: parseLevel };
 
 /** Volume, pan, each send (in dB, named by its return from `tracks`), then each device's params
  * (instrument first, then the chain in order). */
@@ -42,13 +51,13 @@ export function laneTargets(track: Track, infos: readonly DeviceInfo[], tracks: 
   const vol: AutomationTarget = { type: "track_volume", track: track.id };
   const pan: AutomationTarget = { type: "track_pan", track: track.id };
   const out: LaneTarget[] = [
-    { key: targetKey(vol), label: "Volume", target: vol, ...volumeScale, current: track.bus.volume_db },
-    { key: targetKey(pan), label: "Pan", target: pan, toNorm: (v) => (v + 1) / 2, fromNorm: (n) => n * 2 - 1, format: formatPan, current: track.bus.pan },
+    { key: targetKey(vol), label: "Volume", group: "Track", short: "Volume", target: vol, ...volumeScale, current: track.bus.volume_db },
+    { key: targetKey(pan), label: "Pan", group: "Track", short: "Pan", target: pan, toNorm: (v) => (v + 1) / 2, fromNorm: (n) => n * 2 - 1, format: formatPan, parse: parsePan, current: track.bus.pan },
   ];
   for (const send of track.sends ?? []) {
     const target: AutomationTarget = { type: "send_level", track: track.id, target: send.target };
     const name = tracks.find((t) => t.id === send.target)?.name ?? `track ${send.target}`;
-    out.push({ key: targetKey(target), label: `Send → ${name}`, target, ...volumeScale, current: send.level_db });
+    out.push({ key: targetKey(target), label: `Send → ${name}`, group: "Track", short: `Send → ${name}`, target, ...volumeScale, current: send.level_db });
   }
   const devices = [...(track.instrument ? [track.instrument] : []), ...track.bus.effects];
   out.push(...deviceTargets(devices, infos));
@@ -58,25 +67,33 @@ export function laneTargets(track: Track, infos: readonly DeviceInfo[], tracks: 
 /** The master's volume, then the params of its effects. */
 export function masterTargets(master: Bus, infos: readonly DeviceInfo[]): LaneTarget[] {
   const vol: AutomationTarget = { type: "master_volume" };
-  return [{ key: targetKey(vol), label: "Volume", target: vol, ...volumeScale, current: master.volume_db }, ...deviceTargets(master.effects, infos)];
+  return [{ key: targetKey(vol), label: "Volume", group: "Master", short: "Volume", target: vol, ...volumeScale, current: master.volume_db }, ...deviceTargets(master.effects, infos)];
 }
 
 function deviceTargets(devices: Track["bus"]["effects"], infos: readonly DeviceInfo[]): LaneTarget[] {
   const out: LaneTarget[] = [];
+  const names = new Map<string, number>();
   for (const d of devices) {
     const info = infos.find((i) => i.kind === d.kind);
     if (!info) continue;
-    const device = info.name === d.name || !d.name || d.name === d.kind ? info.name : d.name;
+    const name = info.name === d.name || !d.name || d.name === d.kind ? info.name : d.name;
+    // A second one of the same name is told apart by its number.
+    const same = (names.get(name) ?? 0) + 1;
+    names.set(name, same);
+    const device = same > 1 ? `${name} ${same}` : name;
     for (const p of info.params) {
       const target: AutomationTarget = { type: "device_param", device: d.id, param: p.id };
       const scale: ScaleParam = p;
       out.push({
         key: targetKey(target),
         label: `${device}: ${p.group ? `${p.group} ` : ""}${p.name}`,
+        group: device,
+        short: `${p.group ? `${p.group} ` : ""}${p.name}`,
         target,
         toNorm: (v) => toNorm(v, scale),
         fromNorm: (n) => fromNorm(n, scale),
         format: (v) => formatValue(v, p.unit, p.choices),
+        parse: (text, shown) => parseValue(text, scale, shown),
         current: d.params[p.id] ?? p.default,
       });
     }
@@ -299,4 +316,14 @@ function thin<T extends { beat: Beats; value: number }>(s: readonly T[], norm: (
     }
   }
   return s.filter((_, i) => keep[i]);
+}
+
+/**
+ * Whether a press is the second of a double click: the one before it has just made a point here,
+ * which may not be on screen yet, so this one must not make another on top of it.
+ */
+export function secondPress(last: { current: { x: number; y: number; at: number } | null }, x: number, y: number, now = performance.now()): boolean {
+  const l = last.current;
+  last.current = { x, y, at: now };
+  return !!l && now - l.at < 450 && Math.hypot(x - l.x, y - l.y) < 6;
 }

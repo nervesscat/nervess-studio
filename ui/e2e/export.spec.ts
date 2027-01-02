@@ -49,7 +49,12 @@ test("export: Ctrl+Shift+E bounces the mix and the stems to WAV files with sound
   await dialog.getByRole("button", { name: "Change options" }).click();
   await dialog.getByLabel("Stems", { exact: true }).check();
   await dialog.locator(".ex-path").fill(`${name} stems`);
+  await dialog.getByLabel("Tail seconds").fill("30");
   await dialog.getByRole("button", { name: "Export", exact: true }).click();
+  // Long enough to be hidden meanwhile: the status bar follows it, and a message brings the report back.
+  await dialog.getByRole("button", { name: "Hide" }).click();
+  await expect(page.locator(".status-export")).toContainText("Exporting");
+  await page.locator(".toast", { hasText: "The export is done: 2 files" }).getByRole("button", { name: "Show" }).click({ timeout: 20_000 });
   await expect(dialog.locator(".exd-filerow")).toHaveCount(2, { timeout: 20_000 });
   for (const row of await dialog.locator(".exd-filerow").all()) {
     expect(existsSync((await row.locator(".exd-fpath").textContent())!)).toBe(true);

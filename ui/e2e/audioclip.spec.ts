@@ -24,7 +24,7 @@ test("the audio clip editor drags a fade, draws a gain point and reverses, one u
   const r = await request.post("/api/import/audio?name=tone.wav&add_track=true", { headers: { "content-type": "audio/wav" }, data: wav(4) });
   expect(r.ok()).toBe(true);
   await expectProject(request, (p) => p.clips.length === 1);
-  await expect(page.getByText("1 tracks · 1 clips")).toBeVisible();
+  await expect(page.getByText("1 track · 1 clip")).toBeVisible();
   // Selecting the clip opens it in the editor.
   const { lanes, position } = await lanesAt(page, 2, 0);
   await lanes.click({ position });

@@ -8,3 +8,5 @@
 .empty-spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line-2); border-top-color: var(--accent); animation: empty-spin .8s linear infinite; }
 @keyframes empty-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .empty-spinner { animation-duration: 3s; } }
+.loading-line { animation: loading-line 0s linear 150ms backwards; }
+@keyframes loading-line { from { visibility: hidden; } to { visibility: visible; } }

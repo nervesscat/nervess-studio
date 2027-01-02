@@ -423,7 +423,7 @@ fn place_sample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
                 }
                 None => None,
             };
-            let length = (info.seconds * p.tempo_bpm / 60.0).max(1.0 / 64.0);
+            let length = p.beats_for(start, info.seconds).max(1.0 / 64.0);
             let mut plan = Plan::new(ctx);
             let track = match track {
                 Some(t) => t,

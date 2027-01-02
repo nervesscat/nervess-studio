@@ -46,6 +46,8 @@ export interface Scene {
   /** Track colour for the notes. */
   color: string;
   clipLength: number;
+  /** Name the velocity lane (the lane picker stands there otherwise). */
+  velocityLabel?: boolean;
   /** Snap step in beats (0 = off) and beats per bar. */
   grid: number;
   bar: number;
@@ -113,8 +115,11 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
   const lines = (step: number, style: string) => {
     if (step <= 0 || step * v.beatPx < 5) return;
     ctx.fillStyle = style;
-    for (let b = Math.ceil(firstBeat / step - 1e-9) * step; b <= lastBeat; b += step) {
-      ctx.fillRect(Math.round(beatToX(b, v)), RULER_H, 1, gb - RULER_H);
+    // Counted in each bar, as the ruler does: a bar of 7/8 holds three quarters and a half.
+    for (let from = Math.floor(firstBeat / s.bar) * s.bar; from <= lastBeat; from += s.bar) {
+      for (let b = from; b < from + s.bar - 1e-6 && b <= lastBeat; b += step) {
+        if (b >= firstBeat - 1e-9) ctx.fillRect(Math.round(beatToX(b, v)), RULER_H, 1, gb - RULER_H);
+      }
     }
   };
   lines(s.grid > 0 && s.grid < 1 ? s.grid : 0, "rgba(255,255,255,0.025)");
@@ -209,8 +214,11 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
     const barNo = Math.round(b / s.bar);
     ctx.fillStyle = pal.muted;
     ctx.fillRect(x, 8, 1, RULER_H - 8);
-    if (barNo % labelEvery === 0) ctx.fillText(String(barNo + 1), x + 3, 7);
     if (v.beatPx >= 12) for (let k = 1; k < s.bar; k++) ctx.fillRect(Math.round(beatToX(b + k, v)), RULER_H - 5, 1, 4);
+    if (barNo % labelEvery === 0) {
+      ctx.fillStyle = pal.text;
+      ctx.fillText(String(barNo + 1), x + 3, 7);
+    }
   }
   // Clip end handle.
   ctx.fillStyle = pal.accent;
@@ -267,7 +275,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
   ctx.fillStyle = pal.muted;
   ctx.font = "9px sans-serif";
   ctx.textBaseline = "top";
-  ctx.fillText("VEL", 6, gb + 6);
+  if (s.velocityLabel) ctx.fillText("VEL", 6, gb + 6);
   const lane = { x: KEYS_W, y: gb + 1, w: W - KEYS_W, h: VEL_H - 1 };
   tiled(ctx, velocityTiles, [still.notes, s.selected, s.color, v.beatPx], lane, dx, gb, (c, x0, _y0, x1, _y1, ox) =>
     paintVelocities(c, still, x0, x1, ox),
@@ -472,11 +480,12 @@ function paintNotes(ctx: CanvasRenderingContext2D, s: Scene, cx0: number, cy0: n
     const muted = !!n.muted;
     ctx.globalAlpha = (muted ? 0.15 : 0.45 + 0.55 * n.velocity) * (n.start >= s.clipLength ? 0.4 : 1);
     ctx.fillStyle = sel ? mix(s.color, "#ffffff", 0.45) : s.color;
-    ctx.fillRect(x0 + 0.5, y + 1, w, v.keyH - 2);
+    ctx.fillRect(x0 + 0.5, y + 1, w, Math.max(2, v.keyH - 2));
     ctx.globalAlpha = 1;
     ctx.strokeStyle = sel ? "#ffffff" : muted ? s.color : "rgba(0,0,0,0.55)";
     ctx.lineWidth = 1;
-    ctx.strokeRect(x0 + 1, y + 1.5, w - 1, v.keyH - 3);
+    // On the lowest rows the dark outline would cover the note itself.
+    if (v.keyH >= 6 || sel || muted) ctx.strokeRect(x0 + 1, y + 1.5, w - 1, Math.max(1, v.keyH - 3));
     if (w > 30 && v.keyH >= 10) {
       ctx.fillStyle = muted ? s.color : "rgba(0,0,0,0.75)";
       ctx.font = `${Math.min(10, v.keyH - 3)}px sans-serif`;

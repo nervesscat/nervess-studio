@@ -24,7 +24,7 @@ agent, is one undoable step and lands in the action log.
 | [Export](export.md) | Mix, stems and MIDI out of the studio, from the UI and `nervess`, and delivery loudness targets. |
 | [Sample browser and library](sample-browser.md) | The built-in sample library, your folders, tempo/key columns, synced previews, tags, kits. |
 | [Action log](action-log.md) | Who did what, filters, undo, export. |
-| [Your taste](taste.md) | What the studio learns about your taste, the Profile tab (pin, forget, reset, export, delete), what agents do with it. |
+| [Your taste](taste.md) | What the studio learns about your taste, the Taste profile tab (pin, forget, reset, export, delete), what agents do with it. |
 | [MIDI hardware](midi.md) | Controllers in (routing, monitor), hardware synths out (external instruments), MIDI clock and sync, MIDI files. |
 | [Hardware controllers](controllers.md) | Keyboards, pads and control surfaces: scripts, focused-device knobs, Mackie Control and HUI, writing your own script. |
 | [Warping audio](warping.md) | Audio clips that follow the tempo: stretch modes, warp markers, quantize, transpose and formants. |

@@ -4,6 +4,9 @@
 import type { Clip, Command } from "../../api/types";
 import type { MenuEntry } from "../../overlays/ContextMenu";
 
+/** Asks for a text (overlays/questions.ts); null when cancelled. */
+export type Ask = (title: string, value: string, action: string) => Promise<string | null> | string | null;
+
 /**
  * The commands for `n` linked copies of `clip`, end to end every `span` beats after it, as one
  * batch: the first copy gets the project's next id (commands allocate ids in order), is linked
@@ -24,7 +27,7 @@ export function linkItems(
   span: number,
   nextId: number | undefined,
   run: (...cmds: Command[]) => void,
-  ask: (label: string, value: string) => string | null,
+  ask: Ask,
   /** Selects clips by id; with it, a linked clip offers "Select linked copies". */
   select?: (ids: number[]) => void,
   all: readonly Clip[] = [],
@@ -35,8 +38,8 @@ export function linkItems(
     out.push({ label: "Duplicate linked", run: () => run(...duplicateLinked(clip, 1, span, nextId)) });
     out.push({
       label: "Duplicate linked N times…",
-      run: () => {
-        const n = Number(ask("How many linked copies?", "4"));
+      run: async () => {
+        const n = Number(await ask("How many linked copies?", "4", "Duplicate"));
         if (Number.isInteger(n) && n >= 1 && n <= 256) run(...duplicateLinked(clip, n, span, nextId));
       },
     });

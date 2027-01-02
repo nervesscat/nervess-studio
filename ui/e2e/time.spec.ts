@@ -15,7 +15,7 @@ test("duplicates, removes and inserts time from the playlist keys", async ({ stu
     { type: "add_marker", beat: 16, name: "Outro", color: null },
   ]);
   // The keys act on the UI's copy of the project, which arrives over the socket.
-  await expect(page.getByText("1 tracks · 1 clips")).toBeVisible();
+  await expect(page.getByText("1 track · 1 clip")).toBeVisible();
   // The UI has the loop region once the transport's Loop button names it.
   const loopShown = () => expect(page.locator('.tp-btn[title^="Loop"][title*="beats 4–8"]')).toBeVisible();
   const spans = (p: { clips: { start: number; length: number }[] }) =>

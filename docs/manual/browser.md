@@ -14,14 +14,14 @@ parameter and preset counts, description), or says where a new device would go.
 
 Type in **Search devices and presets**: every word must match the device's name, kind,
 category or description, or a preset's name or tags. Matching branches open, and matching
-presets are listed under their device. ↓ moves into the list; Enter adds the first match;
+presets are listed under their device. ↓ moves into the list; Enter adds the best match (marked ↵);
 Esc clears the search.
 
 ## Adding a device
 
 | Action | Instrument | Effect |
 | --- | --- | --- |
-| Double-click or Enter | On the selected instrument track if it has no instrument, else on a new track named after the device. | At the end of the selected track's chain, else on the master. |
+| Double-click or Enter | On the selected instrument track if it has no instrument, else on a new track named after the preset, or the device. | At the end of the selected track's chain, else on the master. |
 | Shift+Enter | Replaces the selected instrument track's instrument. | Same as Enter. |
 | Drag onto the [playlist](playlist.md#drag-and-drop) | Onto a track: sets its instrument. Below the tracks: new track. | Onto a track: its chain. Below the tracks: the master. |
 

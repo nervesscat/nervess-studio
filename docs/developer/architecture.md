@@ -194,7 +194,8 @@ Windows), `--project <file>`, `--ui <dir>`, `--stdio`.
   (`/api/import/midi`, `/api/export/midi`), `samples` (`/api/import/audio`), `bounce`
   (`/api/export/wav`), `ws` (`/ws`), `mcp` (`/mcp`) and `ui` (serves `ui/dist` as the fallback).
   Failures answer `{error}` via `routes::error`. UI edits arrive at `/api/commands` and run as
-  `execute_batch(&Actor::human(), Source::Ui, ..)`.
+  `execute_batch(&Actor::human(), Source::Ui, ..)`; requests in a row with the same `gesture`
+  join one undo step (the UI's `oneStep()`, for an edit that needs the ids it just created).
 - `routes/ws.rs`: on connect a socket gets `{type:"project", project}` and the transport state,
   then the project again after every change, plus `{type:"transport"}` and `{type:"meters"}`
   as they come.

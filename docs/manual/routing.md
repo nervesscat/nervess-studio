@@ -56,7 +56,8 @@ On every strip, and the master, after the effects and before the fader:
 
 ## Track delay
 
-Each channel can be nudged in time by −100 to +100 ms (agents: `mix` with `delay_ms`). A
+Each channel can be nudged in time by −100 to +100 ms: **Delay…** in its right-click menu, in the
+playlist or the mixer (agents: `mix` with `delay_ms`). Its track header then shows it. A
 positive delay plays it later. A negative one plays it earlier: delay compensation holds the
 rest of the mix back to make room, so a sample that speaks late can be pulled onto the beat.
 
@@ -79,14 +80,14 @@ that delay from the start, so files start on the beat. Agents see each track's l
 
 ## Routing matrix
 
-The **Routing** editor tab (Alt+9) shows the whole routing at once: one row per channel,
+The **Routing** editor tab (Alt+0) shows the whole routing at once: one row per channel,
 indented inside its groups.
 
 | Column | Click |
 | --- | --- |
 | Output: Master and each group | Route the channel there (one dot per row). Groups it cannot go into are blank. |
-| Sends: each return | Add a send (−12 dB, post-fader) or remove the one there. Shift-click flips it pre / post-fader. The cell shows the level; *pre* marks a pre-fader send. |
-| Sidechain in | The keys into the channel's effects, as *Effect ← source*. |
+| Sends: each return | Add a send (−12 dB, post-fader). On a send: drag, wheel or the arrow keys set its level (Shift: fine), Ctrl-click or Enter types it, double-click resets it, Shift-click flips it pre / post-fader, Alt-click or Delete removes it, as in the mixer. The cell shows the level; *pre* marks a pre-fader send. |
+| Sidechain in | The channel's effects that can listen to another track, each with what it listens to: *Own input*, or any track. Blank without such an effect (a compressor, gate or ducker, say). |
 
 ## Agents
 

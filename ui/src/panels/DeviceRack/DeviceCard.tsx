@@ -1,6 +1,6 @@
 import { deviceMenu } from "./menus";
 import { openContextMenu } from "../../overlays/ContextMenu";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Device, DeviceInfo, Id, ParamInfo } from "../../api/types";
 import { CpuShare, DevicePicker, Learnable, LearnDevice, NumberDrag, Toggle, noteEvent, memoLatest } from "../../components";
 import { api } from "../../api/client";
@@ -8,9 +8,15 @@ import { useStudio } from "../../store";
 import { AutoParam } from "./AutoParam";
 import { DeviceViewStrip } from "../../devices";
 import { DeviceFace, faceFor } from "./faces";
+import type { FaceKind } from "./faces/detect";
+import { dataFields } from "./dataFields";
 import { isSourceDrag } from "./faces/drop";
 import { libraryDrop, loadLibraryDrop } from "./faces/soundfont";
+import { isMissing, missingEffect, missingWord } from "../../lib/missingDevices";
+import { rescanPlugins } from "../../lib/rescanPlugins";
+import { errorText, toast } from "../../overlays/toasts";
 import { useUsual } from "./usual";
+import { useLines } from "./lines";
 import { MacroStrip } from "./MacroStrip";
 import { MidiOutPort } from "./MidiOutPort";
 import { setAb, useAb } from "./abStore";
@@ -18,7 +24,9 @@ import { SidechainPicker } from "./SidechainPicker";
 import { Sf2PresetField } from "./Sf2PresetField";
 import { PluginCrashStrip, PluginSandboxSwitch } from "./PluginCrash";
 import { Vst3PresetPicker } from "./Vst3Presets";
-import { abCopyAToB, abSwitch, defaultsOf, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { editorTrouble, abCopyAToB, abHeard, abSwitch, defaultsOf, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetCommands, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset, type Preset } from "./helpers";
+import { askSavePreset } from "../Presets/SavePreset";
+import { loadUserPresets, useUserPresets } from "../../lib/userPresets";
 import { Icon } from "../../components/Icon";
 
 export interface DeviceCardProps {
@@ -65,6 +73,17 @@ let copied: { kind: string; params: Record<string, number> } | null = null;
 /** Re-renders only when its device or info changes (memoLatest): edits elsewhere skip the card. */
 export const DeviceCard = memoLatest(DeviceCardView, "DeviceCard");
 
+/** Scrolls the rack sideways until the card shows: all of it, or its start when it is wider than the rack. */
+export function reveal(card: HTMLElement) {
+  const rack = card.parentElement;
+  if (!rack) return;
+  const r = rack.getBoundingClientRect();
+  const c = card.getBoundingClientRect();
+  const pad = 6;
+  if (c.left < r.left + pad || c.width > r.width - 2 * pad) rack.scrollLeft += c.left - r.left - pad;
+  else if (c.right > r.right - pad) rack.scrollLeft += c.right - r.right + pad;
+}
+
 function DeviceCardView({ device, info, role, index = 0, count = 0, selected, onDropDevice, onSwap }: DeviceCardProps) {
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
@@ -79,7 +98,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
   const [knobs, setKnobs] = useState(() => knobKinds().has(device.kind));
   const showFace = hasFace && !knobs;
   const usual = useUsual(device.kind);
-  const ab = useAb(device.id);
+  const ab = abHeard(useAb(device.id), device, info);
   const applyAb = (step: typeof abSwitch) => {
     if (!info) return;
     const { ab: next, command } = step(ab, device, info);
@@ -87,16 +106,24 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
     if (command) void run(command);
   };
 
+  // Selected from elsewhere (just added, an insert in the mixer, the arrow keys): bring it in view.
+  // A press on the card itself leaves the rack where it is, so nothing moves under the pointer.
+  const card = useRef<HTMLDivElement>(null);
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (selected && !pressed.current && card.current) reveal(card.current);
+    pressed.current = false;
+  }, [selected]);
+
+  // Saved ones come and go.
+  useUserPresets((s) => s.list);
   const presets = presetsOf(info);
+  const yours = presets.filter((p) => p.data);
   const current = info ? matchingPreset(device, info) : "";
   const isEffect = role === "effect";
-  const hosted = isHostedKind(device.kind);
-  const [editorError, setEditorError] = useState<string | null>(null);
-  const openEditor = () =>
-    api.plugins.editor(device.id, true).then(
-      () => setEditorError(null),
-      (e: unknown) => setEditorError(e instanceof Error ? e.message : String(e)),
-    );
+  const missing = useStudio((s) => isMissing(device, s.devices));
+  const hosted = isHostedKind(device.kind) && !missing;
+  const openEditor = () => api.plugins.editor(device.id, true).catch((e: unknown) => toast(editorTrouble(device.name || info?.name || "The plugin", errorText(e)), "error"));
 
   const moveTo = (target: Record<string, number>) => {
     const cmd = info && setParamsCommand(device, info, target);
@@ -106,14 +133,27 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
   const applyPreset = (name: string, how: "preset_load" | "preset_browse" = "preset_load") => {
     if (!info) return;
     const preset = name === "" ? null : presets.find((p) => p.name === name) ?? null;
-    moveTo(presetValues(info, preset));
+    const cmds = presetCommands(device, info, preset);
+    if (cmds.length) void run(...cmds);
     if (preset) noteEvent(how, how === "preset_load" ? { device: device.id, kind: device.kind, preset: preset.name } : { kind: device.kind, preset: preset.name });
   };
 
+  const option = (p: Preset) => (
+    <option key={p.name} value={p.name}>
+      {p.name}
+    </option>
+  );
+
   return (
     <div
+      ref={card}
+      data-device={device.id}
       className={`rack-card${selected ? " is-selected" : ""}${device.bypass ? " is-bypassed" : ""}${dropSide ? ` drop-${dropSide}` : ""}`}
-      onPointerDown={() => !selected && select({ selectedDevice: device.id })}
+      onPointerDown={() => {
+        if (selected) return;
+        pressed.current = true;
+        select({ selectedDevice: device.id });
+      }}
       onDragOver={(e) => {
         // A multisampler takes a SoundFont or SFZ anywhere on its card.
         if (device.kind === "synth.multisampler") {
@@ -154,7 +194,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
           if ((e.target as HTMLElement).closest("select, input")) return;
           e.preventDefault();
           const ctx = { device, info, isEffect, index, count, presets, current };
-          openContextMenu(e.clientX, e.clientY, deviceMenu(ctx, { run: (...c) => void run(...c), applyPreset, moveTo }));
+          openContextMenu(e.clientX, e.clientY, deviceMenu(ctx, { run: (...c) => void run(...c), applyPreset, moveTo, savePreset: () => askSavePreset(device) }));
         }}
       >
         <Learnable target={{ type: "bypass", device: device.id }} altClick={false}>
@@ -187,15 +227,13 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
               value={current}
               title="Presets"
               aria-label={`${device.name} preset`}
+              onFocus={() => void loadUserPresets()}
               onChange={(e) => applyPreset(e.target.value)}
               onKeyDown={(e) => e.stopPropagation()}
             >
-              <option value="">{current ? "Init" : "— edited —"}</option>
-              {presets.map((p) => (
-                <option key={p.name} value={p.name}>
-                  {p.name}
-                </option>
-              ))}
+              <option value="">{current || !info?.params.some((p) => isChanged(device, p)) ? "Init" : "— edited —"}</option>
+              {yours.length > 0 && <optgroup label="Yours">{yours.map(option)}</optgroup>}
+              {yours.length > 0 ? <optgroup label="Factory">{presets.filter((p) => !p.data).map(option)}</optgroup> : presets.map(option)}
             </select>
             <button className="rack-btn" title="Next preset" onClick={() => applyPreset(stepPreset(presets, current, 1)?.name ?? "", "preset_browse")}>
               <Icon name="chevronRight" size={12} />
@@ -271,7 +309,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
         {hosted && (
           <button
             className="rack-btn"
-            title={editorError ? `Plugin editor: ${editorError}` : "Open the plugin's own editor"}
+            title="Open the plugin's own window"
             aria-label="Open the plugin's editor"
             onClick={() => void openEditor()}
           >
@@ -302,7 +340,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
                 set={(p, value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
                 setMany={moveTo}
                 usual={(p) => usual[p.id]}
-                control={(p, size) => <AutoParam key={p.id} device={device} info={info} param={p} size={size} usual={usual[p.id]} />}
+                control={(p, size, draw) => <AutoParam key={p.id} device={device} info={info} param={p} size={size} usual={usual[p.id]} draw={draw} />}
               />
             )}
             {info && !showFace && info.params.length > 0 && (
@@ -318,9 +356,9 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
                 onCommit={(p, value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
               />
             )}
-            {!info && <UnknownParams device={device} />}
+            {!info && missing && <Missing device={device} isEffect={isEffect} />}
             <MidiOutPort device={device} />
-          <DataFields device={device} />
+            {!missing && <DataFields device={device} face={info && showFace ? (faceFor(info)?.face ?? null) : null} />}
           </div>
         </LearnDevice.Provider>
       )}
@@ -340,6 +378,9 @@ interface KnobGroupsProps {
   onCommit: (p: ParamInfo, value: number) => void;
 }
 
+/** More controls than one look takes in: only then a search box and the fold button earn their column. */
+const MANY = 24;
+
 /**
  * The knob view: a filter box (devices with many params), fold/unfold of every group,
  * a dot on each param changed from its default, and Alt-click on a group or a param's
@@ -357,24 +398,24 @@ function KnobGroups({ device, info, usual, filter, setFilter, closed, setClosed,
     else next.add(name);
     setClosed(next);
   };
+  const groups = useRef<HTMLDivElement>(null);
+  const width = useLines(groups, shown.map((g) => g.name).join("|"));
   return (
     <>
-      {(info.params.length > 8 || named.length > 1) && (
+      {info.params.length > MANY && (
         <div className="rack-tools">
-          {info.params.length > 8 && (
-            <input
-              className="rack-filter"
-              type="search"
-              placeholder="Filter…"
-              aria-label={`Filter ${device.name} parameters`}
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === "Escape") setFilter("");
-              }}
-            />
-          )}
+          <input
+            className="rack-filter"
+            type="search"
+            placeholder="Filter…"
+            aria-label={`Filter ${device.name} parameters`}
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Escape") setFilter("");
+            }}
+          />
           {named.length > 1 && (
             <button className="rack-btn" title={allClosed ? "Expand all groups" : "Collapse all groups"} onClick={() => setClosed(allClosed ? new Set() : new Set(named))}>
               {allClosed ? "⊞" : "⊟"}
@@ -383,99 +424,117 @@ function KnobGroups({ device, info, usual, filter, setFilter, closed, setClosed,
         </div>
       )}
       {filtering && shown.length === 0 && <div className="muted">No parameter matches “{filter}”.</div>}
-      {shown.map((g) => {
-        const open = filtering || !g.name || !closed.has(g.name);
-        const changed = g.params.filter((p) => isChanged(device, p)).length;
-        return (
-          <div className={`rack-group${open ? "" : " is-closed"}`} key={g.name}>
-            {g.name && (
-              <button
-                className="rack-group-name"
-                aria-expanded={open}
-                title={`${open ? "Collapse" : "Expand"}${changed ? `; Alt-click resets ${changed} changed` : ""}`}
-                onClick={(e) => {
-                  if (e.altKey) moveTo(defaultsOf(g.params));
-                  else if (!filtering) toggle(g.name);
-                }}
-              >
-                {open ? "▾" : "▸"} {g.name}
-                {changed > 0 && <span className="rack-changed-count">{changed}</span>}
-              </button>
-            )}
-            {open && (
-              <div className="rack-group-params">
-                {g.params.map((p) => (
-                  <div
-                    key={p.id}
-                    className={`rack-param${isChanged(device, p) ? " is-changed" : ""}`}
-                    title={isChanged(device, p) ? `${p.name}: changed (Alt-click to reset)` : p.name}
-                    onClickCapture={(e) => {
-                      if (!e.altKey) return;
-                      e.preventDefault();
-                      e.stopPropagation();
-                      if (isChanged(device, p)) onCommit(p, p.default);
-                    }}
-                  >
-                    <AutoParam device={device} info={info} param={p} usual={usual[p.id]} />
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })}
+      <div ref={groups} className={`rack-groups${width ? " is-wrapped" : ""}`} style={{ width }}>
+        {shown.map((g) => {
+          const open = filtering || !g.name || !closed.has(g.name);
+          const changed = g.params.filter((p) => isChanged(device, p)).length;
+          return (
+            <div className={`rack-group${open ? "" : " is-closed"}`} key={g.name}>
+              {g.name && (
+                <button
+                  className="rack-group-name"
+                  aria-expanded={open}
+                  title={`${open ? "Collapse" : "Expand"}${changed ? `; Alt-click resets ${changed} changed` : ""}`}
+                  onClick={(e) => {
+                    if (e.altKey) moveTo(defaultsOf(g.params));
+                    else if (!filtering) toggle(g.name);
+                  }}
+                >
+                  {open ? "▾" : "▸"} {g.name}
+                  {changed > 0 && <span className="rack-changed-count">{changed}</span>}
+                </button>
+              )}
+              {open && (
+                <div className="rack-group-params">
+                  {g.params.map((p) => (
+                    <div
+                      key={p.id}
+                      className={`rack-param${isChanged(device, p) ? " is-changed" : ""}`}
+                      title={isChanged(device, p) ? `${p.name}: changed (Alt-click to reset)` : p.name}
+                      onClickCapture={(e) => {
+                        if (!e.altKey) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (isChanged(device, p)) onCommit(p, p.default);
+                      }}
+                    >
+                      <AutoParam device={device} info={info} param={p} usual={usual[p.id]} />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </>
   );
 }
 
-/** A device whose kind the studio does not describe (a missing plugin): its stored values. */
-function UnknownParams({ device }: { device: Device }) {
+/** A device the studio cannot load: what that means, and its stored values when asked for. */
+function Missing({ device, isEffect }: { device: Device; isEffect: boolean }) {
   const run = useStudio((s) => s.run);
+  const [open, setOpen] = useState(false);
   const entries = Object.entries(device.params);
   return (
-    <div className="rack-group">
-      <div className="rack-group-name">Unknown kind “{device.kind}”</div>
-      {entries.length === 0 && <div className="muted">No stored parameters.</div>}
-      <div className="rack-unknown">
-        {entries.map(([id, v]) => (
-          <label key={id} className="rack-unknown-row">
-            <span>{id}</span>
-            <NumberDrag value={v} step={0.01} pixelsPerStep={2} width={64} onCommit={(value) => void run({ type: "set_param", device: device.id, param: id, value })} />
-          </label>
-        ))}
-      </div>
+    <div className="rack-group rack-missing">
+      <strong title={device.kind}>{missingWord(device.kind)}</strong>
+      <span>{missingEffect(!isEffect)} Its settings stay in the song.</span>
+      {isHostedKind(device.kind) && (
+        <button title="After installing it: look in the plugin folders again" onClick={() => void rescanPlugins()}>
+          Look again
+        </button>
+      )}
+      {entries.length > 0 && (
+        <button className="rack-group-name" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "▾" : "▸"} Stored settings
+        </button>
+      )}
+      {open && (
+        <div className="rack-unknown">
+          {entries.map(([id, v]) => (
+            <label key={id} className="rack-unknown-row">
+              <span>{id}</span>
+              <NumberDrag value={v} step={0.01} pixelsPerStep={2} width={64} onCommit={(value) => void run({ type: "set_param", device: device.id, param: id, value })} />
+            </label>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
 /** String values a device keeps (a sampler's sample path): editable as text. */
-function DataFields({ device }: { device: Device }) {
+function DataFields({ device, face }: { device: Device; face: FaceKind | null }) {
   const run = useStudio((s) => s.run);
-  const entries = Object.entries(device.data ?? {});
-  // A SoundFont with no stored preset still shows its dropdown: the first preset is the default.
-  if (device.kind === "synth.multisampler" && device.data?.sf2 && !("sf2_preset" in (device.data ?? {}))) entries.push(["sf2_preset", ""]);
-  if (!entries.length) return null;
+  const fields = dataFields(device, face);
+  if (!fields.length) return null;
   return (
     <div className="rack-group">
-      <div className="rack-group-name">Data</div>
-      {entries.map(([key, value]) => {
-        const text = (error?: string) => (
-          <input
-            className="rack-data"
-            defaultValue={value}
-            key={value}
-            title={error}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-            }}
-            onBlur={(e) => e.target.value !== value && void run({ type: "set_device_data", device: device.id, key, value: e.target.value })}
-          />
-        );
+      <div className="rack-group-name">More</div>
+      {fields.map(({ key, label, value }) => {
+        const save = (next: string) => next !== value && void run({ type: "set_device_data", device: device.id, key, value: next });
+        const text = (error?: string) =>
+          // One line would join a pattern's lines, and leaving the field would save that.
+          value.includes("\n") ? (
+            <textarea className="rack-data" rows={3} wrap="off" defaultValue={value} key={value} title={error} onKeyDown={(e) => e.stopPropagation()} onBlur={(e) => save(e.target.value)} />
+          ) : (
+            <input
+              className="rack-data"
+              defaultValue={value}
+              key={value}
+              title={error}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+              }}
+              onBlur={(e) => save(e.target.value)}
+            />
+          );
         const presetDropdown = device.kind === "synth.multisampler" && key === "sf2_preset" && !!device.data.sf2;
         return (
           <label key={key} className="rack-data-row" title={value}>
-            <span>{key}</span>
+            <span>{label}</span>
             {presetDropdown ? <Sf2PresetField device={device} value={value} fallback={text} /> : text()}
           </label>
         );

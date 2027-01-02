@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { api } from "../../api/client";
-import { createKeyboardPiano, installKeyboardPiano, noteName } from "../../lib/keyboardPiano";
+import { createKeyboardPiano, installKeyboardPiano, noteName, playedKey } from "../../lib/keyboardPiano";
 import { liveNoteTrack } from "../../lib/io";
 import { useStudio } from "../../store";
 
@@ -17,6 +17,7 @@ export function PianoKeys() {
       settings: () => st().pianoKeys,
       setSettings: ({ octave, velocity }) => st().setPianoKeys({ octave, velocity }),
       send: (pitch, velocity, noteOn) => {
+        playedKey({ pitch, velocity, on: noteOn });
         const s = st();
         const track = liveNoteTrack(s.project, s.selectedTrack);
         api.io.note({ pitch, velocity, on: noteOn, ...(track !== undefined ? { track } : {}) }).catch(() => {});
@@ -43,7 +44,8 @@ export function PianoKeys() {
       </button>
       {on && (
         <span className="tp-piano" title="Octave of A (Z/X) · velocity (C/V)">
-          {noteName(base)} · v{Math.round(velocity * 127)}
+          <span>{noteName(base)}</span>
+          <span>v{Math.round(velocity * 127)}</span>
         </span>
       )}
     </>

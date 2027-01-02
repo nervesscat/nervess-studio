@@ -74,41 +74,43 @@ export function MidiSync({ io }: { io: IoStatus }) {
       <div className="io-head">
         <span>MIDI sync</span>
       </div>
-      <span className="io-label">Clock source</span>
-      <div className="io-inline">
-        <Select<string> value={master?.port ?? ""} options={inputs} title="Follow an input's MIDI clock, Start / Stop and Song Position" onChange={(p) => call(() => api.io.setClockIn(p || null))} />
-        {master && (
+      <div className="io-grid io-grid-sync">
+        <span className="io-label">Clock source</span>
+        <div className="io-inline">
+          <Select<string> value={master?.port ?? ""} options={inputs} title="Follow an input's MIDI clock, Start / Stop and Song Position" onChange={(p) => call(() => api.io.setClockIn(p || null))} />
+          {master && (
+            <Select<string>
+              value={master.timecode ? "timecode" : "clock"}
+              options={[
+                { value: "clock", label: "MIDI clock" },
+                { value: "timecode", label: "MIDI Time Code" },
+              ]}
+              width={120}
+              title="Follow the master's MIDI clock, or its MIDI Time Code (the position of the timecode, with its own start and stop)"
+              onChange={(m) => call(() => api.io.setTimecodeIn(m === "timecode"))}
+            />
+          )}
+          {master && (
+            <span className="io-last" data-testid="clock-in-state">
+              {master.bpm !== null ? `${master.bpm.toFixed(1)} BPM` : "no clock"} · {master.running ? "running" : "stopped"}
+            </span>
+          )}
+        </div>
+        <span className="io-label">Send clock to</span>
+        <div className="io-inline">
+          <Select<string> value={io.clock_out ?? ""} options={outputs} title="Send MIDI clock and transport to an output (the studio as master)" onChange={(p) => call(() => api.io.setClockOut(p || null))} />
+        </div>
+        <span className="io-label">MIDI Time Code</span>
+        <div className="io-inline">
           <Select<string>
-            value={master.timecode ? "timecode" : "clock"}
-            options={[
-              { value: "clock", label: "MIDI clock" },
-              { value: "timecode", label: "MIDI Time Code" },
-            ]}
-            width={120}
-            title="Follow the master's MIDI clock, or its MIDI Time Code (the position of the timecode, with its own start and stop)"
-            onChange={(m) => call(() => api.io.setTimecodeIn(m === "timecode"))}
+            value={io.clock_out_mtc ?? ""}
+            options={MTC_OPTIONS}
+            disabled={!io.clock_out}
+            width={110}
+            title={io.clock_out ? "Send MIDI Time Code with the clock, at this frame rate, while the transport plays" : "Pick a clock output first: the timecode goes out with the clock"}
+            onChange={(r) => call(() => api.io.setMtcOut(r || null))}
           />
-        )}
-        {master && (
-          <span className="io-last" data-testid="clock-in-state">
-            {master.bpm !== null ? `${master.bpm.toFixed(1)} BPM` : "no clock"} · {master.running ? "running" : "stopped"}
-          </span>
-        )}
-      </div>
-      <span className="io-label">Send clock to</span>
-      <div className="io-inline">
-        <Select<string> value={io.clock_out ?? ""} options={outputs} title="Send MIDI clock and transport to an output (the studio as master)" onChange={(p) => call(() => api.io.setClockOut(p || null))} />
-      </div>
-      <span className="io-label">MIDI Time Code</span>
-      <div className="io-inline">
-        <Select<string>
-          value={io.clock_out_mtc ?? ""}
-          options={MTC_OPTIONS}
-          disabled={!io.clock_out}
-          width={110}
-          title={io.clock_out ? "Send MIDI Time Code with the clock, at this frame rate, while the transport plays" : "Pick a clock output first: the timecode goes out with the clock"}
-          onChange={(r) => call(() => api.io.setMtcOut(r || null))}
-        />
+        </div>
       </div>
     </section>
   );

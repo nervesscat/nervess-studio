@@ -10,6 +10,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use studio_core::{Actor, Command, Source};
 use studio_device::{DeviceRole, Preset};
 
@@ -32,6 +33,10 @@ async fn get_project(State(st): State<AppState>) -> Json<Value> {
 #[derive(Deserialize)]
 struct CommandsBody {
     commands: Vec<Command>,
+    /// Requests in a row with the same value make one undo step: an edit whose later commands need
+    /// the ids the earlier ones made (a new track, its instrument, the preset).
+    #[serde(default)]
+    gesture: Option<String>,
 }
 
 async fn post_commands(State(st): State<AppState>, Json(body): Json<CommandsBody>) -> Response {
@@ -40,8 +45,13 @@ async fn post_commands(State(st): State<AppState>, Json(body): Json<CommandsBody
     }
     let res = {
         let mut s = st.studio.lock().unwrap();
-        s.session
-            .execute_batch(&Actor::human(), Source::Ui, body.commands)
+        let me = Actor::human();
+        match body.gesture {
+            None => s.session.execute_batch(&me, Source::Ui, body.commands),
+            Some(g) => s
+                .session
+                .execute_batch_gesture(&me, Source::Ui, body.commands, &g),
+        }
     };
     match res {
         Ok(outcomes) => {
@@ -75,50 +85,63 @@ async fn post_redo(State(st): State<AppState>) -> Json<Value> {
 }
 
 async fn get_devices() -> Json<Value> {
-    Json(devices_json().clone())
+    Json(devices_json())
 }
 
 /// Every device type with its presets (`presets: [{name, tags, params: {id: value}}]`, empty
 /// when it ships none; hosted plugins add `plugin: {format, vendor, version}`). Built-in devices are instantiated once to read them; hosted plugins'
 /// come from their scan.
-fn devices_json() -> &'static Value {
-    static DEVICES: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    DEVICES.get_or_init(|| {
-        let list = studio_engine::device_infos()
-            .into_iter()
-            .map(|info| {
-                let presets = match info.role {
-                    _ if studio_host::is_hosted_kind(info.kind) => {
-                        Some(studio_host::presets(info.kind))
-                    }
-                    DeviceRole::Instrument => {
-                        studio_synths::create(info.kind, 48_000.0).map(|d| d.presets())
-                    }
-                    _ => studio_fx::create(info.kind, 48_000.0).map(|d| d.presets()),
+/// Kept until the known plugins change.
+fn devices_json() -> Value {
+    static DEVICES: std::sync::Mutex<Option<(u64, Value)>> = std::sync::Mutex::new(None);
+    let mut kept = DEVICES.lock().unwrap();
+    // Before the list is read: a change while it is being read makes it old.
+    let version = studio_host::version();
+    if let Some((v, list)) = kept.as_ref() {
+        if *v == version {
+            return list.clone();
+        }
+    }
+    let list = list_devices();
+    *kept = Some((version, list.clone()));
+    list
+}
+
+fn list_devices() -> Value {
+    let list = studio_engine::device_infos()
+        .into_iter()
+        .map(|info| {
+            let presets = match info.role {
+                _ if studio_host::is_hosted_kind(info.kind) => {
+                    Some(studio_host::presets(info.kind))
                 }
-                .unwrap_or(&[]);
-                // Effects say whether they listen to a key, so the rack offers a picker.
-                let sidechain = match info.role {
-                    DeviceRole::Instrument => None,
-                    _ => studio_fx::create(info.kind, 48_000.0).map(|d| d.accepts_sidechain()),
-                };
-                let mut v = serde_json::to_value(info).unwrap_or(Value::Null);
-                v["presets"] = presets.iter().map(preset_json).collect();
-                if let Some(sc) = sidechain {
-                    v["sidechain"] = json!(sc);
+                DeviceRole::Instrument => {
+                    studio_synths::create(info.kind, 48_000.0).map(|d| d.presets())
                 }
-                if let Some(p) = studio_host::plugin(info.kind) {
-                    v["plugin"] = json!({
-                        "format": p.format,
-                        "vendor": p.vendor,
-                        "version": p.version,
-                    });
-                }
-                v
-            })
-            .collect();
-        Value::Array(list)
-    })
+                _ => studio_fx::create(info.kind, 48_000.0).map(|d| d.presets()),
+            }
+            .unwrap_or(&[]);
+            // Effects say whether they listen to a key, so the rack offers a picker.
+            let sidechain = match info.role {
+                DeviceRole::Instrument => None,
+                _ => studio_fx::create(info.kind, 48_000.0).map(|d| d.accepts_sidechain()),
+            };
+            let mut v = serde_json::to_value(info).unwrap_or(Value::Null);
+            v["presets"] = presets.iter().map(preset_json).collect();
+            if let Some(sc) = sidechain {
+                v["sidechain"] = json!(sc);
+            }
+            if let Some(p) = studio_host::plugin(info.kind) {
+                v["plugin"] = json!({
+                    "format": p.format,
+                    "vendor": p.vendor,
+                    "version": p.version,
+                });
+            }
+            v
+        })
+        .collect();
+    Value::Array(list)
 }
 
 fn preset_json(p: &Preset) -> Value {
@@ -139,7 +162,8 @@ struct ActionsQuery {
 }
 
 /// `GET /api/actions`: the live log's entries, without the project each session and snapshot
-/// event carries (the whole project, once per start: only the event's name is worth a row).
+/// event carries (the whole project, once per start): of it, only what the entries up to the next
+/// one speak of keeps its name, as `names`, so a line about another song can still say what it was.
 async fn get_actions(State(st): State<AppState>, Query(q): Query<ActionsQuery>) -> Json<Value> {
     let path = st.studio.lock().unwrap().data_dir.join("actions.jsonl");
     let limit = q.limit.unwrap_or(200);
@@ -152,18 +176,77 @@ async fn get_actions(State(st): State<AppState>, Query(q): Query<ActionsQuery>) 
     .ok()
     .and_then(Result::ok)
     .unwrap_or_default();
-    for e in &mut entries {
-        without_snapshot(e);
-    }
+    names_for_snapshots(&mut entries);
     Json(serde_json::to_value(&entries).unwrap_or(Value::Null))
 }
 
-/// Drops the project snapshot an event's detail carries.
-fn without_snapshot(e: &mut studio_log::Entry) {
-    if let studio_core::Action::Event { detail, .. } = &mut e.action {
-        if let Some(d) = detail.as_object_mut() {
-            d.remove("project");
+/// Puts `names` (`{"12": {"name": "Bass"}, "13": {"name": "Poly", "kind": "synth.poly"}}`) where an
+/// event's detail carries the project: the tracks, clips and devices later entries point at.
+fn names_for_snapshots(entries: &mut [studio_log::Entry]) {
+    let mut ids: HashSet<u64> = HashSet::new();
+    for e in entries.iter_mut().rev() {
+        match &mut e.action {
+            studio_core::Action::Event { detail, .. } => {
+                let Some(d) = detail.as_object_mut() else {
+                    continue;
+                };
+                let Some(project) = d.remove("project") else {
+                    ids.extend(
+                        ["track", "clip", "device"]
+                            .iter()
+                            .filter_map(|k| d.get(*k).and_then(Value::as_u64)),
+                    );
+                    continue;
+                };
+                let mut names = serde_json::Map::new();
+                named_things(&project, &ids, &mut names);
+                ids.clear();
+                if !names.is_empty() {
+                    d.insert("names".into(), Value::Object(names));
+                }
+            }
+            studio_core::Action::Command { command, .. }
+            | studio_core::Action::Rejected { command, .. } => {
+                if let Ok(v) = serde_json::to_value(command) {
+                    whole_numbers(&v, &mut ids);
+                }
+            }
+            _ => {}
         }
+    }
+}
+
+/// Every whole number in a command that can be an id; a clip's notes hold none that are named.
+fn whole_numbers(v: &Value, out: &mut HashSet<u64>) {
+    match v {
+        Value::Number(n) => out.extend(n.as_u64()),
+        Value::Array(a) => a.iter().for_each(|x| whole_numbers(x, out)),
+        Value::Object(o) => o
+            .iter()
+            .filter(|(k, _)| *k != "notes")
+            .for_each(|(_, x)| whole_numbers(x, out)),
+        _ => {}
+    }
+}
+
+/// The objects of a project with one of `ids` and a name.
+fn named_things(v: &Value, ids: &HashSet<u64>, out: &mut serde_json::Map<String, Value>) {
+    match v {
+        Value::Array(a) => a.iter().for_each(|x| named_things(x, ids, out)),
+        Value::Object(o) => {
+            let id = o.get("id").and_then(Value::as_u64);
+            if let (Some(id), Some(name)) = (id.filter(|id| ids.contains(id)), o.get("name")) {
+                let mut thing = json!({ "name": name });
+                if let Some(kind) = o.get("params").and(o.get("kind")) {
+                    thing["kind"] = kind.clone();
+                }
+                out.insert(id.to_string(), thing);
+            }
+            o.iter()
+                .filter(|(k, _)| *k != "notes" && *k != "params" && *k != "data")
+                .for_each(|(_, x)| named_things(x, ids, out));
+        }
+        _ => {}
     }
 }
 
@@ -231,8 +314,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_plugin_installed_while_the_studio_runs_joins_the_device_list() {
+        let has = |kind: &str| {
+            devices_json()
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["kind"] == kind)
+        };
+        assert!(!has("clap:com.acme.late"));
+        let plugin = serde_json::from_value(json!({
+            "format": "clap", "id": "com.acme.late", "name": "Late", "role": "effect", "path": "/nowhere",
+        }))
+        .unwrap();
+        let mut all = studio_host::plugins();
+        let before = all.clone();
+        all.push(plugin);
+        studio_host::set_plugins(all);
+        assert!(has("clap:com.acme.late"));
+        studio_host::set_plugins(before);
+        assert!(!has("clap:com.acme.late"));
+    }
+
+    #[test]
     fn devices_list_their_presets_as_param_maps() {
-        let list = devices_json().as_array().unwrap();
+        let list = devices_json();
+        let list = list.as_array().unwrap();
         assert!(!list.is_empty());
         assert!(list
             .iter()
@@ -249,7 +356,8 @@ mod tests {
 
     #[test]
     fn effects_say_whether_they_take_a_sidechain() {
-        let list = devices_json().as_array().unwrap();
+        let list = devices_json();
+        let list = list.as_array().unwrap();
         let get = |kind: &str| list.iter().find(|d| d["kind"] == kind).unwrap();
         assert_eq!(get("fx.compressor")["sidechain"], true);
         assert_eq!(get("fx.bitcrush")["sidechain"], false);
@@ -270,10 +378,47 @@ mod tests {
             project: "x".into(),
             tempo_bpm: 120.0,
         };
-        without_snapshot(&mut e);
+        names_for_snapshots(std::slice::from_mut(&mut e));
         let studio_core::Action::Event { detail, .. } = &e.action else {
             panic!("an event")
         };
         assert_eq!(detail, &json!({ "path": "p.nervess" }));
+    }
+
+    #[test]
+    fn a_loaded_song_keeps_only_the_names_the_log_speaks_of() {
+        let entry = |seq: u64, rest: Value| -> studio_log::Entry {
+            let mut v = json!({ "seq": seq, "at_ms": 0, "actor": { "kind": "human", "name": "human" },
+                "source": "ui", "project": "A", "tempo_bpm": 120.0 });
+            v.as_object_mut()
+                .unwrap()
+                .extend(rest.as_object().unwrap().clone());
+            serde_json::from_value(v).unwrap()
+        };
+        let song = json!({ "tracks": [
+            { "id": 7, "name": "Kick", "kind": "instrument", "instrument": { "id": 9, "name": "Glue", "kind": "fx.glue", "params": {} } },
+            { "id": 8, "name": "Bass", "kind": "instrument" } ] });
+        let mut entries = vec![
+            entry(
+                1,
+                json!({ "action": "event", "what": "session_start", "detail": { "path": "/a", "project": song } }),
+            ),
+            entry(
+                2,
+                json!({ "action": "command", "outcome": { "created": [] },
+                    "command": { "type": "set_sidechain", "device": 9, "source": 7 } }),
+            ),
+            entry(
+                3,
+                json!({ "action": "event", "what": "session_start", "detail": { "path": "/b", "project": song } }),
+            ),
+        ];
+        names_for_snapshots(&mut entries);
+        let v = serde_json::to_value(&entries).unwrap();
+        assert_eq!(
+            v[0]["detail"],
+            json!({ "path": "/a", "names": { "7": { "name": "Kick" }, "9": { "name": "Glue", "kind": "fx.glue" } } })
+        );
+        assert_eq!(v[2]["detail"], json!({ "path": "/b" }));
     }
 }

@@ -12,12 +12,16 @@
   /* Text */
   --text: #d8dce2;
   --text-bright: #f1f3f6;
-  --muted: #8a919c;
-  --dim: #5f6670;
+  --muted: #9ea4ae;
+  --dim: #81878f;
   /* Accents */
   --accent: #e0a030;
   --accent-dim: #8a6420;
   --accent-2: #4ea1d3;
+  /* The same colours as words: a light theme needs them darker to be read. */
+  --accent-text: var(--accent);
+  --warn-text: var(--warn);
+  --ok-text: var(--ok);
   --sel: rgba(78, 161, 211, 0.28);
   /* The frame of the panel with keyboard focus (layout/focus.css). */
   --focus-area: color-mix(in srgb, var(--accent-2) 60%, transparent);
@@ -30,6 +34,11 @@
   --marker: #c9c36a;
   --loop-tint: rgba(78, 161, 211, 0.10);
   --lcd-bg: #0b0d0f;
+  /* Text on the displays, which are dark in every theme. */
+  --lcd-text: #f1f3f6;
+  --lcd-dim: #8a919c;
+  /* Scale lines on a display: dark in every theme, as the displays are. */
+  --lcd-line: #2e333b;
   --on-accent: #111;
   --shadow: rgba(0, 0, 0, .5);
   /* Meter zones */
@@ -72,8 +81,8 @@
   --line-2: #314057;
   --text: #d3dbe8;
   --text-bright: #eef3fb;
-  --muted: #8592a8;
-  --dim: #56627a;
+  --muted: #95a1b5;
+  --dim: #798498;
   --accent: #36c2c9;
   --accent-dim: #1d6a6e;
   --accent-2: #8f8cf0;
@@ -94,8 +103,8 @@
   --line-2: #463a33;
   --text: #e4dbd2;
   --text-bright: #f8f1ea;
-  --muted: #a09185;
-  --dim: #6c6058;
+  --muted: #ac9e92;
+  --dim: #8e827a;
   --accent: #f07b2c;
   --accent-dim: #8c4517;
   --accent-2: #e8b44a;
@@ -116,21 +125,25 @@
   --line-2: #bcc2cb;
   --text: #2b3038;
   --text-bright: #11151a;
-  --muted: #646c78;
-  --dim: #9aa1ab;
+  --muted: #515863;
+  --dim: #626972;
   --accent: #c7801a;
   --accent-dim: #f0cf98;
-  --accent-2: #2b7fb8;
+  --accent-2: #236e9f;
+  --accent-text: #8d5508;
+  --warn-text: #7d5c06;
+  --ok-text: #2b7433;
   --sel: rgba(43, 127, 184, 0.22);
   --danger: #c2462c;
   --warn: #b98a12;
   --ok: #3f9a48;
   --mute: #c7801a;
-  --solo: #2b7fb8;
+  --solo: #236e9f;
   --arm: #c2462c;
   --marker: #8a7e12;
   --loop-tint: rgba(43, 127, 184, 0.10);
   --lcd-bg: #1d2127;
+  --lcd-line: #3a414c;
   --shadow: rgba(30, 40, 55, .22);
   color-scheme: light;
 }
@@ -153,6 +166,11 @@ button:active { background: var(--panel-3); }
 button:disabled { opacity: .4; cursor: default; }
 button.on, button[aria-pressed="true"] { background: var(--accent-dim); border-color: var(--accent); color: var(--text-bright); }
 input, select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); height: var(--control-h); padding: 0 6px; }
+/* Every dropdown has the same face and the same arrow. */
+select { appearance: none; padding: 0 18px 0 6px; cursor: pointer; background: var(--panel-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%238a919c'/%3E%3C/svg%3E") no-repeat right 5px center; }
+select option { background: var(--panel); color: var(--text); }
+/* A tick box is as tall as it is, not as tall as a text field. */
+input[type="checkbox"], input[type="radio"] { height: auto; margin: 0; }
 input:focus, select:focus { border-color: var(--accent-2); }
 .icon-btn { background: transparent; border-color: transparent; padding: 0 5px; color: var(--muted); }
 .icon-btn:hover { color: var(--text-bright); background: var(--hover); }

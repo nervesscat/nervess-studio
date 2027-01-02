@@ -1,7 +1,7 @@
 //! Linked clips: copies of a pattern that share their notes, so one edit changes every copy
 //! ("make the bass line in every chorus a fifth higher"), and making one copy unique again.
 
-use crate::notation::{beats_per_bar, format_position, position_arg};
+use crate::notation::{format_position, position_arg, Bars};
 use crate::plan::{reply, Plan};
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Value};
@@ -48,12 +48,12 @@ fn group(p: &Project, clip: Id) -> Vec<Value> {
     if !ids.is_empty() {
         ids.push(clip);
     }
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let mut clips: Vec<_> = ids.iter().filter_map(|id| p.clip(*id)).collect();
     clips.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.track.cmp(&b.track)));
     clips
         .iter()
-        .map(|c| json!({ "id": c.id, "track": c.track, "name": c.name, "start": format_position(c.start, bpb) }))
+        .map(|c| json!({ "id": c.id, "track": c.track, "name": c.name, "start": format_position(c.start, &ruler) }))
         .collect()
 }
 
@@ -95,14 +95,14 @@ fn link_clips(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 
 fn duplicate_linked(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let clip = resolve::clip_arg(p, a, "clip")?;
     let c = p.clip(clip).unwrap();
     let times = args::opt_u64(a, "times")?.unwrap_or(1);
     if !(1..=MAX_COPIES).contains(&times) {
         return Err(format!("`times` must be 1..{MAX_COPIES}"));
     }
-    let first = position_arg(a, "start", bpb)?.unwrap_or(c.start + c.length);
+    let first = position_arg(a, "start", &ruler)?.unwrap_or(c.start + c.length);
     let length = c.length;
     let mut plan = Plan::new(ctx);
     let mut ids = vec![clip];
@@ -115,7 +115,7 @@ fn duplicate_linked(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     }
     plan.push(Command::LinkClips { clips: ids.clone() })?;
     plan.commit(ctx)?;
-    let end = format_position(first + times as f64 * length, bpb);
+    let end = format_position(first + times as f64 * length, &ruler);
     Ok(reply(ctx, json!({ "clips": &ids[1..], "end": end })))
 }
 

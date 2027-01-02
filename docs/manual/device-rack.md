@@ -16,6 +16,8 @@ insert in the playlist or mixer opens that device here.
 - Effects follow in signal order. **+ Effect** (a searchable list) appends one.
 - Drag an effect card by its header onto the left or right half of another card to reorder;
   or use the ‹ › move buttons.
+- A chain longer than the rack shows its devices by name over the cards: click one to go there. The
+  wheel runs along the chain too.
 - Delete / Backspace (rack focused) removes the selected device.
 
 ## A device card
@@ -28,7 +30,7 @@ Header, left to right:
 | Fold | Collapse / expand the card. |
 | Name | Hover for the device's description. |
 | ⇄ (instruments) | Replace the instrument with another kind. |
-| ‹ preset menu › | Step to the previous / next preset, or pick one. The menu shows the preset the current settings match, if any. |
+| ‹ preset menu › | Step to the previous / next preset, or pick one: the ones you saved are on top. The menu shows the preset the current settings match, if any. |
 | Randomise | Random settings (output levels are kept). |
 | Copy / Paste settings | Paste works on a device of the same kind. |
 | Move left / right | Reorder effects. |
@@ -39,7 +41,8 @@ Header, left to right:
 Body: every parameter the device describes, grouped as the device groups them. Continuous
 parameters are knobs, on/off parameters toggles, choices menus. Knob gestures are on the
 [transport page](transport.md#knobs-faders-and-number-fields). Applying a preset, randomising,
-pasting and resetting each change many parameters as one undo step.
+pasting and resetting each change many parameters as one undo step. A device with more than 24
+parameters has a box to filter them by name.
 
 ### Faces
 
@@ -51,12 +54,19 @@ Some instruments get an editor face instead of knob rows, built from their own p
   (Chip, Game Boy, SID).
 - **FM**: an operator algorithm diagram plus per-operator sections, for devices with operator
   groups and an *Algorithm* choice (such as FM4).
+- **Zones**: the Sampler's and Multisampler's map of samples, keys across and velocity up. Drop
+  samples on a key (Alt: the sample fills the free keys around it), click a zone for its
+  settings, and drag its edges to change the keys and velocities it plays.
+
+A panel or a set of knob groups too long for the rack goes on more lines when the rack is tall
+enough: drag the rack's upper edge, or use the Sound workspace.
 
 Envelope curves can be dragged directly: drag a handle (Shift: fine), or focus it and use the
 arrows; double-click a handle to reset it.
 
-A device whose kind the studio does not know (for example a missing plugin) shows its stored
-values as editable numbers. Devices that keep text values (such as a sample path) show them as
+A plugin that is not installed here says so on its card, and is marked ⚠ in the playlist and the
+mixer: an instrument is then silent, an effect passes the sound through. Its settings stay in the
+song, under **Stored settings**. Devices that keep text values (such as a sample path) show them as
 text fields.
 
 For each built-in device's parameters and presets, see [Instruments and effects](devices/README.md).

@@ -93,6 +93,12 @@ pub trait Host {
     /// The project now belongs to `path` (or to no file), saved at `revision`.
     fn set_project_file(&mut self, _path: Option<PathBuf>, _revision: u64) {}
 
+    /// Where the open project, which has no file, is autosaved; `None` when the host keeps no such
+    /// place, and a free one is taken.
+    fn autosave_target(&mut self, _project: &Project) -> Option<PathBuf> {
+        None
+    }
+
     /// The session's project was replaced (open, new): the studio stops and rewinds, as when
     /// the UI opens a file.
     fn project_loaded(&mut self) {}

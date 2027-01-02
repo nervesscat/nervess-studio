@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, controllersPush, midiIn } from "../../api/client";
+import { api, controllersPush, isMissing, midiIn } from "../../api/client";
 import type { ControllersStatus, ControllerStatus, IoStatus, MidiPort, ProfileSummary, SurfaceView, VelocityCurve } from "../../api/types";
 import { onFrame, Select, Toggle } from "../../components";
+import { EmptyState } from "../../components/EmptyState";
 import { useStudio } from "../../store";
 import { describeMidiIn } from "../Input";
 import {
@@ -9,6 +10,7 @@ import {
   scriptChoice, scriptLabel, scriptOptions, scriptText, scriptValue, type CurvePick,
 } from "./model";
 import "./controllers.css";
+import { Loading } from "../../components/Loading";
 
 const st = useStudio.getState;
 
@@ -30,6 +32,7 @@ const LOG_ROWS = 10;
 export function ControllersPanel() {
   const io = useStudio((s) => s.io);
   const ioAvailable = useStudio((s) => s.ioAvailable);
+  const unread = useStudio((s) => (s.io ? null : s.ioError));
   const shown = useStudio((s) => s.ui.bottomOpen && s.ui.bottomTab === "controllers");
   const project = useStudio((s) => s.project);
   const [status, setStatus] = useState<ControllersStatus | null>(null);
@@ -46,13 +49,14 @@ export function ControllersPanel() {
     try {
       setStatus(await api.io.controllers());
       setMissing(false);
-    } catch {
-      setMissing(true);
+    } catch (e) {
+      setMissing(isMissing(e));
     } finally {
       busy.current = false;
     }
   }, []);
 
+  const online = useStudio((s) => s.connected);
   const connected = io?.midi_inputs.filter((p) => p.connected).map((p) => p.id).join("\n") ?? "";
   useEffect(() => {
     if (shown && ioAvailable) void load();
@@ -113,12 +117,16 @@ export function ControllersPanel() {
   return (
     <div className="panel ctl" data-testid="controllers-panel">
       {ioAvailable === false && <div className="io-note">This studio has no live input (an older server): hardware controllers are unavailable.</div>}
+      {!io && !unread && ioAvailable === null && <Loading className="io-empty" />}
+      {unread && <div className="io-note" role="status">Could not read the inputs, trying again: {unread}</div>}
       {io && !io.hardware && <div className="io-note">Built without hardware input support: no MIDI ports to connect.</div>}
-      {missing && ioAvailable && <div className="io-note">This studio has no controller scripts (an older server): connected ports work as plain MIDI and MIDI learn.</div>}
+      {missing && ioAvailable && online && <div className="io-note">This studio has no controller scripts (an older server): connected ports work as plain MIDI and MIDI learn.</div>}
       <div className="io-cols">
         {io && <Ports io={io} status={status} />}
         <div className="ctl-cards">
-          {io && status && status.controllers.length === 0 && <div className="io-empty">Connect a MIDI input to pick its script and test it.</div>}
+          {io && status && status.controllers.length === 0 && (
+            <EmptyState title="No controller connected" hint="Connect one on the left to choose what its knobs, pads and buttons do here, and to test them." />
+          )}
           {status?.controllers.map((c) => (
             <ControllerCard
               key={c.port}
@@ -139,14 +147,14 @@ export function Ports({ io, status }: { io: IoStatus; status: ControllersStatus 
   return (
     <section className="io-col">
       <div className="io-head">
-        <span>MIDI ports</span>
+        <span>MIDI inputs</span>
         <span className="tabbar-fill" />
         <button className="io-btn" title="List the MIDI ports again" onClick={() => call(api.io.rescanMidi)}>
           Rescan
         </button>
       </div>
       <div className="io-list">
-        {io.midi_inputs.length === 0 && <div className="io-empty">No MIDI inputs found.</div>}
+        {io.midi_inputs.length === 0 && <div className="io-empty">No MIDI keyboard or controller found. Plug one in, then press Rescan.</div>}
         {io.midi_inputs.map((p) => {
           const c = status?.controllers.find((c) => c.port === p.id);
           const script = c?.script ? status?.scripts.find((s) => s.id === c.script) : undefined;

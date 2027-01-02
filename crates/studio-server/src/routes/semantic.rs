@@ -105,7 +105,10 @@ async fn post_adjective(State(st): State<AppState>, Json(b): Json<AdjectiveBody>
     let Some(phrase) = Adjective::parse_phrase(&b.adjective) else {
         return error(
             StatusCode::UNPROCESSABLE_ENTITY,
-            format!("unknown adjective {:?}", b.adjective),
+            format!(
+                "“{}” is not a sound word. Try warmer or brighter.",
+                b.adjective.trim()
+            ),
         );
     };
     if !b.amount.is_finite() || !(-3.0..=3.0).contains(&b.amount) {

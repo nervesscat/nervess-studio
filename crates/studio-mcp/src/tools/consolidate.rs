@@ -9,7 +9,7 @@
 
 use super::hints::isolate;
 use super::slicing::sample_dir;
-use crate::notation::{beats_per_bar, format_position, parse_position};
+use crate::notation::{format_position, parse_position, Bars};
 use crate::plan::{reply, Plan};
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Value};
@@ -70,10 +70,10 @@ pub fn tools() -> Vec<Tool> {
 }
 
 fn position(p: &Project, a: &Value, key: &str) -> Result<Option<Beats>, String> {
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     match a.get(key).filter(|v| !v.is_null()) {
         None => Ok(None),
-        Some(v) => parse_position(v, bpb).map(Some),
+        Some(v) => parse_position(v, &ruler).map(Some),
     }
 }
 
@@ -195,10 +195,10 @@ fn consolidate_clips(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         name: Some(name),
     })?;
     plan.commit(ctx)?;
-    let bpb = beats_per_bar(ctx.session.project().time_signature);
+    let ruler = Bars::of(ctx.session.project());
     Ok(reply(
         ctx,
-        json!({ "clip": clip, "file": path, "source": source, "start": format_position(from, bpb), "length": to - from }),
+        json!({ "clip": clip, "file": path, "source": source, "start": format_position(from, &ruler), "length": to - from }),
     ))
 }
 

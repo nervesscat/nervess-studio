@@ -26,7 +26,7 @@ Each track header:
 | Colour swatch | Click to pick a colour. |
 | Number and name | Double-click the name to rename (Enter / Esc). |
 | Instrument name | Click to open the instrument in the [device rack](device-rack.md). Shows *No instrument* or *Audio*. |
-| **M** / **S** / **●** | Mute, solo, record arm. Tracks silenced by another track's solo are dimmed. Arm is stored on the track and the track records when you press record ([Recording](recording.md)). |
+| **M** / **S** / **●** | Mute, solo, record arm, as in the [mixer](mixer.md): Ctrl-click S solos only this track, Shift-click makes it solo safe (dashed). Tracks that cannot be heard (another track's solo, a muted group or VCA) are dimmed, and so are their clips. Arm is stored on the track and the track records when you press record ([Recording](recording.md)). |
 | Volume knob | −60 to +6 dB. |
 | Pan knob | Double-click centres. Hidden on short lanes. |
 | Meter | Track level (stays at zero until live playback exists). |
@@ -44,14 +44,15 @@ Each track header:
 
 | Gesture | Effect |
 | --- | --- |
-| Double-click an empty lane | New one-bar MIDI clip at that bar (instrument tracks only). |
+| Double-click an empty lane | New one-bar MIDI clip at that bar (instrument tracks; any other track says what goes there). |
 | Click | Select (narrows to that clip). Shift- or Ctrl-click adds; on a selected clip, removes it from the selection. |
 | Drag on empty space | Marquee select (Shift/Ctrl: add to the selection). |
-| Drag a clip | Move the selection in time and across tracks, on the snap grid (Alt: free). |
+| Drag a clip | Move the selection in time and across tracks, on the snap grid (Alt: free). Held at the edge, the song scrolls on under it; so for a resize, a loop, a marker and a selection box. |
 | Ctrl-drag | Copy the selection. |
 | Drag the right edge | Resize the selected clips. |
-| Double-click a clip | Open it in the [piano roll](piano-roll.md) (Enter does the same). |
+| Double-click a clip | Open it in the [piano roll](piano-roll.md), which then takes the keys (Enter does the same). |
 | Right-click a clip | Delete it (or the whole selection if it is selected). |
+| Right-click an empty place | A menu of what can go there: a new clip, what you copied, a marker; or play from there. Below the last track it adds one. |
 
 Keys while the playlist has focus:
 
@@ -59,15 +60,13 @@ Keys while the playlist has focus:
 | --- | --- |
 | Delete / Backspace | Delete the selected clips. |
 | Ctrl+A | Select all clips. |
-| Ctrl+C / Ctrl+V | Copy clips / paste them at the playhead (on the grid). |
+| Ctrl+C / Ctrl+V | Copy clips / paste them at the playhead (on the grid). In another song they go to the tracks of the same name, or to new ones. |
 | Ctrl+D | Duplicate the selection right after itself (rounded up to whole bars). |
 | ← / → | Nudge the selected clips by one grid step (a quarter beat when snap is off). |
 | Ctrl+E | Split the selected clips at the playhead. The left part keeps the notes that start before the cut (shortened to it), the right part the rest. Audio clips only change length. |
-| F2 | Rename the selected clip. |
+| Ctrl+J | Join the selected clips into one, on each track that has two or more of them. Audio clips join when they are pieces of one recording. |
+| F2 | Rename the selected clips (several get the same name); with none selected, the selected track. |
 | Ctrl+L | Loop the selected clips (with no selection: loop on / off). |
-
-Splitting, and Ctrl-dragging a copy onto another track, are made of two command batches, so
-they take two undo steps.
 
 ### Linked clips
 
@@ -102,7 +101,7 @@ The ruler has three strips:
 | Top (loop) | Drag | Draw a loop region. |
 | | Drag inside the region / its edges | Move it / resize it. |
 | | Double-click | Loop off. |
-| Middle | Click | Move the playhead (snapped). |
+| Middle | Click / drag | Move the playhead (snapped; Alt: freely). |
 | Bottom (markers) | Double-click empty space / a marker | Add a marker (asks for a name) / rename it. |
 | | Click a marker | Jump to it. |
 | | Drag a marker | Move it. |
@@ -148,6 +147,7 @@ pointer position and the transport's position follow the meter changes.
 | --- | --- |
 | Wheel | Scroll vertically (and horizontally with a trackpad). |
 | Shift + wheel | Scroll horizontally. |
+| Middle-drag | Pan. |
 | Ctrl + wheel | Zoom at the pointer. |
 | Alt + wheel | Lane height. |
 | Scrollbar under the lanes | Drag to scroll. |
@@ -160,3 +160,5 @@ pointer position and the transport's position follow the meter changes.
 - **From your desktop**: drop `.mid` files (imported as new tracks at the bar under the pointer)
   or `.wav` files (placed as audio clips on the snap grid: on the audio track under the pointer,
   otherwise each on a new audio track). See [Files](files.md#audio-import).
+- While a sample or a file is held over the playlist, a line shows the position and the track it
+  would land on.

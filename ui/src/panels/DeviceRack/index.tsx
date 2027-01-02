@@ -1,14 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DeviceInfo, Id } from "../../api/types";
 import { DevicePicker, noteEvent, Toggle } from "../../components";
 import { useShortcuts } from "../../shortcuts";
 import { bindKeys, RACK_KEYS } from "../../shortcuts/keymap";
 import { useAutomationWrite } from "../../automation/live";
 import { useStudio } from "../../store";
+import { ChainMap } from "./ChainMap";
 import { ChainMacros } from "./ChainMacros";
 import { DeviceCard } from "./DeviceCard";
 import { chainOf, ownerOf } from "./helpers";
-import { bypassCommand, moveCommand, neighbour, presetStep, selectedIn } from "./keys";
+import { bypassCommand, moveCommand, neighbour, presetStep, rackOrder, selectedIn } from "./keys";
 import "./rack.css";
 import { Connecting, EmptyState } from "../../components/EmptyState";
 
@@ -17,10 +18,12 @@ export function DeviceRack() {
   const project = useStudio((s) => s.project);
   const devices = useStudio((s) => s.devices);
   const selectedTrack = useStudio((s) => s.selectedTrack);
+  const trackPicks = useStudio((s) => s.trackPicks);
   const selectedDevice = useStudio((s) => s.selectedDevice);
   const select = useStudio((s) => s.select);
   const run = useStudio((s) => s.run);
   const [master, setMaster] = useState(false);
+  const cards = useRef<HTMLDivElement>(null);
 
   // A device selected elsewhere (the mixer's inserts) brings its chain into the rack.
   useEffect(() => {
@@ -35,7 +38,7 @@ export function DeviceRack() {
   // Picking a track elsewhere (playlist, mixer) leaves the master view.
   useEffect(() => {
     if (selectedTrack !== null) setMaster(false);
-  }, [selectedTrack]);
+  }, [selectedTrack, trackPicks]);
 
   const chainNow = project ? chainOf(project, master ? null : selectedTrack) : null;
   const current = chainNow ? selectedIn(chainNow, selectedDevice) : null;
@@ -50,7 +53,7 @@ export function DeviceRack() {
   const preset = (dir: 1 | -1) => {
     const step = current && presetStep(current, devices.find((d) => d.kind === current.kind), dir);
     if (!step || !current) return;
-    void run(step.command);
+    void run(...step.commands);
     noteEvent("preset_browse", { kind: current.kind, preset: step.preset });
   };
   useShortcuts(
@@ -104,17 +107,18 @@ export function DeviceRack() {
         <select
           className="w-select rack-target"
           aria-label="Show the devices of"
-          value={master ? "master" : selectedTrack ?? ""}
+          value={master || selectedTrack === null ? "master" : selectedTrack}
           onChange={(e) => {
-            if (e.target.value === "master") setMaster(true);
-            else {
+            if (e.target.value === "master") {
+              setMaster(true);
+              select({ selectedDevice: null });
+            } else {
               setMaster(false);
               select({ selectedTrack: Number(e.target.value) });
             }
           }}
           onKeyDown={(e) => e.stopPropagation()}
         >
-          {!master && selectedTrack === null && <option value="">Select a track…</option>}
           {project.tracks.map((t) => (
             <option key={t.id} value={t.id}>
               {t.name}
@@ -123,14 +127,16 @@ export function DeviceRack() {
           <option value="master">Master</option>
         </select>
         {chain && <span className="rack-chip" style={{ background: chain.color }} />}
-        {chain && (master || selectedTrack !== null) && <ChainMacros track={chain.track} />}
+        {chain && <ChainMacros track={chain.track} />}
         <span className="rack-spacer" />
         <WriteToggle />
       </div>
       {!chain ? (
         <EmptyState glyph="⧉" title="No track selected" hint="Select a track (or Master) to see its instrument and effects." />
       ) : (
-        <div className="rack-chain">
+        <>
+        <ChainMap devices={rackOrder(chain)} chain={cards} />
+        <div className="rack-chain" ref={cards}>
           {chain.canHoldInstrument &&
             (chain.instrument ? (
               <DeviceCard
@@ -173,6 +179,7 @@ export function DeviceRack() {
             </div>
           )}
         </div>
+        </>
       )}
     </div>
   );

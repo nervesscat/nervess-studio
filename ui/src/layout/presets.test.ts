@@ -17,6 +17,6 @@ describe("layout presets", () => {
     expect(layoutPatch("focus", { ...ui, browserOpen: false, logOpen: false }, 900)).toEqual({ browserOpen: true, logOpen: true });
   });
   it("reset restores the default sizes", () => {
-    expect(layoutPatch("reset", ui, 900)).toMatchObject({ bottomTab: DEFAULT_UI.bottomTab, bottomHeight: DEFAULT_UI.bottomHeight });
+    expect(layoutPatch("reset", { ...ui, workspace: "sound" }, 900)).toMatchObject({ workspace: DEFAULT_UI.workspace, bottomTab: DEFAULT_UI.bottomTab, bottomHeight: DEFAULT_UI.bottomHeight });
   });
 });

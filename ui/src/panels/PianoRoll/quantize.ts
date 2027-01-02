@@ -32,6 +32,8 @@ export interface QuantizeSettings {
    * Notes far off the grid (deliberate pushes, flams) keep their place.
    */
   window: number;
+  /** The bar the grid is counted in (beats). */
+  bar?: number;
   /** Every note's length with `move: "fixed"`, in beats. */
   fixedLength: number;
   /** Ends never pull a note shorter than this (beats). */
@@ -48,7 +50,7 @@ export const DEFAULT_QUANTIZE: Omit<QuantizeSettings, "grid"> = {
 
 /** `beat` moved `strength` of the way to its (swung) grid line, if within the window. */
 function pull(beat: number, s: QuantizeSettings, strength: number, swing: number, window: number): number {
-  const line = swingRound(beat, s.grid, swing);
+  const line = swingRound(beat, s.grid, swing, s.bar);
   if (window < 1 && Math.abs(line - beat) > window * s.grid + 1e-9) return beat;
   return tidy(beat + (line - beat) * strength);
 }

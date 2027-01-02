@@ -1,12 +1,12 @@
 import { useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import type { Track } from "../../api/types";
-import { api, meters } from "../../api/client";
+import { meters } from "../../api/client";
 import { Knob, Meter, PanKnob, Toggle, memoLatest } from "../../components";
 import { useStudio } from "../../store";
-import { colorByType } from "./colors";
-import { openContextMenu } from "../../overlays/ContextMenu";
-import { trackMenu } from "./menus";
-import { clickMode, muteCommands, soloCommands } from "../Mixer/helpers";
+import { openTrackMenu } from "./openTrackMenu";
+import { clickMode, muteCommands, slotName, soloCommands } from "../Mixer/helpers";
+import { isMissing, missingEffect, missingWord } from "../../lib/missingDevices";
+import { formatDelay } from "../../lib/trackDelay";
 
 /** A meter frame older than this reads as silence. */
 const STALE_MS = 300;
@@ -59,6 +59,7 @@ function TrackHeaderView({
 }: Props) {
   const isGroup = track.kind === "group";
   const run = useStudio((s) => s.run);
+  const devices = useStudio((s) => s.devices);
   const freezeTrack = useStudio((s) => s.freezeTrack);
   // Freezing renders the whole track first: show it is working until the studio answers.
   const [freezing, setFreezing] = useState(false);
@@ -78,42 +79,11 @@ function TrackHeaderView({
     }, 350);
   };
 
+  const missing = !!track.instrument && isMissing(track.instrument, devices);
   const openDevice = (device: number) => {
     select({ selectedTrack: track.id, selectedDevice: device });
     useStudio.getState().setUi({ bottomOpen: true, bottomTab: "rack" });
   };
-  const onMenu = async (e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest("input")) return;
-    e.preventDefault();
-    const { clientX, clientY } = e;
-    const count = useStudio.getState().project?.tracks.length ?? index + 1;
-    const presets = await api.trackPresets.list().then((l) => l.map((p) => p.name)).catch((): string[] => []);
-    const fail = (err: unknown) => useStudio.getState().setError(err instanceof Error ? err.message : String(err));
-    openContextMenu(
-      clientX,
-      clientY,
-      trackMenu(track, index, count, {
-        run: (...c) => void run(...c),
-        rename: () => setEditing(track.name),
-        openDevice,
-        // Bound to window: a bare `confirm` called as `d.confirm(…)` throws "Illegal invocation".
-        confirm: (message) => window.confirm(message),
-        freeze,
-        noteSolo: () => useStudio.getState().note("solo_listen", { track: track.id }),
-        colorAll: () => {
-          const cmds = colorByType(useStudio.getState().project?.tracks ?? []);
-          if (cmds.length) void run(...cmds);
-        },
-        savePreset: (keepClips) => {
-          const name = window.prompt(keepClips ? "Track template name" : "Track preset name", track.name)?.trim();
-          if (name) void api.trackPresets.save({ track: track.id, name, keep_clips: keepClips }).catch(fail);
-        },
-        presets,
-        addPreset: (name) => void api.trackPresets.add(name, index + 1).catch(fail),
-      }),
-    );
-  };
-
   const rename = () => {
     const name = editing?.trim();
     setEditing(null);
@@ -127,9 +97,9 @@ function TrackHeaderView({
       data-depth={depth}
       data-testid="track-header"
       data-track-id={track.id}
-      data-hint="Click: select · Drag: reorder · Double-click the name: rename · Right-click: track menu (colour, move, delete…)"
+      data-hint="Drag: reorder · Double-click the name: rename · Right-click: menu"
       data-frozen={track.frozen ? "true" : undefined}
-      onContextMenu={(e) => void onMenu(e)}
+      onContextMenu={(e) => void openTrackMenu(e, track, { rename: () => setEditing(track.name), freeze })}
       onPointerDown={(e) => {
         select({ selectedTrack: track.id });
         const t = e.target as HTMLElement;
@@ -176,6 +146,7 @@ function TrackHeaderView({
               className="pl-track-name-input"
               autoFocus
               value={editing}
+              onFocus={(e) => e.target.select()}
               onChange={(e) => setEditing(e.target.value)}
               onBlur={rename}
               onKeyDown={(e) => {
@@ -185,7 +156,7 @@ function TrackHeaderView({
               }}
             />
           ) : (
-            <span className="pl-track-name" title="Double-click to rename" onDoubleClick={() => setEditing(track.name)}>
+            <span className="pl-track-name" title={`${track.name}\nDouble-click to rename`} onDoubleClick={() => setEditing(track.name)}>
               {track.name}
             </span>
           )}
@@ -193,20 +164,25 @@ function TrackHeaderView({
         {!compact && (
           <div className="pl-track-line">
             <span
-              className={`pl-track-dev${track.instrument ? " has-device" : ""}`}
-              title={track.instrument ? `${track.instrument.kind}: click to open in the device rack` : ""}
+              className={`pl-track-dev${track.instrument ? " has-device" : ""}${missing ? " is-missing" : ""}`}
+              title={track.instrument ? `${slotName(track.instrument, devices)}: ${missing ? `${missingWord(track.instrument.kind).toLowerCase()}. ${missingEffect(true)}` : "click to open in the device rack"}` : ""}
               onClick={() => track.instrument && openDevice(track.instrument.id)}
             >
               {isGroup
-                ? `Group · ${childCount} ${childCount === 1 ? "track" : "tracks"}${collapsed ? " (folded)" : ""}`
+                ? `${childCount} ${childCount === 1 ? "track" : "tracks"}`
                 : track.kind === "audio"
                   ? "Audio"
                   : track.kind === "return"
                     ? "Return"
                     : track.instrument
-                      ? track.instrument.name
+                      ? `${missing ? "⚠ " : ""}${slotName(track.instrument, devices)}`
                       : "No instrument"}
             </span>
+            {!!track.bus.delay_ms && (
+              <span className="pl-track-delay" title={`Plays ${formatDelay(Math.abs(track.bus.delay_ms)).slice(1)} ${track.bus.delay_ms > 0 ? "later" : "earlier"} than the song (Delay… in the track's menu)`}>
+                {formatDelay(track.bus.delay_ms)}
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -224,31 +200,37 @@ function TrackHeaderView({
         )}
         <Toggle
           on={track.mute}
+          sweep={{ kind: "mute", track: track.id }}
           label="M"
           color="var(--mute)"
-          title="Mute (Ctrl/Cmd-click: mute all others, Alt-click: all tracks)"
+          title="Mute (Drag over others: mute them too, Ctrl/Cmd-click: mute all others, Alt-click: all tracks)"
           onChange={(_, e) => {
             const p = useStudio.getState().project;
             if (p) void run(...muteCommands(p, track.id, clickMode(e)));
           }}
         />
-        <Toggle
-          on={track.solo}
-          label="S"
-          color="var(--solo)"
-          title="Solo (Ctrl/Cmd-click: solo only this, Alt-click: all tracks)"
-          onChange={(solo, e) => {
-            const p = useStudio.getState().project;
-            if (p) void run(...soloCommands(p, track.id, clickMode(e)));
-            if (solo) useStudio.getState().note("solo_listen", { track: track.id });
-          }}
-        />
-        {!isGroup && (
+        <span className={`solo-btn${track.solo_safe ? " is-safe" : ""}`}>
+          <Toggle
+            on={track.solo}
+            sweep={{ kind: "solo", track: track.id }}
+            label="S"
+            color="var(--solo)"
+            title={`Solo (Drag over others: solo them too, Ctrl/Cmd-click: solo only this, Alt-click: all tracks, Shift-click: solo safe${track.solo_safe ? ", now on" : ""})`}
+            onChange={(solo, e) => {
+              if (e.shiftKey) return void run({ type: "set_track_solo_safe", track: track.id, safe: !track.solo_safe });
+              const p = useStudio.getState().project;
+              if (p) void run(...soloCommands(p, track.id, clickMode(e)));
+              if (solo) useStudio.getState().note("solo_listen", { track: track.id });
+            }}
+          />
+        </span>
+        {!isGroup && track.kind !== "return" && (
           <Toggle
             on={track.armed}
+            sweep={{ kind: "armed", track: track.id }}
             label="●"
             color="var(--arm)"
-            title="Record arm"
+            title="Record arm (Drag over others: arm them too)"
             onChange={(armed) => void run({ type: "set_track_armed", track: track.id, armed })}
           />
         )}
@@ -261,7 +243,6 @@ function TrackHeaderView({
         unit="db"
         size={compact ? 18 : 24}
         ariaLabel={`${track.name} volume`}
-        title={`Volume ${track.bus.volume_db.toFixed(1)} dB`}
         bipolar={false}
         onCommit={(volume_db) => void run({ type: "set_track_volume", track: track.id, volume_db })}
       />

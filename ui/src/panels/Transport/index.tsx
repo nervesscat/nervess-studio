@@ -3,9 +3,10 @@ import { meters } from "../../api/client";
 import type { Command } from "../../api/types";
 import { Knob, Meter, NumberDrag, Select } from "../../components";
 import { SNAP_OPTIONS, type SnapId } from "../../lib/time";
+import { meterCommand, tempoAt, tempoCommand, useTempoHere } from "../../lib/tempoHere";
 import { formatCombo, GLOBAL, useShortcuts } from "../../shortcuts";
 import { bindKeys, TRANSPORT_KEYS } from "../../shortcuts/keymap";
-import { useStudio } from "../../store";
+import { currentBeat, useStudio } from "../../store";
 import { CpuMeter } from "./Cpu";
 import { ExportDialog } from "../Export";
 import { FileDialog } from "./FileDialog";
@@ -52,6 +53,7 @@ export function TransportBar() {
 
   const sig = project?.time_signature ?? [4, 4];
   const bpm = project?.tempo_bpm ?? 120;
+  const here = useTempoHere();
   const loop = project?.loop_region ?? null;
 
   const tap = () => {
@@ -60,7 +62,10 @@ export function TransportBar() {
     const t = tapBpm(next);
     // Commit once the tapping settles: one command, not one per tap.
     clearTimeout(tapTimer.current);
-    if (t !== null) tapTimer.current = setTimeout(() => run({ type: "set_tempo", bpm: t }), 600);
+    if (t !== null) tapTimer.current = setTimeout(() => {
+      const p = st().project;
+      if (p) void run(tempoCommand(t, tempoAt(p, currentBeat()).bpmFrom));
+    }, 600);
   };
   const tapped = tapBpm(taps);
   // Tap tempo lives with its taps; global, so it works wherever focus is (a panel's T wins).
@@ -100,14 +105,12 @@ export function TransportBar() {
             onDoubleClick={() => project && setRenaming(project.name)}
           >
             {project?.name ?? "—"}
-            {project?.file?.dirty && (
-              <span className="tp-dirty" title="Unsaved changes">
-                {" "}
-                ●
-              </span>
-            )}
           </span>
         )}
+        {/* Its room is always kept, and it stands outside the name, which may be cut. */}
+        <span className="tp-dirty" title={project?.file?.dirty ? "Unsaved changes" : undefined}>
+          {project?.file?.dirty ? "●" : ""}
+        </span>
       </div>
 
       <div className="tp-group">
@@ -168,41 +171,41 @@ export function TransportBar() {
       </div>
 
       <div className="tp-group">
-        <div className="tp-field" title={`Tempo: drag, wheel or double-click to type; ${formatCombo("Ctrl+ArrowUp")} / ${formatCombo("Ctrl+ArrowDown")} ±1, with Shift ±0.1`}>
+        <div className="tp-field" title={`Tempo${here.bpmFrom > 0 ? " from the last change before the playhead" : ""}: drag, wheel or double-click to type; ${formatCombo("Ctrl+ArrowUp")} / ${formatCombo("Ctrl+ArrowDown")} ±1, with Shift ±0.1`}>
           <NumberDrag
-            value={bpm}
+            value={here.bpm}
             min={20}
             max={999}
             step={0.1}
             pixelsPerStep={0.5}
             width={58}
             parse={(t) => parseTempo(t) ?? NaN}
-            format={(v) => (Number.isInteger(v) ? String(v) : v.toFixed(1))}
+            format={(v) => String(Math.round(v * 100) / 100)}
             disabled={!project}
-            onCommit={(v) => run({ type: "set_tempo", bpm: v })}
+            onCommit={(v) => run(tempoCommand(v, here.bpmFrom))}
           />
           <span className="tp-unit">BPM</span>
         </div>
         <button className="tp-btn tp-tap" title={tip("Tap tempo", "Tap tempo")} disabled={!project} onClick={tap}>
           {tapped !== null ? tapped.toFixed(0) : "TAP"}
         </button>
-        <div className="tp-field" title="Time signature">
+        <div className="tp-field" title={`Time signature${here.sigFrom > 0 ? " from the last change before the playhead" : ""}`}>
           <NumberDrag
-            value={sig[0]}
+            value={here.sig[0]}
             min={1}
             max={32}
             step={1}
             width={26}
             disabled={!project}
-            onCommit={(numerator) => run({ type: "set_time_signature", numerator, denominator: sig[1] })}
+            onCommit={(numerator) => run(meterCommand([numerator, here.sig[1]], here.sigFrom))}
           />
           <span className="tp-unit">/</span>
           <Select
-            value={sig[1]}
+            value={here.sig[1]}
             options={DENS}
             width={40}
             disabled={!project}
-            onChange={(denominator) => run({ type: "set_time_signature", numerator: sig[0], denominator })}
+            onChange={(denominator) => run(meterCommand([here.sig[0], denominator], here.sigFrom))}
           />
         </div>
       </div>
@@ -231,7 +234,6 @@ export function TransportBar() {
           size={26}
           bipolar={false}
           disabled={!project}
-          title="Master volume"
           ariaLabel="Master volume"
           onCommit={(volume_db) => run({ type: "set_master_volume", volume_db })}
         />

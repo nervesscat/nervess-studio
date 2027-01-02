@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Clip, Command, Track } from "../../api/types";
 import { isItem, type MenuEntry, type MenuItem } from "../../overlays/ContextMenu/menu";
-import { clipMenu, trackMenu } from "./menus";
+import { clipMenu, joinCommands, laneMenu, trackMenu } from "./menus";
 
 const item = (menu: MenuEntry[], label: string) => menu.filter(isItem).find((i) => i.label.startsWith(label)) as MenuItem;
 
@@ -19,6 +19,19 @@ const track: Track = {
 
 const clip = (id: number, start: number, length: number): Clip => ({ id, track: 1, name: `c${id}`, start, length, content: { type: "midi", notes: [] } });
 
+describe("laneMenu", () => {
+  it("offers a clip only where one can go, and what was copied once something was", () => {
+    const d = { newClip: vi.fn(), paste: vi.fn(), play: vi.fn(), addMarker: vi.fn(), selectAll: vi.fn() };
+    const menu = laneMenu(d);
+    item(menu, "New clip").run!();
+    item(menu, "Paste").run!();
+    expect([d.newClip.mock.calls.length, d.paste.mock.calls.length]).toEqual([1, 1]);
+    const audio = laneMenu({ ...d, newClip: undefined, paste: undefined });
+    expect(item(audio, "New clip")).toBeUndefined();
+    expect(item(audio, "Paste").disabled).toBe(true);
+  });
+});
+
 describe("trackMenu", () => {
   const deps = () => ({ run: vi.fn<(...c: Command[]) => void>(), rename: vi.fn(), openDevice: vi.fn(), confirm: vi.fn(() => true), noteSolo: vi.fn() });
 
@@ -31,16 +44,16 @@ describe("trackMenu", () => {
     expect(item(menu, "Solo").checked).toBe(true);
     expect(d.noteSolo).not.toHaveBeenCalled();
   });
-  it("moves within the list and deletes only once confirmed", () => {
+  it("moves within the list and deletes only once confirmed", async () => {
     const d = deps();
     const menu = trackMenu(track, 0, 2, d);
     expect(item(menu, "Move up").disabled).toBe(true);
     item(menu, "Move down").run!();
     expect(d.run).toHaveBeenLastCalledWith({ type: "move_track", track: 3, index: 1 });
     d.confirm.mockReturnValueOnce(false);
-    item(menu, "Delete").run!();
+    await item(menu, "Delete").run!();
     expect(d.run).toHaveBeenCalledTimes(1);
-    item(menu, "Delete").run!();
+    await item(menu, "Delete").run!();
     expect(d.run).toHaveBeenLastCalledWith({ type: "remove_track", track: 3 });
   });
   it("freezes and unfreezes through the studio, for tracks that make sound", () => {
@@ -64,7 +77,7 @@ describe("trackMenu", () => {
 describe("clipMenu", () => {
   const deps = () => ({ run: vi.fn<(...c: Command[]) => void>(), open: vi.fn(), ask: vi.fn(() => "New"), split: vi.fn(), copy: vi.fn(), cut: vi.fn() });
 
-  it("duplicates and deletes every target in one batch", () => {
+  it("duplicates, names and deletes every target in one batch", async () => {
     const d = deps();
     const a = clip(1, 0, 4);
     const b = clip(2, 4, 2);
@@ -76,14 +89,15 @@ describe("clipMenu", () => {
     );
     item(menu, "Delete").run!();
     expect(d.run).toHaveBeenLastCalledWith({ type: "remove_clip", clip: 1 }, { type: "remove_clip", clip: 2 });
-    expect(item(menu, "Rename").disabled).toBe(true);
+    await item(menu, "Rename 2 clips").run!();
+    expect(d.run).toHaveBeenLastCalledWith({ type: "rename_clip", clip: 1, name: "New" }, { type: "rename_clip", clip: 2, name: "New" });
     expect(item(menu, "Split").disabled).toBe(true);
   });
-  it("renames one clip and splits when the playhead is inside it", () => {
+  it("renames one clip and splits when the playhead is inside it", async () => {
     const d = deps();
     const a = clip(1, 0, 4);
     const menu = clipMenu(a, [a], 2, 4, d);
-    item(menu, "Rename").run!();
+    await item(menu, "Rename").run!();
     expect(d.run).toHaveBeenLastCalledWith({ type: "rename_clip", clip: 1, name: "New" });
     expect(item(menu, "Split").disabled).toBe(false);
     item(menu, "Open in piano roll").run!();
@@ -117,12 +131,12 @@ describe("clipMenu", () => {
     expect(d.cut).toHaveBeenCalledTimes(1);
     expect(d.copy).toHaveBeenCalledTimes(1);
   });
-  it("duplicates N times and joins clips on one track", () => {
+  it("duplicates N times and joins clips on one track", async () => {
     const d = { ...deps(), ask: vi.fn(() => "2") };
     const a = clip(1, 0, 4);
     const b = clip(2, 4, 4);
     const menu = clipMenu(a, [a, b], 0, 4, d);
-    item(menu, "Duplicate N times").run!();
+    await item(menu, "Duplicate N times").run!();
     expect(d.run).toHaveBeenLastCalledWith(
       { type: "duplicate_clip", clip: 1, start: 8 },
       { type: "duplicate_clip", clip: 2, start: 12 },
@@ -132,6 +146,14 @@ describe("clipMenu", () => {
     item(menu, "Join").run!();
     expect(d.run).toHaveBeenLastCalledWith({ type: "join_clips", clips: [1, 2] });
     expect(item(clipMenu(a, [a], 0, 4, d), "Join")).toBeUndefined();
+  });
+  it("joins track by track, the earliest clip first", () => {
+    const on = (id: number, start: number, track: number) => ({ ...clip(id, start, 4), track });
+    expect(joinCommands([on(1, 8, 1), on(2, 0, 1), on(3, 0, 2), on(4, 4, 3), on(5, 0, 3)])).toEqual([
+      { type: "join_clips", clips: [2, 1] },
+      { type: "join_clips", clips: [5, 4] },
+    ]);
+    expect(joinCommands([on(1, 0, 1), on(3, 0, 2)])).toEqual([]);
   });
   it("transforms the notes of every MIDI target", () => {
     const d = deps();
@@ -145,7 +167,7 @@ describe("clipMenu", () => {
       transform: { op: "transpose", semitones: 12 },
     });
   });
-  it("offers fade curves, reverse, normalize and remove DC for audio clips only", () => {
+  it("offers fade curves, reverse, normalise and remove DC for audio clips only", () => {
     const d = deps();
     const a: Clip = {
       id: 5,
@@ -175,13 +197,13 @@ describe("clipMenu", () => {
       { type: "set_audio_clip_props", clip: 5, reversed: true },
       { type: "set_audio_clip_props", clip: 6, reversed: true },
     );
-    item(menu, "Normalize").run!();
+    item(menu, "Normalise").run!();
     item(menu, "Remove DC").run!();
     expect(d.run).toHaveBeenLastCalledWith(
       { type: "set_audio_clip_props", clip: 5, remove_dc: true },
       { type: "set_audio_clip_props", clip: 6, remove_dc: true },
     );
     const midiMenu = clipMenu(m, [m], 0, 4, d);
-    for (const label of ["Fade in curve", "Fade out curve", "Reverse", "Normalize", "Remove DC"]) expect(item(midiMenu, label)).toBeUndefined();
+    for (const label of ["Fade in curve", "Fade out curve", "Reverse", "Normalise", "Remove DC"]) expect(item(midiMenu, label)).toBeUndefined();
   });
 });

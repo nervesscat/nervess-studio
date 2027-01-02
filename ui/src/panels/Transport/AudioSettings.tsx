@@ -3,6 +3,9 @@ import { api } from "../../api/client";
 import type { AudioDevices, AudioInfo } from "../../api/types";
 import { useStudio } from "../../store";
 import { bufferMs, buffersFor, deviceFor, formFrom, hostLabel, ratesFor, requestFor, type AudioForm } from "./audioSettings";
+import { DialogClose } from "../../components";
+import { errorText } from "../../overlays/toasts";
+import { Loading } from "../../components/Loading";
 
 /** File > Audio settings (or right-click the CPU meter): the audio API, output device, sample
  * rate and buffer size. Applying reopens the output (keeping the position and playback); with
@@ -24,7 +27,7 @@ export function AudioSettingsDialog() {
         setDevices(d);
         setForm(formFrom(d));
       },
-      (e) => setError(String(e)),
+      (e) => setError(errorText(e)),
     );
     api.audio().then(setNow, () => {});
   }, [dialog]);
@@ -36,7 +39,7 @@ export function AudioSettingsDialog() {
   const pickHost = (host: string) => {
     if (!form) return;
     setForm({ ...form, host, device: "" });
-    api.audioDevices(host || undefined).then(setDevices, (e) => setError(String(e)));
+    api.audioDevices(host || undefined).then(setDevices, (e) => setError(errorText(e)));
   };
 
   const apply = async () => {
@@ -71,19 +74,17 @@ export function AudioSettingsDialog() {
       >
         <div className="help-head">
           Audio settings
-          <button className="icon-btn" onClick={close}>
-            ×
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="fd-body as-body">
           {now && (
             <div className="muted as-now">
-              Now: {now.device ? `${now.device}${now.host ? ` via ${now.host.toUpperCase()}` : ""}, ${now.sample_rate} Hz` : "silent clock"}
+              Now: {now.device ? `${now.device}${now.host ? ` via ${now.host.toUpperCase()}` : ""}, ${now.sample_rate} Hz` : "no sound"}
               {now.block_frames > 0 && `, ${now.block_frames} frames (${bufferMs(now.block_frames, now.sample_rate)})`}
             </div>
           )}
           {!devices || !form ? (
-            <div className="muted">Listing the audio devices…</div>
+            !error && <Loading />
           ) : (
             <>
               <label className="as-row">

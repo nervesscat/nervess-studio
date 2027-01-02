@@ -7,8 +7,8 @@ test("profile panel: the human pins a fact, sees why, and forgets one", async ({
   });
   expect(r.ok()).toBe(true);
 
-  await page.getByRole("tab", { name: /Profile/ }).click();
-  const panel = page.getByLabel("Profile: what agents learnt");
+  await page.getByRole("tab", { name: /Taste profile/ }).click();
+  const panel = page.getByLabel("Taste profile: what agents learnt");
   const tempo = panel.locator(".tst-fact").filter({ has: page.getByRole("button", { name: "Tempo", exact: true }) });
   await expect(tempo).toContainText("bpm");
 
@@ -37,4 +37,12 @@ test("profile panel: the human pins a fact, sees why, and forgets one", async ({
   await forgotten.getByRole("button", { name: "Restore" }).click();
   await expect(forgotten).toHaveCount(0);
   await expect(tempo).toContainText("bpm");
+
+  // Opened again, it shows what it read before while the studio reads the log anew.
+  await page.route("**/api/taste?**", () => {});
+  await page.getByRole("tab", { name: /Mixer/ }).click();
+  await page.getByRole("tab", { name: /Taste profile/ }).click();
+  await expect(tempo).toContainText("bpm");
+  await panel.getByRole("combobox").first().selectOption("project");
+  await expect(panel).toContainText("Reading the log…");
 });

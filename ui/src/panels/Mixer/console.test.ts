@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { silencedTracks } from "../Playlist/groups";
 import type { MixerScene, Project, Track } from "../../api/types";
-import { spillTracks, clearSoloCommands, isHeard, linkedMuteCommands, linkedSoloCommands, linkedTracks, linkedVolumeCommands, linkLetter, parseWidth, sceneChanges, vcaMembers } from "./console";
+import { spilledVca, spillTracks, clearSoloCommands, linkedMuteCommands, linkedSoloCommands, linkedTracks, linkedVolumeCommands, linkLetter, parseWidth, sceneChanges, vcaMembers } from "./console";
 
 const track = (id: number, extra: Partial<Track> = {}): Track =>
   ({ id, name: `T${id}`, kind: "instrument", mute: false, solo: false, bus: { volume_db: 0, pan: 0, effects: [] }, ...extra }) as Track;
@@ -32,9 +33,7 @@ describe("console helpers", () => {
   it("clears solos and hears solo-safe tracks through them", () => {
     const p = project(track(1, { solo: true }), track(2, { solo_safe: true }), track(3));
     expect(clearSoloCommands(p)).toEqual([{ type: "set_track_solo", track: 1, solo: false }]);
-    expect(isHeard(p.tracks[1], true)).toBe(true);
-    expect(isHeard(p.tracks[2], true)).toBe(false);
-    expect(isHeard(track(4, { mute: true, solo_safe: true }), false)).toBe(false);
+    expect([...silencedTracks(p.tracks)]).toEqual([3]);
   });
 
   it("names link groups, lists VCA members and reads typed widths", () => {
@@ -60,5 +59,10 @@ describe("console helpers", () => {
     const tracks = [track(1, { kind: "group" }), track(2, { vca: 7, group: 1 }), track(3), track(4, { kind: "return" }), track(5, { vca: 8 })];
     expect(spillTracks(tracks, 7).map((t) => t.id)).toEqual([1, 2, 4]);
     expect(spillTracks(tracks, null)).toHaveLength(5);
+    const vca = (id: number) => ({ id, name: `VCA ${id}`, volume_db: 0, mute: false });
+    const p = { ...project(...tracks), vcas: [vca(7), vca(9)] } as Project;
+    expect(spilledVca(p, 7)).toBe(7);
+    expect(spilledVca(p, 9)).toBeNull(); // no track on it: the mixer shows them all
+    expect(spilledVca(p, 6)).toBeNull();
   });
 });

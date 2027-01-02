@@ -2449,7 +2449,10 @@ fn outcomes_and_errors_round_trip_through_json() {
         "\\PC{0,30}",
     );
     r.run(&strategy, |(created, id, msg)| {
-        let o = Outcome { created };
+        let o = Outcome {
+            created,
+            removed: Some(msg.clone()),
+        };
         let back: Outcome = serde_json::from_str(&serde_json::to_string(&o).unwrap()).unwrap();
         prop_assert_eq!(back, o);
         for e in [

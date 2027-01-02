@@ -15,7 +15,7 @@ describe("audioToolItems", () => {
     const run = vi.fn();
     const c = audio(1, 2, 4, 4);
     const m = audioToolItems(c, [c], run);
-    expect(labels(m)).toEqual(["Slice at transients", "Slice to sampler", "Transients to MIDI", "Strip silence", "Level clip gain", "Fade selected", "Normalize clip gain", "Consolidate", "Bounce to audio"]);
+    expect(labels(m)).toEqual(["Slice at transients", "Slice to sampler", "Transients to MIDI", "Strip silence", "Level clip gain", "Fade selected", "Normalise clip gain", "Consolidate", "Bounce to audio"]);
     item(m, "Slice at").run!();
     item(m, "Transients").run!();
     item(m, "Strip silence").run!();
@@ -31,14 +31,14 @@ describe("audioToolItems", () => {
       ["bounce_selection", { track: 2, from: 4, to: 8 }],
     ]);
   });
-  it("normalizes the selected audio clips each, or together when there are several", () => {
+  it("normalises the selected audio clips each, or together when there are several", () => {
     const run = vi.fn();
     const a = audio(1, 2, 0, 4);
     const b = audio(3, 2, 4, 4);
     const one = audioToolItems(a, [a], run);
     const sub = (m: MenuEntry[], label: string) => (item(m, label) as unknown as { items: { label: string; run: () => void }[] }).items;
-    expect(sub(one, "Normalize clip gain").map((i) => i.label)).toEqual(["Peak to -1 dB", "Loudness to -18 LUFS"]);
-    const two = sub(audioToolItems(a, [a, b], run), "Normalize 2 selected");
+    expect(sub(one, "Normalise clip gain").map((i) => i.label)).toEqual(["Peak to -1 dB", "Loudness to -18 LUFS"]);
+    const two = sub(audioToolItems(a, [a, b], run), "Normalise 2 selected");
     two[2].run();
     expect(run.mock.calls).toEqual([["normalize_clips", { clips: [1, 3], measure: "peak", target_db: -1, together: true }]]);
   });

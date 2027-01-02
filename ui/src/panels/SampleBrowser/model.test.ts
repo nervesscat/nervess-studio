@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { BrowserEntry } from "../../api/types";
 import { searchParams } from "../../api/browser";
-import { fmtSeconds, listStep, splitTags, tempoRange, keyShift, parseKey, previewPlan, queryFor, secondsToNextBar, subfolders } from "./model";
+import { fmtSeconds, listStep, splitTags, tempoRange, keyShift, parseKey, previewPlan, queryFor, refine, secondsToNextBar, subfolders } from "./model";
 
 describe("sample browser model", () => {
   it("reads keys and finds the shortest shift between them", () => {
@@ -67,5 +68,22 @@ describe("sample browser model", () => {
     expect(listStep("PageUp", 15, 30, 10)).toBe(5);
     expect(listStep("Enter", 2, 5)).toBeNull();
     expect(listStep("End", 0, 0)).toBeNull();
+  });
+});
+
+describe("a list with an order of its own", () => {
+  const e = (name: string, x: Partial<BrowserEntry> = {}) => ({ name, rel: `Drums/${name}.flac`, path: name, place: "Library", tags: ["drums"], category: "Drums", loop: false, seconds: 1, ...x }) as BrowserEntry;
+  const list = [e("Snare", { seconds: 3 }), e("Cowbell", { seconds: 2, tags: ["Perc"] }), e("Bass loop", { seconds: 1, loop: true, bpm: 120, key: "Em" })];
+  const names = (q: Parameters<typeof refine>[1], sort: Parameters<typeof refine>[2] = null) => refine(list, q, sort).map((x) => x.name);
+  it("keeps its order, and is searched, filtered and sorted as the library is", () => {
+    expect(names({})).toEqual(["Snare", "Cowbell", "Bass loop"]);
+    expect(names({ text: "cow DRUMS" })).toEqual(["Cowbell"]);
+    expect(names({ tags: ["perc"] })).toEqual(["Cowbell"]);
+    expect(names({ loops: true })).toEqual(["Bass loop"]);
+    expect(names({ key: "Em" })).toEqual(["Bass loop"]);
+    expect(names({ key: "E" })).toEqual([]);
+    expect(names({ bpm_min: 110, bpm_max: 130 })).toEqual(["Bass loop"]);
+    expect(names({}, "seconds")).toEqual(["Bass loop", "Cowbell", "Snare"]);
+    expect(names({}, "name")).toEqual(["Bass loop", "Cowbell", "Snare"]);
   });
 });

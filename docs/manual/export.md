@@ -9,9 +9,10 @@ workflow, from the UI and from the command line.
 
 | What | How | Where it goes |
 | --- | --- | --- |
-| Mix (WAV) | File → **Export audio (WAV)…** (Ctrl+Shift+E), Render: **Mix** | `<data dir>/projects/<project>.wav`, or the path you type |
-| Stems (WAV) | The same dialog, Render: **Stems** or **Both** | `<name> stems/NN <track>.wav` next to the mix |
-| The loop only | Range: **Loop region** (set one on the ruler first) | as above |
+| Mix (WAV) | File → **Export audio (WAV)…** (Ctrl+Shift+E), Render: **Mix** | `<data dir>/projects/<project>.wav`, or the folder you choose or the path you type |
+| Stems (WAV) | The same dialog, Render: **Stems** or **Mix + stems** | `<name> stems/NN <track>.wav` next to the mix |
+| The loop only | Range: **Loop** (set one on the ruler first) | as above |
+| Some bars only | Range: **Bars**, from and to as on the ruler (5, or 5:3 for its third beat); it starts from the selected clips | as above |
 | MIDI | File → **Export MIDI** | downloaded as `<project>.mid` through the browser |
 
 Choices that matter for delivery:

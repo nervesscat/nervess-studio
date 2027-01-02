@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Clip, Track } from "../../api/types";
-import { pastePlan, pasteTarget } from "./clipboard";
+import { pastePlan, pasteTarget, tracksHere } from "./clipboard";
 
 const track = (id: number, kind: Track["kind"]): Track =>
   ({ id, name: `T${id}`, kind, color: "#888", instrument: null, bus: { effects: [], volume_db: 0, pan: 0 }, mute: false, solo: false, armed: false }) as unknown as Track;
@@ -30,6 +30,23 @@ describe("paste target", () => {
     expect(pasteTarget([midi], 3, tracks)).toBeNull();
     expect(pasteTarget([midi, audio], 2, tracks)).toBeNull();
     expect(pasteTarget([midi], null, tracks)).toBeNull();
+  });
+});
+
+describe("pasting where the copied tracks are not", () => {
+  const named = (id: number, name: string, kind: Track["kind"]) => ({ ...track(id, kind), name });
+  it("finds the track of the same name that can hold the clips, each once, or asks for a new one", () => {
+    const from = [named(1, "Bass", "instrument"), named(3, "Loops", "audio")];
+    const there = [named(5, "Keys", "instrument"), named(6, "bass", "instrument"), named(7, "Loops", "instrument")];
+    expect([...tracksHere([midi, audio], from, there)]).toEqual([
+      [1, 6],
+      [3, null],
+    ]);
+    const twins = [named(1, "Bass", "instrument"), named(2, "Bass", "instrument")];
+    expect([...tracksHere([midi, { ...midi2, track: 2 }], twins, there)]).toEqual([
+      [1, 6],
+      [2, null],
+    ]);
   });
 });
 

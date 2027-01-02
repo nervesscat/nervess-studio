@@ -19,7 +19,7 @@
 
 use crate::pitch;
 use serde_json::Value;
-use studio_core::{Beats, Note, NoteSpec};
+use studio_core::{Beats, Note, NoteSpec, Project};
 
 pub const DEFAULT_VELOCITY: f32 = 0.8;
 const EPS: f64 = 1e-6;
@@ -27,6 +27,98 @@ const EPS: f64 = 1e-6;
 /// Beats (quarter notes) in one bar of a time signature.
 pub fn beats_per_bar(ts: (u8, u8)) -> f64 {
     ts.0.max(1) as f64 * 4.0 / ts.1.max(1) as f64
+}
+
+/// How positions count bars and beats: a plain bar length (beats of a quarter note), or [`Bars`].
+pub trait Meter {
+    /// The beat where 1-based `bar` starts, the length of its bars, and of one of its beats.
+    fn bar(&self, bar: f64) -> (Beats, f64, f64);
+    /// The 1-based bar `beat` is in, how far into it, and the length of one of its beats.
+    fn locate(&self, beat: Beats) -> (f64, Beats, f64);
+}
+
+impl Meter for f64 {
+    fn bar(&self, bar: f64) -> (Beats, f64, f64) {
+        ((bar - 1.0) * self, *self, 1.0)
+    }
+    fn locate(&self, beat: Beats) -> (f64, Beats, f64) {
+        let n = (beat / self + EPS).floor();
+        (n + 1.0, (beat - n * self).max(0.0), 1.0)
+    }
+}
+
+/// The song's bars as its ruler numbers them: through the meter changes (one inside a bar starts
+/// a new bar there), with the meter's own beats (a beat of 7/8 is an eighth note).
+#[derive(Clone, Debug)]
+pub struct Bars {
+    /// (start, bar length, beat length, number of the first bar) per stretch of one meter.
+    runs: Vec<(Beats, f64, f64, f64)>,
+}
+
+impl Bars {
+    pub fn of(p: &Project) -> Self {
+        let run =
+            |at, ts: (u8, u8), first| (at, beats_per_bar(ts), 4.0 / ts.1.max(1) as f64, first);
+        let mut runs = vec![run(0.0, p.time_signature, 1.0)];
+        for c in &p.meter_changes {
+            let (at, len, _, first) = runs[runs.len() - 1];
+            if c.beat <= at + 1e-9 {
+                continue;
+            }
+            let bars = ((c.beat - at) / len - 1e-9).ceil().max(0.0);
+            runs.push(run(c.beat, (c.numerator, c.denominator), first + bars));
+        }
+        Self { runs }
+    }
+
+    /// The bars inside a clip that starts at `start`: counted from its start, in the meter there.
+    pub fn in_clip(p: &Project, start: Beats) -> Self {
+        let ts = p.meter_at(start);
+        Self {
+            runs: vec![(0.0, beats_per_bar(ts), 4.0 / ts.1.max(1) as f64, 1.0)],
+        }
+    }
+
+    /// The length of the bar `beat` is in.
+    pub fn len_at(&self, beat: Beats) -> f64 {
+        self.run_at(beat).1
+    }
+
+    /// How many bars lie between two beats.
+    pub fn between(&self, from: Beats, to: Beats) -> f64 {
+        let at = |b| {
+            let (bar, into, _) = self.locate(b);
+            bar + into / self.len_at(b)
+        };
+        at(to) - at(from)
+    }
+
+    /// The beat `bars` bars after `from`.
+    pub fn after(&self, from: Beats, bars: f64) -> Beats {
+        let (bar, into, _) = self.locate(from);
+        let to = bar + into / self.len_at(from) + bars;
+        let whole = (to + 1e-9).floor();
+        let (start, len, _) = self.bar(whole);
+        start + (to - whole).max(0.0) * len
+    }
+
+    fn run_at(&self, beat: Beats) -> &(Beats, f64, f64, f64) {
+        let i = self.runs.partition_point(|r| r.0 <= beat + EPS);
+        &self.runs[i.max(1) - 1]
+    }
+}
+
+impl Meter for Bars {
+    fn bar(&self, bar: f64) -> (Beats, f64, f64) {
+        let i = self.runs.partition_point(|r| r.3 <= bar);
+        let (at, len, beat, first) = self.runs[i.max(1) - 1];
+        (at + (bar - first) * len, len, beat)
+    }
+    fn locate(&self, beat: Beats) -> (f64, Beats, f64) {
+        let &(at, len, unit, first) = self.run_at(beat);
+        let n = ((beat - at) / len + EPS).floor().max(0.0);
+        (first + n, (beat - at - n * len).max(0.0), unit)
+    }
 }
 
 /// `x` rounded up to a whole number of bars (at least one bar).
@@ -129,7 +221,7 @@ fn strip_unit<'a>(t: &'a str, units: &[&str]) -> Option<&'a str> {
 /// A position on the timeline: a JSON number is beats from the start; a string is
 /// `"bar.beat"` or `"bar.beat.sixteenth"`, 1-based (`"5"` = bar 5, `"5.3"` = its third beat,
 /// `"5.3.2"` = the second 16th of that), or a length (`"8 bars"` = after 8 bars).
-pub fn parse_position(v: &Value, bpb: f64) -> Result<Beats, String> {
+pub fn parse_position(v: &Value, meter: &impl Meter) -> Result<Beats, String> {
     if let Some(x) = v.as_f64() {
         return if x >= 0.0 && x.is_finite() {
             Ok(x)
@@ -144,7 +236,14 @@ pub fn parse_position(v: &Value, bpb: f64) -> Result<Beats, String> {
     };
     let t = s.trim();
     if t.chars().any(|c| c.is_ascii_alphabetic()) {
-        return parse_length(t, bpb);
+        // "8 bars" is after 8 bars, whatever their meters.
+        if let Some(n) = strip_unit(&t.to_ascii_lowercase(), &["bars", "bar"]) {
+            if let Some(n) = n.parse::<f64>().ok().filter(|n| *n > 0.0) {
+                let (at, len, _) = meter.bar(n.floor() + 1.0);
+                return Ok(at + n.fract() * len);
+            }
+        }
+        return parse_length(t, meter.bar(1.0).1);
     }
     let parts: Vec<&str> = t.split('.').collect();
     if parts.len() > 3 {
@@ -169,14 +268,15 @@ pub fn parse_position(v: &Value, bpb: f64) -> Result<Beats, String> {
         .map(|p| int(p, "the 16th"))
         .transpose()?
         .unwrap_or(1.0);
-    Ok((bar - 1.0) * bpb + (beat - 1.0) + (six - 1.0) * 0.25)
+    let (at, _, unit) = meter.bar(bar);
+    Ok(at + (beat - 1.0) * unit + (six - 1.0) * 0.25)
 }
 
 /// `args[key]` as a position, if present.
-pub fn position_arg(args: &Value, key: &str, bpb: f64) -> Result<Option<Beats>, String> {
+pub fn position_arg(args: &Value, key: &str, meter: &impl Meter) -> Result<Option<Beats>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(v) => parse_position(v, bpb)
+        Some(v) => parse_position(v, meter)
             .map(Some)
             .map_err(|e| format!("`{key}`: {e}")),
     }
@@ -201,12 +301,11 @@ pub fn length_arg(args: &Value, key: &str, bpb: f64) -> Result<Option<Beats>, St
 
 /// A beat position as `"bar.beat"` (or `"bar.beat.16th"`), 1-based; finer positions get the
 /// remaining beats appended (`"3.2+0.1"`).
-pub fn format_position(beats: Beats, bpb: f64) -> String {
-    let bar = (beats / bpb + EPS).floor();
-    let rem = (beats - bar * bpb).max(0.0);
-    let beat = (rem + EPS).floor();
-    let frac = (rem - beat).max(0.0);
-    let (bar, beat) = (bar as i64 + 1, beat as i64 + 1);
+pub fn format_position(beats: Beats, meter: &impl Meter) -> String {
+    let (bar, rem, unit) = meter.locate(beats);
+    let beat = (rem / unit + EPS).floor();
+    let frac = (rem - beat * unit).max(0.0);
+    let (bar, beat) = (bar as i64, beat as i64 + 1);
     if frac < EPS {
         format!("{bar}.{beat}")
     } else if ((frac * 4.0).round() - frac * 4.0).abs() < EPS {
@@ -708,6 +807,48 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn positions_follow_the_meter_changes_as_the_ruler_does() {
+        let mut p = Project {
+            time_signature: (7, 8),
+            ..Default::default()
+        };
+        for (beat, numerator, denominator) in [(28.0, 3, 4), (76.0, 4, 4)] {
+            p.meter_changes.push(studio_core::MeterChange {
+                beat,
+                numerator,
+                denominator,
+            });
+        }
+        let bars = Bars::of(&p);
+        let at = |s: &str| parse_position(&json!(s), &bars).unwrap();
+        // Eight bars of 7/8, then 3/4 from bar 9, then 4/4 from bar 25.
+        for (text, beat) in [
+            ("9", 28.0),
+            ("12", 37.0),
+            ("12.2", 38.0),
+            ("25", 76.0),
+            ("26", 80.0),
+        ] {
+            assert_eq!(at(text), beat, "{text}");
+        }
+        // A beat of 7/8 is an eighth note, as the position display counts it.
+        assert_eq!(at("2.4"), 5.0);
+        assert_eq!(format_position(5.0, &bars), "2.4");
+        assert_eq!(format_position(38.25, &bars), "12.2.2");
+        assert_eq!(at("8 bars"), 28.0);
+        assert_eq!(bars.between(24.5, 31.0), 2.0);
+        assert_eq!(bars.after(24.5, 2.0), 31.0);
+        for bar in 1..30 {
+            assert_eq!(bars.bar(bar as f64).0, p.bar_start(bar));
+        }
+        // Inside a clip bars are counted from its start.
+        assert_eq!(
+            parse_position(&json!("2"), &Bars::in_clip(&p, 28.0)),
+            Ok(3.0)
+        );
+    }
+
+    #[test]
     fn rounding_for_replies() {
         assert_eq!(round(-11.600616455078125, 1), -11.6);
         assert_eq!(round(-0.04, 1), 0.0);
@@ -750,10 +891,10 @@ mod tests {
         assert_eq!(g.notes[1].velocity, 1.0);
         assert_eq!(g.notes[2].length, 0.5);
         assert_eq!(g.end, 2.0);
-        assert_eq!(parse_position(&json!("2.3"), 4.0).unwrap(), 6.0);
-        assert_eq!(parse_position(&json!("1.1.3"), 4.0).unwrap(), 0.5);
-        assert_eq!(parse_position(&json!(5.5), 4.0).unwrap(), 5.5);
-        assert_eq!(format_position(6.5, 4.0), "2.3.3");
+        assert_eq!(parse_position(&json!("2.3"), &4.0).unwrap(), 6.0);
+        assert_eq!(parse_position(&json!("1.1.3"), &4.0).unwrap(), 0.5);
+        assert_eq!(parse_position(&json!(5.5), &4.0).unwrap(), 5.5);
+        assert_eq!(format_position(6.5, &4.0), "2.3.3");
         assert_eq!(parse_length("2 bars", 3.0).unwrap(), 6.0);
         assert_eq!(parse_length("1/8.", 4.0).unwrap(), 0.75);
         assert_eq!(round_up_to_bar(4.5, 4.0), 8.0);

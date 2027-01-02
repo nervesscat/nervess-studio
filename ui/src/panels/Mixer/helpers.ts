@@ -13,11 +13,6 @@ export function levelFrom(frame: MeterFrame | null, at: number, now: number, key
   return key === "master" ? frame.master : frame.tracks[String(key)] ?? null;
 }
 
-/** Whether a track is heard: not muted, and soloed when anything is. */
-export function isAudible(track: Track, anySolo: boolean): boolean {
-  return !track.mute && (!anySolo || track.solo);
-}
-
 /**
  * What a mute/solo click does: `single` toggles this track; `exclusive` (Ctrl/Cmd-click) makes
  * it the only one; `all` (Alt-click) sets every track to this track's new state.

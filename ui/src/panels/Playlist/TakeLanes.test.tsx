@@ -40,7 +40,7 @@ describe("take lanes", () => {
   it("names the lanes in the track list", () => {
     const html = renderToStaticMarkup(<TakeLaneNames clips={[{ ...clip, active_take: 2 }]} onClose={() => {}} />);
     expect(html).toContain(">Take 1<");
-    expect(html).toContain('class="pl-take-name is-playing" title="Play this take over the whole clip">Take 2<');
+    expect(html).toContain('class="pl-take-name is-playing" title="Play this take over the whole clip. Double-click: rename. Right-click: menu">Take 2<');
     expect(html).not.toContain(">Comp<");
   });
 });

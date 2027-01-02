@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
+import { clock } from "../../lib/when";
 
 const POLL_MS = 10_000;
 
@@ -35,5 +36,5 @@ export function autosavedLabel(at: number, now = Date.now() / 1000): string {
   const ago = Math.max(0, now - at);
   if (ago < 45) return "autosaved just now";
   if (ago < 3600) return `autosaved ${Math.round(ago / 60)} min ago`;
-  return `autosaved ${new Date(at * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+  return `autosaved ${clock(at * 1000)}`;
 }

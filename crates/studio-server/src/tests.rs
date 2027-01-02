@@ -481,6 +481,53 @@ async fn malformed_requests_answer_json_errors() {
 }
 
 #[tokio::test]
+async fn an_agents_new_song_leaves_the_unsaved_ones_alone() {
+    let (app, _dir) = studio("agent-new");
+    let track =
+        json!({ "commands": [{ "type": "add_track", "name": "Mine", "kind": "instrument" }] });
+    let new = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                      "params": { "name": "new_project", "arguments": {} } });
+    let mut kept = Vec::new();
+    for _ in 0..2 {
+        call(&app, "POST", "/api/commands", Some(track.clone())).await;
+        let (_, before) = call(&app, "GET", "/api/project", None).await;
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let (_, r) = call(&app, "POST", "/mcp", Some(new.clone())).await;
+        let to = &r["result"]["structuredContent"]["previous_autosave"];
+        kept.push(to.as_str().expect("the old song is autosaved").to_string());
+        let (_, after) = call(&app, "GET", "/api/project", None).await;
+        assert_ne!(
+            before["file"]["opened_at_ms"],
+            after["file"]["opened_at_ms"]
+        );
+    }
+    // Both were called Untitled and neither had a file.
+    assert_ne!(kept[0], kept[1]);
+    let (_, work) = call(&app, "GET", "/api/files/unsaved", None).await;
+    assert_eq!(work["items"].as_array().unwrap().len(), 2, "{work}");
+}
+
+#[tokio::test]
+async fn a_request_names_its_song_when_another_is_open() {
+    let (app, _dir) = studio("inbox-song");
+    let name = |n: &str| json!({ "commands": [{ "type": "set_project_name", "name": n }] });
+    let ask = json!({ "text": "make the bass darker" });
+    call(&app, "POST", "/api/commands", Some(name("First"))).await;
+    let (_, r) = call(&app, "POST", "/api/inbox", Some(ask)).await;
+    assert!(r.get("song").is_none());
+    // Renamed since: still this song.
+    call(&app, "POST", "/api/commands", Some(name("Better name"))).await;
+    let (_, list) = call(&app, "GET", "/api/inbox", None).await;
+    assert!(list[0].get("song").is_none(), "{list}");
+    // The clock of the log is in milliseconds.
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let (s, _) = call(&app, "POST", "/api/files/new", Some(json!({}))).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, list) = call(&app, "GET", "/api/inbox", None).await;
+    assert_eq!(list[0]["song"], "First");
+}
+
+#[tokio::test]
 async fn inbox_posts_lists_and_shows_replies() {
     let (app, dir) = studio("inbox");
     let (s, r) = call(
@@ -494,6 +541,13 @@ async fn inbox_posts_lists_and_shows_replies() {
     assert_eq!(r["id"], 1);
     let (s, _) = call(&app, "POST", "/api/inbox", Some(json!({ "text": " " }))).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
+    // One sent by mistake is taken back, once.
+    let (_, r) = call(&app, "POST", "/api/inbox", Some(json!({ "text": "oops" }))).await;
+    let back = json!({ "id": r["id"] });
+    let (s, _) = call(&app, "POST", "/api/inbox/withdraw", Some(back.clone())).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = call(&app, "POST", "/api/inbox/withdraw", Some(back)).await;
+    assert_eq!(s, StatusCode::CONFLICT);
     let bad_track = json!({ "text": "louder", "track": 42 });
     let (s, _) = call(&app, "POST", "/api/inbox", Some(bad_track)).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
@@ -519,7 +573,12 @@ async fn inbox_posts_lists_and_shows_replies() {
     assert_eq!(list[0]["handled"]["reply"], "Cutoff down.");
     assert_eq!(
         logged_events(&dir),
-        ["agent_request", "agent_request_handled"]
+        [
+            "agent_request",
+            "agent_request",
+            "agent_request_withdrawn",
+            "agent_request_handled"
+        ]
     );
 }
 

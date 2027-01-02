@@ -1,12 +1,90 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, dispatchMessage, midiIn } from "./api/client";
-import type { IoStatus, Metronome } from "./api/types";
+import type { IoStatus, Metronome, Project } from "./api/types";
 import { SEEK_LOG_MS, useStudio, withDeviceNames } from "./store";
 
 describe("store", () => {
   it("keeps the selection", () => {
     useStudio.getState().select({ selectedTrack: 3 });
     expect(useStudio.getState().selectedTrack).toBe(3);
+  });
+});
+
+describe("moving the playhead on a slow studio", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it("sends one seek at a time and of those waiting only the last, so an old one cannot win", async () => {
+    const sent: [number, () => void][] = [];
+    vi.spyOn(api, "transport").mockImplementation((_a, beats) => new Promise((done) => sent.push([beats!, () => done({ playing: false, position_beats: beats! })])));
+    const s = useStudio.getState();
+    const all = [s.seek(0), s.seek(4), s.seek(8)];
+    expect(sent.map(([b]) => b)).toEqual([0]);
+    expect(useStudio.getState().transport.position_beats).toBe(8);
+    sent[0][1]();
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    // The answer to the first does not take the playhead back while the next is on its way.
+    expect(useStudio.getState().transport.position_beats).toBe(8);
+    expect(sent[1][0]).toBe(8);
+    sent[1][1]();
+    await Promise.all(all);
+    expect(sent).toHaveLength(2);
+    expect(useStudio.getState().transport.position_beats).toBe(8);
+  });
+});
+
+describe("selection through undo", () => {
+  const song = (clips: number[], tracks: number[]) =>
+    ({
+      name: "s",
+      tracks: tracks.map((id) => ({ id, name: `T${id}`, kind: "instrument", instrument: null, bus: { effects: [] } })),
+      clips: clips.map((id) => ({ id, track: 1, name: "", start: 0, length: 4, content: { type: "midi", notes: [] } })),
+      master: { effects: [] },
+    }) as unknown as Project;
+  const sel = () => (({ selectedTrack, selectedClip, selectedClips }) => ({ selectedTrack, selectedClip, selectedClips }))(useStudio.getState());
+
+  it("a deleted clip or track is selected again when it comes back, unless something else was picked", () => {
+    const s = useStudio.getState();
+    s.setProject(song([5, 6], [1, 2]));
+    s.select({ selectedTrack: 1, selectedClip: 5, selectedClips: [5, 6] });
+    s.setProject(song([6], [1, 2]));
+    expect(sel()).toEqual({ selectedTrack: 1, selectedClip: null, selectedClips: [6] });
+    s.setProject(song([], [2]));
+    expect(sel()).toEqual({ selectedTrack: null, selectedClip: null, selectedClips: [] });
+    s.setProject(song([5, 6], [1, 2]));
+    expect(sel()).toEqual({ selectedTrack: 1, selectedClip: 5, selectedClips: [5, 6] });
+
+    s.setProject(song([], [1, 2]));
+    s.select({ selectedTrack: 2 });
+    s.setProject(song([5, 6], [1, 2]));
+    expect(sel()).toEqual({ selectedTrack: 2, selectedClip: null, selectedClips: [] });
+    useStudio.setState({ project: null, selectedTrack: null, selectedClip: null, selectedClips: [] });
+  });
+});
+
+describe("selection through undo of a copy", () => {
+  it("goes back to the clips that were selected before the copies, for an undo only", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ undone: true })));
+    const song = (clips: number[]) =>
+      ({ name: "s", tracks: [{ id: 1, name: "T", kind: "instrument", instrument: null, bus: { effects: [] } }], clips: clips.map((id) => ({ id, track: 1, name: "", start: 0, length: 4, content: { type: "midi", notes: [] } })), master: { effects: [] } }) as unknown as Project;
+    const s = useStudio.getState();
+    try {
+      s.setProject(song([5, 6]));
+      s.select({ selectedTrack: 1, selectedClip: 5, selectedClips: [5, 6] });
+      s.setProject(song([5, 6, 7, 8]));
+      s.select({ selectedClip: 7, selectedClips: [7, 8] });
+      const undone = s.undo();
+      s.setProject(song([5, 6]));
+      await undone;
+      expect(useStudio.getState().selectedClips).toEqual([5, 6]);
+      expect(useStudio.getState().selectedClip).toBe(5);
+      // A redo brings the copies back, selected; deleting them selects nothing else.
+      s.setProject(song([5, 6, 7, 8]));
+      expect(useStudio.getState().selectedClips).toEqual([7, 8]);
+      s.setProject(song([5, 6]));
+      expect(useStudio.getState().selectedClips).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+      useStudio.setState({ project: null, selectedTrack: null, selectedClip: null, selectedClips: [] });
+    }
   });
 });
 
@@ -154,6 +232,23 @@ describe("live input in the store", () => {
       expect(useStudio.getState().io?.state).toBe("idle");
       expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/api/io", "/api/io/record", "/api/io/record/stop"]);
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("asks for the live input again when a read of it failed, and does not take it for an older studio", async () => {
+    vi.useFakeTimers();
+    let broken = true;
+    vi.stubGlobal("fetch", vi.fn(async () => (broken ? Response.json({ error: "the device list is busy" }, { status: 500 }) : Response.json(status()))));
+    try {
+      useStudio.setState({ io: null, ioAvailable: null, connected: true });
+      await useStudio.getState().loadIo();
+      expect(useStudio.getState()).toMatchObject({ ioAvailable: null, ioError: "The device list is busy" });
+      broken = false;
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(useStudio.getState()).toMatchObject({ ioAvailable: true, ioError: null });
+    } finally {
+      vi.useRealTimers();
       vi.unstubAllGlobals();
     }
   });

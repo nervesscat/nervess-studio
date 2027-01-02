@@ -1,7 +1,7 @@
 //! Editing operations: split and join clips; insert, remove, duplicate and move time across
 //! every track, and whole sections by name. Each tool call is one undoable step.
 
-use crate::notation::{beats_per_bar, format_position, length_arg, position_arg};
+use crate::notation::{format_position, length_arg, position_arg, Bars};
 use crate::plan::{reply, Plan};
 use crate::{resolve, Ctx, Tool};
 use serde_json::{json, Value};
@@ -102,14 +102,14 @@ fn section(p: &Project, v: Option<&Value>, key: &str) -> Result<(f64, f64, Strin
 
 fn move_section(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let (start, end, _) = section(p, a.get("section"), "section")?;
     let to = if a.get("before").is_some_and(|v| !v.is_null()) {
         section(p, a.get("before"), "before")?.0
     } else if a.get("to").and_then(Value::as_str) == Some("end") {
         p.length_beats().max(end)
     } else {
-        required(position_arg(a, "to", bpb)?, "before` or `to")?
+        required(position_arg(a, "to", &ruler)?, "before` or `to")?
     };
     let mut plan = Plan::new(ctx);
     plan.push(Command::MoveTime { start, end, to })?;
@@ -145,15 +145,15 @@ fn required(v: Option<f64>, key: &str) -> Result<f64, String> {
 
 fn split_clip(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let clip = resolve::clip_arg(p, a, "clip")?;
-    let at = required(position_arg(a, "at", bpb)?, "at")?;
+    let at = required(position_arg(a, "at", &ruler)?, "at")?;
     let mut plan = Plan::new(ctx);
     let right = plan.create(Command::SplitClip { clip, at })?;
     plan.commit(ctx)?;
     Ok(reply(
         ctx,
-        json!({ "left": clip, "right": right, "at": format_position(at, bpb) }),
+        json!({ "left": clip, "right": right, "at": format_position(at, &ruler) }),
     ))
 }
 
@@ -178,45 +178,46 @@ fn join_clips(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         .next()
         .ok_or("the joined clip is gone")?;
     let c = p.clip(kept).unwrap();
-    let bpb = beats_per_bar(p.time_signature);
-    let out = json!({ "clip": kept, "start": format_position(c.start, bpb), "length": c.length });
+    let ruler = Bars::of(p);
+    let out =
+        json!({ "clip": kept, "start": format_position(c.start, &ruler), "length": c.length });
     Ok(reply(ctx, out))
 }
 
 fn insert_time(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
-    let bpb = beats_per_bar(ctx.session.project().time_signature);
-    let at = required(position_arg(a, "at", bpb)?, "at")?;
-    let length = required(length_arg(a, "length", bpb)?, "length")?;
+    let ruler = Bars::of(ctx.session.project());
+    let at = required(position_arg(a, "at", &ruler)?, "at")?;
+    let length = required(length_arg(a, "length", ruler.len_at(at))?, "length")?;
     let mut plan = Plan::new(ctx);
     plan.push(Command::InsertTime { at, length })?;
     plan.commit(ctx)?;
     Ok(reply(
         ctx,
-        json!({ "at": format_position(at, bpb), "length": length }),
+        json!({ "at": format_position(at, &ruler), "length": length }),
     ))
 }
 
-fn span(ctx: &Ctx, a: &Value) -> Result<(f64, f64, f64), String> {
-    let bpb = beats_per_bar(ctx.session.project().time_signature);
-    let start = required(position_arg(a, "start", bpb)?, "start")?;
-    let end = required(position_arg(a, "end", bpb)?, "end")?;
+fn span(ctx: &Ctx, a: &Value) -> Result<(f64, f64, Bars), String> {
+    let ruler = Bars::of(ctx.session.project());
+    let start = required(position_arg(a, "start", &ruler)?, "start")?;
+    let end = required(position_arg(a, "end", &ruler)?, "end")?;
     if end <= start {
         return Err("`end` must come after `start`".into());
     }
-    Ok((start, end, bpb))
+    Ok((start, end, ruler))
 }
 
 fn remove_time(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
-    let (start, end, bpb) = span(ctx, a)?;
+    let (start, end, ruler) = span(ctx, a)?;
     let mut plan = Plan::new(ctx);
     plan.push(Command::RemoveTime { start, end })?;
     plan.commit(ctx)?;
-    let out = json!({ "removed": end - start, "from": format_position(start, bpb) });
+    let out = json!({ "removed": end - start, "from": format_position(start, &ruler) });
     Ok(reply(ctx, out))
 }
 
 fn duplicate_time(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
-    let (start, end, bpb) = span(ctx, a)?;
+    let (start, end, ruler) = span(ctx, a)?;
     let times = crate::args::opt_u64(a, "times")?.unwrap_or(1);
     if !(1..=64).contains(&times) {
         return Err("`times` must be 1..64".into());
@@ -234,7 +235,7 @@ fn duplicate_time(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         created.extend(out.created);
     }
     plan.commit(ctx)?;
-    let out = json!({ "created": created, "end": format_position(end + times as f64 * d, bpb) });
+    let out = json!({ "created": created, "end": format_position(end + times as f64 * d, &ruler) });
     Ok(reply(ctx, out))
 }
 

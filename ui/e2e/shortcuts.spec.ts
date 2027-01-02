@@ -4,7 +4,7 @@
 // (asking first when there are unsaved changes).
 
 import type { APIRequestContext } from "@playwright/test";
-import { expect, expectProject, test } from "./fixtures";
+import { addTrackFromUi, answerNext, expect, expectProject, lanesAt, test } from "./fixtures";
 
 const position = async (request: APIRequestContext) => ((await (await request.get("/api/transport")).json()) as { position_beats: number }).position_beats;
 
@@ -60,17 +60,95 @@ test("global keys: F8, F10, Ctrl+F, End, Ctrl+R twice, Ctrl+Alt+N", async ({ stu
 
   // Ctrl+Alt+N with unsaved changes asks first: dismissing keeps the project, accepting
   // starts a new, empty one.
-  page.once("dialog", (d) => void d.dismiss());
+  const declined = answerNext(page, false);
   await page.keyboard.press("Control+Alt+n");
-  await page.waitForTimeout(300);
+  await declined;
   await expectProject(request, (p) => p.tracks.length === 1, "kept after dismissing");
-  let asked = "";
-  page.once("dialog", (d) => {
-    asked = d.message();
-    void d.accept();
-  });
   await page.keyboard.press("Control+Alt+n");
+  const ask = page.getByTestId("ask");
+  await expect(ask).toContainText("Save the changes");
+  await ask.getByRole("button", { name: "Don't save" }).click();
   await expectProject(request, (p) => p.tracks.length === 0 && p.clips.length === 0, "a new project");
   await expect(page.locator('[data-testid="track-header"]')).toHaveCount(0);
-  expect(asked).toContain("unsaved changes");
+});
+
+test("a panel keeps its keys after the palette, a menu and a dialog close", async ({ studio: page, request }) => {
+  for (let i = 0; i < 2; i++) await addTrackFromUi(page, request);
+  const { lanes, position } = await lanesAt(page, 0, 0);
+  await lanes.dblclick({ position });
+  await expectProject(request, (p) => p.clips.length === 1, "a clip");
+  await page.locator(".panel.pl").focus();
+  const closed = [
+    () => page.keyboard.press("Control+k"),
+    () => page.keyboard.press("Control+,"),
+    async () => {
+      await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+    },
+  ];
+  for (const [i, open] of closed.entries()) {
+    await open();
+    await page.waitForTimeout(150);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Control+d");
+    await expectProject(request, (p) => p.clips.length === 2 ** (i + 1), "the playlist's keys work");
+  }
+});
+
+test("a dropdown gives the keys back once something was picked with the mouse", async ({ studio: page, request }) => {
+  const playing = async () => ((await (await request.get("/api/transport")).json()) as { playing: boolean }).playing;
+  const mode = page.locator("select").filter({ has: page.locator("option", { hasText: "Takes" }) }).first();
+  await mode.click();
+  await mode.selectOption({ label: "Takes" });
+  await expect(mode).not.toBeFocused();
+  await page.keyboard.press("Space");
+  await expect.poll(playing).toBe(true);
+  await page.keyboard.press("Space");
+  await expect.poll(playing).toBe(false);
+  // Reached with the keyboard it keeps the focus, for the next arrow.
+  await mode.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(mode).toBeFocused();
+});
+
+test("the studio's own keys work in every field, also one that keeps its keys", async ({ studio: page, request }) => {
+  await addTrackFromUi(page, request);
+  await page.evaluate(() => ((window as unknown as { same: boolean }).same = true));
+  const same = () => page.evaluate(() => (window as unknown as { same?: boolean }).same === true);
+  const rename = async () => {
+    await page.locator(".pl-track-name").first().dblclick();
+    await page.keyboard.type("Beat");
+  };
+  // F9 shows the mixer, and what was typed is kept.
+  await rename();
+  await page.keyboard.press("F9");
+  await expect(page.locator(".tab.active")).toHaveText(/Mixer/);
+  await expectProject(request, (p) => p.tracks[0].name === "Beat", "the name typed");
+  // F5 goes to the playlist; it does not reload the page, from a typed tempo either.
+  await page.locator(".tp .w-number").first().dblclick();
+  await page.keyboard.press("F5");
+  await expect(page.locator(".panel.pl")).toBeFocused();
+  // Ctrl+S asks where to save, in the studio's words.
+  await rename();
+  await page.keyboard.press("Control+s");
+  await expect(page.getByRole("dialog")).toContainText("Save project as");
+  // A question keeps its keys: F5 in it does nothing.
+  await page.keyboard.press("Escape");
+  await page.getByRole("menuitem", { name: "File", exact: true }).click();
+  await page.locator(".cm-item", { hasText: "Save a copy" }).click();
+  await page.keyboard.press("F5");
+  await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
+  expect(await same()).toBe(true);
+});
+
+test("Ctrl+A where there is nothing to select leaves the page's words alone", async ({ studio: page }) => {
+  await page.getByRole("tab", { name: /Mixer/ }).click();
+  await page.keyboard.press("Control+a");
+  expect(await page.evaluate(() => getSelection()?.toString() ?? "")).toBe("");
+  // In a field it selects what is typed there.
+  const search = page.getByPlaceholder("Search devices and presets");
+  await search.fill("bass");
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("pad");
+  await expect(search).toHaveValue("pad");
 });

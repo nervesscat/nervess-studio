@@ -1,3 +1,5 @@
+import { sigAt } from "../../lib/meter";
+import { beatsPerBar } from "../../lib/time";
 import { api } from "../../api/client";
 import type { Beats, IoStatus } from "../../api/types";
 import { Select } from "../../components";
@@ -39,7 +41,7 @@ export function StepInputPanel({ io }: { io: IoStatus }) {
   const step = io.step_input ?? null;
   const clip = project?.clips.find((c) => c.id === (step?.clip ?? selected));
   const midi = clip?.content.type === "midi";
-  const bpb = project ? (project.time_signature[0] * 4) / project.time_signature[1] : 4;
+  const bpb = project ? beatsPerBar(sigAt(project, clip?.start ?? 0)) : 4;
   return (
     <section className="io-col" data-testid="step-input">
       <div className="io-head">

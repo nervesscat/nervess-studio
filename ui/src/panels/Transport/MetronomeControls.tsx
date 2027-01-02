@@ -37,7 +37,7 @@ export function MetronomeControls() {
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} title="Metronome">
         <span className="w-pop-label">Volume</span>
         <div className="w-pop-row">
-          <NumberDrag value={m.volume_db} min={-60} max={6} step={0.5} width={52} format={(v) => `${v.toFixed(1)} dB`} parse={(t) => parseFloat(t)} onCommit={(volume_db) => void set({ volume_db })} />
+          <NumberDrag value={m.volume_db} min={-60} max={6} step={0.5} width={62} format={(v) => `${v.toFixed(1)} dB`} parse={(t) => parseFloat(t)} onCommit={(volume_db) => void set({ volume_db })} />
         </div>
         <span className="w-pop-label">Sound</span>
         <Select<ClickSound> value={m.sound} options={SOUNDS} width={80} onChange={(sound) => void set({ sound })} />

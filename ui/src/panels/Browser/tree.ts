@@ -110,6 +110,36 @@ export function buildRows(devices: readonly DeviceInfoWithPresets[], query: stri
   return rows;
 }
 
+/**
+ * The row Enter adds from the search field: the one whose name answers the words best, so "plate"
+ * adds the Plate reverb and not a device above it that only mentions a plate. After the devices, a
+ * preset whose name ends in the words: "piano" is a Digital Piano before a compressor's Piano
+ * Smooth. Ties go to the first, so an instrument before an effect.
+ */
+export function bestMatch(rows: readonly Row[], query: string): Row | null {
+  const q = query.trim().toLowerCase();
+  const ws = words(query);
+  const score = (r: Row) => {
+    const name = r.label.toLowerCase();
+    if (name === q) return 0;
+    const inWords = ws.every((w) => name.split(/[^\p{L}\p{N}]+/u).some((n) => n.startsWith(w)));
+    if (r.type === "device" && inWords) return name.startsWith(q) ? 1 : 2;
+    if (name.endsWith(` ${q}`)) return 3;
+    if (name.startsWith(q)) return 4;
+    if (inWords) return 5;
+    if (ws.every((w) => name.includes(w))) return 6;
+    // By a preset's tags, a device's description; a device only there for its presets comes last.
+    if (r.type === "preset") return 7;
+    return r.info && deviceMatches(r.info, ws) ? 8 : 9;
+  };
+  let best: Row | null = null;
+  for (const r of rows) {
+    if (r.type !== "device" && r.type !== "preset") continue;
+    if (!best || score(r) < score(best)) best = r;
+  }
+  return best;
+}
+
 /** The row `delta` steps from `key` (clamped), for arrow keys; the first row when `key` is gone. */
 export function stepRow(rows: readonly Row[], key: string | null, delta: number): Row | null {
   if (rows.length === 0) return null;

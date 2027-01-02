@@ -30,8 +30,9 @@ export function layoutPatch(preset: LayoutPreset, ui: UiState, windowH: number):
     case "focus":
       return ui.browserOpen || ui.logOpen ? { browserOpen: false, logOpen: false } : { browserOpen: true, logOpen: true };
     case "reset": {
-      const { bottomTab, bottomOpen, browserOpen, logOpen, browserWidth, logWidth, bottomHeight } = DEFAULT_UI;
-      return { bottomTab, bottomOpen, browserOpen, logOpen, browserWidth, logWidth, bottomHeight };
+      const { workspace, bottomTab, bottomOpen, browserOpen, logOpen, browserWidth, logWidth, bottomHeight } = DEFAULT_UI;
+      // The workspace too: what is lit at the bottom is what shows.
+      return { workspace, bottomTab, bottomOpen, browserOpen, logOpen, browserWidth, logWidth, bottomHeight };
     }
   }
 }

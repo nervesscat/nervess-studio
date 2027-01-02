@@ -7,7 +7,8 @@ a clip; audio takes become WAV files in an audio clip.
 ## Getting ready
 
 1. **Arm a track.** Click **●** in the [playlist](playlist.md) header or on a
-   [mixer](mixer.md) strip. Arm is stored on the track and saved with the project.
+   [mixer](mixer.md) strip. Arm is stored on the track and saved with the project. With nothing
+   armed, the record button offers to arm the selected track.
 2. **Pick inputs** in the **Input** tab: the MIDI inputs (each with its channel filter, kinds,
    remap, transpose and thru), and the audio input and channels for audio tracks.
 3. **Check monitoring.** The Input tab's monitor is **off**, **auto** or **on**. Auto hears an
@@ -20,6 +21,7 @@ a clip; audio takes become WAV files in an audio clip.
 
 - **Shift+R** starts a recording after the count-in. Press it again to stop. A quick second
   press stops what the first one started, so a double press never leaves a recording running.
+  A red block on each armed track shows what is being recorded.
 - **Record mode** (in the transport bar):
   - **Overdub** adds to what is on the track.
   - **Replace** clears the recorded span first.
@@ -37,6 +39,7 @@ a clip; audio takes become WAV files in an audio clip.
 - **Capture MIDI** (Shift+Alt+R) lands the last phrase you played, even when you were not
   recording: useful for ideas you played before you pressed record.
 
+What you recorded is selected when it ends, so it opens in the piano roll or the audio editor.
 Each recording is one undo step, and it is in the action log.
 
 ## Latency
@@ -59,13 +62,15 @@ Agents set the same things with the record-settings MCP tool.
 
 Takes are the passes of a clip. In the playlist:
 
-- **Take lanes** appear under a track when its clips have takes. **Shift+T** shows or hides
+- **Take lanes** open under a track when a recording makes more than one take. **Shift+T** shows or hides
   the lanes of the selected clips.
 - **Swipe across the lanes** to comp: the clip plays the best parts of its takes as one
   performance. An audio comp fades out and in over 5 ms at each cut, so the cut does not click.
-- Agents can rename a take and flatten a clip's takes into what it plays (`rename_take` and
-  `flatten_takes`). Both are undoable. Flattening keeps the comp or the chosen take as the
-  clip's content and drops the other takes.
+  The coloured parts of the lanes are what plays. Click a take's name to hear it whole; the next
+  swipe goes on with the comp.
+- **Right-click a take** (its lane, its name or the clip) to rename or delete it. **Keep only what
+  plays** makes the comp or the chosen take the clip's content and drops the other takes.
+  Double-click a take's name to rename it too. Agents have `rename_take` and `flatten_takes`.
 
 ## Files
 

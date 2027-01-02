@@ -28,7 +28,7 @@ describe("audioTool", () => {
   });
   it("throws the tool's error", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => reply(422, { error: "clip 5 is not an audio clip" })));
-    await expect(audioTool("detect_transients", { clip: 5 })).rejects.toThrow("clip 5 is not an audio clip");
+    await expect(audioTool("detect_transients", { clip: 5 })).rejects.toThrow("Clip 5 is not an audio clip");
   });
 });
 

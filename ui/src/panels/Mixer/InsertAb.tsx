@@ -1,5 +1,5 @@
 import type { Device, DeviceInfo } from "../../api/types";
-import { abSwitch } from "../DeviceRack/helpers";
+import { abHeard, abSwitch } from "../DeviceRack/helpers";
 import { setAb, useAb } from "../DeviceRack/abStore";
 import { useStudio } from "../../store";
 
@@ -10,7 +10,7 @@ import { useStudio } from "../../store";
  */
 export function InsertAb({ device, info }: { device: Device; info: DeviceInfo | undefined }) {
   const run = useStudio((s) => s.run);
-  const ab = useAb(device.id);
+  const ab = abHeard(useAb(device.id), device, info);
   if (!info || info.params.length === 0) return null;
   const other = ab.active === "a" ? "B" : "A";
   return (

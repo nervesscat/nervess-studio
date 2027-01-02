@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from "react";
-import { api } from "../../../api/client";
+import { onAnotherSong } from "../../../lib/anotherSong";
+import { useMemo, useState } from "react";
 import type { Id, ParamInfo } from "../../../api/types";
 import { ParamControl, Segmented } from "../../../components";
 import { useStudio } from "../../../store";
@@ -8,11 +8,13 @@ import type { FaceHint } from "./detect";
 import { DrumFace } from "./DrumFace";
 import { PatternGrid } from "./PatternGrid";
 import { isSourceDrag, readDrop, resolveDrop } from "./drop";
-import { baseName, chokeLabel, dataCommand, dropCommands, mpcOrder, padGlobals, padSource, samplerPads, type SamplerPad } from "./pads";
+import { baseName, chokeLabel, dataCommand, dropCommands, fileName, mpcOrder, padGlobals, padSource, samplerPads, type SamplerPad } from "./pads";
+import { PlayPad, usePadPlay } from "./PlayPad";
 import type { FaceProps } from "./types";
 
 /** Pads or steps, and the selected pad, per device: UI state only. */
 const views = new Map<Id, { tab: number; pad: number }>();
+onAnotherSong(() => views.clear());
 
 /**
  * A pad sampler's face: a 4×4 grid of pads (pad 1 bottom left, MPC style) showing what each
@@ -23,7 +25,7 @@ const views = new Map<Id, { tab: number; pad: number }>();
  * sequencer (synth.drummachine) also gets a "Pattern" tab for its built-in patterns.
  */
 export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer?: FaceHint["sequencer"] }) {
-  const { device, info, value, set, usual, pads: padNotes, sequencer } = props;
+  const { device, info, value, set, usual, control: rackControl, pads: padNotes, sequencer } = props;
   const run = useStudio((s) => s.run);
   const setError = useStudio((s) => s.setError);
   const track = useStudio((s) => s.project?.tracks.find((t) => t.instrument?.id === device.id) ?? null);
@@ -36,23 +38,15 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer
   const pads = useMemo(() => samplerPads(info.params, padNotes), [info.params, padNotes]);
   const globals = useMemo(() => padGlobals(info.params), [info.params]);
   const [over, setOver] = useState<number | "kit" | null>(null);
-  const held = useRef<number | null>(null);
   const data = device.data ?? {};
   // A device with its own sequencer edits its patterns on a tab of their own; Steps is the
   // track's MIDI pattern clip.
   const tabs = sequencer ? ["Pads", "Pattern", "Steps"] : ["Pads", "Steps"];
   const selected = pads.find((p) => p.n === view.pad) ?? pads[0];
 
-  const control = (p: ParamInfo) => <ParamControl key={p.id} param={p} value={value(p)} size={24} usual={usual?.(p)} onCommit={(v) => set(p, v)} />;
+  const control = (p: ParamInfo) => rackControl?.(p, 24) ?? <ParamControl key={p.id} param={p} value={value(p)} size={24} usual={usual?.(p)} onCommit={(v) => set(p, v)} />;
 
-  const play = (note: number, on: boolean) => {
-    if (!track) return;
-    const prev = held.current;
-    if (!on && prev !== note) return;
-    if (on && prev !== null) api.audition(track.id, prev, false).catch(() => {});
-    held.current = on ? note : null;
-    api.audition(track.id, note, on).catch(() => {});
-  };
+  const play = usePadPlay(track?.id);
 
   const drop = (e: React.DragEvent, n: number | "kit") => {
     setOver(null);
@@ -63,8 +57,11 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer
     void resolveDrop(read, setError).then((paths) => {
       if (!paths.length) return;
       const cmds = n === "kit" ? [dataCommand(device.id, "kit", paths[0])] : dropCommands(device, n, paths, pads.length);
-      if (cmds.length) void run(...cmds);
-      else setError("Drop audio files on a pad, or a folder on a pad or the kit");
+      if (cmds.length) {
+        void run(...cmds);
+        // Its settings are what is wanted next.
+        if (n !== "kit") setView({ pad: n });
+      } else setError("Drop audio files on a pad, or a folder on a pad or the kit");
     });
   };
   const dragOver = (e: React.DragEvent, n: number | "kit") => {
@@ -79,6 +76,7 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer
     const src = padSource(p, data, p.sound ? value(p.sound) : undefined);
     const choke = chokeLabel(p, p.choke ? value(p.choke) : undefined);
     const own = data[`pad.${p.n}`] ?? "";
+    const clear = () => void (own && run(dataCommand(device.id, `pad.${p.n}`, "")));
     return (
       <div
         key={p.n}
@@ -87,35 +85,15 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer
         onDragLeave={() => over === p.n && setOver(null)}
         onDrop={(e) => drop(e, p.n)}
       >
-        <button
-          type="button"
+        <PlayPad
           className="fx-pad-hit"
           aria-label={`Pad ${p.n}, ${src.label}, ${pitchName(p.note)}`}
           aria-pressed={p.n === selected?.n}
           title={`${own || src.label}\nPress to play and select. Drop a sample here to load it.`}
-          onPointerDown={(e) => {
-            if (e.button !== 0) return;
-            setView({ pad: p.n });
-            play(p.note, true);
-          }}
-          onPointerUp={() => play(p.note, false)}
-          onPointerLeave={() => play(p.note, false)}
-          onKeyDown={(e) => {
-            if ((e.key === " " || e.key === "Enter") && !e.repeat) {
-              // Handled here so the global Space (play) never sees it.
-              e.preventDefault();
-              e.stopPropagation();
-              setView({ pad: p.n });
-              play(p.note, true);
-            }
-          }}
-          onKeyUp={(e) => {
-            if (e.key === " " || e.key === "Enter") {
-              e.preventDefault();
-              e.stopPropagation();
-              play(p.note, false);
-            }
-          }}
+          note={p.note}
+          play={play}
+          onPress={() => setView({ pad: p.n })}
+          onDelete={clear}
         >
           <span className="fx-pad-top">
             <span className="fx-pad-num">{p.n}</span>
@@ -123,9 +101,9 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer
             {choke && choke !== "None" && <span className="fx-pad-choke" title={`Choke group ${choke}`}>⊘{choke}</span>}
           </span>
           <span className="fx-pad-name">{src.label}</span>
-        </button>
+        </PlayPad>
         {own && (
-          <button type="button" className="fx-pad-clear" title={`Clear pad ${p.n} (back to ${data.kit ? "the kit" : "its Sound"})`} onClick={() => void run(dataCommand(device.id, `pad.${p.n}`, ""))}>
+          <button type="button" className="fx-pad-clear" title={`Clear pad ${p.n} (back to ${data.kit ? "the kit" : "its Sound"})`} onClick={clear}>
             ✕
           </button>
         )}
@@ -136,7 +114,7 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer
   return (
     <div className="fx-face fx-pads-face">
       <div className="fx-pads-head">
-        <Segmented value={Math.min(view.tab, tabs.length - 1)} options={tabs} label={`${info.name} view`} onChange={(tab) => setView({ tab })} />
+        <Segmented value={Math.min(view.tab, tabs.length - 1)} options={tabs} label={`${info.name} view`} showLabel={false} onChange={(tab) => setView({ tab })} />
         <div
           className={`fx-pads-kit${over === "kit" ? " is-over" : ""}`}
           title={data.kit ? `Kit: ${data.kit}` : "Drop a folder of samples here to load it as the kit"}
@@ -169,9 +147,10 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer
                 {selected.group} · {pitchName(selected.note)}
               </div>
               <div className="fx-pad-path" title={data[`pad.${selected.n}`] || undefined}>
-                {data[`pad.${selected.n}`] || (data.kit ? "From the kit" : "Factory sound")}
+                {fileName(data[`pad.${selected.n}`] ?? "") || (data.kit ? "From the kit" : "Factory sound")}
               </div>
-              <div className="fx-pad-knobs">{selected.params.map(control)}</div>
+              {/* A sample of its own takes the place of the factory sound: that menu would do nothing. */}
+              <div className="fx-pad-knobs">{selected.params.filter((p) => !(data[`pad.${selected.n}`] && p === selected.sound)).map(control)}</div>
             </section>
           )}
         </div>

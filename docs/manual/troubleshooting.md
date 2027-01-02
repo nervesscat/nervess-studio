@@ -189,8 +189,7 @@ the studio but not counted by doctor. The standard folders, in order:
   folders above, add its folder with `--plugin-path` / `[plugins] paths`, or add it to `CLAP_PATH` / `VST3_PATH` / `LV2_PATH` (a path list, `:`-separated on
   Linux/macOS, `;` on Windows) in the environment you start the studio from.
 - The file is counted but the plugin is not in the [Browser](browser.md): the studio scans at
-  start; ask an agent to run the MCP tool `rescan_plugins` after installing, or restart the
-  studio. `list_plugins` also lists files that failed to scan or are blocked, with the reason.
+  start; after installing, choose File → **Look for new plugins**. `list_plugins` also lists files that failed to scan or are blocked, with the reason.
   A plugin that crashes the scanner is blocked so it cannot take the studio down;
   `unblock_plugin` scans it again.
 - Only CLAP and VST3 are hosted. AU, LV2 and VST2 are not, and doctor does not count them.

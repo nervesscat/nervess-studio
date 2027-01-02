@@ -101,27 +101,42 @@ export const DEFAULT_OPTIONS: ExportOptions = {
 
 const KEY = "nervess.export.v1";
 
-/** What is remembered: everything but what belongs to one project (title, track ids). */
-export function loadOptions(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): ExportOptions {
+/** The song options are remembered for: its file, or its name while it has none. */
+export const songOf = (p: Pick<Project, "name" | "file"> | null): string => p?.file?.path ?? `unsaved:${p?.name ?? ""}`;
+
+/**
+ * What is remembered: everything but what belongs to one project (title, track ids). Of another
+ * song's options its file name, its bars and its codes stay behind too: an export under the same
+ * name would take the place of that song's file.
+ */
+export function loadOptions(song = "", storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): ExportOptions {
   try {
     const raw = storage?.getItem(KEY);
     if (!raw) return DEFAULT_OPTIONS;
-    const saved = JSON.parse(raw) as Partial<ExportOptions>;
+    const { song: of, ...saved } = JSON.parse(raw) as Partial<ExportOptions> & { song?: string };
+    const other =
+      of === song
+        ? {}
+        : {
+            path: folderOf(saved.path ?? ""),
+            range: saved.range === "selection" ? ("song" as const) : (saved.range ?? DEFAULT_OPTIONS.range),
+          };
     return {
       ...DEFAULT_OPTIONS,
       ...saved,
+      ...other,
       tracks: null,
-      meta: { ...EMPTY_META, ...(saved.meta ?? {}), title: "" },
+      meta: { ...EMPTY_META, ...(saved.meta ?? {}), title: "", ...(of === song ? {} : { isrc: "", track_number: "" }) },
     };
   } catch {
     return DEFAULT_OPTIONS;
   }
 }
 
-export function saveOptions(o: ExportOptions, storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage) {
+export function saveOptions(o: ExportOptions, song = "", storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage) {
   try {
     const { tracks: _t, ...rest } = o;
-    storage?.setItem(KEY, JSON.stringify({ ...rest, meta: { ...o.meta, title: "" } }));
+    storage?.setItem(KEY, JSON.stringify({ ...rest, song, meta: { ...o.meta, title: "" } }));
   } catch {
     // Private window or full storage: the options are just not remembered.
   }
@@ -188,14 +203,16 @@ export function fitToFormats(o: ExportOptions, formats: readonly ExportFormat[])
 export function problem(o: ExportOptions, project: Project | null, formats: readonly ExportFormat[]): string | null {
   if (!project) return "No project is open.";
   if (!formatById(formats, o.format)) return "The studio offers no format to export to.";
-  if (o.range === "loop" && !project.loop_region) return "No loop region is set.";
-  if (o.range === "selection" && !(o.toBeats > o.fromBeats)) return "The selection must end after it starts.";
-  if (o.range === "selection" && o.fromBeats < 0) return "The selection cannot start before beat 0.";
-  if (o.what !== "mix" && o.tracks && o.tracks.length === 0) return "Pick at least one track to export as a stem.";
+  // Sections are cut at the markers: a range or a track chosen for another render does not count.
+  const sections = o.what === "sections";
+  if (!sections && o.range === "loop" && !project.loop_region) return "No loop region is set.";
+  if (!sections && o.range === "selection" && !(o.toBeats > o.fromBeats)) return "The range must end after it starts.";
+  if (!sections && o.range === "selection" && o.fromBeats < 0) return "The range cannot start before the song.";
+  if (o.what !== "mix" && !sections && o.tracks && o.tracks.length === 0) return "Pick at least one track to export as a stem.";
   if (!isrcOk(o.meta.isrc)) return "ISRC should look like CC-XXX-YY-NNNNN (12 letters and digits).";
   if (o.meta.track_number.trim() && !/^\d+$/.test(o.meta.track_number.trim())) return "Track number must be a whole number.";
   if (!(o.tailSeconds >= 0)) return "Tail must be 0 s or more.";
-  if (o.what === "sections" && project.markers.length === 0) return "The project has no markers to export as sections.";
+  if (sections && project.markers.length === 0) return "The project has no markers to export as sections.";
   return null;
 }
 
@@ -279,4 +296,20 @@ export function buildRequest(o: ExportOptions, formats: readonly ExportFormat[])
     };
   }
   return req;
+}
+
+/** The file a typed path ends in ("song.wav"), or "" for a folder. */
+const fileOf = (path: string) => /(?:^|[\\/])([^\\/]+\.[a-z0-9]{2,5})$/i.exec(path.trim())?.[1] ?? "";
+
+/** The folder a typed path names, to start browsing at: "" (the studio's own) for a bare name. */
+export function folderOf(path: string): string {
+  const p = path.trim();
+  const dir = fileOf(p) ? p.slice(0, -fileOf(p).length) : p;
+  return /^([\\/]|[a-z]:)/i.test(dir) ? dir.replace(/(.)[\\/]+$/, "$1") : "";
+}
+
+/** `path` moved into `folder`: a mix keeps the file name that was typed. */
+export function intoFolder(path: string, folder: string, what: ExportOptions["what"]): string {
+  const file = what === "mix" ? fileOf(path) : "";
+  return file ? `${folder.replace(/[\\/]+$/, "")}/${file}` : folder;
 }

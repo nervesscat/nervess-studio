@@ -1,6 +1,9 @@
 // The sample browser's endpoints (`/api/browser/*`, studio-server `routes/browser.rs`).
 
+import { plainError, request } from "../lib/errors";
 import type { BrowserEntry, BrowserPlace, BrowserQuery, BrowserStatus, BrowserThumb } from "./types";
+
+const fetch = request;
 
 async function json<T>(res: Response): Promise<T> {
   const text = await res.text();
@@ -10,7 +13,7 @@ async function json<T>(res: Response): Promise<T> {
   } catch {
     body = text;
   }
-  if (!res.ok) throw new Error((body as { error?: string } | null)?.error ?? `HTTP ${res.status}`);
+  if (!res.ok) throw new Error(plainError((body as { error?: string } | null)?.error ?? `HTTP ${res.status}`));
   return body as T;
 }
 

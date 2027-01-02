@@ -18,7 +18,7 @@
 .ctl-log .io-empty { padding: 0; }
 .ctl-msg { font: 9.5px/14px var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ctl-msg:first-of-type { color: var(--text); }
-.ctl-msg.is-new { color: var(--ok); }
+.ctl-msg.is-new { color: var(--ok-text); }
 .ctl-knobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 3px 8px; }
 .ctl-knobs .io-empty { padding: 0; }
 .ctl-knob { display: grid; grid-template-columns: 12px 1fr; grid-template-rows: auto 3px; column-gap: 4px; align-items: center; min-width: 0; }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AutomationCommand, AutomationLane, DeviceInfo, Project, Track } from "../api/types";
-import { copyRange, curveFromDrag, describeLane, ease, lanesOf, laneTargets, masterTargets, pastePoints, removeRange, segmentAt, setCurve, setShape, SEGMENT_SHAPES, valueAt, writePoints } from "./model";
+import { copyRange, curveFromDrag, describeLane, ease, lanesOf, laneTargets, masterTargets, pastePoints, removeRange, secondPress, segmentAt, setCurve, setShape, SEGMENT_SHAPES, valueAt, writePoints } from "./model";
 
 const info: DeviceInfo = {
   kind: "synth.x", name: "X", role: "instrument", category: "", description: "",
@@ -27,6 +27,12 @@ describe("shared automation model", () => {
     expect(masterTargets(p.master, [info])[0].label).toBe("Volume");
     expect(describeLane(p, [info], lane([[0, 0]]))?.track?.name).toBe("Lead");
     expect(describeLane(p, [info], { ...vol, target: { type: "device_param", device: 99, param: "x" } })).toBeNull();
+  });
+
+  it("lists a device's params under its name, and tells two of one name apart", () => {
+    const fx = { id: 7, kind: "synth.x", name: "X", params: {}, data: {}, bypass: false };
+    const t = { ...track, bus: { volume_db: 0, pan: 0, effects: [fx] } } as unknown as Track;
+    expect(laneTargets(t, [info]).map((x) => `${x.group}/${x.short}`)).toEqual(["Track/Volume", "Track/Pan", "X/Filter Cutoff", "X 2/Filter Cutoff"]);
   });
 
   it("offers one send lane per send, named by its return and in dB", () => {
@@ -127,5 +133,15 @@ describe("segment shapes", () => {
     const l = lane([[0, -6], [4, 0, 0.3]]);
     expect(setShape(l, 0, "exponential")).toEqual({ type: "set_automation_points", lane: 9, points: [{ beat: 0, value: -6, shape: "exponential" }, l.points[1]] });
     expect(setShape(l, 1, "linear")).toEqual({ type: "set_automation_points", lane: 9, points: [l.points[0], { beat: 4, value: 0, curve: 0.3 }] });
+  });
+});
+
+describe("a double click on a lane", () => {
+  it("makes one point, and two slow or distant clicks make two", () => {
+    const last = { current: null };
+    expect(secondPress(last, 100, 20, 1000)).toBe(false);
+    expect(secondPress(last, 101, 21, 1150)).toBe(true);
+    expect(secondPress(last, 101, 21, 2000)).toBe(false);
+    expect(secondPress(last, 160, 21, 2100)).toBe(false);
   });
 });

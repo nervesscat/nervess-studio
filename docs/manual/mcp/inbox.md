@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › The human's requests · `crates/studio-mcp/src/tools/inbox.rs`
 
-Requests the human posted to agents from the UI, oldest first: {id, text, track?, by, at_ms, handled?}. Open ones only by default. Check it at the start of a session and after finishing a task; do what an open request asks, then mark it with inbox_done.
+Requests the human posted to agents from the UI, oldest first: {id, text, track?, song?, by, at_ms, handled?}. Open ones only by default. `song` is there only when the request was written in a song of another name than the one open: its track and bars are that song's, so do not do it here unless this is that song renamed. Check it at the start of a session and after finishing a task; do what an open request asks, then mark it with inbox_done.
 
 ## Arguments
 

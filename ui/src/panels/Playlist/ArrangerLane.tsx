@@ -19,6 +19,7 @@ import {
 } from "./arranger";
 import { beatToX, xToBeat, type View } from "./geometry";
 import { nextMarkerColor } from "./markers";
+import { askText } from "../../overlays/questions";
 
 interface Props {
   markers: readonly Marker[];
@@ -27,6 +28,8 @@ interface Props {
   view: View;
   width: number;
   run: (...c: Command[]) => Promise<unknown>;
+  /** Scrolls a beat into view when it is not. */
+  show: (beat: number) => void;
 }
 
 interface Drag {
@@ -36,7 +39,7 @@ interface Drag {
   moved: boolean;
 }
 
-export function ArrangerLane({ markers, songEnd, bar, view, width, run }: Props) {
+export function ArrangerLane({ markers, songEnd, bar, view, width, run, show }: Props) {
   const secs = useMemo(() => sections(markers, songEnd, bar), [markers, songEnd, bar]);
   const drag = useRef<Drag | null>(null);
   const [preview, setPreview] = useState<{ index: number; dx: number; slot: number } | null>(null);
@@ -76,14 +79,16 @@ export function ArrangerLane({ markers, songEnd, bar, view, width, run }: Props)
     e.stopPropagation();
   };
 
-  const rename = (s: Section) => {
-    const name = prompt("Section name", s.marker.name)?.trim();
+  const rename = async (s: Section) => {
+    const name = (await askText("Section name", s.marker.name, "Rename"))?.trim();
     if (name && name !== s.marker.name) void run({ type: "rename_marker", marker: s.marker.id, name });
   };
 
-  const insert = (s: Section, where: "before" | "after") => {
-    const name = prompt("New section name", "Section")?.trim();
-    if (name) void run(...insertCommands(s, where, name));
+  const insert = async (s: Section, where: "before" | "after") => {
+    const name = (await askText("New section name", "Section", "Insert"))?.trim();
+    if (!name) return;
+    await run(...insertCommands(s, where, name));
+    show(where === "before" ? s.start : s.end);
   };
 
   const menu = (s: Section) => (e: React.MouseEvent) => {
@@ -92,7 +97,7 @@ export function ArrangerLane({ markers, songEnd, bar, view, width, run }: Props)
     const dup = duplicateCommand(s);
     const del = deleteCommand(s);
     openContextMenu(e.clientX, e.clientY, [
-      { label: `Duplicate “${s.marker.name}”`, disabled: !dup, run: () => dup && void run(dup) },
+      { label: `Duplicate “${s.marker.name}”`, disabled: !dup, run: () => dup && void run(dup).then(() => show(s.end)) },
       { label: "Insert empty section before", disabled: !s.editable, run: () => insert(s, "before") },
       { label: "Insert empty section after", disabled: !s.editable, run: () => insert(s, "after") },
       { label: "Rename…", run: () => rename(s) },
@@ -117,6 +122,10 @@ export function ArrangerLane({ markers, songEnd, bar, view, width, run }: Props)
       data-testid="arranger-lane"
       onPointerMove={onMove}
       onPointerUp={onUp}
+      onPointerCancel={() => {
+        drag.current = null;
+        setPreview(null);
+      }}
       title="Sections: drag to reorder, double-click to rename, right-click to duplicate or delete"
     >
       {secs.length === 0 && <span className="pl-arranger-hint">Add markers on the ruler to make sections</span>}
@@ -133,6 +142,8 @@ export function ArrangerLane({ markers, songEnd, bar, view, width, run }: Props)
             style={{
               left: x + (dragging ? preview.dx : 0),
               width: w,
+              // Its name stays in sight while the section does.
+              paddingLeft: x < 0 && !dragging ? 5 - x : undefined,
               background: s.marker.color || undefined,
             }}
             onPointerDown={onDown(i)}

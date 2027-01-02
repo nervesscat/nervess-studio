@@ -1,4 +1,5 @@
-import type { Command, Id, Project, Track } from "../../api/types";
+import type { Command, Device, DeviceInfo, Id, Project, Track } from "../../api/types";
+import { SEND_DEFAULT_DB } from "../Mixer/helpers";
 
 /** A row of the matrix: a channel, with how deep it sits in groups (for the folder indent). */
 export interface Row {
@@ -51,16 +52,16 @@ export function canSend(track: Track): boolean {
   return track.kind !== "return";
 }
 
-/** The level a new send starts at. */
-export const NEW_SEND_DB = -12;
+/** What a send cell was asked to do: a plain click, Shift-click, Alt-click (or Delete). */
+export type SendAsk = "add" | "flip" | "remove";
 
-/** Clicking a send cell: adds the send, or removes the one there; with `flip`, toggles it between pre- and post-fader. */
-export function sendClick(track: Track, ret: Id, flip: boolean): Command | null {
+/** A send cell's command: adds a send where there is none, toggles it between pre- and post-fader, or removes it. */
+export function sendClick(track: Track, ret: Id, ask: SendAsk): Command | null {
   if (!canSend(track)) return null;
   const s = track.sends?.find((x) => x.target === ret);
-  if (!s) return { type: "set_send", track: track.id, target: ret, level_db: NEW_SEND_DB, pre_fader: false };
-  if (flip) return { type: "set_send", track: track.id, target: ret, level_db: s.level_db, pre_fader: !s.pre_fader };
-  return { type: "remove_send", track: track.id, target: ret };
+  if (!s) return ask === "remove" ? null : { type: "set_send", track: track.id, target: ret, level_db: SEND_DEFAULT_DB, pre_fader: false };
+  if (ask === "flip") return { type: "set_send", track: track.id, target: ret, level_db: s.level_db, pre_fader: !s.pre_fader };
+  return ask === "remove" ? { type: "remove_send", track: track.id, target: ret } : null;
 }
 
 /** Clicking an output cell: routes the track there (nothing when it already goes there or cannot). */
@@ -69,10 +70,8 @@ export function outputClick(p: Project, track: Track, group: Id | null): Command
   return { type: "set_track_group", track: track.id, group };
 }
 
-/** The sidechain keys into a channel's effects (`null`: the master's): "Comp ← Kick". */
-export function keysInto(p: Project, track: Id | null): string[] {
+/** The effects of a channel (`null`: the master) that can listen to another track, or do. */
+export function keyed(p: Project, track: Id | null, devices: readonly DeviceInfo[]): Device[] {
   const chain = track === null ? p.master.effects : (p.tracks.find((t) => t.id === track)?.bus.effects ?? []);
-  return chain
-    .filter((d) => d.sidechain != null)
-    .map((d) => `${d.name} ← ${p.tracks.find((t) => t.id === d.sidechain)?.name ?? "?"}`);
+  return chain.filter((d) => d.sidechain != null || devices.find((i) => i.kind === d.kind)?.sidechain);
 }

@@ -3,7 +3,7 @@
 // from its menu, and a rename in the mixer showing in the header. Delete track and Rename…
 // used to throw "Illegal invocation" (window.confirm / prompt called unbound).
 
-import { addTrackFromUi, expect, expectProject, lanesAt, test } from "./fixtures";
+import { answerNext, addTrackFromUi, expect, expectProject, lanesAt, test } from "./fixtures";
 
 test("tracks: rename, context menu move / mute / delete with undo, mixer rename", async ({ studio: page, request }) => {
   const a = await addTrackFromUi(page, request);
@@ -31,7 +31,7 @@ test("tracks: rename, context menu move / mute / delete with undo, mixer rename"
   await expectProject(request, (p) => p.clips.length === 1 && p.clips[0].track === a.id, "a clip on Bass");
 
   // The clip's menu (Shift+right-click): Rename… asks for the name.
-  page.once("dialog", (d) => void d.accept("Hook"));
+  void answerNext(page, "Hook");
   await lanes.click({ position, button: "right", modifiers: ["Shift"] });
   await page.getByRole("menu").getByRole("menuitem", { name: /Rename/ }).click();
   await expectProject(request, (p) => p.clips[0].name === "Hook", "clip renamed from its menu");
@@ -53,15 +53,11 @@ test("tracks: rename, context menu move / mute / delete with undo, mixer rename"
   await expect(menu).toHaveCount(0);
 
   // Delete track asks first, then takes its clip with it; one undo brings both back.
-  let asked = "";
-  page.once("dialog", (d) => {
-    asked = d.message();
-    void d.accept();
-  });
+  const asked = answerNext(page, true);
   await header(a.id).click({ button: "right", position: { x: 30, y: 10 } });
   await menu.getByRole("menuitem", { name: /Delete track/ }).click();
   await expectProject(request, (p) => p.tracks.length === 1 && p.clips.length === 0, "deleted with its clip");
-  expect(asked).toContain("Bass");
+  expect(await asked).toContain("Bass");
   await page.locator(".tp").getByRole("button", { name: "Undo", exact: true }).click();
   const p = await expectProject(request, (p) => p.tracks.length === 2 && p.clips.length === 1, "undo restores track and clip");
   expect(p.tracks.map((t) => t.id)).toEqual([b.id, a.id]);
@@ -76,4 +72,19 @@ test("tracks: rename, context menu move / mute / delete with undo, mixer rename"
   await mxInput.press("Enter");
   await expectProject(request, (p) => p.tracks.find((t) => t.id === b.id)!.name === "Keys", "renamed in the mixer");
   await expect(header(b.id)).toContainText("Keys");
+});
+
+test("a name being typed survives a track added above it", async ({ studio: page, request }) => {
+  const a = await addTrackFromUi(page, request);
+  const header = page.locator(`[data-testid="track-header"][data-track-id="${a.id}"]`);
+  await header.locator(".pl-track-name").dblclick();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("Warm e");
+  // Someone else, such as an agent, puts a track on top.
+  const added = await request.post("/api/commands", { data: { commands: [{ type: "add_track", name: "Agent drums", kind: "instrument", color: null, index: 0 }] } });
+  expect(added.ok()).toBe(true);
+  await expect(page.locator('[data-testid="track-header"]').first()).toContainText("Agent drums");
+  await page.keyboard.type("lectric");
+  await page.keyboard.press("Enter");
+  await expectProject(request, (p) => p.tracks.find((t) => t.id === a.id)!.name === "Warm electric", "the whole name");
 });

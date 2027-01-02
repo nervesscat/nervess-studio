@@ -41,6 +41,18 @@ test("piano roll automation lane: add, move and remove breakpoints, one command 
   p = await expectProject(request, (p) => Math.abs(p.automation![0].points[0].beat - (clipStart + 2)) < 1e-6, "moved to beat 2");
   await shot(page, testInfo, "automation");
 
+  // Ctrl-drag bends the line between two points, a Ctrl-click makes it straight again.
+  await page.keyboard.down("Control");
+  await page.mouse.move(box.x + xAt(2.5), box.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(box.x + xAt(2.5), box.y + 10, { steps: 4 });
+  await page.mouse.up();
+  await expectProject(request, (p) => (p.automation![0].points[0].curve ?? 0) !== 0, "the segment bends");
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  await expectProject(request, (p) => (p.automation![0].points[0].curve ?? 0) === 0, "and is straight again");
+
   // Keyboard: Delete removes the focused point; removing the last removes the lane.
   await lane.locator(".pr-auto-point").first().focus();
   await page.keyboard.press("Delete");

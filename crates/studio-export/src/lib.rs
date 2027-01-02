@@ -451,6 +451,28 @@ struct Job<'a> {
     no_limit: bool,
 }
 
+/// Makes the file's folder and checks that the file can be written, before a whole song is rendered
+/// for nothing. A file that was not there is not left behind.
+fn check_target(path: &Path) -> Result<()> {
+    let fail = |path: &Path| {
+        let path = path.to_path_buf();
+        move |io| Error::Io { path, io }
+    };
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(fail(dir))?;
+    }
+    let existed = path.exists();
+    std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(path)
+        .map_err(fail(path))?;
+    if !existed {
+        let _ = std::fs::remove_file(path);
+    }
+    Ok(())
+}
+
 struct Runner<'a, 'b> {
     opts: &'a ExportOptions,
     sample_dir: Option<PathBuf>,
@@ -529,6 +551,7 @@ impl Runner<'_, '_> {
 
     fn write(&mut self, job: &Job) -> Result<Exported> {
         let opts = self.opts;
+        check_target(&job.path)?;
         let (ch, lv) = self.render(job)?;
         self.report("measure", &job.name, 0.9)?;
         let rate = file_rate(opts);
@@ -536,12 +559,6 @@ impl Runner<'_, '_> {
         self.report("encode", &job.name, 0.93)?;
         let tags = Tags::resolve(&opts.metadata, &job.name).map_err(Error::Invalid)?;
         let bytes = encode(&ch, opts, &tags)?;
-        if let Some(dir) = job.path.parent().filter(|d| !d.as_os_str().is_empty()) {
-            std::fs::create_dir_all(dir).map_err(|io| Error::Io {
-                path: dir.to_path_buf(),
-                io,
-            })?;
-        }
         std::fs::write(&job.path, &bytes).map_err(|io| Error::Io {
             path: job.path.clone(),
             io,

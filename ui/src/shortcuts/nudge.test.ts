@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nudgeTempo, songEndBeat, stepBar } from "./nudge";
+import { nudgeTempo, songEndBeat } from "./nudge";
 import { globalShortcuts } from "./global";
 import { parseCombo } from "./keys";
 
@@ -10,17 +10,6 @@ describe("transport nudges", () => {
     expect(nudgeTempo(120.1, 0.1)).toBe(120.2);
     expect(nudgeTempo(20, -1)).toBe(20);
     expect(nudgeTempo(999, 1)).toBe(999);
-  });
-
-  it("steps the playhead bar by bar", () => {
-    expect(stepBar(0, 4, 1)).toBe(4);
-    expect(stepBar(4, 4, 1)).toBe(8);
-    expect(stepBar(5.5, 4, 1)).toBe(8);
-    expect(stepBar(5.5, 4, -1)).toBe(4);
-    expect(stepBar(4, 4, -1)).toBe(0);
-    expect(stepBar(0, 4, -1)).toBe(0);
-    expect(stepBar(7.9999999, 4, 1)).toBe(12);
-    expect(stepBar(3, 3, -1)).toBe(0);
   });
 
   it("finds the song end", () => {

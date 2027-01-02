@@ -1,7 +1,7 @@
 //! describe_project: the arrangement, sounds and mix as readable text, so an agent can take in
 //! a whole project at a glance instead of reading the full JSON of get_project.
 
-use crate::notation::{beats_per_bar, format_notes, format_position, num, specs};
+use crate::notation::{format_notes, format_position, num, specs, Bars, Meter};
 use crate::theory::chord::{Chord, QUALITIES};
 use crate::theory::scale::detect_key;
 use crate::{args, catalog, pitch, resolve, Ctx, Tool};
@@ -46,11 +46,21 @@ fn describe_project(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     Ok(Value::String(describe(p, full, only)))
 }
 
+/// The 0-based bar `beat` is in.
+fn bar_index(ruler: &Bars, beat: f64) -> usize {
+    (ruler.locate(beat).0 - 1.0).max(0.0) as usize
+}
+
+/// How many bars it takes to reach `beat`, the last one counted whole.
+fn bar_count(ruler: &Bars, beat: f64) -> usize {
+    (ruler.between(0.0, beat) - 1e-6).ceil().max(0.0) as usize
+}
+
 /// The markdown summary of `p`. `only` limits the track blocks to one track.
 pub fn describe(p: &Project, full: bool, only: Option<Id>) -> String {
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let length = p.length_beats();
-    let bars = (length / bpb - 1e-6).ceil().max(0.0) as usize;
+    let bars = bar_count(&ruler, length);
     let mut out = String::new();
     let name = if p.name.is_empty() {
         "Untitled"
@@ -74,7 +84,7 @@ pub fn describe(p: &Project, full: bool, only: Option<Id>) -> String {
             .tempo_changes
             .iter()
             .take(8)
-            .map(|c| format!("{} → {}", format_position(c.beat, bpb), num(c.bpm)))
+            .map(|c| format!("{} → {}", format_position(c.beat, &ruler), num(c.bpm)))
             .collect();
         let more = p.tempo_changes.len().saturating_sub(shown.len());
         out.push_str(&format!(
@@ -87,11 +97,26 @@ pub fn describe(p: &Project, full: bool, only: Option<Id>) -> String {
             }
         ));
     }
+    if !p.meter_changes.is_empty() {
+        let shown: Vec<String> = p
+            .meter_changes
+            .iter()
+            .map(|c| {
+                format!(
+                    "{}/{} from bar {}",
+                    c.numerator,
+                    c.denominator,
+                    ruler.locate(c.beat).0
+                )
+            })
+            .collect();
+        out.push_str(&format!("Meter changes: {}\n", shown.join(", ")));
+    }
     if let Some((a, b)) = p.loop_region {
         out.push_str(&format!(
             "Loop: {} to {}\n",
-            format_position(a, bpb),
-            format_position(b, bpb)
+            format_position(a, &ruler),
+            format_position(b, &ruler)
         ));
     }
     if !p.markers.is_empty() {
@@ -99,13 +124,7 @@ pub fn describe(p: &Project, full: bool, only: Option<Id>) -> String {
         markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
         let list: Vec<String> = markers
             .iter()
-            .map(|m| {
-                format!(
-                    "{} @ bar {}",
-                    m.name,
-                    (m.beat / bpb + 1e-6).floor() as i64 + 1
-                )
-            })
+            .map(|m| format!("{} @ bar {}", m.name, ruler.locate(m.beat).0))
             .collect();
         out.push_str(&format!("Sections: {}\n", list.join(", ")));
     }
@@ -140,7 +159,7 @@ fn chain(effects: &[Device]) -> String {
 }
 
 fn track_block(out: &mut String, p: &Project, t: &Track, bars: usize, full: bool, soloed: bool) {
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let mut flags = Vec::new();
     if t.mute {
         flags.push("MUTED");
@@ -210,8 +229,8 @@ fn track_block(out: &mut String, p: &Project, t: &Track, bars: usize, full: bool
     let mut has_clip = vec![false; bars];
     let mut audio = 0;
     for c in &clips {
-        let first = (c.start / bpb + 1e-6).floor().max(0.0) as usize;
-        let last = ((c.start + c.length) / bpb - 1e-6).ceil().max(0.0) as usize;
+        let first = bar_index(&ruler, c.start);
+        let last = bar_count(&ruler, c.start + c.length);
         for b in has_clip.iter_mut().take(last.min(bars)).skip(first) {
             *b = true;
         }
@@ -230,7 +249,7 @@ fn track_block(out: &mut String, p: &Project, t: &Track, bars: usize, full: bool
     }
     let mut active = vec![false; bars];
     for n in &notes {
-        let b = (n.start / bpb + 1e-6).floor() as usize;
+        let b = bar_index(&ruler, n.start);
         if b < bars {
             active[b] = true;
         }
@@ -288,7 +307,7 @@ fn track_block(out: &mut String, p: &Project, t: &Track, bars: usize, full: bool
     if !drums && polyphony(&notes) >= 2.5 {
         let chords: Vec<String> = (0..bars)
             .map(|b| {
-                let (a, e) = (b as f64 * bpb, (b + 1) as f64 * bpb);
+                let (a, e) = (ruler.bar(b as f64 + 1.0).0, ruler.bar(b as f64 + 2.0).0);
                 chord_in(&notes, a, e).unwrap_or_else(|| "–".into())
             })
             .collect();
@@ -320,8 +339,8 @@ fn track_block(out: &mut String, p: &Project, t: &Track, bars: usize, full: bool
                 "- clip \"{}\" (id {}) at {}, {} bars: {}\n",
                 c.name,
                 c.id,
-                format_position(c.start, bpb),
-                num(c.length / bpb),
+                format_position(c.start, &ruler),
+                num(ruler.between(c.start, c.start + c.length)),
                 body
             ));
         }

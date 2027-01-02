@@ -476,6 +476,18 @@ impl Effect for MasterLimiter {
         self.audio_delay()
     }
 
+    fn gain_reduction_db(&self) -> f32 {
+        let env = (0..2).fold(1.0f32, |m, i| {
+            let (f, s) = (self.fast[i], self.slow[i]);
+            m.min(f.min(f + (s - f) * self.adaptive))
+        });
+        if env.is_finite() && env > 0.0 {
+            (-20.0 * env.log10()).max(0.0)
+        } else {
+            0.0
+        }
+    }
+
     fn presets(&self) -> &'static [Preset] {
         PRESETS
     }

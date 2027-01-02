@@ -26,6 +26,14 @@ pub struct Studio {
     pub untitled_autosave: Option<PathBuf>,
     /// Unix seconds of the last autosave of this project since it was loaded or saved.
     pub autosaved_at: Option<u64>,
+    /// Unix milliseconds when the project was opened, whatever it has been called since.
+    pub opened_at_ms: u64,
+}
+
+pub(crate) fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 impl Studio {
@@ -40,6 +48,7 @@ impl Studio {
             autosaved_revision: 0,
             untitled_autosave: None,
             autosaved_at: None,
+            opened_at_ms: now_ms(),
         }
     }
 
@@ -77,12 +86,20 @@ impl Studio {
         self.session.load(project);
         self.path = path;
         self.saved_revision = self.session.revision();
-        self.autosaved_revision = self.saved_revision;
-        self.untitled_autosave = None;
-        self.autosaved_at = None;
+        self.opened();
         let detail = json!({ "project": self.session.project(), "path": self.path });
         self.session
             .note_event(actor, source, "project_loaded", detail);
+    }
+
+    /// Another project has taken the place of the open one, whoever opened it (the UI through
+    /// [`Studio::load`], an agent through its tools): what was kept of the old one's autosave is
+    /// forgotten, or the new one would be written over the old one's unsaved work.
+    pub fn opened(&mut self) {
+        self.autosaved_revision = self.saved_revision;
+        self.untitled_autosave = None;
+        self.autosaved_at = None;
+        self.opened_at_ms = now_ms();
     }
 
     /// Where audio clips' relative sample paths resolve: next to the project's file, else in
@@ -125,7 +142,8 @@ impl Studio {
         v["can_redo"] = json!(self.session.can_redo());
         v["undo_label"] = json!(self.session.undo_label());
         v["redo_label"] = json!(self.session.redo_label());
-        v["file"] = json!({ "path": self.path, "dirty": self.dirty() });
+        v["file"] =
+            json!({ "path": self.path, "dirty": self.dirty(), "opened_at_ms": self.opened_at_ms });
         v
     }
 }

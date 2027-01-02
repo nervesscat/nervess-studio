@@ -2,8 +2,7 @@
 //! duplicate, repeat, remove, list.
 
 use crate::notation::{
-    self, beats_per_bar, format_notes, format_position, length_arg, position_arg, round_up_to_bar,
-    specs,
+    self, format_notes, format_position, length_arg, position_arg, round_up_to_bar, specs, Bars,
 };
 use crate::plan::{reply, Plan};
 use crate::{args, resolve, Ctx, Tool};
@@ -96,9 +95,10 @@ fn next_start(p: &Project, track: Id) -> f64 {
 /// Adds a clip (and its notes and copies) to a plan, from [`clip_schema`] arguments.
 pub fn add_to_plan(plan: &mut Plan, track: Id, a: &Value) -> Result<Value, String> {
     let p = plan.project();
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
+    let start = position_arg(a, "start", &ruler)?.unwrap_or_else(|| next_start(p, track));
+    let bpb = ruler.len_at(start);
     let parsed = notation::notes_arg(a, bpb)?;
-    let start = position_arg(a, "start", bpb)?.unwrap_or_else(|| next_start(p, track));
     let given = length_arg(a, "length", bpb)?;
     let name = args::opt_str(a, "name")?.map(String::from);
     let repeat = args::opt_u64(a, "repeat")?.unwrap_or(1);
@@ -155,11 +155,11 @@ pub fn add_to_plan(plan: &mut Plan, track: Id, a: &Value) -> Result<Value, Strin
         })?);
     }
     out["clip"] = json!(clip);
-    out["start"] = json!(format_position(start, bpb));
+    out["start"] = json!(format_position(start, &ruler));
     out["length"] = json!(length);
     if repeat > 1 {
         out["copies"] = json!(ids);
-        out["end"] = json!(format_position(start + repeat as f64 * length, bpb));
+        out["end"] = json!(format_position(start + repeat as f64 * length, &ruler));
     }
     Ok(out)
 }
@@ -174,10 +174,10 @@ fn add_clip(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 
 fn edit_clip(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let clip = resolve::clip_arg(p, a, "clip")?;
     let current = p.clip(clip).unwrap().start;
-    let start = position_arg(a, "start", bpb)?;
+    let start = position_arg(a, "start", &ruler)?;
     let track = match a.get("track") {
         None | Some(Value::Null) => None,
         Some(v) => Some(resolve::track(p, v)?),
@@ -190,7 +190,7 @@ fn edit_clip(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             track,
         })?;
     }
-    if let Some(length) = length_arg(a, "length", bpb)? {
+    if let Some(length) = length_arg(a, "length", ruler.len_at(start.unwrap_or(current)))? {
         plan.push(Command::ResizeClip { clip, length })?;
     }
     if let Some(name) = args::opt_str(a, "name")? {
@@ -204,20 +204,20 @@ fn edit_clip(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     }
     plan.commit(ctx)?;
     let c = ctx.session.project().clip(clip).unwrap();
-    let out = json!({ "clip": clip, "track": c.track, "start": format_position(c.start, bpb), "length": c.length, "name": c.name });
+    let out = json!({ "clip": clip, "track": c.track, "start": format_position(c.start, &ruler), "length": c.length, "name": c.name });
     Ok(reply(ctx, out))
 }
 
 fn duplicate_clip(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let clip = resolve::clip_arg(p, a, "clip")?;
     let c = p.clip(clip).unwrap();
     let times = args::opt_u64(a, "times")?.unwrap_or(1);
     if !(1..=MAX_COPIES).contains(&times) {
         return Err(format!("`times` must be 1..{MAX_COPIES}"));
     }
-    let first = position_arg(a, "start", bpb)?.unwrap_or(c.start + c.length);
+    let first = position_arg(a, "start", &ruler)?.unwrap_or(c.start + c.length);
     let length = c.length;
     let mut plan = Plan::new(ctx);
     let mut ids = Vec::new();
@@ -229,7 +229,7 @@ fn duplicate_clip(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         })?);
     }
     plan.commit(ctx)?;
-    let end = format_position(first + times as f64 * length, bpb);
+    let end = format_position(first + times as f64 * length, &ruler);
     Ok(reply(ctx, json!({ "clips": ids, "end": end })))
 }
 
@@ -263,7 +263,7 @@ fn remove_clips(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 
 fn list_clips(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let with_notes = args::bool_or(a, "notes", false)?;
     let only = match a.get("track") {
         None | Some(Value::Null) => None,
@@ -285,7 +285,7 @@ fn list_clips(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
                 "track_name": track,
                 "name": c.name,
                 "start": c.start,
-                "at": format_position(c.start, bpb),
+                "at": format_position(c.start, &ruler),
                 "length": c.length,
             });
             match &c.content {

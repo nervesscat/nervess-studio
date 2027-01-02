@@ -115,6 +115,7 @@ The studio plays on the **system's default output device** unless you name one. 
 in the transport bar shows the DSP load against the audio deadline; hover it to see the device
 in use, the buffer and any dropouts.
 
+- **Pick it in the studio**: **Audio settings…** in the preferences (Ctrl+,).
 - **Name a device and buffer size** in the config file, `config.toml` in
   `~/.config/nervess-studio/` on Linux or `%APPDATA%\nervess-studio\` on Windows (or the file
   `--config` names):
@@ -128,8 +129,8 @@ in use, the buffer and any dropouts.
   or for one run: `--audio-device "USB Audio" --buffer-size 256`. Flags win over the file.
   Smaller buffers answer faster but need more headroom; raise it if you hear crackles.
 - **Switching devices while running**: make the device the system default in your sound
-  settings, then **click the CPU gauge**: the studio reopens the output. (A device list in the
-  UI is not there yet: see the [roadmap](../ROADMAP.md).)
+  settings, then **click the CPU gauge**: the studio reopens the output. Or pick another one in
+  **Audio settings…**.
 - With no usable device, the studio runs on a silent clock: the playhead moves and renders
   work, but you hear nothing. `--no-audio` (or `enabled = false` under `[audio]`) asks for that
   on purpose.
@@ -160,9 +161,10 @@ piano (A W S E D… from C; Z / X octave, C / V velocity), with any build.
 2. **Tempo.** Click the tempo in the transport bar and type, e.g., `92`, or tap **T** in time.
 3. **Drums.** In the [Browser](browser.md) (left), double-click **Drum Machine** under
    instruments: a new track appears with it. Press **F6** for the [Device rack](device-rack.md):
-   the drum machine shows a step grid, one row per sound. Click **New pattern** if the grid offers
-   it, then click steps: kick on 1, 5, 9, 13; snare on 5 and 13; closed hats on every other
-   step. Shift-click a step to accent it. Step through kits with ‹ › next to the preset name.
+   the drum machine shows a step grid, one row per sound. Click steps (the first one makes the
+   pattern): kick on 1, 5, 9, 13; snare on 5 and 13; closed hats on every other
+   step. Drag along a row to draw or wipe several. Shift-click a step to accent it. Click a sound's name to hear it; the ✕ beside it clears
+   its steps on this bar. Step through kits with ‹ › next to the preset name.
 4. **Loop and play.** Press **Space**. Ctrl+L loops; drag along the top of the ruler to draw the loop region.
 5. **Bass.** Double-click **Acid** (or **Mono**) in the browser. Double-click the new track's
    lane in the [Playlist](playlist.md) to make a clip, double-click the clip to open the

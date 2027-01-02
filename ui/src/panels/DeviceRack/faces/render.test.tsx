@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DeviceInfo, ParamInfo } from "../../../api/types";
-import { DeviceFace } from "./index";
+import { DeviceFace, type FaceProps } from "./index";
 
 const p = (id: string, name: string, group: string, extra: Partial<ParamInfo> = {}): ParamInfo => ({
   id, name, group, min: 0, max: 1, default: 0.5, unit: "normal", choices: [], ...extra,
@@ -16,9 +16,9 @@ const op = (n: number) => [
   p(`op${n}_release`, "Release", `Op ${n}`, { max: 20, unit: "seconds" }),
 ];
 
-const render = (info: DeviceInfo) =>
+const render = (info: DeviceInfo, control?: FaceProps["control"]) =>
   renderToStaticMarkup(
-    <DeviceFace device={{ id: 1, kind: info.kind, name: info.name, params: {}, enabled: true } as never} info={info} value={(q) => q.default} set={() => {}} setMany={() => {}} />,
+    <DeviceFace control={control} device={{ id: 1, kind: info.kind, name: info.name, params: {}, enabled: true } as never} info={info} value={(q) => q.default} set={() => {}} setMany={() => {}} />,
   );
 
 describe("faces render", () => {
@@ -53,5 +53,20 @@ describe("faces render", () => {
     expect(html.match(/role="slider"/g)?.length).toBeGreaterThanOrEqual(5);
     expect(html).toContain('role="radiogroup"');
     expect(html.match(/class="fx-env"/g)).toHaveLength(1);
+  });
+
+  it("panel: every control goes through the rack's own, which follows and writes automation", () => {
+    const info: DeviceInfo = {
+      kind: "synth.poly", name: "Poly", role: "instrument", category: "Analog", description: "",
+      params: [p("range", "Range", "DCO", { unit: "choice", choices: ["16'", "8'"], max: 1 }), p("cutoff", "Freq", "VCF"), p("saw", "Saw", "DCO", { unit: "toggle" })],
+    };
+    const seen: string[] = [];
+    const html = render(info, (q, _size, draw) => {
+      seen.push(q.id);
+      return draw!({ param: q, value: 1, automated: true, title: `${q.name}: automated`, onCommit: () => {} });
+    });
+    expect(seen.sort()).toEqual(["cutoff", "range", "saw"]);
+    expect(html.match(/is-automated/g)).toHaveLength(3);
+    expect(html).toContain('aria-valuenow="1"');
   });
 });

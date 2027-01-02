@@ -1,7 +1,7 @@
 //! Transport: play, stop and seek the studio's playhead, for the human listening along. Agents
 //! cannot hear playback; they render (render_and_analyze) to check the sound.
 
-use crate::notation::{beats_per_bar, format_position, position_arg};
+use crate::notation::{format_position, position_arg, Bars};
 use crate::plan::{reply, Plan};
 use crate::{args, Ctx, Tool, TransportAction, TransportStatus};
 use serde_json::{json, Value};
@@ -58,19 +58,19 @@ pub fn tools() -> Vec<Tool> {
     ]
 }
 
-fn bpb(ctx: &Ctx) -> f64 {
-    beats_per_bar(ctx.session.project().time_signature)
+fn ruler(ctx: &Ctx) -> Bars {
+    Bars::of(ctx.session.project())
 }
 
 fn play(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
-    if let Some(from) = position_arg(args, "from", bpb(ctx))? {
+    if let Some(from) = position_arg(args, "from", &ruler(ctx))? {
         transport(ctx, TransportAction::Seek(from))?;
     }
     run(ctx, TransportAction::Play)
 }
 
 fn seek(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
-    let to = position_arg(args, "to", bpb(ctx))?.ok_or("seek needs `to`")?;
+    let to = position_arg(args, "to", &ruler(ctx))?.ok_or("seek needs `to`")?;
     run(ctx, TransportAction::Seek(to))
 }
 
@@ -101,23 +101,23 @@ fn section_span(p: &Project, name: &str) -> Result<(Beats, Beats), String> {
 }
 
 fn loop_json(p: &Project) -> Value {
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     p.loop_region.map_or(Value::Null, |(a, b)| {
         json!({
-            "from": format_position(a, bpb),
-            "to": format_position(b, bpb),
-            "bars": ((b - a) / bpb * 100.0).round() / 100.0,
+            "from": format_position(a, &ruler),
+            "to": format_position(b, &ruler),
+            "bars": (ruler.between(a, b) * 100.0).round() / 100.0,
         })
     })
 }
 
 fn set_loop(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let off = args::bool_or(a, "off", false)?;
     let section = args::opt_str(a, "section")?;
-    let from = position_arg(a, "from", bpb)?;
-    let to = position_arg(a, "to", bpb)?;
+    let from = position_arg(a, "from", &ruler)?;
+    let to = position_arg(a, "to", &ruler)?;
     let bars = args::opt_f64(a, "bars")?;
     let region = match (off, section, from) {
         (true, None, None) if to.is_none() && bars.is_none() => None,
@@ -129,7 +129,7 @@ fn set_loop(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         (false, None, Some(from)) => {
             let end = match (to, bars) {
                 (Some(to), None) => to,
-                (None, Some(bars)) if bars.is_finite() && bars > 0.0 => from + bars * bpb,
+                (None, Some(bars)) if bars.is_finite() && bars > 0.0 => ruler.after(from, bars),
                 (None, Some(bars)) => {
                     return Err(format!("`bars` must be more than 0, got {bars}"))
                 }
@@ -138,8 +138,8 @@ fn set_loop(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             if end <= from {
                 return Err(format!(
                     "the loop must end after it starts ({} to {})",
-                    format_position(from, bpb),
-                    format_position(end, bpb)
+                    format_position(from, &ruler),
+                    format_position(end, &ruler)
                 ));
             }
             Some((from, end))
@@ -184,11 +184,11 @@ fn run(ctx: &mut Ctx, action: TransportAction) -> Result<Value, String> {
         ctx.session.note_event(&actor, Source::Mcp, what, detail);
     }
     let p = ctx.session.project();
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     Ok(json!({
         "playing": s.playing,
         "position_beats": s.position_beats,
-        "position": format_position(s.position_beats, bpb),
+        "position": format_position(s.position_beats, &ruler),
         "loop": loop_json(p),
     }))
 }

@@ -96,7 +96,7 @@ test("drum map names GM drums and follows a drum instrument", async ({ studio: p
   // Hovering a key names its drum.
   const snare = await foldedAt(page, 38, null);
   await grid.hover({ position: snare.position });
-  await expect(page.getByTestId("pianoroll-row-name")).toHaveText("Acoustic Snare");
+  await expect(page.locator(".status-info")).toContainText("Acoustic Snare:");
 
   // A click on the closed hat row writes a hat at the start.
   const hat = await foldedAt(page, 42, 1);

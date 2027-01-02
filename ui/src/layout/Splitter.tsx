@@ -72,6 +72,14 @@ export function Splitter({ axis, onDrag, onStart, onEnd, onDoubleClick, title }:
         document.body.classList.remove(`resizing-${axis}`);
         onEnd?.();
       }}
+      onPointerCancel={() => {
+        if (origin.current === null) return;
+        // Back to where it was.
+        onDrag(0);
+        origin.current = null;
+        document.body.classList.remove(`resizing-${axis}`);
+        onEnd?.();
+      }}
       onDoubleClick={onDoubleClick}
     />
   );

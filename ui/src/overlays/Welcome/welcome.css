@@ -3,8 +3,8 @@
 .welcome-warn { color: var(--danger); }
 .welcome-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .welcome-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
-.welcome-grid button { height: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 8px; text-align: left; }
-.welcome-grid span { color: var(--muted); font-size: var(--fs-tiny); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.welcome-grid button { height: auto; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; padding: 6px 8px; text-align: left; }
+.welcome-grid span { color: var(--muted); font-size: var(--fs-tiny); max-width: 100%; }
 
 .tour { position: fixed; inset: 0; z-index: 110; }
 .tour-spot { position: fixed; border: 2px solid var(--accent); border-radius: 6px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .55); pointer-events: none; transition: all .18s ease; }

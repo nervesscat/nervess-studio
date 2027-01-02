@@ -11,6 +11,7 @@ import {
   parseTags,
   presetEntries,
   targetDevice,
+  targetPlace,
   templateKey,
   templatesByGenre,
 } from "./model";
@@ -95,13 +96,15 @@ describe("chains and templates", () => {
 describe("target device", () => {
   const dev = (id: number, kind: string) => ({ id, kind, name: kind, params: {}, data: {}, bypass: false });
   const project = {
-    tracks: [{ id: 1, kind: "instrument", instrument: dev(10, "synth.fm4"), bus: { effects: [dev(11, "fx.delay")] } }],
+    tracks: [{ id: 1, name: "Keys", kind: "instrument", instrument: dev(10, "synth.fm4"), bus: { effects: [dev(11, "fx.delay")] } }],
     master: { effects: [dev(20, "fx.comp")] },
   } as unknown as Project;
 
   it("is the selected device, else the selected track's instrument", () => {
     expect(targetDevice(project, 1, 11)?.id).toBe(11);
     expect(targetDevice(project, null, 20)?.id).toBe(20);
+    expect(targetPlace(project, 20)).toBe("Master");
+    expect(targetPlace(project, 11)).toBe("Keys");
     expect(targetDevice(project, 1, null)?.id).toBe(10);
     expect(targetDevice(project, 1, 99)?.id).toBe(10);
     expect(targetDevice(project, null, null)).toBeNull();

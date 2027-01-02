@@ -3,7 +3,7 @@
 //! transpose it independently of its speed.
 
 use super::tempo::estimate;
-use crate::notation::{beats_per_bar, format_position, parse_position};
+use crate::notation::{format_position, parse_position, Bars};
 use crate::plan::{reply, Plan};
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Value};
@@ -14,12 +14,12 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "warp_clip",
-            description: "Make an audio clip follow the project's tempo, and/or set its pitch, in one undoable step. `warp` true/false turns tempo-following on or off. `original_bpm` is the tempo the sample was played at; `detect: true` estimates it from the audio instead (between `min_bpm` and `max_bpm`, default 70..180). `mode`: \"tonal\" (phase vocoder: pads, vocals, mixes), \"beats\" (keeps drum attacks tight) or \"repitch\" (varispeed: pitch follows speed). `transpose` in semitones (-48..48), `cents` (-100..100) and `preserve_formants` change pitch without changing speed. `fit: true` resizes the clip so it ends where its sample does, at the warped speed (a 2-bar loop then spans 2 bars). `song_tempo: true` sets the project's tempo to the clip's original tempo instead of stretching the clip to the project's. Fields left out stay. Answers the clip's warp as get_warp does. Example: {\"clip\": \"Break\", \"warp\": true, \"detect\": true, \"mode\": \"beats\"}.",
+            description: "Make an audio clip follow the project's tempo, and/or set its pitch, in one undoable step. `warp` true/false turns tempo-following on or off. `original_bpm` is the tempo the sample was played at; `detect: true` finds it instead: the tempo the file's name states (\"Break 120 BPM\"), else an estimate from the audio (between `min_bpm` and `max_bpm`, default 70..180). `mode`: \"tonal\" (phase vocoder: pads, vocals, mixes), \"beats\" (keeps drum attacks tight) or \"repitch\" (varispeed: pitch follows speed). `transpose` in semitones (-48..48), `cents` (-100..100) and `preserve_formants` change pitch without changing speed. `fit: true` resizes the clip so it ends where its sample does, at the warped speed (a 2-bar loop then spans 2 bars). `song_tempo: true` sets the project's tempo to the clip's original tempo instead of stretching the clip to the project's. Fields left out stay. Answers the clip's warp as get_warp does. Example: {\"clip\": \"Break\", \"warp\": true, \"detect\": true, \"mode\": \"beats\"}.",
             input_schema: || json!({ "type": "object", "properties": {
                 "clip": { "type": ["integer", "string"], "description": "Audio clip id or name" },
                 "warp": { "type": "boolean", "description": "Follow the project's tempo" },
                 "original_bpm": { "type": "number", "description": "The sample's own tempo, 20..999" },
-                "detect": { "type": "boolean", "description": "Estimate original_bpm from the audio" },
+                "detect": { "type": "boolean", "description": "Find original_bpm from the file's name or the audio" },
                 "min_bpm": { "type": "number" },
                 "max_bpm": { "type": "number" },
                 "mode": { "type": "string", "enum": ["tonal", "beats", "repitch"] },
@@ -101,7 +101,7 @@ fn round(x: f64, places: i32) -> f64 {
 /// What get_warp answers.
 pub fn describe(p: &Project, clip: Id) -> Value {
     let (start, _, offset, w) = audio_of(p, clip);
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let markers: Vec<Value> = w
         .markers
         .iter()
@@ -111,7 +111,7 @@ pub fn describe(p: &Project, clip: Id) -> Value {
                 "id": m.id,
                 "sample_seconds": round(m.sample_seconds, 4),
                 "beat": round(m.beat, 4),
-                "at": format_position((start + m.beat).max(0.0), bpb),
+                "at": format_position((start + m.beat).max(0.0), &ruler),
             });
             if let Some(n) = w.markers.get(i + 1) {
                 let ds = n.sample_seconds - m.sample_seconds;
@@ -199,7 +199,8 @@ fn mode_arg(a: &Value) -> Result<Option<WarpMode>, String> {
     }
 }
 
-/// The sample's tempo estimated from its audio.
+/// The sample's tempo: the one its name states, else estimated from its audio (always estimated
+/// when the caller says between which tempos).
 fn detect_bpm(ctx: &Ctx, source: &str, a: &Value) -> Result<f64, String> {
     let min = args::in_range("min_bpm", args::f64_or(a, "min_bpm", 70.0)?, 20.0, 400.0)?;
     let max = args::in_range("max_bpm", args::f64_or(a, "max_bpm", 180.0)?, 20.0, 400.0)?;
@@ -209,6 +210,12 @@ fn detect_bpm(ctx: &Ctx, source: &str, a: &Value) -> Result<f64, String> {
         ));
     }
     let path = Path::new(source.trim());
+    if a.get("min_bpm").is_none() && a.get("max_bpm").is_none() {
+        let stem = path.file_stem().and_then(|s| s.to_str());
+        if let Some(bpm) = stem.and_then(studio_library::analysis::bpm_in_name) {
+            return Ok(bpm);
+        }
+    }
     let path = if path.is_absolute() {
         path.to_path_buf()
     } else {
@@ -308,7 +315,7 @@ fn fitted_length(ctx: &Ctx, p: &Project, clip: Id) -> Result<Beats, String> {
 fn set_warp_markers(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
     let clip = audio_clip(p, a)?;
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let list = a
         .get("markers")
         .and_then(Value::as_array)
@@ -343,7 +350,7 @@ fn set_warp_markers(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         let at = |e: String| format!("markers[{i}]: {e}");
         let start = plan.project().clip(clip).map_or(0.0, |c| c.start);
         let beat = match (m.get("at"), args::opt_f64(m, "beat").map_err(at)?) {
-            (Some(v), _) if !v.is_null() => Some(parse_position(v, bpb).map_err(at)? - start),
+            (Some(v), _) if !v.is_null() => Some(parse_position(v, &ruler).map_err(at)? - start),
             (_, b) => b,
         };
         let sample_seconds = args::opt_f64(m, "sample_seconds").map_err(at)?;
@@ -553,6 +560,34 @@ mod tests {
         assert!((bpm - 100.0).abs() < 1.5, "{bpm}");
         assert_eq!(v["original_bpm"], v["detected_bpm"]);
         std::fs::remove_dir_all(&s.data_dir).ok();
+    }
+
+    #[test]
+    fn a_tempo_in_the_file_name_wins_over_an_estimate() {
+        let (mut s, _) = studio_with_loop();
+        let track = s.session.project().tracks[0].id;
+        let c = s
+            .session
+            .execute(
+                &Actor::human(),
+                Source::Ui,
+                Command::AddAudioClip {
+                    track,
+                    start: 16.0,
+                    length: 8.0,
+                    source: "samples/Bassline 120 BPM Em-85ba00.flac".into(),
+                    name: None,
+                },
+            )
+            .unwrap()
+            .created[0];
+        // There is no such file: the name is enough.
+        let v = s.ok(
+            "warp_clip",
+            json!({ "clip": c, "warp": true, "detect": true }),
+        );
+        assert_eq!(v["original_bpm"], 120.0);
+        assert_eq!(v["warp"], true);
     }
 
     #[test]

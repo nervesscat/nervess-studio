@@ -1,13 +1,19 @@
 import { create } from "zustand";
-import { api } from "./api/client";
+import { track } from "./lib/settled";
+import { api, isMissing } from "./api/client";
 import type { Beats, Command, DeviceInfoWithPresets, Id, IoStatus, Metronome, Project, TransportState } from "./api/types";
 import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
+import { nameDevices } from "./lib/deviceNames";
 import { share } from "./lib/share";
+import { tempoAt } from "./panels/Transport/clock";
+import { ownerOf } from "./panels/DeviceRack/helpers";
+import { recordHelp } from "./lib/recordHelp";
+import { errorText, toast } from "./overlays/toasts";
 import { wakeFrames } from "./components/ticker";
 import { isWorkspaceId, type WorkspaceId } from "./layout/workspaces";
 
-export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "taste" | "input" | "controllers" | "midimon" | "routing";
+export type BottomTab = "pianoroll" | "mixer" | "meters" | "rack" | "presets" | "taste" | "input" | "controllers" | "midimon" | "routing";
 
 /** Layout and editing preferences; kept in localStorage per browser. */
 export interface UiState {
@@ -33,6 +39,8 @@ export interface UiState {
   workspace: WorkspaceId;
   /** Tracks whose automation lanes the playlist shows. */
   automationOpen: Id[];
+  /** The playlist scrolls along with the playhead. */
+  follow: boolean;
 }
 
 export const DEFAULT_UI: UiState = {
@@ -50,7 +58,12 @@ export const DEFAULT_UI: UiState = {
   collapsedGroups: [],
   workspace: "arrange",
   automationOpen: [],
+  follow: true,
 };
+
+/** A failed read of the live input is asked again after this. */
+const IO_RETRY_MS = 2000;
+let ioRetry: ReturnType<typeof setTimeout> | undefined;
 
 const UI_KEY = "nervess.ui.v1";
 
@@ -119,6 +132,8 @@ export interface StudioState {
   connected: boolean;
   /** Selection, shared by the panels. */
   selectedTrack: Id | null;
+  /** Counts up each time a track is picked, the one already selected too. */
+  trackPicks: number;
   selectedClip: Id | null;
   selectedDevice: Id | null;
   /** Clips selected in the playlist (selectedClip is the primary one). */
@@ -132,6 +147,8 @@ export interface StudioState {
   io: IoStatus | null;
   /** Whether the studio has `/api/io`: null until asked. IO controls hide when false. */
   ioAvailable: boolean | null;
+  /** Why the live input could not be read, while it is asked again. */
+  ioError: string | null;
   pianoKeys: PianoKeysState;
   /** The modal file dialog, if one is open. */
   dialog: "open" | "saveAs" | "saveTemplate" | "export" | "palette" | "unsaved" | "versions" | "start" | "info" | "media" | "audio" | null;
@@ -145,6 +162,8 @@ export interface StudioState {
   ) => void;
   /** Sends commands to the studio as one undo step; the new project arrives over the socket. */
   run: (...commands: Command[]) => Promise<number[][]>;
+  /** A `run` whose calls all make one undo step, for an edit that needs the ids it just created. */
+  oneStep: () => StudioState["run"];
   /** Freezes (renders, then plays the render) or unfreezes a track; one undo step either way. */
   freezeTrack: (track: Id, on: boolean) => Promise<void>;
   undo: () => Promise<void>;
@@ -158,6 +177,8 @@ export interface StudioState {
   /** Stops; stopping while stopped returns to the start. */
   stop: () => Promise<void>;
   togglePlay: () => Promise<void>;
+  /** Where the playhead was last sent (a key, a marker, a typed position): the playlist shows it. */
+  sought: { beats: Beats } | null;
   seek: (beats: Beats) => Promise<void>;
   /** Switches the loop region off, or back on (the last one, else the first 4 bars). */
   toggleLoop: () => Promise<void>;
@@ -201,24 +222,64 @@ export function withDeviceNames(commands: Command[], devices: readonly { kind: s
   );
 }
 
-export const useStudio = create<StudioState>((set, get) => {
+type Selected = Pick<StudioState, "selectedClip" | "selectedClips" | "selectedTrack">;
+
+export const useStudio = create<StudioState>((set, get, store) => {
+  /** The selection as it was before an edit took part of it away, until something else is selected. */
+  let withdrawn: Selected | null = null;
+  /** The clips selected before the ones now, oldest first. */
+  let trail: Selected[] = [];
+  let steppingBack = false;
   const fail = (e: unknown) => set({ error: e instanceof Error ? e.message : String(e) });
-  const transportCall = async (action: "play" | "stop" | "seek" | "toggle", beats?: number) => {
-    try {
-      const r = await api.transport(action, beats);
-      if (r && typeof r.playing === "boolean" && typeof r.position_beats === "number") {
-        get().setTransport({ playing: r.playing, position_beats: r.position_beats });
+  // One call at a time, in the order they were made: sent side by side, an older seek could reach
+  // the studio last and take the playhead back. Of seeks that wait only the newest is sent.
+  type Call = { action: "play" | "stop" | "seek" | "toggle"; beats?: number };
+  let calls: Call[] = [];
+  let calling: Promise<void> | null = null;
+  const sendCalls = async () => {
+    for (let c = calls.shift(); c; c = calls.shift()) {
+      try {
+        const r = await api.transport(c.action, c.beats);
+        // While more wait, the page is ahead of this answer.
+        if (!calls.length && r && typeof r.playing === "boolean" && typeof r.position_beats === "number") {
+          get().setTransport({ playing: r.playing, position_beats: r.position_beats });
+        }
+      } catch (e) {
+        fail(e);
       }
+    }
+    calling = null;
+  };
+  const transportCall = (action: Call["action"], beats?: number) => {
+    if (action === "seek" && calls.at(-1)?.action === "seek") calls = calls.slice(0, -1);
+    calls.push({ action, beats });
+    return (calling ??= sendCalls());
+  };
+
+  const execute = async (commands: Command[], gesture?: string) => {
+    if (commands.length === 0) return [];
+    try {
+      const before = get().project?.revision;
+      const r = await track(
+        () => api.execute(withDeviceNames(commands, get().devices), gesture),
+        () => get().project?.revision !== before,
+        (check) => store.subscribe(check),
+      );
+      set({ error: null });
+      return r.outcomes.map((o) => o.created);
     } catch (e) {
       fail(e);
+      return [];
     }
   };
 
   return {
     project: null,
+    sought: null,
     devices: [],
     connected: false,
     selectedTrack: null,
+    trackPicks: 0,
     selectedClip: null,
     selectedDevice: null,
     selectedClips: [],
@@ -226,6 +287,7 @@ export const useStudio = create<StudioState>((set, get) => {
     transport: { playing: false, position_beats: 0, at: 0, counting_in: false },
     io: null,
     ioAvailable: null,
+    ioError: null,
     pianoKeys: { on: false, octave: 4, velocity: 0.8 },
     lastLoop: null,
     ui: loadUi(),
@@ -237,36 +299,50 @@ export const useStudio = create<StudioState>((set, get) => {
       const clipIds = new Set(project.clips.map((c) => c.id));
       const trackIds = new Set(project.tracks.map((t) => t.id));
       // Unchanged tracks, clips and devices keep their objects: memoized rows skip their render.
-      project = share(s.project, project);
-      set({
-        project,
-        lastLoop: project.loop_region ?? s.lastLoop,
-        selectedClip: s.selectedClip !== null && clipIds.has(s.selectedClip) ? s.selectedClip : null,
-        selectedClips: s.selectedClips.filter((id) => clipIds.has(id)),
-        selectedTrack: s.selectedTrack !== null && trackIds.has(s.selectedTrack) ? s.selectedTrack : null,
-      });
+      project = share(s.project, nameDevices(project, s.devices));
+      const whole = (x: Selected) => (x.selectedClip === null || clipIds.has(x.selectedClip)) && (x.selectedTrack === null || trackIds.has(x.selectedTrack)) && x.selectedClips.every((id) => clipIds.has(id));
+      const now: Selected = { selectedClip: s.selectedClip, selectedClips: s.selectedClips, selectedTrack: s.selectedTrack };
+      let next = now;
+      if (withdrawn && whole(withdrawn)) {
+        // What an edit took away is selected again when an undo brings it back.
+        next = withdrawn;
+        withdrawn = null;
+      } else if (!whole(now)) {
+        withdrawn ??= now;
+        next = {
+          selectedClip: now.selectedClip !== null && clipIds.has(now.selectedClip) ? now.selectedClip : null,
+          selectedClips: now.selectedClips.filter((id) => clipIds.has(id)),
+          selectedTrack: now.selectedTrack !== null && trackIds.has(now.selectedTrack) ? now.selectedTrack : null,
+        };
+        // An undo that takes the selected clips away (copies, slices) goes back to those selected before them.
+        if (steppingBack && !next.selectedClips.length) next = [...trail].reverse().find((x) => x.selectedClips.length > 0 && whole(x)) ?? next;
+      }
+      steppingBack = false;
+      set({ project, lastLoop: project.loop_region ?? s.lastLoop, ...next });
     },
-    setDevices: (devices) => set({ devices }),
+    setDevices: (devices) => set((s) => ({ devices, project: s.project && nameDevices(s.project, devices) })),
     setConnected: (connected) => set({ connected }),
     setError: (error) => set({ error }),
     select: (s) => {
       const before = get();
-      set(s);
+      withdrawn = null;
+      // Nothing at all is selected when another song opens: its clips may have the same ids.
+      if (s.selectedTrack === null && s.selectedDevice === null && s.selectedClip === null) trail = [];
+      else if (s.selectedClips !== undefined && before.selectedClips.length)
+        trail = [...trail.slice(-19), { selectedClip: before.selectedClip, selectedClips: before.selectedClips, selectedTrack: before.selectedTrack }];
+      // Another track is picked: a device of the one before is not selected any more, or the rack
+      // would bring its track back with the next edit.
+      const left = s.selectedTrack !== undefined && s.selectedDevice === undefined && before.project && before.selectedDevice !== null && ownerOf(before.project, before.selectedDevice) !== s.selectedTrack;
+      set({ ...s, ...(left ? { selectedDevice: null } : {}), ...(s.selectedTrack !== undefined ? { trackPicks: before.trackPicks + 1 } : {}) });
       // Hardware controller knobs follow the selected device (and a track alone, its first one).
       const { selectedTrack: track, selectedDevice: device, ioAvailable } = get();
       if (ioAvailable && (device !== before.selectedDevice || (s.selectedTrack !== undefined && track !== before.selectedTrack)))
         api.io.focus(track, device).catch(() => {});
     },
-    run: async (...commands) => {
-      if (commands.length === 0) return [];
-      try {
-        const r = await api.execute(withDeviceNames(commands, get().devices));
-        set({ error: null });
-        return r.outcomes.map((o) => o.created);
-      } catch (e) {
-        fail(e);
-        return [];
-      }
+    run: (...commands) => execute(commands),
+    oneStep: () => {
+      const gesture = `step-${Date.now()}-${Math.random()}`;
+      return (...commands) => execute(commands, gesture);
     },
     freezeTrack: async (track, on) => {
       try {
@@ -277,11 +353,14 @@ export const useStudio = create<StudioState>((set, get) => {
       }
     },
     undo: async () => {
+      steppingBack = true;
       try {
         await api.undo();
       } catch (e) {
         fail(e);
       }
+      // The new project comes over the socket about now; with nothing to undo, none does.
+      setTimeout(() => (steppingBack = false), 300);
     },
     redo: async () => {
       try {
@@ -318,6 +397,7 @@ export const useStudio = create<StudioState>((set, get) => {
       // The position while it played lives in the clock, so start from the newest one.
       const at = transportNow();
       set({ transport: { ...at, playing: false, at: now(), ...(back ? { position_beats: 0 } : {}) } });
+      if (back) set({ sought: { beats: 0 } });
       return back ? transportCall("seek", 0) : transportCall("stop");
     },
     togglePlay: () => (get().transport.playing ? get().stop() : get().play()),
@@ -325,7 +405,7 @@ export const useStudio = create<StudioState>((set, get) => {
       const b = Math.max(0, beats);
       clearTimeout(seekTimer);
       seekTimer = setTimeout(() => get().note("seek", { beats: b }), SEEK_LOG_MS);
-      set((s) => ({ transport: { ...s.transport, position_beats: b, at: now() } }));
+      set((s) => ({ transport: { ...s.transport, position_beats: b, at: now() }, sought: { beats: b } }));
       return transportCall("seek", b);
     },
     // One toggle at a time, each after the project shows the last one's change: a quick
@@ -368,6 +448,18 @@ export const useStudio = create<StudioState>((set, get) => {
       const next = recordQueue.then(async () => {
         const { io, ioAvailable, setIo } = get();
         if (!ioAvailable || !io) return;
+        const help = io.state === "idle" ? recordHelp(get().project, get().selectedTrack, io) : null;
+        if (help) {
+          const fix = async () => {
+            if ("input" in help.fix) return get().setUi({ bottomOpen: true, bottomTab: "input" });
+            const track = help.fix.arm;
+            await get().run({ type: "set_track_armed", track, armed: true });
+            await projectShows(get, (p) => p.tracks.some((t) => t.id === track && t.armed));
+            return get().toggleRecord();
+          };
+          toast(help.text, "error", { label: help.label, run: () => void fix() });
+          return;
+        }
         try {
           if (io.state === "idle") setIo(await api.io.record());
           else setIo((await api.io.stop()).status);
@@ -389,13 +481,18 @@ export const useStudio = create<StudioState>((set, get) => {
       await get().run({ type: "set_metronome", metronome: { ...m, ...patch } });
     },
 
-    setIo: (io) => set(io ? { io, ioAvailable: true } : { io: null }),
+    setIo: (io) => set(io ? { io, ioAvailable: true, ioError: null } : { io: null }),
     loadIo: async () => {
       try {
-        set({ io: await api.io.status(), ioAvailable: true });
-      } catch {
-        // An older studio (404) or no IO: the UI works without it.
-        set({ io: null, ioAvailable: false });
+        set({ io: await api.io.status(), ioAvailable: true, ioError: null });
+      } catch (e) {
+        // An older studio (404): the UI works without it.
+        if (isMissing(e)) return set({ io: null, ioAvailable: false, ioError: null });
+        // A read that failed: recording, the keys and MIDI would stay off, so it is asked again.
+        if (get().io) return;
+        set({ ioError: errorText(e) });
+        clearTimeout(ioRetry);
+        ioRetry = setTimeout(() => get().connected && !get().io && void get().loadIo(), IO_RETRY_MS);
       }
     },
     ioCall: async (call) => {
@@ -420,6 +517,7 @@ export const useStudio = create<StudioState>((set, get) => {
     },
     openClip: (clip) => {
       const c = get().project?.clips.find((x) => x.id === clip);
+      withdrawn = null;
       set({ selectedClip: clip, selectedClips: [clip], selectedTrack: c?.track ?? get().selectedTrack });
       get().setUi({ bottomOpen: true, bottomTab: "pianoroll" });
     },
@@ -444,5 +542,6 @@ export function transportNow() {
 /** The playhead now, extrapolated between transport reports (call it from animation frames). */
 export function currentBeat(): number {
   const project = useStudio.getState().project;
-  return playheadAt(transportNow(), now(), project?.tempo_bpm ?? 120, project?.loop_region);
+  const t = transportNow();
+  return playheadAt(t, now(), tempoAt(t.position_beats, project?.tempo_bpm ?? 120, project?.tempo_changes), project?.loop_region);
 }

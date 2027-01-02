@@ -7,7 +7,7 @@
 @keyframes agent-pulse { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .agent-dot.is-live { animation: none; } }
 .agent-who { font: var(--fs-tiny) var(--mono); color: var(--accent-2); text-transform: none; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.agent-badge { margin-left: auto; font: 600 var(--fs-micro)/13px var(--font); letter-spacing: .04em; padding: 0 5px; border-radius: 6px; background: var(--accent-2); color: #fff; }
+.agent-badge { flex: none; margin-left: auto; white-space: nowrap; font: 600 var(--fs-micro)/13px var(--font); letter-spacing: .04em; padding: 0 5px; border-radius: 6px; background: var(--accent-2); color: #fff; }
 
 .agent-proposal { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent-2) 10%, var(--panel)); font-size: var(--fs-small); }
 .agent-proposal-text { flex: 1; min-width: 0; line-height: 14px; }
@@ -17,7 +17,7 @@
 .agent-btn { height: 18px; padding: 0 7px; font-size: var(--fs-tiny); line-height: 16px; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 2px; }
 .agent-btn:hover:not(:disabled) { border-color: var(--muted); }
 .agent-btn:disabled { opacity: .4; cursor: not-allowed; }
-.agent-btn.is-accept { border-color: var(--ok); color: var(--ok); }
+.agent-btn.is-accept { border-color: var(--ok); color: var(--ok-text); }
 .agent-btn.is-reject { border-color: var(--danger); color: var(--danger); }
 .agent-btn:focus-visible, .agent-more:focus-visible { outline: 1px solid var(--accent-2); outline-offset: 0; }
 
@@ -27,22 +27,25 @@
 .agent-turn.is-undone .agent-line { color: var(--muted); text-decoration: line-through; }
 .agent-turn-head { display: flex; align-items: baseline; gap: 6px; padding: 0 6px 1px; font-size: var(--fs-tiny); }
 .agent-turn-head .agent-btn { height: 15px; padding: 0 5px; font-size: var(--fs-micro); line-height: 13px; }
-.agent-name { font-weight: 600; color: var(--accent-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.agent-time, .agent-sum { font: var(--fs-micro) var(--mono); color: var(--muted); }
-.agent-state { margin-left: auto; font: var(--fs-micro) var(--mono); color: var(--muted); }
+.agent-name { flex: 0 1 auto; font-weight: 600; color: var(--accent-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.agent-time, .agent-sum { font: var(--fs-micro) var(--mono); color: var(--muted); white-space: nowrap; }
+.agent-time { flex: none; }
+.agent-sum { flex: none; }
+/* What it says gives way before the agent's name and the count of its edits. */
+.agent-state { flex: 0 1000 auto; min-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: auto; font: var(--fs-micro) var(--mono); color: var(--muted); }
 .agent-state.is-pending { color: var(--accent-2); }
-.agent-state.is-accepted { color: var(--ok); }
+.agent-state.is-accepted { color: var(--ok-text); }
 .agent-state.is-undone { color: var(--danger); }
 .agent-items { list-style: none; margin: 0; padding: 0; }
-.agent-item { display: grid; grid-template-columns: 10px 1fr auto; gap: 5px; align-items: baseline; padding: 1px 6px; font-size: var(--fs-small); line-height: 15px; }
+.agent-item { display: grid; grid-template-columns: 10px 1fr; gap: 5px; align-items: baseline; padding: 1px 6px; font-size: var(--fs-small); line-height: 15px; }
 .agent-item:hover { background: var(--panel-2); }
 .agent-item.is-event .agent-line { color: var(--muted); font-style: italic; }
 .agent-item.is-rejected .agent-line { color: var(--danger); }
-.agent-item.is-undo .agent-line, .agent-item.is-redo .agent-line { color: var(--accent); }
+.agent-item.is-undo .agent-line, .agent-item.is-redo .agent-line { color: var(--accent-text); }
 .agent-item.is-off .agent-line { color: var(--muted); text-decoration: line-through; }
 .agent-mark { font-size: var(--fs-nano); color: var(--dim); text-align: center; }
 .agent-mark.is-on { color: var(--accent-2); }
 .agent-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agent-tool { font: var(--fs-micro) var(--mono); color: var(--muted); max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-more { margin: 0 6px 0 21px; padding: 0; font-size: var(--fs-tiny); color: var(--muted); background: none; border: 0; cursor: pointer; }
 .agent-more:hover { color: var(--text); }
+.agent-connect { display: block; margin-top: 6px; }

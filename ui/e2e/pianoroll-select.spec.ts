@@ -19,6 +19,14 @@ test("piano roll: Select by rule, then edit just those notes", async ({ studio: 
   const grid = page.getByTestId("pianoroll-grid");
   await expect(grid).toHaveAttribute("data-note-count", "12");
 
+  // Opening the clip hands the keys to the roll: Ctrl+A is its notes, not every clip.
+  await lanes.dblclick({ position });
+  await expect(page.locator(".pianoroll")).toBeFocused();
+  await page.keyboard.press("Control+a");
+  await expect(grid).toHaveAttribute("data-selected-count", "12");
+  await page.keyboard.press("Escape");
+  await expect(grid).toHaveAttribute("data-selected-count", "0");
+
   const select = async (label: RegExp) => {
     const at = await gridAt(page, 72, 2);
     await grid.click({ position: at.position, button: "right", modifiers: ["Shift"] });

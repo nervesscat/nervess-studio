@@ -3,7 +3,7 @@
 // bar where it is. Pure.
 
 import type { MeterChange } from "../api/types";
-import { beatsPerBar, parsePosition, roundBeats, toPosition, type TimeSig } from "./time";
+import { beatsPerBar, parsePosition, roundBeats, sigBeat, snapTo, toPosition, type TimeSig } from "./time";
 
 /** A stretch of one meter: from `at` (to the next run), bars `len` beats long, the first `firstBar`. */
 export interface MeterRun {
@@ -60,6 +60,54 @@ export function snapToBar(runs: readonly MeterRun[], beat: number, round = false
   return into > (next - start) / 2 ? next : start;
 }
 
+/** A grid `step` of the start meter (`snapStep`) in the meter at `beat`: a bar of 4/4 is a bar of 3/4 there. */
+export function stepInMeter(runs: readonly MeterRun[], beat: number, step: number): number {
+  const r = runAt(runs, beat);
+  const first = runs[0];
+  if (step >= first.len - EPS) return (step / first.len) * r.len;
+  // Quarters in a meter of eighths are quarters everywhere.
+  return step > sigBeat(first.sig) + EPS ? Math.min(step, r.len) : (step / sigBeat(first.sig)) * sigBeat(r.sig);
+}
+
+/**
+ * `snapTo` on the grid the ruler draws. `step` is a step of the start meter (`snapStep`): a bar of 4/4
+ * is a bar of 3/4 after a change to it, and the lines are counted from the change.
+ */
+export function snapInMeter(runs: readonly MeterRun[], beat: number, step: number, mode: "round" | "floor" | "ceil" = "round"): number {
+  if (!(step > 0)) return beat;
+  const r = runAt(runs, beat);
+  const own = stepInMeter(runs, beat, step);
+  // Inside a bar the lines are counted from its start: a bar of 7/8 holds three quarters and a half.
+  const inBar = own < r.len - EPS;
+  const from = inBar ? r.at + Math.floor((beat - r.at) / r.len + EPS) * r.len : r.at;
+  let to = from + snapTo(beat - from, own, mode);
+  const line = Math.min(inBar ? from + r.len : Infinity, runs[runs.indexOf(r) + 1]?.at ?? Infinity);
+  if (to > line || (mode === "round" && line - beat < Math.abs(beat - to))) to = line;
+  return roundBeats(to);
+}
+
+/** The length of the bar `beat` is in. */
+export const barLength = (runs: readonly MeterRun[], beat: number): number => runAt(runs, beat).len;
+
+type Song = { time_signature: TimeSig; meter_changes?: readonly MeterChange[] };
+
+/** The song's meter at `beat`. */
+export const sigAt = (song: Song, beat: number): TimeSig => meterAt(meterRuns(song.time_signature, song.meter_changes), beat);
+
+/**
+ * The bar line before (`dir` −1) or after (+1) `beat`. On a bar line it moves a whole bar, so
+ * repeated presses walk bar by bar; it never goes below 0.
+ */
+export function stepBarIn(runs: readonly MeterRun[], beat: number, dir: -1 | 1): number {
+  // A hair before a line counts as on it.
+  const { bar, into } = barAt(runs, beat + 1e-6);
+  return barStart(runs, dir > 0 ? bar + 1 : into > 2e-6 ? bar : Math.max(1, bar - 1));
+}
+
+/** The start of the bar `beat` is in, through the song's meter changes. */
+export const barOf = (song: Song | null, beat: number): number =>
+  song ? snapToBar(meterRuns(song.time_signature, song.meter_changes), beat) : 0;
+
 export interface GridLine {
   beat: number;
   /** A bar line (else a beat or subdivision). */
@@ -69,23 +117,24 @@ export interface GridLine {
 }
 
 /**
- * The grid lines from `from` to `to` beats: every `step` beats inside bars when `step` is shorter
- * than a bar, else every `everyBars` bars (bar lines only), following the meter changes.
+ * The grid lines from `from` to `to` beats: every `step` (in the meter there, `stepInMeter`) inside bars when it is
+ * shorter than a bar, else every `everyBars` bars (bar lines only), following the meter changes.
  */
 export function gridLines(runs: readonly MeterRun[], from: number, to: number, step: number, everyBars = 1): GridLine[] {
   const out: GridLine[] = [];
   for (let i = 0; i < runs.length; i++) {
     const r = runs[i];
     const end = runs[i + 1]?.at ?? Infinity;
+    const own = stepInMeter(runs, r.at, step);
     if (end < from || r.at > to) continue;
     const first = Math.max(0, Math.floor((from - r.at) / r.len));
     for (let n = first; ; n++) {
       const b0 = r.at + n * r.len;
       if (b0 > to || b0 >= end - EPS) break;
       const number = r.firstBar + n;
-      if (step < r.len - EPS) {
+      if (own < r.len - EPS) {
         out.push({ beat: b0, bar: true, number });
-        for (let b = b0 + step; b < Math.min(b0 + r.len, end) - EPS; b += step) out.push({ beat: b, bar: false, number });
+        for (let b = b0 + own; b < Math.min(b0 + r.len, end) - EPS; b += own) out.push({ beat: b, bar: false, number });
       } else if ((number - 1) % Math.max(1, everyBars) === 0 || n === 0) {
         out.push({ beat: b0, bar: true, number });
       }

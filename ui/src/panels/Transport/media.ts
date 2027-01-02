@@ -19,6 +19,12 @@ export function sortPool(files: MediaFile[]): MediaFile[] {
   return [...files].sort((a, b) => Number(a.exists) - Number(b.exists) || a.source.localeCompare(b.source));
 }
 
+/** A path as its file name and the folder it is in. */
+export function splitPath(path: string): { name: string; folder: string } {
+  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return { name: path.slice(cut + 1), folder: path.slice(0, Math.max(0, cut)) };
+}
+
 /** Folders typed one per line (or separated by ";"), blanks dropped. */
 export function parseFolders(text: string): string[] {
   return text

@@ -40,7 +40,7 @@ export function clipMenu(s: ClipState, act: ClipActions): MenuEntry[] {
     s.onPoint && { label: "Delete point", keys: "Del", danger: true, run: act.removePoint },
     s.onPoint && SEPARATOR,
     { label: "Reverse", checked: s.reversed, run: () => act.reverse(!s.reversed) },
-    { label: "Normalize", checked: s.normalize, run: () => act.normalize(!s.normalize) },
+    { label: "Normalise", checked: s.normalize, run: () => act.normalize(!s.normalize) },
     { label: "Remove DC offset", checked: s.removeDc, run: () => act.removeDc(!s.removeDc) },
     SEPARATOR,
     { label: "Reset clip gain", run: act.resetGain },

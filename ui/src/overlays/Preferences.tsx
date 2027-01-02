@@ -1,18 +1,11 @@
 import { useState } from "react";
 import { layoutPatch } from "../layout/presets";
 import { THEMES } from "../layout/theme";
-import { formatCombo, GLOBAL, listShortcuts, useShortcuts } from "../shortcuts";
+import { formatCombo, GLOBAL, listShortcuts, runShortcut, useShortcuts } from "../shortcuts";
 import { bindKeys, PREFERENCES_KEYS } from "../shortcuts/keymap";
 import { useStudio } from "../store";
 import "./overlays.css";
-
-/** Runs a registered shortcut by label, if one is there (a sheet owned by another panel). */
-function runShortcut(label: string): boolean {
-  const s = listShortcuts().find((x) => x.def.label === label);
-  if (!s) return false;
-  s.def.run(new KeyboardEvent("keydown"));
-  return true;
-}
+import { DialogClose } from "../components";
 
 /**
  * File → Preferences (Ctrl+,): the studio's settings in one sheet: the colour theme, the
@@ -48,9 +41,7 @@ export function Preferences() {
           <span className="ask-title">Preferences</span>
           <span className="muted">Kept in this browser</span>
           <span className="tabbar-fill" />
-          <button className="icon-btn" title="Close (Esc)" aria-label="Close" onClick={close}>
-            ×
-          </button>
+          <DialogClose onClose={close} />
         </div>
         <div className="pf-body">
           <section className="pf-section">
@@ -83,6 +74,7 @@ export function Preferences() {
           <section className="pf-section">
             <div className="pf-label">More settings</div>
             <div className="pf-row">
+              <button onClick={then(() => setDialog("audio"))}>Audio settings…</button>
               <button onClick={then(() => setUi({ helpOpen: true }))}>Keyboard map and key bindings… ({formatCombo("F1")})</button>
               <button onClick={then(() => setDialog("unsaved"))}>Autosave and unsaved work…</button>
               {hasConnect && <button onClick={then(() => void runShortcut("Connect an agent…"))}>Connect an agent…</button>}

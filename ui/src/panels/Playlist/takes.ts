@@ -1,10 +1,30 @@
 // The context menu of a clip with takes (passes of a loop recording).
 
-import type { Clip, Command, Id } from "../../api/types";
+import type { Clip, Command, Id, Take } from "../../api/types";
 import { SEPARATOR, type MenuEntry, type MenuItem } from "../../overlays/ContextMenu/menu";
+import { askText } from "../../overlays/questions";
 import { useStudio } from "../../store";
 
 const run = (cmd: Command) => void useStudio.getState().run(cmd);
+
+/** Asks for a take's name (`rename_take`). */
+export async function renameTake(clip: Clip, take: Take) {
+  const name = (await askText("Take name", take.name, "Rename"))?.trim();
+  if (name && name !== take.name) run({ type: "rename_take", clip: clip.id, take: take.id, name });
+}
+
+const keepOnly = (clip: Clip): MenuItem => ({ label: "Keep only what plays", run: () => run({ type: "flatten_takes", clip: clip.id }) });
+
+/** The menu of one take, on its lane or its name. */
+export function laneMenu(clip: Clip, take: Take): MenuEntry[] {
+  return [
+    { label: `Play ${take.name} whole`, checked: take.id === clip.active_take, run: () => take.id !== clip.active_take && run({ type: "select_take", clip: clip.id, take: take.id }) },
+    { label: "Rename take…", run: () => void renameTake(clip, take) },
+    SEPARATOR,
+    keepOnly(clip),
+    { label: `Delete take: ${take.name}`, danger: true, run: () => run({ type: "remove_take", clip: clip.id, take: take.id }) },
+  ];
+}
 
 /** Whether a clip's take lanes are open in the playlist, and opening / closing them. */
 export interface LanesToggle {
@@ -13,8 +33,8 @@ export interface LanesToggle {
 }
 
 /**
- * The clip's takes to pick from (`select_take`), deleting the playing one (`remove_take`) and,
- * given `lanes`, showing its take lanes (for swipe comping).
+ * The clip's takes to pick from (`select_take`), renaming or deleting the playing one, dropping
+ * the others (`flatten_takes`) and, given `lanes`, showing its take lanes (for swipe comping).
  */
 export function takeEntries(clip: Clip, lanes?: LanesToggle): MenuEntry[] {
   const takes = clip.takes ?? [];
@@ -30,7 +50,9 @@ export function takeEntries(clip: Clip, lanes?: LanesToggle): MenuEntry[] {
       }),
     ),
     SEPARATOR,
-    ...(lanes ? [{ label: lanes.shown ? "Hide take lanes" : "Show take lanes", checked: lanes.shown, run: lanes.toggle }] : []),
+    ...(lanes ? [{ label: "Show take lanes", checked: lanes.shown, run: lanes.toggle }] : []),
+    { label: "Rename take…", disabled: !active, run: () => active && void renameTake(clip, active) },
+    keepOnly(clip),
     {
       label: `Delete take${active ? `: ${active.name || "active"}` : ""}`,
       disabled: !active,
@@ -58,3 +80,7 @@ export function toggleSelectedLanes(open: readonly Id[], clips: readonly Clip[],
   if (withTakes.some((id) => !open.includes(id))) return [...open, ...withTakes.filter((id) => !open.includes(id))];
   return open.filter((id) => !withTakes.includes(id));
 }
+
+/** The clips a recording made or gave a new take to, given how many takes each had when it began. */
+export const recordedClips = (before: ReadonlyMap<Id, number>, clips: readonly Clip[]): Clip[] =>
+  clips.filter((c) => !before.has(c.id) || (c.takes?.length ?? 0) > before.get(c.id)!);

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Unit } from "../api/types";
 import { formatValue, fromNorm, isStepped, parseValue, toNorm, type ScaleParam } from "./scale";
+import { TypedValue } from "./TypedValue";
 import { useDragValue } from "./useDragValue";
 import "./widgets.css";
 
@@ -18,6 +19,8 @@ export interface KnobProps {
   size?: number;
   /** Arc from the centre value instead of from the minimum (default: when min < 0 < max). */
   bipolar?: boolean;
+  /** The value a bipolar arc starts from (default 0): 100% for a width that runs 0 to 200%. */
+  centre?: number;
   /** Overrides the unit's readout… */
   format?: (value: number) => string;
   /** …and how typed text reads back. */
@@ -69,16 +72,17 @@ export function Knob(props: KnobProps) {
     disabled,
   });
   const [hover, setHover] = useState(false);
-  const [typing, setTyping] = useState<string | null>(null);
+  const [typing, setTyping] = useState(false);
 
   const bipolar = props.bipolar ?? (min < 0 && max > 0);
   const n = toNorm(shown, p);
-  const zero = bipolar ? toNorm(0, p) : 0;
+  const zero = bipolar ? toNorm(props.centre ?? 0, p) : 0;
   const c = size / 2;
   const r = c - 3;
   const angle = START + n * SWEEP;
   const [hx, hy] = polar(c, r - 4, angle);
   const text = props.format ? props.format(shown) : formatValue(shown, unit, choices);
+  const named = label ?? props.ariaLabel;
   const usual = props.usual !== undefined && Number.isFinite(props.usual) ? Math.min(max, Math.max(min, props.usual)) : undefined;
   const usualText = usual !== undefined ? (props.format ? props.format(usual) : formatValue(usual, unit, choices)) : "";
   const [ux, uy] = usual !== undefined ? polar(c, r, START + toNorm(usual, p) * SWEEP) : [0, 0];
@@ -86,8 +90,8 @@ export function Knob(props: KnobProps) {
   return (
     <div
       className={`w-knob${active ? " is-active" : ""}${disabled ? " is-disabled" : ""}${props.automated ? " is-automated" : ""}`}
-      data-hint={`${label ? `${label}: ` : ""}drag or wheel to change (Shift: fine) · double-click: default · Ctrl-click or Enter: type a value${usual !== undefined ? " · U: where you usually leave it" : ""}`}
-      title={(props.title ?? (label ? `${label}: ${text}` : text)) + (usual !== undefined ? ` (you usually: ${usualText}; U to go there)` : "")}
+      data-hint={`${label ? `${label}: ` : ""}drag or wheel (Shift: fine) · double-click: default · Ctrl-click: type${usual !== undefined ? " · U: your usual" : ""}`}
+      title={(props.title ?? (named ? `${named}: ${text}` : text)) + (usual !== undefined ? ` (you usually: ${usualText}; U to go there)` : "")}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
     >
@@ -105,7 +109,7 @@ export function Knob(props: KnobProps) {
         onPointerDown={(e) => {
           if ((e.ctrlKey || e.metaKey) && !disabled) {
             e.preventDefault();
-            setTyping(text);
+            setTyping(true);
             return;
           }
           bind.onPointerDown(e);
@@ -113,7 +117,7 @@ export function Knob(props: KnobProps) {
         onKeyDown={(e) => {
           if (e.key === "Enter" && !disabled) {
             e.preventDefault();
-            setTyping(text);
+            setTyping(true);
             return;
           }
           if ((e.key === "u" || e.key === "U") && usual !== undefined && !disabled && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -131,22 +135,15 @@ export function Knob(props: KnobProps) {
         <line className="w-knob-hand" x1={c} y1={c} x2={hx} y2={hy} />
         {usual !== undefined && <circle className="w-knob-usual" cx={ux} cy={uy} r={1.8} />}
       </svg>
-      {typing !== null ? (
-        <input
+      {typing ? (
+        <TypedValue
           className="w-knob-input"
-          autoFocus
-          value={typing}
-          onChange={(e) => setTyping(e.target.value)}
-          onFocus={(e) => e.target.select()}
-          onBlur={() => setTyping(null)}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === "Escape") setTyping(null);
-            if (e.key === "Enter") {
-              const v = props.parse ? props.parse(typing) : parseValue(typing, p);
-              if (v !== null && Number.isFinite(v)) props.onCommit(Math.min(max, Math.max(min, v)));
-              setTyping(null);
-            }
+          label={props.ariaLabel ?? label}
+          text={text}
+          onDone={(typed) => {
+            const v = typed === null ? null : props.parse ? props.parse(typed) : parseValue(typed, p, shown);
+            if (v !== null && Number.isFinite(v)) props.onCommit(Math.min(max, Math.max(min, v)));
+            setTyping(false);
           }}
         />
       ) : label !== undefined && (

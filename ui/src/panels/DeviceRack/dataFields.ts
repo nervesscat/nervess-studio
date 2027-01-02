@@ -11,6 +11,9 @@ export interface DataField {
 /** What the card's own controls already show and edit: pads and patterns on their face, a port in its list. */
 const ON_FACE: Partial<Record<FaceKind, RegExp>> = { pads: /^(kit|pad\..+|pattern\..+)$/, zones: /^(zone|region)\./ };
 
+/** A plugin's own memory, kept as code: nothing a person can read, and a typing slip would lose its sound. */
+const PLUGIN_STATE = /^plugin_(controller_)?state$/;
+
 const LABELS: Record<string, string> = {
   sample: "Sample",
   slices: "Slice points",
@@ -37,5 +40,5 @@ export function dataFields(device: Pick<Device, "kind" | "data">, face: FaceKind
   const entries = Object.entries(data);
   // A SoundFont with no stored preset still shows its dropdown: the first preset is the default.
   if (device.kind === "synth.multisampler" && data.sf2 && !("sf2_preset" in data)) entries.push(["sf2_preset", ""]);
-  return entries.filter(([key]) => !(key === "port" && MIDI_OUT_KINDS.includes(device.kind)) && !(face && ON_FACE[face]?.test(key))).map(([key, value]) => ({ key, label: label(key), value }));
+  return entries.filter(([key]) => !PLUGIN_STATE.test(key) && !(key === "port" && MIDI_OUT_KINDS.includes(device.kind)) && !(face && ON_FACE[face]?.test(key))).map(([key, value]) => ({ key, label: label(key), value }));
 }

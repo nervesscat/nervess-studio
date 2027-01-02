@@ -1,7 +1,8 @@
 // Readable action-log lines: every command (and undo, redo, taste event) in words, with names
 // from the current project and parameter names and units from the device descriptions.
 
-import { barAt, barLength, meterRuns } from "../../lib/meter";
+import { barAt, barLength, meterAt, meterRuns } from "../../lib/meter";
+import { sigBeat } from "../../lib/time";
 import { PAN_LAWS } from "../Mixer/console";
 import type { ActionEntry, Command, Device, DeviceInfo, Id, Project } from "../../api/types";
 import { formatDb, formatPan, formatValue } from "../../components/scale";
@@ -44,16 +45,19 @@ export const humanise = (s: string): string => {
 
 const bars = (ctx: Context) => meterRuns(ctx.project?.time_signature ?? [4, 4], ctx.project?.meter_changes);
 
-/** Beats → "bar 3" or "bar 3 beat 2" (1-based). */
+/** Beats → "bar 3" or "bar 3 beat 2" (1-based), counted in the meter's own beats as the transport does. */
 export function where(beats: number, ctx: Context): string {
-  const { bar, into } = barAt(bars(ctx), beats);
-  return Math.abs(into) < 1e-6 ? `bar ${bar}` : `bar ${bar} beat ${trimNum(into + 1)}`;
+  const runs = bars(ctx);
+  const { bar, into } = barAt(runs, beats);
+  return Math.abs(into) < 1e-6 ? `bar ${bar}` : `bar ${bar} beat ${trimNum(into / sigBeat(meterAt(runs, beats)) + 1)}`;
 }
 
 /** Beats → "2 bars" / "6 beats", in bars of the meter at `at`. */
 function span(beats: number, ctx: Context, at = 0): string {
-  const n = beats / barLength(bars(ctx), at);
-  return Number.isInteger(Math.round(n * 1e6) / 1e6) ? plural(Math.round(n), "bar") : plural(Number(trimNum(beats)), "beat");
+  const runs = bars(ctx);
+  const n = beats / barLength(runs, at);
+  if (Number.isInteger(Math.round(n * 1e6) / 1e6)) return plural(Math.round(n), "bar");
+  return plural(Number(trimNum(beats / sigBeat(meterAt(runs, at)))), "beat");
 }
 
 /** What an edit of an audio clip set: one thing with its value, several by their names. */

@@ -264,3 +264,12 @@ suite("a mixer scene stored without a name", () => {
     expect(describe(stored, ctx)).toBe("Saved a mixer scene");
   });
 });
+
+suite("places in a meter other than 4/4", () => {
+  it("counts the meter's own beats, as the transport does", () => {
+    const song = { project: { ...project, meter_changes: [{ beat: 8, numerator: 7, denominator: 8 }] } as unknown as Project, devices };
+    const at = (beat: number) => describeCommand({ type: "add_marker", beat, name: "Chorus", color: null }, song);
+    expect(at(1)).toBe("Added marker “Chorus” at bar 1 beat 2");
+    expect(at(24)).toBe("Added marker “Chorus” at bar 7 beat 5");
+  });
+});

@@ -111,6 +111,11 @@ export function parseWidth(text: string): number | null {
   return Math.max(0, Math.min(2, w));
 }
 
+/** The VCA that is spilled, if it is there and holds a track: an empty one would leave an empty mixer. */
+export function spilledVca(project: Project, vca: Id | null): Id | null {
+  return vca !== null && project.vcas?.some((v) => v.id === vca) && vcaMembers(project, vca).length ? vca : null;
+}
+
 /** The tracks the mixer shows: all, or while a VCA is spilled its tracks, the groups they sit in and the returns. */
 export function spillTracks(tracks: readonly Track[], vca: Id | null): Track[] {
   if (vca === null) return [...tracks];

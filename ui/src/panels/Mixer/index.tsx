@@ -23,7 +23,7 @@ import {
   volumeNudgeCommand,
 } from "./helpers";
 import { MasterSection } from "./MasterSection";
-import { addVcaCommand, clearSoloCommands, linkedMuteCommands, linkedSoloCommands, linkedVolumeCommands, PAN_LAWS, spillTracks } from "./console";
+import { addVcaCommand, clearSoloCommands, linkedMuteCommands, linkedSoloCommands, linkedVolumeCommands, PAN_LAWS, spilledVca, spillTracks } from "./console";
 import { loadMeterMode, METER_MODES, saveMeterMode, type MeterMode } from "./meterModes";
 import { sceneKeys, Scenes } from "./Scenes";
 import { Strip } from "./Strip";
@@ -104,7 +104,7 @@ export function Mixer() {
     setUi({ collapsedGroups: collapsedGroups.includes(group) ? collapsedGroups.filter((g) => g !== group) : [...collapsedGroups, group] });
   // Spill: the mixer shows only one VCA's tracks (and the returns), until clicked again.
   const [spill, setSpill] = useState<Id | null>(null);
-  const spilled = spill !== null && project?.vcas?.some((v) => v.id === spill) ? spill : null;
+  const spilled = project ? spilledVca(project, spill) : null;
   const [view, setViewState] = useState<MixerView>(loadView);
   const setView = (patch: Partial<MixerView>) => {
     const v = { ...view, ...patch };

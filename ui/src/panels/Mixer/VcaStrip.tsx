@@ -57,15 +57,15 @@ export function VcaStrip({ vca, project, faderHeight, underFader, first, spilled
           {vca.name}
         </div>
       )}
-      <button className={`mx-head-btn mx-vca-spill${spilled ? " is-on" : ""}`} aria-pressed={!!spilled} title={spilled ? "Show every track again" : `Spill: show only ${vca.name}'s tracks`} onClick={onSpill}>
+      <button className={`mx-head-btn mx-vca-spill${spilled ? " is-on" : ""}`} aria-pressed={!!spilled} disabled={!members.length} title={!members.length ? `Spill shows only a VCA's tracks: ${vca.name} has none yet` : spilled ? "Show every track again" : `Spill: show only ${vca.name}'s tracks`} onClick={onSpill}>
         {spilled ? "All" : "Spill"}
       </button>
-      <div className="mx-vca-members" title={members.map((m) => m.name).join(", ") || "No tracks yet"}>
+      <div className="mx-vca-members" title={members.map((m) => m.name).join(", ") || undefined}>
         {members.length ? members.map((m) => (
           <span key={m.id} className="mx-vca-member" style={{ borderColor: m.color }}>
             {m.name}
           </span>
-        )) : <span className="muted">No tracks yet</span>}
+        )) : <span className="muted">No tracks yet. Put one here with VCA at the top of its strip.</span>}
       </div>
       {selected && selected.kind !== "return" && (
         <button

@@ -6,7 +6,7 @@ import { gridLines, meterRuns } from "../../lib/meter";
 import { beatToX, clipRect, gainY, gridStep, labelEvery, noteRange, rowTop, type Rect, type View } from "./geometry";
 import { compTake, laneTakes } from "./comp";
 import { flagWidth, MARKER_STRIP } from "./markers";
-import { peaksFor } from "../../lib/peaks";
+import { missingFile, peaksFor } from "../../lib/peaks";
 import { warpBadge, warpMap } from "../../lib/warp";
 import { dbToGain, PEAK_LEVELS, peakLevel, secondsPerPx } from "./waveform";
 import { DEFAULT_PROPS, type FadeEdge, type Fades } from "../AudioClip/geometry";
@@ -406,8 +406,15 @@ function drawWaveform(
   ctx.fillRect(r.x, Math.round(mid * dpr) / dpr, r.w, step);
   ctx.restore();
   if (peaks === "failed") {
-    ctx.fillStyle = "rgba(255,255,255,.55)";
-    if (r.w > 60 && ch >= 12) ctx.fillText("sample not found", r.x + 4, top + 1);
+    ctx.fillStyle = "rgba(255,255,255,.95)";
+    if (r.w > 60 && ch >= 12) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(r.x, top, r.w - 2, ch);
+      ctx.clip();
+      ctx.fillText(`⚠ ${missingFile(audio.source)}`, r.x + 4, top + 3);
+      ctx.restore();
+    }
     return;
   }
   if (!peaks) return;

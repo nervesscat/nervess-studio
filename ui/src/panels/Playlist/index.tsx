@@ -5,7 +5,7 @@ import { onFrame, wakeFrames } from "../../components";
 import { glideX } from "../../lib/frameWrite";
 import { addDevice, isDeviceDrag, readDevicePayload } from "../../lib/devices";
 import { importFiles, isFileDrag } from "../../lib/files";
-import { peaksVersion as peaksVersionNow, subscribePeaks } from "../../lib/peaks";
+import { peaksFor, peaksVersion as peaksVersionNow, subscribePeaks } from "../../lib/peaks";
 import { isSampleDrag, placeSample, readSamplePayload } from "../Browser/samples";
 import { beatsPerBar, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
 import { useShortcuts } from "../../shortcuts";
@@ -38,6 +38,7 @@ import {
 } from "./geometry";
 import { setCurve } from "../../automation/model";
 import { pastePlan, pasteTarget } from "./clipboard";
+import { PEAK_LEVELS } from "./waveform";
 import { nothingPicked, type EditKey } from "../../lib/nothingPicked";
 import { copied } from "../../lib/copied";
 import { canSplit, splitCommand } from "./edit";
@@ -908,6 +909,9 @@ export function Playlist() {
         copy: () => copySelected(targets),
         cut: () => cutSelected(targets),
         remove: (ids: Id[]) => removeClips(ids),
+        findFile: targets.some((c) => c.content.type === "audio" && peaksFor(c.content.source, PEAK_LEVELS[0], PEAK_LEVELS) === "failed")
+          ? () => useStudio.getState().setDialog("media")
+          : undefined,
         nextId: project?.next_id,
         allClips: clips,
         selectClips: (ids: Id[]) => select({ selectedClips: ids, selectedClip: ids[0] }),

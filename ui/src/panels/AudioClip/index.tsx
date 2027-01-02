@@ -6,7 +6,7 @@ import { sigAt } from "../../lib/meter";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Clip, FadeCurve, GainPoint, WarpMarker } from "../../api/types";
 import { onFrame } from "../../components";
-import { peaksFor, peaksVersion, subscribePeaks } from "../../lib/peaks";
+import { missingFile, peaksFor, peaksVersion, subscribePeaks } from "../../lib/peaks";
 import { beatsPerBar, snapStep } from "../../lib/time";
 import { warpOf } from "../../lib/warp";
 import { openContextMenu } from "../../overlays/ContextMenu";
@@ -503,6 +503,12 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
           onDoubleClick={onDoubleClick}
           onContextMenu={(e) => e.preventDefault()}
         />
+        {coarse === "failed" && (
+          <div className="ac-missing" role="status">
+            <strong>{missingFile(a!.source)}</strong>
+            <button onClick={() => useStudio.getState().setDialog("media")}>Find it…</button>
+          </div>
+        )}
       </div>
     </div>
   );

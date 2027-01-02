@@ -84,10 +84,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
   ctx.fillRect(x0, Math.round(mid), x1 - x0, 1);
 
   // ---- Waveform ----
-  if (s.peaks === "failed") {
-    ctx.fillStyle = pal.muted;
-    ctx.fillText("sample not found", Math.max(x0, 0) + 8, mid - 12);
-  } else if (s.peaks) {
+  if (s.peaks && s.peaks !== "failed") {
     const spp = secondsPerBeatPx(v, s.bpm);
     const xs = Math.round(x0 * dpr) / dpr;
     const cols = clipColumns(s.peaks, { ...s.wave, secondsPerPx: spp }, Math.max(0, -xs), Math.min(x1 - x0, W - xs), step);

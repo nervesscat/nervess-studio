@@ -176,6 +176,8 @@ export interface ClipMenuDeps {
   copy: () => void;
   /** Copies them, then deletes them. */
   cut: () => void;
+  /** Looks for the file of an audio clip whose file is missing; absent when none is. */
+  findFile?: () => void;
   /** Deletes clips the playlist's way (closing the gaps in ripple mode); default: remove them. */
   remove?: (ids: number[]) => void;
   /** The project's next id, so "Duplicate linked" can link the copy it makes in the same batch. */
@@ -264,6 +266,8 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
     },
     midi.length > 0 && { label: "Notes", items: noteItems(midi, d) },
     SEPARATOR,
+    d.findFile && { label: "Find missing file…", run: d.findFile },
+    d.findFile && SEPARATOR,
     ...audioItems(clip, audio, d),
     ...(d.audioTool ? audioToolItems(clip, targets, d.audioTool, d.bpm) : []),
     SEPARATOR,

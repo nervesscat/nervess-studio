@@ -5,6 +5,7 @@ import { useStudio } from "../../store";
 import { parseFolders, size, sortPool } from "./media";
 import { DialogClose } from "../../components";
 import { errorText } from "../../overlays/toasts";
+import { retryPeaks } from "../../lib/peaks";
 import { Loading } from "../../components/Loading";
 
 /** File > Audio files: every audio file the project plays, missing ones first. Opens by itself
@@ -48,6 +49,7 @@ export function MediaDialog() {
     setUnused(null);
     setNote(null);
     setPool(null);
+    retryPeaks();
     api.media.list().then(setPool, (e) => setError(errorText(e)));
   }, [dialog]);
 

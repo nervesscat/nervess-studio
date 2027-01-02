@@ -1,3 +1,4 @@
+import { retryPeaks } from "./lib/peaks";
 import { useMissingNotice } from "./lib/missingNotice";
 import { useEffect, useLayoutEffect } from "react";
 import { api, subscribe } from "./api/client";
@@ -69,6 +70,7 @@ export function App() {
         // Ask again on every (re)connect: the studio may have been restarted or upgraded.
         if (connected) {
           void s.loadIo();
+          retryPeaks();
           void loadUserPresets();
         }
       },

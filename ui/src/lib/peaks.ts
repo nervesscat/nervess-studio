@@ -56,6 +56,16 @@ export function subscribePeaks(l: () => void): () => void {
   return () => listeners.delete(l);
 }
 
+/** Asks again for what could not be read: the file may be back, or the studio is. */
+export function retryPeaks() {
+  const failed = [...entries].filter(([, e]) => e.state === "failed");
+  for (const [k] of failed) entries.delete(k);
+  if (failed.length) changed();
+}
+
+/** What a clip shows in place of its waveform when its file cannot be read. */
+export const missingFile = (source: string) => `File missing: ${source.split(/[\\/]/).pop()}`;
+
 /** Forgets everything (a sample was replaced on disk, or tests). */
 export function clearPeaks() {
   entries.clear();

@@ -62,6 +62,30 @@ describe("device views", () => {
     expect(bandSections(eq.bands[0], (q) => (q.id === "lc_on" ? 1 : q.id === "lc_slope" ? 1 : q.default), -1)).toHaveLength(2);
   });
 
+  it("EQ: a band is drawn as its type says, not at all while off, and with the EQ's gain scale", () => {
+    const TYPES = ["Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut", "Notch", "Band Pass", "Tilt"];
+    const pro = eqLayout([1, 2].flatMap((n) => [
+      p(`b${n}_on`, "On", `Band ${n}`, { unit: "toggle", default: 0 }),
+      p(`b${n}_type`, "Type", `Band ${n}`, { unit: "choice", choices: TYPES, max: 7, default: 0 }),
+      ...band(n, 1000),
+      p(`b${n}_slope`, "Slope", `Band ${n}`, { unit: "choice", choices: ["12 dB/oct", "24 dB/oct", "48 dB/oct"], max: 2, default: 2 }),
+    ]).concat(p("gain_scale", "Gain Scale", "Output", { max: 2, default: 1 })))!;
+    const at = (type: string, hz: number, on = 1, scale = 1) =>
+      cascadeDb(bandSections(pro.bands[0], (q) => ({ b1_on: on, b1_type: TYPES.indexOf(type), b1_gain: 6 })[q.id] ?? q.default, 0, scale), [hz])[0];
+    expect(at("Bell", 1000, 0)).toBe(0);
+    expect(at("Bell", 1000)).toBeCloseTo(6, 1);
+    expect(at("Bell", 1000, 1, 0.5)).toBeCloseTo(3, 1);
+    expect(at("Low Shelf", 30)).toBeCloseTo(6, 0);
+    expect(at("High Shelf", 30)).toBeCloseTo(0, 0);
+    // 48 dB an octave.
+    expect(at("Low Cut", 250) - at("Low Cut", 125)).toBeCloseTo(48, 0);
+    expect(at("High Cut", 100)).toBeCloseTo(0, 1);
+    expect(at("Notch", 1000)).toBeLessThan(-60);
+    expect(at("Band Pass", 1000)).toBeCloseTo(0, 1);
+    expect([at("Tilt", 30), at("Tilt", 15_000)].map(Math.round)).toEqual([-3, 3]);
+    expect(pro.scale?.id).toBe("gain_scale");
+  });
+
   it("compressor: a transfer curve with its threshold handle and gain reduction rows", () => {
     const html = render(COMP);
     expect(html).toContain("dv-comp");

@@ -93,8 +93,9 @@ export function magnitudeDb(f: Biquad, hz: number, sr = SAMPLE_RATE): number {
 export const cascadeDb = (sections: readonly Biquad[], freqs: readonly number[], sr = SAMPLE_RATE): number[] =>
   freqs.map((hz) => sections.reduce((db, s) => db + magnitudeDb(s, hz, sr), 0));
 
-/** Butterworth Qs for a 2nd- or 4th-order cut. */
-export const butterworthQs = (order: 2 | 4): number[] => (order === 2 ? [Math.SQRT1_2] : [0.5412, 1.3066]);
+/** Butterworth Qs for a 2nd-, 4th- or 8th-order cut. */
+export const butterworthQs = (order: 2 | 4 | 8): number[] =>
+  order === 2 ? [Math.SQRT1_2] : order === 4 ? [0.5412, 1.3066] : [0.5098, 0.6013, 0.9, 2.5629];
 
 /** First-order (6 dB/oct) sections by the bilinear transform. */
 export function onePoleLow(hz: number, sr = SAMPLE_RATE): Biquad {
@@ -106,7 +107,7 @@ export function onePoleHigh(hz: number, sr = SAMPLE_RATE): Biquad {
   return { b0: 1 / (1 + k), b1: -1 / (1 + k), b2: 0, a1: (k - 1) / (k + 1), a2: 0 };
 }
 
-/** A Butterworth cut of 1..4 poles pairs' worth (6 dB/oct per order) as cascaded sections. */
+/** A Butterworth cut of order 1 to 4, or 8 (6 dB/oct per order) as cascaded sections. */
 export function butterworthCut(kind: "high" | "low", hz: number, order: number, sr = SAMPLE_RATE): Biquad[] {
   const two = (q: number) => (kind === "high" ? highPass(hz, q, sr) : lowPass(hz, q, sr));
   const one = () => (kind === "high" ? onePoleHigh(hz, sr) : onePoleLow(hz, sr));
@@ -114,6 +115,7 @@ export function butterworthCut(kind: "high" | "low", hz: number, order: number, 
     case 1: return [one()];
     case 3: return [one(), two(1)];
     case 4: return butterworthQs(4).map(two);
+    case 8: return butterworthQs(8).map(two);
     default: return [two(Math.SQRT1_2)];
   }
 }

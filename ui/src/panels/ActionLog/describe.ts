@@ -624,11 +624,14 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
     case "musicxml_export":
       return "Exported the score";
     case "project_open":
-      return str(d.path) ? `Opened ${quote(basename(str(d.path)!))}` : "Opened a demo song";
+    case "demo_open":
+      return str(d.path) ? `Opened ${quote(basename(str(d.path)!))}` : str(d.name) ? `Opened demo ${quote(str(d.name)!)}` : "Opened a demo song";
+    case "project_new":
+      return "Started an empty project";
     case "project_copy_save":
       return `Saved a copy as ${quote(basename(str(d.path) ?? ""))}`;
     case "template_new":
-      return `Started from the template ${quote(str(d.template) ?? "?")}`;
+      return `New from template ${quote(str(d.template) ?? "?")}`;
     case "template_saved":
       return `Saved the template ${quote(str(d.name) ?? "?")}`;
     case "version_restore":
@@ -873,6 +876,17 @@ function repeatsEdit(entries: readonly ActionEntry[], i: number): boolean {
   return [entries[i - 1], entries[i + 1]].some((n) => n?.action === "command" && n.command?.type === twin && n.actor.name === e.actor.name && Math.abs(n.at_ms - e.at_ms) < 2000);
 }
 
+/** Events that say how a song came to be open. Each follows the `project_loaded` of the same opening. */
+const OPENINGS = new Set(["project_open", "project_new", "demo_open", "template_new", "version_restored", "version_restore", "project_reverted", "unsaved_work_recovered", "unsaved_work_recover"]);
+
+/** Whether entry `i` is an opening that the next entry tells again, in better words: one song opened is one line. */
+function toldByNext(entries: readonly ActionEntry[], i: number): boolean {
+  const e = entries[i];
+  const n = entries[i + 1];
+  if (e.action !== "event" || !(e.what === "project_loaded" || OPENINGS.has(e.what ?? ""))) return false;
+  return n?.action === "event" && OPENINGS.has(n.what ?? "") && n.actor.name === e.actor.name && n.at_ms - e.at_ms < 10_000;
+}
+
 /**
  * Newest first. What one step did to several notes, clips or tracks is one row, and so are
  * consecutive repeats of an action (showing the newest).
@@ -882,7 +896,7 @@ export function rows(entries: readonly ActionEntry[], ctx: Context, f: Filter): 
   let lastKey = "";
   for (let i = entries.length - 1; i >= 0; i--) {
     const line = describe(entries[i], ctx);
-    if (!matches(entries[i], line, f) || (f.kinds.has("edit") && repeatsEdit(entries, i))) continue;
+    if (!matches(entries[i], line, f) || (f.kinds.has("edit") && repeatsEdit(entries, i)) || toldByNext(entries, i)) continue;
     const step = oneAction(entries, i);
     const many = manyKey(entries[i].command);
     i -= step.length - 1;

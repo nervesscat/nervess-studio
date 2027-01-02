@@ -129,7 +129,7 @@ function WelcomeSheet({ onClose, onTour }: { onClose: () => void; onTour: () => 
                   onClick={start(async () => {
                     if (!(await leaveSong())) return;
                     await api.files.openDemo(d.id);
-                    st().note("project_open", { demo: d.id });
+                    st().note("project_open", { demo: d.id, name: d.name });
                   })}
                 >
                   <b>{d.name}</b>

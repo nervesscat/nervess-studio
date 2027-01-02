@@ -18,7 +18,7 @@ export function DemoList({ onOpened }: { onOpened: () => void }) {
     setError(null);
     try {
       await api.files.openDemo(d.id);
-      useStudio.getState().note("project_open", { demo: d.id });
+      useStudio.getState().note("project_open", { demo: d.id, name: d.name });
       onOpened();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

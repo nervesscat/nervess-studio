@@ -152,7 +152,7 @@ export function StartPage() {
                   className="sp-card sp-new"
                   title={d.style}
                   disabled={busy}
-                  onClick={() => void run("demo_open", { demo: d.id }, () => api.files.openDemo(d.id))}
+                  onClick={() => void run("project_open", { demo: d.id, name: d.name }, () => api.files.openDemo(d.id))}
                 >
                   <span className="sp-name">{d.name}</span>
                   <span className="sp-meta">{d.style}</span>

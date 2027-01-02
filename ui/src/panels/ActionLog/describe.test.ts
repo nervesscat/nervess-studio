@@ -41,6 +41,26 @@ const entry = (seq: number, e: Partial<ActionEntry>): ActionEntry => ({
 });
 
 suite("action log descriptions", () => {
+  it("tells one opening of a song once", () => {
+    const ev = (seq: number, what: string, detail: unknown, at_ms = seq) => entry(seq, { action: "event", what, detail, at_ms });
+    const log = [
+      ev(1, "project_loaded", { path: null }),
+      ev(2, "project_new", {}),
+      ev(3, "project_loaded", { path: null }),
+      ev(4, "template_new", { template: "House", genre: "House" }),
+      ev(5, "template_new", { template: "House" }),
+      ev(6, "project_loaded", { path: null }),
+      ev(7, "project_open", { demo: "neon", name: "Neon Drive" }),
+      ev(8, "project_loaded", { path: "/songs/mine.nervess" }),
+    ];
+    expect(rows(log, ctx, all).map((r) => `${r.line} ${r.count}`)).toEqual([
+      "Opened “mine.nervess” 1",
+      "Opened demo “Neon Drive” 1",
+      "New from template “House” 1",
+      "Started an empty project 1",
+    ]);
+  });
+
   it("shows a solo or a loop once, not as the edit and as what was listened to", () => {
     const log = [
       entry(1, { command: { type: "set_track_solo", track: 1, solo: true } }),

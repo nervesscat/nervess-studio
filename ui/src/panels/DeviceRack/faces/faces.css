@@ -45,7 +45,8 @@
 .fx-panel-section { flex: none; display: flex; flex-direction: column; gap: 5px; padding: 0 7px 2px; border-right: 1px solid var(--fx-panel-line, var(--line)); }
 .fx-panel-section:last-child { border-right: 0; }
 .fx-panel-name { margin: 0 -7px; padding: 2px 7px; font: 600 var(--fs-micro) var(--font); text-transform: uppercase; letter-spacing: .1em; color: var(--fx-name-text, var(--muted)); background: var(--fx-name-bg, transparent); }
-.fx-panel-controls { display: flex; gap: 4px; align-items: flex-end; }
+/* As tall as a slider with its value and name, so a group of menus alone stands on its neighbours' line. */
+.fx-panel-controls { display: flex; gap: 4px; align-items: flex-end; min-height: 91px; }
 .fx-panel .w-param-label { color: var(--fx-panel-text, var(--muted)); opacity: .8; }
 
 /* The hardware-coloured panels are dark in the light theme too: what stands on them keeps the dark

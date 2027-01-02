@@ -121,13 +121,14 @@ export function chordsOf(notes: readonly Note[]): Note[][] {
   return out.map((chord) => chord.sort((a, b) => a.pitch - b.pitch));
 }
 
-/** A name for the selection: its chord when it is one, else the chord at each start ("C – Am – F"). */
+/** A name for the selection: its chord when it is one, else the chords in turn ("C – Am – F"). */
 export function describeChords(notes: readonly Note[], max = 6): string | null {
   if (notes.length < 2) return null;
   const whole = chordName(notes.map((n) => n.pitch));
   const groups = chordsOf(notes).filter((g) => g.length > 1);
   if (groups.length <= 1) return whole;
-  const names = groups.map((g) => chordName(g.map((n) => n.pitch)) ?? "?");
+  // A chord played again is said once.
+  const names = groups.map((g) => chordName(g.map((n) => n.pitch)) ?? "?").filter((name, i, all) => name !== all[i - 1]);
   const shown = names.slice(0, max).join(" – ");
   return names.length > max ? `${shown} …` : shown;
 }

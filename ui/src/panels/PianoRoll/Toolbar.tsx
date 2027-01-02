@@ -161,13 +161,13 @@ function SubBar(p: ToolbarProps) {
         </label>
       </div>
       <span className="pr-chord" title={p.chordName ? `The selection spells ${p.chordName}` : undefined} aria-live="polite">
-        {p.chordName ?? ""}
+        {p.chordName && <span>{p.chordName}</span>}
       </span>
       {/* As wide with a selection as without: a wider count would break the line and push the notes down mid-click. */}
       <span
         className="pr-count"
         style={{ minWidth: `${Math.max(2 * digits + 3, digits + 6)}ch` }}
-        title={p.selectedCount ? `${p.selectedCount} of ${p.noteCount} notes selected` : undefined}
+        title={p.selectedCount ? `${p.selectedCount} of ${p.noteCount} notes selected${p.chordName ? `: ${p.chordName}` : ""}` : undefined}
       >
         {p.selectedCount ? `${p.selectedCount} / ${p.noteCount}` : `${p.noteCount} ${p.noteCount === 1 ? "note" : "notes"}`}
       </span>

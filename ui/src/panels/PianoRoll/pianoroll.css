@@ -26,7 +26,10 @@
 .pr-inspector { display: inline-flex; align-items: center; gap: 8px; }
 .pr-inspector.is-off { opacity: .45; }
 /* The chord a selection spells takes the room that is left, so it never pushes a control to another line. */
-.pr-toolbar > .pr-chord, .pr-bars > .pr-toolbar > .pr-chord { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; font: 600 var(--fs-small) var(--mono); color: var(--accent-text); white-space: nowrap; }
+.pr-toolbar > .pr-chord, .pr-bars > .pr-toolbar > .pr-chord { flex: 1 1 0; min-width: 0; height: 16px; overflow: hidden; white-space: normal; text-align: right; font: 600 var(--fs-small)/16px var(--mono); color: var(--accent-text); }
+/* Whole or not at all: without the room for it the name falls to a second line, out of sight (the count's tip has it). */
+.pr-chord::before { content: ""; display: inline-block; }
+.pr-chord > span { display: inline-block; white-space: nowrap; }
 .pr-rowname { min-width: 96px; font: var(--fs-small) var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- Automation lane ---- */

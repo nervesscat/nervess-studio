@@ -41,6 +41,17 @@ const entry = (seq: number, e: Partial<ActionEntry>): ActionEntry => ({
 });
 
 suite("action log descriptions", () => {
+  it("keeps events about different things apart", () => {
+    const ev = (seq: number, what: string, detail: unknown) => entry(seq, { action: "event", what, detail });
+    const counts = (log: ActionEntry[]) => rows(log, ctx, all).map((r) => r.count);
+    expect(counts([ev(1, "agent_request", { text: "Darker bass" }), ev(2, "agent_request", { text: "Add claps" })])).toEqual([1, 1]);
+    expect(counts([ev(1, "project_open", { demo: "a" }), ev(2, "project_loaded", { path: null }), ev(3, "project_open", { demo: "b" })])).toEqual([1, 1]);
+    expect(counts([ev(1, "preset_load", { device: 7, preset: "A" }), ev(2, "preset_load", { device: 8, preset: "B" })])).toEqual([1, 1]);
+    // Trying presets on one device, and sounds in the browser, stays one line.
+    expect(counts([ev(1, "preset_load", { device: 7, preset: "A" }), ev(2, "preset_load", { device: 7, preset: "B" })])).toEqual([2]);
+    expect(counts([ev(1, "sample_preview", { sample: "a" }), ev(2, "sample_preview", { sample: "b" })])).toEqual([2]);
+  });
+
   it("tells one opening of a song once", () => {
     const ev = (seq: number, what: string, detail: unknown, at_ms = seq) => entry(seq, { action: "event", what, detail, at_ms });
     const log = [

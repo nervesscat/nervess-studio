@@ -851,7 +851,11 @@ export function repeatKey(e: ActionEntry): string {
       : /^set_audio_/.test(e.command?.type ?? "")
         ? Object.keys(c).filter((k) => c[k] != null).sort().join(",")
         : "";
-  return [e.actor.kind, e.actor.name, e.action, e.command?.type ?? e.what ?? "", c.track, c.clip, c.device, c.param, c.key, c.note, c.kind, c.name, params, c.region === null].join("|");
+  // An event is the same again when it is about the same thing: a request in other words, another
+  // song or a preset on another device is not. Sounds and presets tried one after the other are.
+  const d = (e.action === "event" ? (e.detail ?? {}) : {}) as Record<string, unknown>;
+  const about = [d.device, d.track, d.text, d.reply, d.path, d.file, d.demo, d.template].join("|");
+  return [about, e.actor.kind, e.actor.name, e.action, e.command?.type ?? e.what ?? "", c.track, c.clip, c.device, c.param, c.key, c.note, c.kind, c.name, params, c.region === null].join("|");
 }
 
 export interface Row {

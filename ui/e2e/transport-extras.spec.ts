@@ -69,3 +69,21 @@ test("a run of wheel steps on the tempo is one edit, and one undo takes it back"
   await page.keyboard.press("Control+z");
   await expectProject(request, (p) => p.tempo_bpm === before, "back where it was");
 });
+
+test("a number typed on the clicked tempo is taken, and an unchanged one is no edit", async ({ studio: page, request }) => {
+  const steps = async () => ((await (await request.get("/api/history")).json()) as { position: number }).position;
+  const tempo = page.locator(".tp .w-number").first();
+  await tempo.click();
+  await page.keyboard.type("92.5");
+  await page.keyboard.press("Enter");
+  await expectProject(request, (p) => p.tempo_bpm === 92.5, "the typed tempo");
+  const at = await steps();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await expect(tempo).toBeFocused();
+  await tempo.dblclick();
+  await page.locator(".tp-pos, .tp").first().click({ position: { x: 2, y: 2 } });
+  expect(await steps()).toBe(at);
+  await page.keyboard.press("Control+z");
+  await expectProject(request, (p) => p.tempo_bpm !== 92.5, "one undo takes the tempo back");
+});

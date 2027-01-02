@@ -258,7 +258,7 @@ These are handled by the widget itself, so they are not in the keyboard map.
 | Command palette | ↑ / ↓, Enter, Esc | Move, run, close |
 | Keyboard map | Esc, F1 | Clear the filter, then close / close |
 | Knobs, faders | ↑ / ↓ / ← / → (Shift: fine), Enter (knob: type a value) | See [Transport](transport.md#knobs-faders-and-number-fields) |
-| Number fields | ↑ / ↓ (Shift: ×10), Enter (type) | |
+| Number fields | ↑ / ↓ (Shift: ×10), Enter or a number (type) | |
 | Name fields, dialogs | Enter / Esc | Confirm / cancel |
 | Action log filter | Esc | Clear |
 

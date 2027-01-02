@@ -27,13 +27,20 @@ const HOLD_MS = 1500;
 
 const HOW = "Drag, wheel or double-click to type";
 
-/** A number you drag up/down, wheel, or double-click to type (Enter commits, Esc cancels). */
+/** A key that begins a number: on the focused field it starts typing one. */
+const STARTS_NUMBER = /^[0-9.,-]$/;
+
+/** A number you drag up/down, wheel, or type: double-click, or click it and write (Enter commits, Esc cancels). */
 export function NumberDrag(props: NumberDragProps) {
   const { value, min = -Infinity, max = Infinity, step = 1, pixelsPerStep = 4, width, title, disabled } = props;
   const fit = (v: number) => clamp(snapStep(v, step, Number.isFinite(min) ? min : 0), min, max);
   const format = props.format ?? ((v: number) => String(snapStep(v, step)));
   const [local, setLocal] = useState<number | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  /** What the field read when typing began: left like that, nothing is sent. */
+  const before = useRef("");
+  /** Typing begun from the keyboard gives the focus back to the field. */
+  const byKey = useRef(false);
   const drag = useRef<{ y: number; acc: number; start: number; last: number } | null>(null);
   const el = useRef<HTMLDivElement>(null);
   const cb = useRef(props);
@@ -78,7 +85,10 @@ export function NumberDrag(props: NumberDragProps) {
     cb.current.onChange?.(v);
     clearTimeout(settle.current);
     settle.current = setTimeout(send, SETTLE_MS);
-    // A step the studio refuses leaves the value as it was: show that again.
+    expire();
+  };
+  /** A value the studio refuses leaves the field as it was: show that again. */
+  const expire = () => {
     clearTimeout(hold.current);
     hold.current = setTimeout(() => !drag.current && !pending.current && setLocal(null), HOLD_MS);
   };
@@ -99,14 +109,28 @@ export function NumberDrag(props: NumberDragProps) {
 
   const shown = local ?? value;
 
+  /** Starts typing, from the whole value or from the first key of a new one. */
+  const type = (key?: string) => {
+    if (disabled) return;
+    if (pending.current) send();
+    before.current = format(shown);
+    setEditing(key ?? before.current);
+  };
+  useEffect(() => {
+    if (editing !== null || !byKey.current) return;
+    byKey.current = false;
+    el.current?.focus();
+  }, [editing]);
+
   if (editing !== null) {
     const done = (ok: boolean) => {
-      if (ok) {
+      if (ok && editing !== before.current) {
         const v = (props.parse ?? parseFloat)(editing);
-        if (Number.isFinite(v)) {
-          const f = fit(v);
+        const f = fit(v);
+        if (Number.isFinite(v) && f !== shown) {
           setLocal(f);
           props.onCommit(f);
+          expire();
         }
       }
       setEditing(null);
@@ -118,8 +142,11 @@ export function NumberDrag(props: NumberDragProps) {
         autoFocus
         value={editing}
         onChange={(e) => setEditing(e.target.value)}
-        onFocus={(e) => e.target.select()}
-        onBlur={() => done(true)}
+        onFocus={(e) => (editing === before.current ? e.target.select() : e.target.setSelectionRange(editing.length, editing.length))}
+        onBlur={() => {
+          byKey.current = false;
+          done(true);
+        }}
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "Enter") done(true);
@@ -170,9 +197,16 @@ export function NumberDrag(props: NumberDragProps) {
         setLocal(null);
         props.onChange?.(value);
       }}
-      onDoubleClick={() => !disabled && setEditing(format(value))}
+      onDoubleClick={() => type()}
       onKeyDown={(e) => {
-        if (e.key === "Enter") setEditing(format(value));
+        const first = STARTS_NUMBER.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey;
+        if (e.key === "Enter" || first) {
+          // The key is written here, so the new field must not get it a second time.
+          e.preventDefault();
+          e.stopPropagation();
+          byKey.current = true;
+          type(first ? e.key : undefined);
+        }
         const dir = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
         if (dir) {
           e.preventDefault();

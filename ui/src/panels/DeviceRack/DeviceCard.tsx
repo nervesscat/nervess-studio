@@ -14,6 +14,7 @@ import { isSourceDrag } from "./faces/drop";
 import { libraryDrop, loadLibraryDrop } from "./faces/soundfont";
 import { isMissing, missingEffect, missingWord } from "../../lib/missingDevices";
 import { rescanPlugins } from "../../lib/rescanPlugins";
+import { errorText, toast } from "../../overlays/toasts";
 import { useUsual } from "./usual";
 import { MacroStrip } from "./MacroStrip";
 import { MidiOutPort } from "./MidiOutPort";
@@ -22,7 +23,7 @@ import { SidechainPicker } from "./SidechainPicker";
 import { Sf2PresetField } from "./Sf2PresetField";
 import { PluginCrashStrip, PluginSandboxSwitch } from "./PluginCrash";
 import { Vst3PresetPicker } from "./Vst3Presets";
-import { abCopyAToB, abSwitch, defaultsOf, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetCommands, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset, type Preset } from "./helpers";
+import { editorTrouble, abCopyAToB, abSwitch, defaultsOf, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetCommands, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset, type Preset } from "./helpers";
 import { askSavePreset } from "../Presets/SavePreset";
 import { loadUserPresets, useUserPresets } from "../../lib/userPresets";
 import { Icon } from "../../components/Icon";
@@ -121,12 +122,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
   const isEffect = role === "effect";
   const missing = useStudio((s) => isMissing(device, s.devices));
   const hosted = isHostedKind(device.kind) && !missing;
-  const [editorError, setEditorError] = useState<string | null>(null);
-  const openEditor = () =>
-    api.plugins.editor(device.id, true).then(
-      () => setEditorError(null),
-      (e: unknown) => setEditorError(e instanceof Error ? e.message : String(e)),
-    );
+  const openEditor = () => api.plugins.editor(device.id, true).catch((e: unknown) => toast(editorTrouble(device.name || info?.name || "The plugin", errorText(e)), "error"));
 
   const moveTo = (target: Record<string, number>) => {
     const cmd = info && setParamsCommand(device, info, target);
@@ -312,7 +308,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
         {hosted && (
           <button
             className="rack-btn"
-            title={editorError ? `Plugin editor: ${editorError}` : "Open the plugin's own editor"}
+            title="Open the plugin's own window"
             aria-label="Open the plugin's editor"
             onClick={() => void openEditor()}
           >

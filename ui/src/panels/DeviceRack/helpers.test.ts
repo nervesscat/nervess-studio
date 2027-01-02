@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Device, DeviceInfo, ParamInfo, Project } from "../../api/types";
-import { abCopyAToB, abSwitch, byCategory, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, ownerOf, presetCommands, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { editorTrouble, abCopyAToB, abSwitch, byCategory, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, ownerOf, presetCommands, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 import { useUserPresets } from "../../lib/userPresets";
 
 const param = (id: string, group: string, def = 0.5): ParamInfo => ({ id, name: id, min: 0, max: 1, default: def, unit: "normal", choices: [], group });
@@ -145,5 +145,12 @@ describe("saved presets in a device's own list", () => {
     } finally {
       useUserPresets.setState({ list: [] });
     }
+  });
+});
+
+describe("a plugin's own window", () => {
+  it("says why it did not open, and where the controls are when it has none", () => {
+    expect(editorTrouble("Vital", "the plugin has no editor")).toBe("Vital has no window of its own. Its controls are on its card here.");
+    expect(editorTrouble("Vital", "No display")).toBe("Vital's window did not open: No display");
   });
 });

@@ -227,3 +227,7 @@ export function filterGroups(groups: readonly ParamGroup[], query: string): Para
 export function isHostedKind(kind: string): boolean {
   return /^(clap|vst3):./.test(kind);
 }
+
+/** Why a plugin's own window did not open, and what to do instead. */
+export const editorTrouble = (name: string, error: string): string =>
+  /has no editor/i.test(error) ? `${name} has no window of its own. Its controls are on its card here.` : `${name}'s window did not open: ${error}`;

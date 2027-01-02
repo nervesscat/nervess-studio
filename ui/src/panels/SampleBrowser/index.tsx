@@ -12,6 +12,7 @@ import { openContextMenu } from "../../overlays/ContextMenu/menu";
 import "./sampleBrowser.css";
 import { copyText } from "../../overlays/copy";
 import { askConfirm, askText } from "../../overlays/questions";
+import { Loading } from "../../components/Loading";
 
 const SETTINGS = "nervess.sampleBrowser";
 
@@ -55,6 +56,8 @@ export function SampleBrowser() {
   const [playing, setPlaying] = useState<string | null>(null);
   const [settings, setSettingsState] = useState<Settings>(loadSettings);
   const [error, setError] = useState<string | null>(null);
+  /** The studio has listed the samples at least once: before that, an empty list says nothing. */
+  const [listed, setListed] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const bpm = useStudio((s) => s.project?.tempo_bpm ?? 120);
 
@@ -123,6 +126,7 @@ export function SampleBrowser() {
           if (!live) return;
           setEntries(r.entries);
           setTotal(r.total);
+          setListed(true);
           setError(null);
         })
         .catch((e) => live && setError(String(e instanceof Error ? e.message : e)));
@@ -453,7 +457,8 @@ export function SampleBrowser() {
       </div>
       <div className="sb-list" ref={listRef} tabIndex={0} onKeyDown={onKey}>
         {error && <div className="sb-empty is-error">{error}</div>}
-        {!error && entries.length === 0 && (
+        {!error && !listed && <Loading className="sb-empty" />}
+        {!error && listed && entries.length === 0 && (
           <div className="sb-empty">
             {generating
               ? "Building the sample library…"
@@ -522,7 +527,7 @@ export function SampleBrowser() {
           </span>
         ) : (
           <span>
-            {total} {total === 1 ? "file" : "files"}
+            {listed && `${total} ${total === 1 ? "file" : "files"}`}
             {status?.analysing_total ? ` · analysing ${status.analysing_done}/${status.analysing_total}…` : status?.scanning ? " · scanning…" : ""}
           </span>
         )}

@@ -10,6 +10,7 @@ import {
   scriptChoice, scriptLabel, scriptOptions, scriptText, scriptValue, type CurvePick,
 } from "./model";
 import "./controllers.css";
+import { Loading } from "../../components/Loading";
 
 const st = useStudio.getState;
 
@@ -116,6 +117,7 @@ export function ControllersPanel() {
   return (
     <div className="panel ctl" data-testid="controllers-panel">
       {ioAvailable === false && <div className="io-note">This studio has no live input (an older server): hardware controllers are unavailable.</div>}
+      {!io && !unread && ioAvailable === null && <Loading className="io-empty" />}
       {unread && <div className="io-note" role="status">Could not read the inputs, trying again: {unread}</div>}
       {io && !io.hardware && <div className="io-note">Built without hardware input support: no MIDI ports to connect.</div>}
       {missing && ioAvailable && online && <div className="io-note">This studio has no controller scripts (an older server): connected ports work as plain MIDI and MIDI learn.</div>}

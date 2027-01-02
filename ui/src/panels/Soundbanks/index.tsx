@@ -8,6 +8,7 @@ import { useStudio } from "../../store";
 import { askConfirm } from "../../overlays/questions";
 import { CLASS_LABEL, discoveryText, familiesOf, filterBanks, fmtBytes, formatName, plainName, groupBySource, isFound, licenceTone, percent, progressText, safeHref, STATE_LABEL, type Scope } from "./model";
 import "./soundbanks.css";
+import { Loading } from "../../components/Loading";
 
 const SCOPES: Scope[] = ["all", "mine", "available", "found"];
 const SCOPE_LABELS = ["All", "Mine", "Catalog", "Found"];
@@ -279,7 +280,7 @@ export function Soundbanks() {
             ))
           : shown.map(row)}
         {loaded && shown.length === 0 && <div className="sbk-empty">No soundbanks match. Add one from disk, or clear the search.</div>}
-        {!loaded && !error && <div className="sbk-empty">Loading the library…</div>}
+        {!loaded && !error && <Loading className="sbk-empty" />}
       </div>
       {current && (
         <div className="sbk-detail" data-testid="soundbank-detail">
@@ -393,7 +394,11 @@ export function Soundbanks() {
         </div>
       )}
       <div className="sbk-status">
-        {banks.filter((b) => b.state === "downloaded" || b.state === "linked").length} in your library · {banks.filter((b) => b.state === "available" && !b.discovery).length} in the catalog · {banks.filter(isFound).length} found
+        {loaded && (
+          <>
+            {banks.filter((b) => b.state === "downloaded" || b.state === "linked").length} in your library · {banks.filter((b) => b.state === "available" && !b.discovery).length} in the catalog · {banks.filter(isFound).length} found
+          </>
+        )}
       </div>
     </div>
   );

@@ -12,6 +12,6 @@ describe("Soundbanks panel", () => {
     const html = renderToStaticMarkup(<Soundbanks />);
     expect(html).toContain("Search soundbanks");
     for (const label of ["All", "Mine", "Catalog", "Found", "Find free banks", "Name", "Format", "Size", "Licence", "+ Add"]) expect(html).toContain(label);
-    expect(html).toContain("Loading the library");
+    expect(html).toContain("Loading…");
   });
 });

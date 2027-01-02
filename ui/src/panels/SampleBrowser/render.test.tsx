@@ -14,6 +14,7 @@ describe("Sample browser", () => {
     expect(html).toContain("Search samples, tags, keys");
     for (const label of ["Sync", "Key", "Auto", "BPM", "Len", "Loops", "One-shots", "Any key"]) expect(html).toContain(label);
     expect(html).toContain('title="Favourites"');
-    expect(html).toContain("No samples here yet.");
+    expect(html).toContain("Loading…");
+    expect(html).not.toContain("No samples here yet.");
   });
 });

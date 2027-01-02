@@ -23,6 +23,7 @@ import {
   timeOf,
 } from "./monitor";
 import "./midimonitor.css";
+import { Loading } from "../../components/Loading";
 
 /** How often the open, unpaused monitor asks the studio for new messages. */
 const POLL_MS = 100;
@@ -37,6 +38,7 @@ const DRAWN = 500;
 export function MidiMonitor() {
   const visible = useStudio((s) => s.ui.bottomOpen && s.ui.bottomTab === "midimon");
   const io = useStudio((s) => s.io);
+  const available = useStudio((s) => s.ioAvailable);
   const [view, setView] = useState<MonitorView>(EMPTY_VIEW);
   const [paused, setPaused] = useState(false);
   const [hex, setHex] = useState(false);
@@ -148,7 +150,9 @@ export function MidiMonitor() {
         {failed && <div className="mmon-empty">{failed}</div>}
         {!failed && view.messages.length === 0 && (
           <div className="mmon-empty">
-            {connected ? (
+            {!io && available === null ? (
+              <Loading />
+            ) : connected ? (
               <EmptyState title="Waiting for MIDI…" hint="Play a note or move a knob: each message shows here." />
             ) : (
               <EmptyState

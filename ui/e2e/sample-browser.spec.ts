@@ -27,3 +27,17 @@ test("sample browser: library, search, favourites and placing a loop", async ({ 
   const p = await expectProject(request, (p) => p.clips.some((c) => c.name === "House Beat 128"), "the loop is placed");
   expect(p.tracks.some((t) => t.kind === "audio")).toBe(true);
 });
+
+test("while the samples are on their way the list says so, not that there are none", async ({ studio: page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((r) => (answer = r));
+  await page.route(/\/api\/browser\/search/, async (r) => {
+    await held;
+    await r.continue();
+  });
+  await page.getByTestId("browser-tab-samples").click();
+  await expect(page.locator(".sb-list").getByText("Loading…")).toBeVisible();
+  await expect(page.getByText("No samples here yet.")).toHaveCount(0);
+  answer();
+  await expect(page.locator(".sb-list").getByText("Loading…")).toHaveCount(0);
+});

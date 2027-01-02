@@ -8,6 +8,7 @@ import { StepInputPanel } from "./StepInput";
 import { latencyText } from "./latency";
 import { MidiSync, RouteControls } from "./MidiSync";
 import "./input.css";
+import { Loading } from "../../components/Loading";
 
 const st = useStudio.getState;
 const call = (f: () => Promise<IoStatus>) => void st().ioCall(f);
@@ -45,6 +46,7 @@ export function InputPanel() {
       {available === false && (
         <div className="io-note">This studio has no live input (an older server): recording, MIDI controllers and audio input are unavailable. Mappings saved in the project are listed below.</div>
       )}
+      {!io && !unread && available === null && <Loading className="io-empty" />}
       {unread && <div className="io-note" role="status">Could not read the inputs, trying again: {unread}</div>}
       {io && !io.hardware && (
         <div className="io-note">Built without hardware input support: the computer keyboard (⌨ in the transport bar) still plays and records.</div>

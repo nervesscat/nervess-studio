@@ -7,7 +7,6 @@
 .auto-fold:hover, .auto-fold:focus-visible { color: var(--text); }
 .auto-scope { min-width: 24px; color: var(--text-bright); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .auto-rows { overflow-y: auto; }
-.auto-empty { padding: 8px 10px; color: var(--dim); font-size: var(--fs-small); }
 .auto-row { display: flex; border-top: 1px solid var(--line); }
 .auto-row-head { flex: none; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 6px; border-right: 1px solid var(--line-2); background: var(--panel-2); min-width: 0; box-sizing: border-box; }
 .auto-row-name { font-size: var(--fs-small); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

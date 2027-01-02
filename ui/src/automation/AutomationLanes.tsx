@@ -77,7 +77,6 @@ export function AutomationLanes({ headerW, width, pxPerBeat, scrollX, step, snap
       </div>
       {open && (
         <div className="auto-rows" ref={rows} style={{ maxHeight: LANE_H * 4 + 2 }}>
-          {shown.length === 0 && <div className="auto-empty">No automation on {onMaster ? "the master" : track!.name}. Pick what to automate above.</div>}
           {shown.map((t) => {
             const lane = laneOf(project, t.target);
             return (

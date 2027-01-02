@@ -8,6 +8,7 @@ import { setAutosaveKnown } from "../../layout/closeGuard";
 import { contents, fromMinutes, newerBy, shouldAskToRecover, toMinutes } from "./unsaved";
 import { DialogClose } from "../../components";
 import { when } from "../../lib/when";
+import { twinHint } from "../../lib/recent";
 import { errorText } from "../../overlays/toasts";
 import { Loading } from "../../components/Loading";
 
@@ -45,6 +46,7 @@ export function RecoverDialog() {
   if (dialog !== "unsaved") return null;
   const crashed = work?.crashed ?? null;
   const items = work?.items ?? [];
+  const files = items.flatMap((i) => (i.source ? [{ path: i.source, name: i.name }] : []));
 
   const run = async (f: () => Promise<unknown>, close = false) => {
     setBusy(true);
@@ -104,7 +106,10 @@ export function RecoverDialog() {
               {items.map((i) => (
                 <div key={i.autosave} className="fd-item rd-item" title={i.source ?? i.autosave}>
                   <span className="rd-what">
-                    <span className="fd-name">{i.name}</span>
+                    <span className="fd-name">
+                      {i.name}
+                      {i.source && <span className="rd-file">{twinHint({ path: i.source, name: i.name }, files)}</span>}
+                    </span>
                     <span className="rd-detail">
                       {contents(i)} · {newerBy(i)}
                     </span>

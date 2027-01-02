@@ -25,6 +25,8 @@ interface Props {
   view: View;
   /** Snap in beats (0 = off). */
   grid: number;
+  /** Beats per bar at the clip. */
+  bar: number;
 }
 
 interface DragState {
@@ -39,7 +41,7 @@ interface DragState {
  * any param of its devices. Click to add a breakpoint, drag one to move it, right-click or
  * Delete to remove it; arrow keys move the focused point. Each gesture is one command.
  */
-export function AutomationLane({ clip, track, view, grid }: Props) {
+export function AutomationLane({ clip, track, view, grid, bar }: Props) {
   const project = useStudio((s) => s.project);
   const devices = useStudio((s) => s.devices);
   const run = useStudio((s) => s.run);
@@ -108,7 +110,7 @@ export function AutomationLane({ clip, track, view, grid }: Props) {
     const r = svg.current!.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top] as const;
   };
-  const snap = (beat: number, free: boolean) => Math.max(0, Math.min(clip.length, free ? beat : snapRound(beat, grid)));
+  const snap = (beat: number, free: boolean) => Math.max(0, Math.min(clip.length, free ? beat : snapRound(beat, grid, bar)));
 
   const shown = pointsInClip(lane, clip.start, clip.length).map((p) => (drag && drag.index === p.index ? { ...p, beat: drag.beat, value: drag.value } : p));
   // The line across the visible part of the clip, sampled so curves show.

@@ -136,4 +136,12 @@ describe("overlayCaughtUp", () => {
     for (const b of [0.25, 4, 6.5, 32]) expect(parseBars(barsText(b, 4), 4)).toBe(b);
     expect(parseBars("long", 4)).toBeNaN();
   });
+
+  it("counts quarters in a bar of 7/8 from the bar line", () => {
+    expect([0.4, 2.9, 3.2, 3.4, 3.9, 4.6].map((b) => snapRound(b, 1, 3.5))).toEqual([0, 3, 3, 3.5, 3.5, 4.5]);
+    expect([3.4, 3.6, 4.6].map((b) => snapFloor(b, 1, 3.5))).toEqual([3, 3.5, 4.5]);
+    // Sixteenths divide the bar: as ever.
+    expect(snapRound(3.6, 0.25, 3.5)).toBe(3.5);
+    expect(snapRound(3.2, 1, 4)).toBe(3);
+  });
 });

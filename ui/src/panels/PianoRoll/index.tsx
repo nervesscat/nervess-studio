@@ -594,7 +594,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
 
   const doQuantise = (ends: boolean) => {
     const targets = selected.size ? selectedNotes() : shown;
-    const q = g.quantise(targets, grid || 0.25, ends, { strength: prefs.qStrength, swing: prefs.qSwing });
+    const q = g.quantise(targets, grid || 0.25, ends, { strength: prefs.qStrength, swing: prefs.qSwing, bar });
     if (q.length) updateNotes(targets.filter((n) => q.some((x) => x.id === n.id)), q);
   };
 
@@ -871,7 +871,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     }
     if (region === "ruler" && e.button === 0) {
       if (Math.abs(x - g.beatToX(clipLength, view)) <= 7) return begin(e, { kind: "clipEnd" }, x, y);
-      setCursor(Math.max(0, g.snapRound(g.xToBeat(x, view), e.altKey ? 0 : grid)));
+      setCursor(Math.max(0, g.snapRound(g.xToBeat(x, view), e.altKey ? 0 : grid, bar)));
       return begin(e, { kind: "cursor" }, x, y);
     }
     // Alt- or right-drag in the velocity lane: a straight line ramps the crossed (selected) notes.
@@ -932,7 +932,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       const gr = e.altKey ? 0 : grid;
       const pitch = view.rows ? g.yToPitch(y, view) : onScale(g.clampPitch(g.yToPitch(y, view)));
       const pitches = drums ? [pitch] : chordPitches(pitch, prefs.chord, { root: prefs.root, scale: prefs.scale });
-      const origin = Math.max(0, g.snapFloor(g.xToBeat(x, view), gr));
+      const origin = Math.max(0, g.snapFloor(g.xToBeat(x, view), gr, bar));
       const stroke = startStroke(origin, paintSpacing(gr, lastLength.current), pitches, lastLength.current, lastVelocity.current, DRAFT);
       setOverlay(new Map(stroke.notes.map((n) => [n.id, n])));
       setSelected(new Set());
@@ -941,7 +941,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     }
     if (prefs.tool === "draw" && !e.shiftKey) {
       const pitch = view.rows ? g.yToPitch(y, view) : onScale(g.clampPitch(g.yToPitch(y, view)));
-      const start = Math.max(0, g.snapFloor(g.xToBeat(x, view), e.altKey ? 0 : grid));
+      const start = Math.max(0, g.snapFloor(g.xToBeat(x, view), e.altKey ? 0 : grid, bar));
       // Drum hits are single notes; fold keeps chords (their pitches get rows).
       const pitches = drums ? [pitch] : chordPitches(pitch, prefs.chord, { root: prefs.root, scale: prefs.scale });
       const drafts: Note[] = pitches.map((p, i) => ({
@@ -957,7 +957,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       return begin(e, { kind: "draw", anchor: drafts[0], originals: drafts, preview: drafts }, x, y);
     }
     if (!e.shiftKey) setSelected(new Set());
-    setCursor(Math.max(0, g.snapRound(g.xToBeat(x, view), e.altKey ? 0 : grid)));
+    setCursor(Math.max(0, g.snapRound(g.xToBeat(x, view), e.altKey ? 0 : grid, bar)));
     begin(e, { kind: "marquee", base: e.shiftKey ? new Set(selected) : new Set() }, x, y);
   };
 
@@ -1061,10 +1061,10 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         return;
       }
       case "cursor":
-        setCursor(Math.max(0, g.snapRound(g.xToBeat(x, view), gr)));
+        setCursor(Math.max(0, g.snapRound(g.xToBeat(x, view), gr, bar)));
         return;
       case "clipEnd":
-        setLengthPreview(Math.max(gr || 0.25, g.snapRound(g.xToBeat(x, view), gr)));
+        setLengthPreview(Math.max(gr || 0.25, g.snapRound(g.xToBeat(x, view), gr, bar)));
         return;
       case "marquee": {
         const r = { x0: d.x, y0: d.y, x1: x, y1: y };
@@ -1076,7 +1076,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       case "copy": {
         const a = d.anchor!;
         const raw = a.start + (x - d.x) / view.beatPx;
-        const dt = g.clampShift(d.originals, (gr > 0 ? g.snapRound(raw, gr) : raw) - a.start);
+        const dt = g.clampShift(d.originals, (gr > 0 ? g.snapRound(raw, gr, bar) : raw) - a.start);
         const copying = d.kind === "copy";
         const ai = d.originals.indexOf(a);
         // Folded: the notes step between the shown rows.
@@ -1099,14 +1099,14 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       case "resize": {
         const a = d.anchor!;
         const end = a.start + a.length + (x - d.x) / view.beatPx;
-        const delta = (gr > 0 ? g.snapRound(end, gr) : end) - (a.start + a.length);
+        const delta = (gr > 0 ? g.snapRound(end, gr, bar) : end) - (a.start + a.length);
         show(d.originals.map((n) => ({ ...n, length: tidy(Math.max(gr > 0 ? Math.min(gr, n.length) : g.MIN_LENGTH, n.length + delta)) })));
         return;
       }
       case "draw": {
         const a = d.anchor!;
         const end = g.xToBeat(x, view);
-        const length = Math.max(gr > 0 ? gr : g.MIN_LENGTH, (gr > 0 ? g.snapRound(end, gr) : end) - a.start);
+        const length = Math.max(gr > 0 ? gr : g.MIN_LENGTH, (gr > 0 ? g.snapRound(end, gr, bar) : end) - a.start);
         show(d.originals.map((n) => ({ ...n, length: tidy(length) })));
         return;
       }
@@ -1151,9 +1151,9 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         // A click cuts the note under it at the snapped beat; a drag cuts every note it crosses.
         const cuts = !d.moved
           ? d.anchor
-            ? [sliceNote(d.anchor, g.xToBeat(d.x, view), gr)].filter((c): c is Cut => !!c)
+            ? [sliceNote(d.anchor, g.xToBeat(d.x, view), gr, bar)].filter((c): c is Cut => !!c)
             : []
-          : sliceAlong(notes, { b0: g.xToBeat(d.x, view), q0: yToQ(d.y, view), b1: g.xToBeat(x, view), q1: yToQ(y, view) }, gr, (p) => g.rowOfPitch(p, view));
+          : sliceAlong(notes, { b0: g.xToBeat(d.x, view), q0: yToQ(d.y, view), b1: g.xToBeat(x, view), q1: yToQ(y, view) }, gr, (p) => g.rowOfPitch(p, view), bar);
         void runCuts(cuts);
         return;
       }
@@ -1231,7 +1231,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     const hit = g.hitNote(notes, x, y, view);
     if (hit) removeNotes([hit.note.id]);
     else {
-      const start = Math.max(0, g.snapFloor(g.xToBeat(x, view), grid));
+      const start = Math.max(0, g.snapFloor(g.xToBeat(x, view), grid, bar));
       void addNotes([{ pitch: g.clampPitch(g.yToPitch(y, view)), start, length: lastLength.current, velocity: lastVelocity.current }]);
     }
   };
@@ -1354,7 +1354,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         {prefs.lanes.lane === "velocity" && room.velocity && <LaneSelect clip={clip} lane="velocity" onPick={(lane) => setLanes({ lane })} />}
       </div>
       <ControllerStrip clip={clip} view={view} setView={setView} grid={grid} bar={bar} color={color} clipLength={clipLength} prefs={prefs.lanes} setPrefs={setLanes} max={room.max} />
-      <AutomationLane clip={clip} track={track} view={view} grid={grid} />
+      <AutomationLane clip={clip} track={track} view={view} grid={grid} bar={bar} />
       {dialogProps && dialog.kind === "quantize" && (
         <QuantizeDialog
           {...dialogProps}

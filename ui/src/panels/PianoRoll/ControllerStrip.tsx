@@ -229,7 +229,7 @@ function Strip({ clip, view, setView, grid, bar, color, clipLength, prefs, setPr
     const r = canvas.current!.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   };
-  const beatAt = (x: number, snap: boolean) => Math.max(0, g.snapRound(g.xToBeat(x, view), snap ? grid : 0));
+  const beatAt = (x: number, snap: boolean) => Math.max(0, g.snapRound(g.xToBeat(x, view), snap ? grid : 0, bar));
   const valueAt = (y: number) => cl.yToValue(y, controller, box);
 
   const start = (e: React.PointerEvent, kind: Gesture["kind"], x: number, y: number, more: Partial<Gesture> = {}) => {
@@ -356,7 +356,7 @@ function Strip({ clip, view, setView, grid, bar, color, clipLength, prefs, setPr
       case "move": {
         const a = d.base[d.anchor];
         const raw = a.beat + (x - d.x) / view.beatPx;
-        const dBeat = (snap ? g.snapRound(raw, grid) : raw) - a.beat;
+        const dBeat = (snap ? g.snapRound(raw, grid, bar) : raw) - a.beat;
         const dValue = valueAt(y) - valueAt(d.y);
         const moved = cl.movePoints(d.base, d.sel, e.shiftKey ? 0 : dBeat, dValue, controller);
         show(moved.points);

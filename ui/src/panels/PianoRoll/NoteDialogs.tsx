@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Note } from "../../api/types";
 import { NumberDrag, Segmented, Select, Toggle } from "../../components";
-import { gridOf, SNAPS } from "./geometry";
+import { barBeats, gridOf, SNAPS } from "./geometry";
 import { DEFAULT_HUMANIZE, humanizeNotes, newSeed, type HumanizeSettings } from "./humanize";
 import { DEFAULT_QUANTIZE, QUANTIZE_MOVES, quantizeNotes, type QuantizeMove } from "./quantize";
 import { holdKeys } from "../../shortcuts";
@@ -72,6 +72,7 @@ export function QuantizeDialog(p: QuantizeDialogProps) {
     () =>
       quantizeNotes(p.targets, {
         grid: gridOf(s.snap, p.timeSignature),
+        bar: barBeats(p.timeSignature),
         strength: s.strength / 100,
         swing: s.swing / 100,
         window: s.window / 100,

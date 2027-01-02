@@ -51,8 +51,8 @@ export interface Cut {
 }
 
 /** Cuts `n` at `beat` (snapped to `grid` when > 0); null when that is not strictly inside it. */
-export function sliceNote(n: Note, beat: number, grid: number): Cut | null {
-  const at = tidy(snapRound(beat, grid));
+export function sliceNote(n: Note, beat: number, grid: number, bar = 0): Cut | null {
+  const at = tidy(snapRound(beat, grid, bar));
   const end = n.start + n.length;
   if (at < n.start + MIN_LENGTH - 1e-9 || at > end - MIN_LENGTH + 1e-9) return null;
   return {
@@ -63,12 +63,12 @@ export function sliceNote(n: Note, beat: number, grid: number): Cut | null {
 }
 
 /** Every note the line crosses, cut at the crossing beat (snapped); `rowOf` maps a pitch to its row. */
-export function sliceAlong(notes: readonly Note[], l: Line, grid: number, rowOf: (pitch: number) => number = (p) => p): Cut[] {
+export function sliceAlong(notes: readonly Note[], l: Line, grid: number, rowOf: (pitch: number) => number = (p) => p, bar = 0): Cut[] {
   const out: Cut[] = [];
   for (const n of notes) {
     const b = crossingBeat(n, l, rowOf(n.pitch));
     if (b === null) continue;
-    const cut = sliceNote(n, b, grid);
+    const cut = sliceNote(n, b, grid, bar);
     if (cut) out.push(cut);
   }
   return out;

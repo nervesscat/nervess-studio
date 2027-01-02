@@ -148,8 +148,23 @@ export function parseBars(text: string, bar: number): number {
 
 const tidy = (b: number): number => Math.round(b * 1e6) / 1e6;
 
-export const snapRound = (beat: number, grid: number): number => (grid > 0 ? tidy(Math.round(beat / grid) * grid) : beat);
-export const snapFloor = (beat: number, grid: number): number => (grid > 0 ? tidy(Math.floor(beat / grid + 1e-9) * grid) : beat);
+/** Whether a bar ends between two lines of `grid`, as 7/8 does in quarters. */
+const splits = (grid: number, bar: number): boolean => bar > grid && Math.abs(bar / grid - Math.round(bar / grid)) > 1e-6;
+/** The beat the grid around `beat` is counted from: the bar's start where the bar splits it, else 0. */
+const gridFrom = (beat: number, grid: number, bar: number): number => (splits(grid, bar) ? Math.floor(beat / bar + 1e-9) * bar : 0);
+
+/** The nearest grid line to `beat`, and the one at or before it; with the `bar`, the lines as drawn, bar by bar. */
+export function snapRound(beat: number, grid: number, bar = 0): number {
+  if (!(grid > 0)) return beat;
+  const from = gridFrom(beat, grid, bar);
+  const line = from + Math.round((beat - from) / grid) * grid;
+  return tidy(splits(grid, bar) && Math.abs(from + bar - beat) < Math.abs(line - beat) ? from + bar : line);
+}
+export function snapFloor(beat: number, grid: number, bar = 0): number {
+  if (!(grid > 0)) return beat;
+  const from = gridFrom(beat, grid, bar);
+  return tidy(from + Math.floor((beat - from) / grid + 1e-9) * grid);
+}
 
 // ---- Selection and edits ---------------------------------------------------------------------
 
@@ -198,13 +213,16 @@ export interface QuantiseOptions {
   strength?: number;
   /** 0..0.75: every off-beat grid step sits this fraction of a step late. */
   swing?: number;
+  /** The bar the grid is counted in (beats). */
+  bar?: number;
 }
 
 /** The nearest grid line to `beat`, with every odd step pushed late by `swing` of a step. */
-export function swingRound(beat: number, grid: number, swing = 0): number {
+export function swingRound(beat: number, grid: number, swing = 0, bar = 0): number {
   if (grid <= 0) return beat;
-  if (swing <= 0) return snapRound(beat, grid);
-  const pair = Math.floor(beat / (2 * grid) + 1e-9) * 2 * grid;
+  if (swing <= 0) return snapRound(beat, grid, bar);
+  const from = gridFrom(beat, grid, bar);
+  const pair = from + Math.floor((beat - from) / (2 * grid) + 1e-9) * 2 * grid;
   const lines = [pair, pair + grid * (1 + swing), pair + 2 * grid];
   return tidy(lines.reduce((best, l) => (Math.abs(l - beat) < Math.abs(best - beat) ? l : best)));
 }
@@ -217,7 +235,7 @@ export function quantise(notes: readonly Note[], grid: number, ends = false, opt
   if (grid <= 0) return [];
   const strength = Math.min(1, Math.max(0, opts.strength ?? 1));
   const swing = Math.min(0.75, Math.max(0, opts.swing ?? 0));
-  const toward = (b: number) => tidy(b + (swingRound(b, grid, swing) - b) * strength);
+  const toward = (b: number) => tidy(b + (swingRound(b, grid, swing, opts.bar) - b) * strength);
   const out: Note[] = [];
   for (const n of notes) {
     const start = Math.max(0, toward(n.start));

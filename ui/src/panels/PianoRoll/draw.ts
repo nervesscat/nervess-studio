@@ -115,8 +115,11 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
   const lines = (step: number, style: string) => {
     if (step <= 0 || step * v.beatPx < 5) return;
     ctx.fillStyle = style;
-    for (let b = Math.ceil(firstBeat / step - 1e-9) * step; b <= lastBeat; b += step) {
-      ctx.fillRect(Math.round(beatToX(b, v)), RULER_H, 1, gb - RULER_H);
+    // Counted in each bar, as the ruler does: a bar of 7/8 holds three quarters and a half.
+    for (let from = Math.floor(firstBeat / s.bar) * s.bar; from <= lastBeat; from += s.bar) {
+      for (let b = from; b < from + s.bar - 1e-6 && b <= lastBeat; b += step) {
+        if (b >= firstBeat - 1e-9) ctx.fillRect(Math.round(beatToX(b, v)), RULER_H, 1, gb - RULER_H);
+      }
     }
   };
   lines(s.grid > 0 && s.grid < 1 ? s.grid : 0, "rgba(255,255,255,0.025)");

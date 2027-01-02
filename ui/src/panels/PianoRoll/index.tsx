@@ -44,6 +44,9 @@ import { keyHold } from "./keyHold";
 import "./pianoroll.css";
 import { AudioClipEditor } from "../AudioClip";
 import { EmptyState, type EmptyStateProps } from "../../components/EmptyState";
+import type { Command } from "../../api/types";
+import { toast } from "../../overlays/toasts";
+import { grownLength, nextClipStart } from "./grow";
 
 /** How long a gesture's audition note sounds, and the least gap between two of one pitch (ms). */
 const AUDITION_MS = 220;
@@ -469,13 +472,32 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     .sort((a, b) => a.start - b.start || a.pitch - b.pitch)[0];
   const chordName = drums ? "" : describeChords(shown.filter((n) => selected.has(n.id)));
 
-  const addNotes = async (specs: NoteSpec[]) => {
+  const addNotes = async (specs: NoteSpec[], ...more: Command[]) => {
     if (!specs.length) return;
     const before = selected;
-    const created = await run({ type: "add_notes", clip: clip.id, notes: specs });
+    const created = await run({ type: "add_notes", clip: clip.id, notes: specs }, ...more);
     // The new notes become the selection, unless the selection changed while the reply was on
     // its way (Ctrl+A right after Ctrl+D): a late reply must not undo what was chosen since.
     if (created[0]?.length) setSelected((s) => (s === before ? new Set(created[0]) : s));
+  };
+
+  /**
+   * Adds copies and shows them. Past the clip's end nothing plays, so the clip grows to hold them, as
+   * it does for an inserted bar and for step input; where another clip follows, that is asked.
+   */
+  const addCopies = (specs: NoteSpec[]) => {
+    const start = Math.min(...specs.map((n) => n.start));
+    const length = grownLength(specs, clipLength, bar);
+    const room = nextClipStart(project?.clips ?? [], clip) - clip.start;
+    const grow: Command = { type: "resize_clip", clip: clip.id, length };
+    const past = length > clipLength;
+    const fits = length <= room + 1e-9;
+    void addNotes(specs, ...(past && fits ? [grow] : []));
+    if (past && !fits) toast("The copies are after the clip's end, where the next clip starts: they do not sound", "info", { label: "Lengthen the clip", run: () => void run(grow) });
+    setView((v) => {
+      const across = (v.width - g.KEYS_W) / v.beatPx;
+      return start < v.scrollBeat || start > v.scrollBeat + across * 0.9 ? g.clampView({ ...v, scrollBeat: Math.max(0, start - across / 4) }) : v;
+    });
   };
 
   const updateNotes = (before: Note[], after: Note[]) => {
@@ -640,7 +662,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   const paste = () => {
     if (!clipboard.length) return;
     const span = clipboard.reduce((e, n) => Math.max(e, n.start + n.length), 0);
-    void addNotes(clipboard.map((n) => ({ ...n, start: tidy(cursor + n.start) })));
+    addCopies(clipboard.map((n) => ({ ...n, start: tidy(cursor + n.start) })));
     setCursor(tidy(cursor + span));
   };
 
@@ -649,7 +671,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     if (!sel.length) return;
     const span = g.endOf(sel) - g.startOf(sel);
     const step = grid > 0 ? Math.max(grid, Math.ceil(span / grid - 1e-9) * grid) : span;
-    void addNotes(sel.map((n) => ({ ...spec(n), start: tidy(n.start + step) })));
+    addCopies(sel.map((n) => ({ ...spec(n), start: tidy(n.start + step) })));
   };
 
   /** A Time submenu entry, as one run (one undo step); a fill or insert grows the clip if needed. */

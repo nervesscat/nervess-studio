@@ -99,3 +99,25 @@ test("piano roll: quantise, marquee, copy, paste at the cursor, cut, select tool
   await page.waitForTimeout(300);
   await expect(grid).toHaveAttribute("data-note-count", "3");
 });
+
+test("notes duplicated past the clip's end are heard: the clip grows, or says what is in the way", async ({ studio: page, request }) => {
+  const send = async (...commands: unknown[]) => (await (await request.post("/api/commands", { data: { commands } })).json()).outcomes as { created: number[] }[];
+  const track = (await send({ type: "add_track", name: "Keys", kind: "instrument" }))[0].created[0];
+  const clip = (await send({ type: "add_midi_clip", track, start: 0, length: 4, name: "Riff" }))[0].created[0];
+  await send({ type: "add_notes", clip, notes: [0, 1, 2, 3].map((start) => ({ pitch: 60, start, length: 1, velocity: 0.8 })) });
+  const { lanes, position } = await lanesAt(page, 1, 0);
+  await lanes.dblclick({ position });
+  const len = (n: number) => (p: { clips: { id: number; length: number }[] }) => p.clips.find((c) => c.id === clip)!.length === n;
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Control+d");
+  await expectProject(request, len(8), "the clip holds the copies");
+  await page.keyboard.press("Control+z");
+  await expectProject(request, len(4), "one undo takes back both");
+  await send({ type: "add_midi_clip", track, start: 4, length: 4, name: "Next" });
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Control+d");
+  await expect(page.getByText(/where the next clip starts/)).toBeVisible();
+  await expectProject(request, len(4), "left alone");
+  await page.getByRole("button", { name: "Lengthen the clip" }).click();
+  await expectProject(request, len(8), "lengthened when asked");
+});

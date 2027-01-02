@@ -80,7 +80,7 @@ Hold Alt during any drag to ignore the grid. A drag held at the edge scrolls the
 | Ctrl+A | Select all notes |
 | Ctrl+C / Ctrl+X | Copy / cut selected notes |
 | Ctrl+V | Paste at the cursor (the cursor then moves past the pasted notes) |
-| Ctrl+D | Duplicate the selection right after itself (rounded up to the grid) |
+| Ctrl+D | Duplicate the selection right after itself (rounded up to the grid). Copies past the clip's end lengthen the clip, or say so when another clip starts there; so for Ctrl+V |
 | Q / Shift+Q | Quantise starts / starts and ends |
 | ↑ / ↓ | Transpose ±1 semitone |
 | Shift+↑ / Shift+↓ | Transpose ±1 octave |

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { FormOverlay } from "../components";
 import { OTHER, useAsk } from "./questions";
 import "./overlays.css";
+import { holdKeys } from "../shortcuts";
 
 /** Shows the question `askText` or `askConfirm` put: Enter says yes, Escape no, as does a click outside before anything is typed. */
 export function Ask() {
@@ -55,7 +56,7 @@ function AskSheet({ q }: { q: NonNullable<ReturnType<typeof useAsk.getState>["qu
           void submit();
         }}
         onKeyDown={(e) => {
-          e.stopPropagation();
+          holdKeys(e);
           if (e.key !== "Escape") return;
           e.preventDefault();
           q.answer(null);

@@ -115,6 +115,12 @@ export function shortcutFor(e: KeyboardEvent): Shortcut | null {
   return resolve(registrations, scopesOf(document.activeElement), e, isTextTarget(e.target));
 }
 
+/** A modal keeps every key to itself, and from the browser too: F5 in it does not reload the page. */
+export function holdKeys(e: { nativeEvent: KeyboardEvent; stopPropagation: () => void; preventDefault: () => void }): void {
+  e.stopPropagation();
+  if (shortcutFor(e.nativeEvent)) e.preventDefault();
+}
+
 /** Installs the one window listener; returns the uninstall. */
 export function installShortcuts(): () => void {
   const onKey = (e: KeyboardEvent) => {
@@ -124,8 +130,18 @@ export function installShortcuts(): () => void {
     e.preventDefault();
     d.run(e);
   };
+  // A field that keeps its keys from the panel around it (a name, a typed value, a dropdown) still
+  // lets the studio-wide ones through: F5 there reloaded the page, and Ctrl+S asked to save it. In a
+  // dialog they wait for the dialog, as before.
+  const onFieldKey = (e: KeyboardEvent) => {
+    if (isTextTarget(e.target) && !(e.target as HTMLElement).closest('[role="dialog"]:not(.w-pop)')) onKey(e);
+  };
+  window.addEventListener("keydown", onFieldKey, true);
   window.addEventListener("keydown", onKey);
-  return () => window.removeEventListener("keydown", onKey);
+  return () => {
+    window.removeEventListener("keydown", onFieldKey, true);
+    window.removeEventListener("keydown", onKey);
+  };
 }
 
 /** For tests. */

@@ -29,6 +29,7 @@ import "./export.css";
 import { FolderBrowser } from "../Transport/FolderBrowser";
 import { DialogClose } from "../../components";
 import { formatPositionIn, meterRuns, parsePositionIn } from "../../lib/meter";
+import { holdKeys } from "../../shortcuts";
 
 const DEPTH_LABEL: Record<ExportBitDepth, string> = { "16": "16-bit", "24": "24-bit", "32f": "32-bit float" };
 
@@ -143,7 +144,7 @@ export function ExportDialogBody() {
         aria-label="Export"
         onPointerDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
-          e.stopPropagation();
+          holdKeys(e);
           if (e.key === "Escape") close();
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && showForm) go();
         }}

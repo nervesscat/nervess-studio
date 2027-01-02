@@ -110,3 +110,33 @@ test("a dropdown gives the keys back once something was picked with the mouse", 
   await page.keyboard.press("ArrowUp");
   await expect(mode).toBeFocused();
 });
+
+test("the studio's own keys work in every field, also one that keeps its keys", async ({ studio: page, request }) => {
+  await addTrackFromUi(page, request);
+  await page.evaluate(() => ((window as unknown as { same: boolean }).same = true));
+  const same = () => page.evaluate(() => (window as unknown as { same?: boolean }).same === true);
+  const rename = async () => {
+    await page.locator(".pl-track-name").first().dblclick();
+    await page.keyboard.type("Beat");
+  };
+  // F9 shows the mixer, and what was typed is kept.
+  await rename();
+  await page.keyboard.press("F9");
+  await expect(page.locator(".tab.active")).toHaveText(/Mixer/);
+  await expectProject(request, (p) => p.tracks[0].name === "Beat", "the name typed");
+  // F5 goes to the playlist; it does not reload the page, from a typed tempo either.
+  await page.locator(".tp .w-number").first().dblclick();
+  await page.keyboard.press("F5");
+  await expect(page.locator(".panel.pl")).toBeFocused();
+  // Ctrl+S asks where to save, in the studio's words.
+  await rename();
+  await page.keyboard.press("Control+s");
+  await expect(page.getByRole("dialog")).toContainText("Save project as");
+  // A question keeps its keys: F5 in it does nothing.
+  await page.keyboard.press("Escape");
+  await page.getByRole("menuitem", { name: "File", exact: true }).click();
+  await page.locator(".cm-item", { hasText: "Save a copy" }).click();
+  await page.keyboard.press("F5");
+  await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
+  expect(await same()).toBe(true);
+});

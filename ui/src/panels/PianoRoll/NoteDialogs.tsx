@@ -10,6 +10,7 @@ import { NumberDrag, Segmented, Select, Toggle } from "../../components";
 import { gridOf, SNAPS } from "./geometry";
 import { DEFAULT_HUMANIZE, humanizeNotes, newSeed, type HumanizeSettings } from "./humanize";
 import { DEFAULT_QUANTIZE, QUANTIZE_MOVES, quantizeNotes, type QuantizeMove } from "./quantize";
+import { holdKeys } from "../../shortcuts";
 
 export type NoteDialogKind = "quantize" | "humanize";
 
@@ -209,7 +210,7 @@ function Dialog({ title, count, moved, preview, setPreview, onApply, onClose, ch
         onPointerDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           // A modal: the editor's and the app's keys wait until it closes.
-          e.stopPropagation();
+          holdKeys(e);
           const field = (e.target as HTMLElement).closest("input, select, textarea, .w-number");
           if (e.key === "Escape") onClose();
           else if (e.key === "Enter" && !field) onApply();

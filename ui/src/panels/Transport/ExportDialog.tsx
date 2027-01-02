@@ -4,6 +4,7 @@ import type { BounceOptions, BounceResult } from "../../api/types";
 import { fileSafe } from "../../lib/files";
 import { useStudio } from "../../store";
 import { Icon } from "../../components/Icon";
+import { holdKeys } from "../../shortcuts";
 
 type Range = "song" | "loop";
 type What = "mix" | "stems" | "both";
@@ -78,7 +79,7 @@ export function ExportDialog() {
         role="dialog"
         onPointerDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
-          e.stopPropagation();
+          holdKeys(e);
           if (e.key === "Escape" && !busy) close();
         }}
       >

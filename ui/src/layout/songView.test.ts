@@ -56,6 +56,22 @@ describe("what is open in a song stays with the song", () => {
     expect(getAb(1)).not.toMatchObject({ active: "b" });
   });
 
+  it("is back in an unsaved song after a reload, but not in the next unsaved one", () => {
+    open(song(null, 5));
+    useStudio.getState().setUi({ automationOpen: [1] });
+    const reload = (p: Project) => {
+      off();
+      useStudio.setState({ project: null });
+      useStudio.getState().setUi({ automationOpen: [1], collapsedGroups: [] });
+      off = installSongView();
+      open(p);
+    };
+    reload(song(null, 6));
+    expect(ui().automationOpen).toEqual([1]);
+    reload({ ...song(null, 0), tracks: [] } as Project);
+    expect(ui().automationOpen).toEqual([]);
+  });
+
   it("stays through a save under a name, and is gone in a new song", () => {
     const p = song(null, 5);
     open(p);

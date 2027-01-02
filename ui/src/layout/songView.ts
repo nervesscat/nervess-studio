@@ -16,7 +16,8 @@ export interface SongView {
 }
 const NONE: SongView = { collapsedGroups: [], automationOpen: [] };
 
-type Stored = ({ key: string } & SongView)[];
+/** `revision`: how far the song was edited then, to tell an unsaved one from the next (they share a key). */
+type Stored = ({ key: string; revision?: number } & SongView)[];
 
 function readAll(): Stored {
   try {
@@ -27,10 +28,10 @@ function readAll(): Stored {
   }
 }
 
-function save(key: string, { collapsedGroups, automationOpen }: SongView) {
+function save(key: string, { collapsedGroups, automationOpen }: SongView, revision = 0) {
   try {
     const rest = readAll().filter((e) => e.key !== key);
-    globalThis.localStorage?.setItem(KEY, JSON.stringify([{ key, collapsedGroups, automationOpen }, ...rest].slice(0, MAX_PROJECTS)));
+    globalThis.localStorage?.setItem(KEY, JSON.stringify([{ key, revision, collapsedGroups, automationOpen }, ...rest].slice(0, MAX_PROJECTS)));
   } catch {
     // no storage (tests, private mode): it lasts until the page reloads
   }
@@ -57,7 +58,11 @@ export function installSongView(): () => void {
   const first = (p: Project) => {
     const all = readAll();
     // Nothing kept yet: what was open before songs had their own stays.
-    if (all.length) show(all.find((e) => e.key === keyOf(p)) ?? NONE);
+    if (!all.length) return;
+    const kept = all.find((e) => e.key === keyOf(p));
+    const same = kept && (p.file?.path || (p.revision ?? 0) >= (kept.revision ?? 0));
+    const here = new Set(p.tracks.map((t) => t.id));
+    show(same ? { collapsedGroups: kept.collapsedGroups.filter((id) => here.has(id)), automationOpen: kept.automationOpen.filter((id) => here.has(id)) } : NONE);
   };
   const now = useStudio.getState().project;
   if (now) first(now);
@@ -79,8 +84,8 @@ export function installSongView(): () => void {
         return show((s.project.file?.path && readAll().find((e) => e.key === key)) || NONE);
       }
       // Saved under a name: the same view, kept for the new file.
-      if (keyOf(prev.project) !== keyOf(s.project)) save(keyOf(s.project), s.ui);
+      if (keyOf(prev.project) !== keyOf(s.project)) save(keyOf(s.project), s.ui, s.project.revision);
     }
-    if (s.ui.collapsedGroups !== prev.ui.collapsedGroups || s.ui.automationOpen !== prev.ui.automationOpen) save(keyOf(s.project), s.ui);
+    if (s.ui.collapsedGroups !== prev.ui.collapsedGroups || s.ui.automationOpen !== prev.ui.automationOpen) save(keyOf(s.project), s.ui, s.project.revision);
   });
 }

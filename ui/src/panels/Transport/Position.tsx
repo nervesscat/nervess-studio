@@ -61,7 +61,8 @@ export function Position({ sig, bpm }: { sig: TimeSig; bpm: number }) {
         if (text === shown) return;
         shown = text;
         ctx.clearRect(0, 0, w, h);
-        ctx.fillText(text, w, h / 2 + 0.5);
+        // Past bar 999 the digits are drawn narrower rather than cut.
+        ctx.fillText(text, w, h / 2 + 0.5, w);
       };
     });
     const [drawMain, drawSub] = lines;

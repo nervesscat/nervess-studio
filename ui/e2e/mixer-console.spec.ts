@@ -56,3 +56,21 @@ test("mixer console: polarity, solo safe, link groups, VCA, pan law and scenes",
   await page.getByRole("button", { name: "Recall" }).click();
   await expectProject(request, (p) => !track(p, a.id).mute, "the scene unmutes A");
 });
+
+test("a sound word the studio does not know stays in the box, and it says which it knows", async ({ studio: page, request }) => {
+  const made = await request.post("/api/commands", { data: { commands: [{ type: "add_track", name: "Keys", kind: "instrument" }] } });
+  const id = (await made.json()).outcomes[0].created[0] as number;
+  await page.locator(`[data-testid="track-header"][data-track-id="${id}"]`).click({ position: { x: 30, y: 10 } });
+  await page.keyboard.press("F6");
+  const rack = page.getByLabel("Change the sound in words", { exact: true });
+  await rack.fill("wobbly");
+  await rack.press("Enter");
+  await expect(page.locator(".rack-chain-macro-status")).toHaveText(/“wobbly” is not a sound word\. Try warmer or brighter\./);
+  await expect(rack).toHaveValue("wobbly");
+  await page.locator(".tab", { hasText: "Mixer" }).click();
+  await page.getByTitle(/^Change Keys's sound in words/).click();
+  await page.keyboard.type("wobbly");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/“wobbly” is not a sound word/).last()).toBeVisible();
+  await expect(page.getByLabel("Change Keys's sound in words")).toHaveValue("wobbly");
+});

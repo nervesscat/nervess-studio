@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import type { DeviceInfo } from "../../api/types";
+import { formatValue } from "../../components/scale";
 import { useStudio } from "../../store";
 import {
   CONF_LABEL,
@@ -9,7 +11,7 @@ import {
   fetchBrief,
   genres,
   grouped,
-  keyLabel,
+  factParam, factText, keyLabel,
   pinFor,
   pinnable,
   type Change,
@@ -96,7 +98,7 @@ export function Taste() {
 
   const savePin = () => {
     if (!pinning) return;
-    const pin = pinFor(pinning.learnt, pinning.text);
+    const pin = pinFor(pinning.learnt, pinning.text, factParam(pinning.key, devices)?.param);
     if (pin === null) return;
     if ("error" in pin) return setPinning({ ...pinning, error: pin.error });
     const { value } = pin;
@@ -190,12 +192,12 @@ export function Taste() {
             {g.facts.map((f) => (
               <FactRow
                 key={f.key}
-                fact={{ ...f, text: withNames(f.text, names) }}
-                label={keyLabel(f.key, names)}
-                open={open?.key === f.key ? open.why && nameWhy(open.why, names) : undefined}
+                fact={{ ...f, text: factText(f, names, devices) }}
+                label={keyLabel(f.key, names, devices)}
+                open={open?.key === f.key ? open.why && nameWhy(open.why, names, open.key, devices) : undefined}
                 pinning={pinning?.key === f.key ? pinning : null}
                 onWhy={() => toggleWhy(f.key)}
-                onPin={() => setPinning({ key: f.key, learnt: f.value, text: String(f.value), note: "" })}
+                onPin={() => setPinning({ key: f.key, learnt: f.value, text: pinText(f, devices), note: "" })}
                 onPinEdit={(p) => setPinning(p)}
                 onPinSave={savePin}
                 onPinCancel={() => setPinning(null)}
@@ -210,7 +212,7 @@ export function Taste() {
             <h3>Forgotten</h3>
             {forgotten.map((f) => (
               <div key={f.key} className="tst-row is-forgotten">
-                <span className="tst-key">{keyLabel(f.key, names)}</span>
+                <span className="tst-key">{keyLabel(f.key, names, devices)}</span>
                 <span className="tst-text">left out of what agents read</span>
                 <span className="tst-tools">
                   <button type="button" className="icon-btn" onClick={() => void run({ action: "unset", key: f.key })} title="Learn this again">
@@ -226,9 +228,15 @@ export function Taste() {
   );
 }
 
-const nameWhy = (why: Explanation, names: ReadonlyMap<string, string>): Explanation => ({
+/** What the pin field starts from: the learnt value, as its knob writes it. */
+const pinText = (f: Fact, devices: readonly DeviceInfo[]) => {
+  const of = factParam(f.key, devices);
+  return of && typeof f.value === "number" ? formatValue(f.value, of.param.unit, of.param.choices) : String(f.value);
+};
+
+const nameWhy = (why: Explanation, names: ReadonlyMap<string, string>, key: string, devices: readonly DeviceInfo[]): Explanation => ({
   ...why,
-  learnt: why.learnt && { ...why.learnt, text: withNames(why.learnt.text, names) },
+  learnt: why.learnt && { ...why.learnt, text: factText({ key, text: why.learnt.text }, names, devices) },
   because: why.because.map((b) => withNames(b, names)),
 });
 

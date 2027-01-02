@@ -2,7 +2,9 @@
 // studio_log::corrections::Corrections), the explain route (brief::Explanation) and the
 // correction requests (corrections::Change). Mirrors the Rust types.
 import { plainError, request as fetch } from "../../lib/errors";
-import { decimalPoint } from "../../components/scale";
+import type { DeviceInfo, ParamInfo } from "../../api/types";
+import { decimalPoint, formatValue, parseValue } from "../../components/scale";
+import { paramName } from "../../lib/paramName";
 
 export type Confidence = "low" | "medium" | "high";
 
@@ -131,8 +133,27 @@ export function withNames(text: string, names: ReadonlyMap<string, string>): str
   return text.replace(/\b(?:synth|fx)\.[\w-]+/g, (k) => names.get(k) ?? k).replace(/ > /g, " → ");
 }
 
-/** A fact's key as a label: "param:synth.mono/cutoff" → "synth.mono › cutoff". */
-export function keyLabel(key: string, names: ReadonlyMap<string, string> = new Map()): string {
+/** The parameter a fact is about ("param:synth.mono/cutoff", also under "adjust:"), if the studio has it. */
+export function factParam(key: string, devices: readonly DeviceInfo[]): { param: ParamInfo; name: string } | null {
+  const m = /^(?:adjust:)?param:([^/]+)\/(.+)$/.exec(key);
+  const params = m ? devices.find((d) => d.kind === m[1])?.params : undefined;
+  const param = params?.find((p) => p.id === m![2]);
+  return param ? { param, name: paramName(param, params!) } : null;
+}
+
+/** A fact's words, a parameter's numbers written as its knob shows them: "1200 (800–2000), turned 3×" → "1.20 kHz (…)". */
+export function factText(f: Pick<Fact, "key" | "text">, names: ReadonlyMap<string, string>, devices: readonly DeviceInfo[]): string {
+  const text = withNames(f.text, names);
+  const of = factParam(f.key, devices);
+  if (!of) return text;
+  // What follows is counted, not set: "turned 3×", "(3×)".
+  const end = text.search(/, turned| \(\d+×\)/);
+  const [values, rest] = end < 0 ? [text, ""] : [text.slice(0, end), text.slice(end)];
+  return values.replace(/-?\d+(?:\.\d+)?/g, (n) => formatValue(Number(n), of.param.unit, of.param.choices)) + rest;
+}
+
+/** A fact's key as a label: "param:synth.mono/cutoff" → "Mono › Cutoff". */
+export function keyLabel(key: string, names: ReadonlyMap<string, string> = new Map(), devices: readonly DeviceInfo[] = []): string {
   const [area, rest = ""] = key.includes(":") ? [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)] : [key, ""];
   const kind = (k: string) => names.get(k) ?? k;
   switch (area) {
@@ -151,7 +172,7 @@ export function keyLabel(key: string, names: ReadonlyMap<string, string> = new M
     case "param":
     case "preset": {
       const i = rest.indexOf("/");
-      return i < 0 ? rest : `${kind(rest.slice(0, i))} › ${rest.slice(i + 1)}`;
+      return i < 0 ? rest : `${kind(rest.slice(0, i))} › ${factParam(key, devices)?.name ?? rest.slice(i + 1)}`;
     }
     case "role":
       return rest.charAt(0).toUpperCase() + rest.slice(1);
@@ -161,7 +182,7 @@ export function keyLabel(key: string, names: ReadonlyMap<string, string> = new M
       return `#${rest}`;
     case "adjust":
       // How the human edits agents' values: "adjust:param:fx.delay/mix" → "Agents' Delay › mix".
-      return `Agents' ${keyLabel(rest, names).replace(/^Track level$/, "levels").replace(/^Stereo width$/, "panning")}`;
+      return `Agents' ${keyLabel(rest, names, devices).replace(/^Track level$/, "levels").replace(/^Stereo width$/, "panning")}`;
     default:
       return key;
   }
@@ -179,9 +200,13 @@ export function parsePinValue(text: string): number | string | null {
  * What is typed to pin a fact whose learnt value is `learnt`. Where that is a number, so must the pin
  * be (agents read it as one); a unit after it is understood ("120 bpm", "-6 dB"). Null: nothing typed.
  */
-export function pinFor(learnt: unknown, text: string): { value: number | string } | { error: string } | null {
+export function pinFor(learnt: unknown, text: string, param?: ParamInfo): { value: number | string } | { error: string } | null {
   const t = text.trim();
   if (!t) return null;
+  if (param && typeof learnt === "number") {
+    const v = parseValue(t, param, learnt);
+    return v === null ? { error: `Type a value, such as ${formatValue(learnt, param.unit, param.choices)}` } : { value: v };
+  }
   if (typeof learnt !== "number") return { value: parsePinValue(t)! };
   const m = /^([-+−]?(?:\d+\.?\d*|\.\d+))\s*(?:bpm|dB|%)?$/i.exec(decimalPoint(t));
   return m ? { value: Number(m[1].replace("−", "-")) } : { error: `Type a number, such as ${learnt}` };

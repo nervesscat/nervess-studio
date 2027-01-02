@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { genres, grouped, keyLabel, parsePinValue, pinFor, pinnable, scopeQuery, withNames, type Fact } from "./model";
+import type { DeviceInfo } from "../../api/types";
+import { factText, genres, grouped, keyLabel, parsePinValue, pinFor, pinnable, scopeQuery, withNames, type Fact } from "./model";
 
 const fact = (key: string): Fact => ({ key, value: 1, text: "", evidence: 1, confidence: "low" });
 
@@ -45,6 +46,19 @@ describe("taste panel model", () => {
     expect(pinFor(115, "115fast")).toEqual({ error: "Type a number, such as 115" });
     expect(pinFor("A minor", "D dorian")).toEqual({ value: "D dorian" });
     expect(pinFor(115, " ")).toBeNull();
+  });
+
+  it("names a parameter and writes its values as its knob does", () => {
+    const params = [{ id: "cutoff", name: "Cutoff", min: 20, max: 20000, default: 1000, unit: "hz", choices: [], group: "VCF" }];
+    const devices = [{ kind: "synth.basic", name: "Basic", params }] as unknown as DeviceInfo[];
+    const names = new Map([["synth.basic", "Basic"]]);
+    const key = "param:synth.basic/cutoff";
+    expect(keyLabel(key, names, devices)).toBe("Basic › Cutoff");
+    expect(factText({ key, text: "1200 (800–2000), turned 3×" }, names, devices)).toBe("1.2 kHz (800 Hz–2.0 kHz), turned 3×");
+    expect(keyLabel(`adjust:${key}`, names, devices)).toBe("Agents' Basic › Cutoff");
+    expect(factText({ key: `adjust:${key}`, text: "you turn agents' values down: 2000 → 800 (4×)" }, names, devices)).toBe("you turn agents' values down: 2.0 kHz → 800 Hz (4×)");
+    expect(pinFor(1200, "1.5k", devices[0].params[0])).toEqual({ value: 1500 });
+    expect(factText({ key: "tempo", text: "115 bpm (115–120)" }, names, devices)).toBe("115 bpm (115–120)");
   });
 
   it("scopes and genres", () => {

@@ -60,7 +60,7 @@ Keys while the playlist has focus:
 | --- | --- |
 | Delete / Backspace | Delete the selected clips. |
 | Ctrl+A | Select all clips. |
-| Ctrl+C / Ctrl+V | Copy clips / paste them at the playhead (on the grid). |
+| Ctrl+C / Ctrl+V | Copy clips / paste them at the playhead (on the grid). In another song they go to the tracks of the same name, or to new ones. |
 | Ctrl+D | Duplicate the selection right after itself (rounded up to whole bars). |
 | ← / → | Nudge the selected clips by one grid step (a quarter beat when snap is off). |
 | Ctrl+E | Split the selected clips at the playhead. The left part keeps the notes that start before the cut (shortened to it), the right part the rest. Audio clips only change length. |

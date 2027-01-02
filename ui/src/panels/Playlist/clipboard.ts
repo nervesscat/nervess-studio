@@ -5,7 +5,7 @@ import type { Clip, Command, Id, Track } from "../../api/types";
 import { roundBeats } from "../../lib/time";
 
 /** What a clip needs from its track: MIDI on instrument tracks, audio on audio tracks. */
-const fits = (c: Clip, t: Track) => (c.content.type === "midi" ? t.kind === "instrument" : t.kind === "audio");
+const fits = (c: Clip, t: Pick<Track, "kind">) => (c.content.type === "midi" ? t.kind === "instrument" : t.kind === "audio");
 
 /**
  * The track to paste onto: the selected one when everything copied came from a single track and
@@ -18,6 +18,25 @@ export function pasteTarget(snaps: readonly Clip[], selected: Id | null, tracks:
   if (from.size !== 1 || from.has(selected)) return null;
   const t = tracks.find((x) => x.id === selected);
   return t && snaps.every((c) => fits(c, t)) ? t.id : null;
+}
+
+/** A track clips were copied from: what it takes to find its like in another song, or to make one. */
+export type CopiedTrack = Pick<Track, "id" | "name" | "kind" | "color">;
+
+/**
+ * Where the clips of each copied track go when that track is not here (another song is open, or it
+ * was deleted): onto the track of the same name that can hold them, each used once; `null` where
+ * there is none and a new track has to be made.
+ */
+export function tracksHere(snaps: readonly Clip[], from: readonly CopiedTrack[], tracks: readonly Track[]): Map<Id, Id | null> {
+  const out = new Map<Id, Id | null>();
+  const key = (name: string) => name.trim().toLowerCase();
+  for (const f of from) {
+    const mine = snaps.filter((c) => c.track === f.id);
+    const like = tracks.find((t) => key(t.name) === key(f.name) && ![...out.values()].includes(t.id) && mine.every((c) => fits(c, t)));
+    out.set(f.id, like?.id ?? null);
+  }
+  return out;
 }
 
 const same = (a: Clip, b: Clip) => JSON.stringify(a) === JSON.stringify(b);
@@ -38,7 +57,7 @@ export function pastePlan(
   snaps: readonly Clip[],
   at: number,
   live: readonly Clip[],
-  tracks: readonly Track[],
+  tracks: readonly Pick<Track, "id" | "kind">[],
   target: Id | null,
 ): PastePlan {
   const first: Command[] = [];

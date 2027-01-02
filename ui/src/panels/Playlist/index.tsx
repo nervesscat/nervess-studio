@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import type { AutomationLane, AutomationPoint, Clip, Command, Id, Marker } from "../../api/types";
+import type { AutomationLane, AutomationPoint, Clip, Command, Id, Marker, Track } from "../../api/types";
 import { onFrame, wakeFrames } from "../../components";
 import { glideX } from "../../lib/frameWrite";
 import { addDevice, isDeviceDrag, readDevicePayload } from "../../lib/devices";
@@ -37,7 +37,8 @@ import {
   type View,
 } from "./geometry";
 import { setCurve } from "../../automation/model";
-import { pastePlan, pasteTarget } from "./clipboard";
+import { onAnotherSong } from "../../lib/anotherSong";
+import { pastePlan, pasteTarget, tracksHere, type CopiedTrack } from "./clipboard";
 import { PEAK_LEVELS } from "./waveform";
 import { nothingPicked, type EditKey } from "../../lib/nothingPicked";
 import { copied } from "../../lib/copied";
@@ -79,6 +80,10 @@ import { askConfirm, askText } from "../../overlays/questions";
 import { useEdgeScroll } from "../../lib/edgeScroll";
 import { usePressed } from "../../lib/usePressed";
 import { deleteTrackAsk } from "../../lib/deleteTrack";
+
+/** How many times another song was opened on this page. */
+let songsOpened = 0;
+onAnotherSong(() => void songsOpened++);
 
 const RULER_H = 28 + MARKER_STRIP;
 const HEADER_W = 268;
@@ -182,6 +187,8 @@ export function Playlist() {
   const [hoverClip, setHoverClip] = useState<Id | null>(null);
   // Snapshots, so cut clips (and ones changed or deleted since) paste as they were copied.
   const [clipboard, setClipboard] = useState<Clip[]>([]);
+  // The tracks those were copied from, and the song: in another one their ids mean other tracks.
+  const copiedFrom = useRef<{ song: number; tracks: CopiedTrack[] }>({ song: 0, tracks: [] });
 
   const lanesRef = useRef<HTMLCanvasElement>(null);
   const rulerRef = useRef<HTMLCanvasElement>(null);
@@ -1250,6 +1257,8 @@ export function Playlist() {
   const copySelected = (list = selectedList()) => {
     if (!list.length) return;
     setClipboard(list.map((c) => structuredClone(c)));
+    const from = new Set(list.map((c) => c.track));
+    copiedFrom.current = { song: songsOpened, tracks: allTracks.filter((t) => from.has(t.id)).map(({ id, name, kind, color }) => ({ id, name, kind, color })) };
     copied.clips = list.length;
   };
   const cutSelected = (list = selectedList()) => {
@@ -1260,12 +1269,24 @@ export function Playlist() {
   /** At the playhead (on the grid), onto the selected track when the copy came from one other track. */
   const paste = async (at = snapAt(currentBeat(), snapStep(snap, sig, view.pxPerBeat) || 1, "floor"), onto = selectedTrack) => {
     if (!clipboard.length) return;
-    const plan = pastePlan(clipboard, at, clips, allTracks, pasteTarget(clipboard, onto, allTracks));
-    if (!plan.first.length) {
-      useStudio.getState().setError("Nowhere to paste: the copied clips' tracks are gone");
-      return;
-    }
     const runs = useStudio.getState().oneStep();
+    const target = pasteTarget(clipboard, onto, allTracks);
+    let snaps = clipboard;
+    let here: readonly Pick<Track, "id" | "kind">[] = allTracks;
+    if (target === null) {
+      const { song, tracks: from } = copiedFrom.current;
+      const missing = from.filter((f) => song !== songsOpened || !allTracks.some((t) => t.id === f.id));
+      const to = tracksHere(clipboard, missing, allTracks);
+      const fresh = missing.filter((f) => to.get(f.id) === null);
+      if (fresh.length) {
+        const made = await runs(...fresh.map(({ name, kind, color }): Command => ({ type: "add_track", name, kind, color, index: null })));
+        fresh.forEach((f, i) => to.set(f.id, made[i]?.[0] ?? null));
+        here = [...allTracks, ...fresh.map((f) => ({ id: to.get(f.id) ?? -1, kind: f.kind }))];
+      }
+      snaps = clipboard.map((c) => ({ ...c, track: to.get(c.track) ?? c.track }));
+    }
+    const plan = pastePlan(snaps, at, clips, here, target);
+    if (!plan.first.length) return;
     await runThenSelect(
       plan.first,
       async (outcomes) => {

@@ -82,7 +82,6 @@
 .fx-drums-bar .w-seg-wrap { flex-direction: row-reverse; align-items: center; gap: 4px; }
 .fx-drums-page { display: flex; align-items: center; gap: 4px; }
 .fx-drums-clip { font: 600 var(--fs-tiny) var(--mono); color: var(--text); }
-.fx-drums-new { border-color: var(--line-2); color: var(--text); }
 .fx-drums-grid { display: grid; grid-template-columns: auto repeat(var(--steps, 16), 18px); gap: 2px 2px; align-items: center; }
 .fx-drums-row { display: contents; }
 .fx-drums-pad { display: flex; align-items: center; gap: 4px; padding-right: 6px; }

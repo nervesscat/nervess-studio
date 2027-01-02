@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Clip, ParamInfo } from "../../../api/types";
+import type { Clip, Command, ParamInfo } from "../../../api/types";
 import { ParamControl, Segmented, Select, noteEventThrottled, onFrame } from "../../../components";
 import { barAt, barLength, meterAt, meterRuns } from "../../../lib/meter";
 import { sigBeat } from "../../../lib/time";
+import { whenSettled } from "../../../lib/settled";
 import { currentBeat, useStudio } from "../../../store";
 import type { FaceHint } from "./detect";
 import { PlayPad, usePadPlay } from "./PlayPad";
@@ -36,7 +37,7 @@ function usePlayStep(clip: Clip | null): number {
  * track's pattern clip on the right. A step is a sixteenth note of the sound's note; clicking
  * writes or clears it (one command), a drag along the row draws or wipes several (one command
  * too), Shift-click or A accents it. Arrow keys move between
- * steps, Space/Enter toggles. A sound's name plays it, the ✕ beside it clears its row. Without a pattern clip the grid offers to make one.
+ * steps, Space/Enter toggles. A sound's name plays it, the ✕ beside it clears its row. Without a pattern clip the first step makes one.
  */
 export function DrumFace({ device, info, value, set, usual, control: rackControl, pads: padNotes = {} }: FaceProps & { pads?: FaceHint["pads"] }) {
   const run = useStudio((s) => s.run);
@@ -50,11 +51,17 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
   const several = !!clip && !!project && project.clips.filter((c) => c.track === clip.track && c.content.type === "midi").length > 1;
   const runs = useMemo(() => meterRuns(project?.time_signature ?? [4, 4], project?.meter_changes), [project?.time_signature, project?.meter_changes]);
   const place = several ? barAt(runs, clip.start).bar : null;
+  // No pattern yet: the steps are there all the same, and the first one clicked makes it.
+  const draft: Clip | null =
+    clip || !project || !track || project.next_id === undefined
+      ? null
+      : { id: project.next_id, track: track.id, name: "Pattern", ...nextPattern(project.clips, track.id, runs), content: { type: "midi", notes: [] } };
+  const shown = clip ?? draft;
   // A page is a bar of the meter the clip stands in; its beats are shaded.
-  const at = clip?.start ?? 0;
+  const at = shown?.start ?? 0;
   const PAGE = pageSteps(barLength(runs, at));
   const beat = Math.max(1, Math.round(sigBeat(meterAt(runs, at)) / STEP));
-  const steps = clip ? stepCount(clip) : PAGE;
+  const steps = shown ? stepCount(shown) : PAGE;
   const pages = Math.ceil(steps / PAGE);
   const [pageWanted, setPage] = useState(0);
   const page = Math.min(pageWanted, pages - 1);
@@ -73,25 +80,37 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
     <ParamControl key={p.id} param={p} value={value(p)} size={24} usual={usual?.(p)} onCommit={(v) => set(p, v)} />
   );
 
-  const newPattern = async () => {
-    if (!project || !track) return;
-    const created = await run({ type: "add_midi_clip", track: track.id, ...nextPattern(project.clips, track.id, runs), name: "Pattern" });
-    const id = created[0]?.[0];
-    if (id !== undefined) select({ selectedTrack: track.id, selectedClip: id, selectedClips: [id] });
+  /**
+   * Writes what `build` makes of the clip. Without one, a new pattern and its first steps are one
+   * edit; a step clicked while it is on its way waits for it.
+   */
+  const write = (build: (c: Clip) => Command[]): Promise<unknown> | void => {
+    if (clip) {
+      const cmds = build(clip);
+      return cmds.length ? run(...cmds) : undefined;
+    }
+    if (!draft) return;
+    const cmds = build(draft);
+    if (!cmds.length) return;
+    return run({ type: "add_midi_clip", track: draft.track, start: draft.start, length: draft.length, name: draft.name }, ...cmds).then((created) => {
+      const id = created[0]?.[0];
+      if (id !== undefined) select({ selectedTrack: draft.track, selectedClip: id, selectedClips: [id] });
+    });
   };
+  const latest = useRef(write);
+  latest.current = write;
+  const edit = (build: (c: Clip) => Command[]) =>
+    clip ? write(build) : new Promise<unknown>((done) => whenSettled(() => void Promise.resolve(latest.current(build)).finally(() => done(undefined))));
 
   const hit = (pad: Pad, step: number, accent: boolean) => {
-    if (!clip) return;
-    const row = padRow(clip, pad, steps);
-    if (accent && row[step] > 0) {
-      const cmds = accentStep(clip, pad, step);
-      if (cmds.length) void run(...cmds);
-      return;
-    }
-    const cmd = toggleStep(clip, pad, step, accent);
-    if (!cmd) return;
-    const ran = run(cmd);
-    if (cmd.type === "add_notes")
+    if (!shown) return;
+    const was = padRow(shown, pad, steps)[step] > 0;
+    if (accent && was) return void edit((c) => accentStep(c, pad, step));
+    const ran = edit((c) => {
+      const cmd = toggleStep(c, pad, step, accent);
+      return cmd ? [cmd] : [];
+    });
+    if (!was)
       noteEventThrottled(`audition:${pad.note}`, 100, "audition", {
         device: device.id,
         kind: device.kind,
@@ -103,10 +122,12 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
 
   const paint = useStepPaint((s) => {
     const pad = rows[s.row];
-    if (!clip || !pad) return;
+    if (!shown || !pad) return;
     if (s.steps.length === 1) return hit(pad, s.steps[0], s.accent);
-    const cmd = paintSteps(clip, pad, s.steps, s.on, s.accent);
-    return cmd ? run(cmd) : undefined;
+    return edit((c) => {
+      const cmd = paintSteps(c, pad, s.steps, s.on, s.accent);
+      return cmd ? [cmd] : [];
+    });
   });
 
   const moveFocus = (r: number, s: number) => {
@@ -131,7 +152,7 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
       {layout.globals.length > 0 && <div className="fx-drums-globals">{layout.globals.map(control)}</div>}
       <div className="fx-drums-main">
         <div className="fx-drums-bar">
-          <span className="fx-drums-clip">{clip ? clip.name || "Pattern" : "No pattern clip"}</span>
+          {clip ? <span className="fx-drums-clip">{clip.name || "Pattern"}</span> : <span>No pattern yet: click a step to start one</span>}
           {place !== null && <span>at bar {place}</span>}
           {/* More bars than fit beside each other: a list, so the steps stay where they are. */}
           {pages > MAX_TABS && (
@@ -141,16 +162,11 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
             </label>
           )}
           {pages > 1 && pages <= MAX_TABS && <Segmented value={page} options={Array.from({ length: pages }, (_, i) => String(i + 1))} label="Bar" onChange={setPage} />}
-          {!clip && track && (
-            <button type="button" className="rack-btn fx-drums-new" onClick={() => void newPattern()}>
-              New pattern
-            </button>
-          )}
         </div>
         <div ref={grid} className="fx-drums-grid" style={{ ["--steps" as string]: PAGE }} role="grid" aria-label={`${info.name} steps${clip ? `, ${clip.name}` : ""}`} aria-rowcount={rows.length} aria-colcount={PAGE}>
           {layout.pads.map((pad) => {
             const r = rows.indexOf(pad);
-            const row = clip && r >= 0 ? padRow(clip, pad, steps) : null;
+            const row = shown && r >= 0 ? padRow(shown, pad, steps) : null;
             return (
               <div key={pad.name} className="fx-drums-row" role="row">
                 <div className="fx-drums-pad" role="rowheader">

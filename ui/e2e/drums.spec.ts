@@ -11,18 +11,23 @@ test("drum machine face: a step grid that writes the pattern clip", async ({ stu
   const grid = page.getByRole("grid", { name: /Drum Machine steps/ });
   await expect(grid).toBeVisible();
 
-  // No clip yet: the face offers one.
-  await page.getByRole("button", { name: "New pattern" }).click();
-  let p = await expectProject(request, (p) => p.clips.some((c) => c.track === track), "a pattern clip is made");
+  // No clip yet: the first step makes it, in one undo step with its note.
+  await expect(page.getByText("click a step to start one")).toBeVisible();
+  const made = (p: Awaited<ReturnType<typeof project>>) => p.clips.some((c) => c.track === track);
+  await grid.getByRole("button", { name: "Kick step 1", exact: true }).click();
+  await expectProject(request, made, "a pattern clip is made");
+  await page.keyboard.press("Control+z");
+  await expectProject(request, (p) => !made(p), "one undo takes both back");
+
+  // Four-on-the-floor kick, from quick clicks.
+  for (const s of [1, 5, 9, 13]) await grid.getByRole("button", { name: `Kick step ${s}`, exact: true }).click();
+  let p = await expectProject(request, (p) => {
+    const c = p.clips.find((c) => c.track === track);
+    return !!c && c.content.type === "midi" && c.content.notes.filter((n) => n.pitch === 36).length === 4;
+  }, "four kicks");
+  expect(p.clips.filter((c) => c.track === track)).toHaveLength(1);
   const clip = p.clips.find((c) => c.track === track)!;
   expect(clip.length).toBe(4);
-
-  // Four-on-the-floor kick, from clicks.
-  for (const s of [1, 5, 9, 13]) await grid.getByRole("button", { name: `Kick step ${s}`, exact: true }).click();
-  p = await expectProject(request, (p) => {
-    const c = p.clips.find((c) => c.id === clip.id)!;
-    return c.content.type === "midi" && c.content.notes.filter((n) => n.pitch === 36).length === 4;
-  }, "four kicks");
   const kicks = (p.clips.find((c) => c.id === clip.id)!.content as { notes: { start: number }[] }).notes.map((n) => n.start).sort();
   expect(kicks).toEqual([0, 1, 2, 3]);
   await expect(grid.getByRole("button", { name: "Kick step 5", exact: true })).toHaveAttribute("aria-pressed", "true");

@@ -161,8 +161,8 @@ piano (A W S E D… from C; Z / X octave, C / V velocity), with any build.
 2. **Tempo.** Click the tempo in the transport bar and type, e.g., `92`, or tap **T** in time.
 3. **Drums.** In the [Browser](browser.md) (left), double-click **Drum Machine** under
    instruments: a new track appears with it. Press **F6** for the [Device rack](device-rack.md):
-   the drum machine shows a step grid, one row per sound. Click **New pattern** if the grid offers
-   it, then click steps: kick on 1, 5, 9, 13; snare on 5 and 13; closed hats on every other
+   the drum machine shows a step grid, one row per sound. Click steps (the first one makes the
+   pattern): kick on 1, 5, 9, 13; snare on 5 and 13; closed hats on every other
    step. Drag along a row to draw or wipe several. Shift-click a step to accent it. Click a sound's name to hear it; the ✕ beside it clears
    its steps on this bar. Step through kits with ‹ › next to the preset name.
 4. **Loop and play.** Press **Space**. Ctrl+L loops; drag along the top of the ruler to draw the loop region.

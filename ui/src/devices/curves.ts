@@ -143,6 +143,16 @@ export function compressorOut(inDb: number, threshold: number, ratio: number, kn
 export const gainReduction = (inDb: number, threshold: number, ratio: number, knee: number): number =>
   inDb - compressorOut(inDb, threshold, ratio, knee);
 
+/**
+ * An expander's static output level (dB): unity above the threshold, and below it `ratio` times
+ * as far down, or upward 1/ratio as far, by `range` dB at the most.
+ */
+export function expanderOut(inDb: number, threshold: number, ratio: number, knee: number, range: number, upward: boolean): number {
+  const under = threshold - inDb;
+  const shaped = knee > 0 && Math.abs(under) <= knee / 2 ? (under + knee / 2) ** 2 / (2 * knee) : Math.max(under, 0);
+  return inDb + (upward ? Math.min(shaped * (1 - 1 / ratio), range) : -Math.min(shaped * (ratio - 1), range));
+}
+
 /** Points as an SVG path. */
 export const linePath = (pts: readonly (readonly [number, number])[]): string =>
   pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");

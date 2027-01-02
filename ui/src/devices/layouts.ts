@@ -3,7 +3,7 @@
 // the usual names gets a curve without touching this folder.
 
 import type { ParamInfo } from "../api/types";
-import { bandPass, butterworthCut, highPass, highShelf, lowPass, lowShelf, notch, peaking, slopeOrder, type Biquad } from "./curves";
+import { bandPass, butterworthCut, compressorOut, expanderOut, highPass, highShelf, lowPass, lowShelf, notch, peaking, slopeOrder, type Biquad } from "./curves";
 
 const byName = (params: readonly ParamInfo[], ...names: string[]) =>
   params.find((p) => names.some((n) => p.name.toLowerCase() === n || p.id.toLowerCase() === n || p.id.toLowerCase().endsWith(`_${n}`)));
@@ -129,6 +129,12 @@ export interface CompLayout {
   ratio: ParamInfo;
   knee?: ParamInfo;
   makeup?: ParamInfo;
+  /** Makes up half of what it takes from a full-scale signal, on top of Makeup. */
+  auto?: ParamInfo;
+  /** An expander's: works below the threshold, by this much at the most. */
+  range?: ParamInfo;
+  /** An expander's Downward / Upward. */
+  direction?: ParamInfo;
   attack?: ParamInfo;
   release?: ParamInfo;
 }
@@ -140,15 +146,30 @@ export function compLayout(params: readonly ParamInfo[]): CompLayout | null {
   // One curve per device: a multiband's per-band ratios get no single transfer curve.
   const ratio = ratios.length === 1 ? ratios[0] : undefined;
   if (!threshold || !ratio || threshold.unit !== "db") return null;
+  const direction = params.find((p) => p.unit === "choice" && p.choices.includes("Downward") && p.choices.includes("Upward"));
   return {
     threshold,
     ratio,
     knee: byName(params, "knee"),
     makeup: byName(params, "makeup", "makeup gain", "output"),
+    auto: byName(params, "auto makeup"),
+    ...(direction && { direction, range: byName(params, "range") }),
     attack: byName(params, "attack"),
     release: byName(params, "release"),
   };
 }
+
+/** The output level (dB) for an input level, as the device's params stand, before its make-up. */
+export function compOut(c: CompLayout, v: (p: ParamInfo) => number, inDb: number): number {
+  const knee = c.knee ? v(c.knee) : 0;
+  return c.direction
+    ? expanderOut(inDb, v(c.threshold), v(c.ratio), knee, c.range ? v(c.range) : Infinity, v(c.direction) >= 0.5)
+    : compressorOut(inDb, v(c.threshold), v(c.ratio), knee);
+}
+
+/** The gain (dB) put back after it. */
+export const makeupDb = (c: CompLayout, v: (p: ParamInfo) => number): number =>
+  (c.makeup?.unit === "db" ? v(c.makeup) : 0) + (c.auto && v(c.auto) >= 0.5 ? -compOut(c, v, 0) / 2 : 0);
 
 /**
  * A Threshold or Ceiling in dB, or an optical leveler's Peak Reduction, on a device that draws

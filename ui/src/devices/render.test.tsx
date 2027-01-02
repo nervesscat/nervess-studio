@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { DeviceInfo, ParamInfo } from "../api/types";
 import { cascadeDb } from "./curves";
 import { DeviceViewStrip, viewFor, viewsFor } from "./index";
-import { bandSections, eqLayout } from "./layouts";
+import { bandSections, compLayout, compOut, eqLayout, makeupDb } from "./layouts";
 
 const p = (id: string, name: string, group: string, extra: Partial<ParamInfo> = {}): ParamInfo => ({
   id, name, group, min: 0, max: 1, default: 0.5, unit: "normal", choices: [], ...extra,
@@ -93,6 +93,19 @@ describe("device views", () => {
     expect(html).toContain("dv-knee");
     // -6 dBFS into -18 dB at 4:1 with a 6 dB knee: 9 dB down.
     expect(html).toContain("-9.0");
+  });
+
+  it("an expander works below its threshold, up to its range; auto makeup lifts a compressor's curve", () => {
+    const e = compLayout([...COMP.params, p("range", "Range", "Expander", { max: 60, default: 12, unit: "db" }), p("mode", "Mode", "Expander", { unit: "choice", choices: ["Downward", "Upward"], default: 0 })])!;
+    const at = (v: Record<string, number>) => (q: ParamInfo) => ({ threshold: -40, ratio: 2, knee: 0, ...v })[q.id] ?? q.default;
+    expect(compOut(e, at({}), -20)).toBe(-20);
+    expect(compOut(e, at({}), -50)).toBeCloseTo(-60);
+    expect(compOut(e, at({}), -58)).toBeCloseTo(-70);
+    expect(compOut(e, at({ mode: 1 }), -50)).toBeCloseTo(-45);
+    const auto = compLayout([...COMP.params, p("auto_makeup", "Auto Makeup", "Output", { unit: "toggle", default: 1 })])!;
+    // 4:1 over -18 dB takes 13.5 dB from a full-scale signal.
+    expect(makeupDb(auto, (q) => (q.id === "knee" ? 0 : q.default))).toBeCloseTo(6.75);
+    expect(makeupDb(compLayout(COMP.params)!, (q) => q.default)).toBe(0);
   });
 
   it("filter: a response curve with a cutoff handle", () => {

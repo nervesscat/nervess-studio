@@ -21,6 +21,32 @@ fn add_synth_track(s: &mut Session) -> Id {
 }
 
 #[test]
+fn a_new_track_never_has_the_colour_of_the_one_beside_it() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let b = add_synth_track(&mut s);
+    s.execute(&me, Source::Ui, Command::RemoveTrack { track: a })
+        .unwrap();
+    // One track is left, as when the second was added: the next must not repeat its colour.
+    let c = add_synth_track(&mut s);
+    let color = |s: &Session, t| s.project().track(t).unwrap().color.clone();
+    assert_ne!(color(&s, b), color(&s, c));
+    // With every colour in use, one put on top still differs from the track below it.
+    for _ in 0..7 {
+        add_synth_track(&mut s);
+    }
+    let add = Command::AddTrack {
+        name: "Top".into(),
+        kind: TrackKind::Instrument,
+        color: None,
+        index: Some(0),
+    };
+    let top = s.execute(&me, Source::Ui, add).unwrap().created[0];
+    assert_ne!(color(&s, top), color(&s, b));
+}
+
+#[test]
 fn notes_go_into_a_clip_and_undo_restores() {
     let mut s = session();
     let me = Actor::agent("test");

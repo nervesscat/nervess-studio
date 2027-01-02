@@ -822,6 +822,23 @@ const TRACK_COLORS: &[&str] = &[
     "#e0a030", "#d0563b", "#4ea1d3", "#7bc47f", "#b07cd8", "#e57aa3", "#56c2b5", "#c9c36a",
 ];
 
+/// The colour for something new in a row of coloured things: never that of a neighbour at `at`, and
+/// the one used least, so that after a removal two in a row do not look the same.
+fn next_color<'a>(row: impl ExactSizeIterator<Item = &'a str>, at: usize) -> String {
+    let row: Vec<&str> = row.collect();
+    let n = TRACK_COLORS.len();
+    let beside = |c: &str| {
+        let near = [at.checked_sub(1), Some(at)];
+        near.into_iter().flatten().any(|i| row.get(i) == Some(&c))
+    };
+    // From where a list nothing was ever removed from would go on, so that one keeps its order.
+    (0..n)
+        .map(|i| TRACK_COLORS[(row.len() + i) % n])
+        .min_by_key(|c| (beside(c), row.iter().filter(|r| r == &c).count()))
+        .unwrap_or(TRACK_COLORS[0])
+        .into()
+}
+
 /// Applies a command to the project. On error the project is left unchanged.
 pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
     check_json(cmd)?;
@@ -1044,9 +1061,10 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             index,
         } => {
             let id = p.alloc_id();
+            let at = index.unwrap_or(p.tracks.len()).min(p.tracks.len());
             let color = color
                 .clone()
-                .unwrap_or_else(|| TRACK_COLORS[p.tracks.len() % TRACK_COLORS.len()].into());
+                .unwrap_or_else(|| next_color(p.tracks.iter().map(|t| t.color.as_str()), at));
             let track = Track {
                 id,
                 name: name.clone(),
@@ -1066,7 +1084,6 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 icon: None,
                 automation_mode: AutomationMode::Read,
             };
-            let at = index.unwrap_or(p.tracks.len()).min(p.tracks.len());
             p.tracks.insert(at, track);
             out.created.push(id);
         }
@@ -1176,7 +1193,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 id,
                 name: name.clone().unwrap_or_else(|| format!("Group {n}")),
                 kind: TrackKind::Group,
-                color: TRACK_COLORS[p.tracks.len() % TRACK_COLORS.len()].into(),
+                color: next_color(p.tracks.iter().map(|t| t.color.as_str()), at),
                 instrument: None,
                 bus: Bus::default(),
                 mute: false,
@@ -1244,7 +1261,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             p.vcas.push(Vca {
                 id,
                 name: name.clone().unwrap_or_else(|| format!("VCA {n}")),
-                color: TRACK_COLORS[(n - 1) % TRACK_COLORS.len()].into(),
+                color: next_color(p.vcas.iter().map(|v| v.color.as_str()), n - 1),
                 volume_db: 0.0,
                 mute: false,
             });
@@ -1427,7 +1444,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let color = p
                 .track(tracks[0])
                 .map(|t| t.color.clone())
-                .unwrap_or_else(|| TRACK_COLORS[p.tracks.len() % TRACK_COLORS.len()].into());
+                .unwrap_or_else(|| next_color(p.tracks.iter().map(|t| t.color.as_str()), at));
             p.tracks.insert(
                 at,
                 Track {

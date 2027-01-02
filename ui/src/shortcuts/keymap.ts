@@ -175,6 +175,7 @@ export const PLAYLIST_KEYS = {
     { keys: "Ctrl+L", label: "Loop the selected clips (else loop on / off)" },
     { keys: ["Insert", "N"], label: "New clip at the playhead (on the selected track)" },
     { keys: "Ctrl+E", label: "Split selected clips at the playhead" },
+    { keys: "Ctrl+J", label: "Join the selected clips of a track" },
     { keys: "F2", label: "Rename the selected clip or track" },
     { keys: "ArrowUp", label: "Previous track", repeat: true },
     { keys: "ArrowDown", label: "Next track", repeat: true },

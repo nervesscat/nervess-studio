@@ -115,12 +115,13 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
 /** Most copies "Duplicate N times" makes in one go. */
 const MAX_COPIES = 64;
 
-/**
- * Whether clips may be joined: two or more of one type on one track (audio clips must also be
- * pieces of one take; the command checks that and says so).
- */
-export const joinable = (clips: Clip[]) =>
-  clips.length > 1 && clips.every((c) => c.content.type === clips[0].content.type && c.track === clips[0].track);
+/** One join for each track that has two or more of `clips` of one kind; none when no track does. */
+export function joinCommands(clips: readonly Clip[]): { type: "join_clips"; clips: number[] }[] {
+  const tracks = [...new Set(clips.map((c) => c.track))].map((t) => clips.filter((c) => c.track === t));
+  return tracks
+    .filter((on) => on.length > 1 && on.every((c) => c.content.type === on[0].content.type))
+    .map((on) => ({ type: "join_clips" as const, clips: [...on].sort((a, b) => a.start - b.start).map((c) => c.id) }));
+}
 
 /** Note transforms for every target MIDI clip, all in one undo step. */
 function noteItems(midi: Clip[], d: ClipMenuDeps): MenuEntry[] {
@@ -261,8 +262,9 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
     ...linkItems(clip, targets, span, d.nextId, d.run, d.ask, d.selectClips, d.allClips),
     many && {
       label: `Join ${targets.length} clips`,
-      disabled: !joinable(targets),
-      run: () => d.run({ type: "join_clips", clips: targets.map((c) => c.id) }),
+      keys: "Ctrl+J",
+      disabled: !joinCommands(targets).length,
+      run: () => d.run(...joinCommands(targets)),
     },
     midi.length > 0 && { label: "Notes", items: noteItems(midi, d) },
     SEPARATOR,

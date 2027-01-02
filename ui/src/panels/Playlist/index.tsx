@@ -42,7 +42,7 @@ import { PEAK_LEVELS } from "./waveform";
 import { nothingPicked, type EditKey } from "../../lib/nothingPicked";
 import { copied } from "../../lib/copied";
 import { canSplit, splitCommand } from "./edit";
-import { clipMenu, laneMenu } from "./menus";
+import { clipMenu, joinCommands, laneMenu } from "./menus";
 import type { RunAudioTool } from "./audioToolMenu";
 import { runAudioTool } from "../../lib/audioTools";
 import { fadeDrag, fadeOf, hitFadeHandle } from "./fades";
@@ -1278,6 +1278,12 @@ export function Playlist() {
     }
     await runThenSelect(sel.map((c) => splitCommand(c, at)), firstIds);
   };
+  /** Joins the selected clips, track by track; the earliest of each stays and is selected. */
+  const join = async () => {
+    const cmds = joinCommands(selectedList());
+    if (!cmds.length) return useStudio.getState().setError("Select two or more clips on one track to join them");
+    await runThenSelect(cmds, () => cmds.map((c) => c.clips[0]));
+  };
   const stepTrack = (dir: 1 | -1) => {
     const shownTracks = rows.map((r) => r.track);
     if (!shownTracks.length) return;
@@ -1390,6 +1396,7 @@ export function Playlist() {
       },
       "New clip at the playhead (on the selected track)": newClipAtPlayhead,
       "Split selected clips at the playhead": () => void split(),
+      "Join the selected clips of a track": () => void join(),
       "Rename the selected clip or track": () => void renameSelected(),
       "Previous track": () => stepTrack(-1),
       "Next track": () => stepTrack(1),

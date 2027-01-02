@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Clip, Command, Track } from "../../api/types";
 import { isItem, type MenuEntry, type MenuItem } from "../../overlays/ContextMenu/menu";
-import { clipMenu, laneMenu, trackMenu } from "./menus";
+import { clipMenu, joinCommands, laneMenu, trackMenu } from "./menus";
 
 const item = (menu: MenuEntry[], label: string) => menu.filter(isItem).find((i) => i.label.startsWith(label)) as MenuItem;
 
@@ -145,6 +145,14 @@ describe("clipMenu", () => {
     item(menu, "Join").run!();
     expect(d.run).toHaveBeenLastCalledWith({ type: "join_clips", clips: [1, 2] });
     expect(item(clipMenu(a, [a], 0, 4, d), "Join")).toBeUndefined();
+  });
+  it("joins track by track, the earliest clip first", () => {
+    const on = (id: number, start: number, track: number) => ({ ...clip(id, start, 4), track });
+    expect(joinCommands([on(1, 8, 1), on(2, 0, 1), on(3, 0, 2), on(4, 4, 3), on(5, 0, 3)])).toEqual([
+      { type: "join_clips", clips: [2, 1] },
+      { type: "join_clips", clips: [5, 4] },
+    ]);
+    expect(joinCommands([on(1, 0, 1), on(3, 0, 2)])).toEqual([]);
   });
   it("transforms the notes of every MIDI target", () => {
     const d = deps();

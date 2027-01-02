@@ -127,6 +127,7 @@ How keys resolve:
 | Ctrl+L | Loop the selected clips (else loop on / off) |
 | Insert, N | New clip at the playhead (on the selected track) |
 | Ctrl+E | Split selected clips at the playhead |
+| Ctrl+J | Join the selected clips of a track |
 | F2 | Rename the selected clip or track |
 | ↑ | Previous track (*repeat*) |
 | ↓ | Next track (*repeat*) |

@@ -107,7 +107,7 @@ const EDITS: readonly [clips: string, notes: string][] = [
   ["Delete clips", "Delete notes"],
   ["Select all clips", "Select all notes"],
 ];
-const NEED_CLIPS = ["Cut clips", "Copy clips", "Duplicate clips after themselves", "Delete clips", "Split selected clips at the playhead"];
+const NEED_CLIPS = ["Cut clips", "Copy clips", "Duplicate clips after themselves", "Delete clips", "Split selected clips at the playhead", "Join the selected clips of a track"];
 const RENAME = "Rename the selected clip or track";
 
 /** What there is to act on: a menu item that needs what is not there shows greyed. */
@@ -215,6 +215,7 @@ export function buildMenus(
         SEPARATOR,
         sc("Select all clips", { label: "Select all" }),
         sc("Split selected clips at the playhead", { label: "Split at playhead" }),
+        sc("Join the selected clips of a track", { label: "Join clips" }),
         sc(RENAME, { label: "Rename…" }),
         SEPARATOR,
         sc("Search devices and presets", { label: "Find device or preset…" }),

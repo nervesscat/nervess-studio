@@ -64,6 +64,7 @@ Keys while the playlist has focus:
 | Ctrl+D | Duplicate the selection right after itself (rounded up to whole bars). |
 | ← / → | Nudge the selected clips by one grid step (a quarter beat when snap is off). |
 | Ctrl+E | Split the selected clips at the playhead. The left part keeps the notes that start before the cut (shortened to it), the right part the rest. Audio clips only change length. |
+| Ctrl+J | Join the selected clips into one, on each track that has two or more of them. Audio clips join when they are pieces of one recording. |
 | F2 | Rename the selected clip; with none selected, the selected track. |
 | Ctrl+L | Loop the selected clips (with no selection: loop on / off). |
 

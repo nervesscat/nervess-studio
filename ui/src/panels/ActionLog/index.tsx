@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type ReactNode, type RefObject, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useKept } from "../../lib/useKept";
 import { api } from "../../api/client";
 import type { ActionEntry, ForgetPreview, ForgetRange } from "../../api/types";
 import { Select } from "../../components";
@@ -110,9 +111,9 @@ export function ActionLog() {
   /** The studio has answered once: an empty list is empty, not on its way. */
   const [read, setRead] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [actor, setActor] = useState("all");
-  const [kinds, setKinds] = useState<Set<Kind>>(() => new Set(["edit", "history", "event", "rejected"]));
-  const [text, setText] = useState("");
+  const [actor, setActor] = useKept("log.actor", "all");
+  const [kinds, setKinds] = useKept<Set<Kind>>("log.kinds", new Set(["edit", "history", "event", "rejected"]));
+  const [text, setText] = useKept("log.text", "");
   const [view, setViewState] = useState<View>(savedView);
   const setView = (v: View) => {
     setViewState(v);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useKept } from "../../lib/useKept";
 import { browserApi } from "../../api/browser";
 import type { BrowserEntry, BrowserPlace, BrowserQuery, BrowserStatus } from "../../api/types";
 import { barAt, barLength, barOf, meterRuns } from "../../lib/meter";
@@ -40,21 +41,21 @@ function loadSettings(): Settings {
  */
 export function SampleBrowser() {
   const [places, setPlaces] = useState<BrowserPlace[]>([]);
-  const [view, setView] = useState<View>({ kind: "place", place: "Library" });
-  const [text, setText] = useState("");
-  const [tags, setTags] = useState<string[]>([]);
+  const [view, setView] = useKept<View>("samples.view", { kind: "place", place: "Library" });
+  const [text, setText] = useKept("samples.text", "");
+  const [tags, setTags] = useKept<string[]>("samples.tags", []);
   const [allTags, setAllTags] = useState<{ tag: string; count: number }[]>([]);
-  const [loops, setLoops] = useState<boolean | undefined>(undefined);
-  const [keyFilter, setKeyFilter] = useState("");
-  const [nearTempo, setNearTempo] = useState(false);
-  const [sort, setSort] = useState<BrowserQuery["sort"]>("name");
+  const [loops, setLoops] = useKept<boolean | undefined>("samples.loops", undefined);
+  const [keyFilter, setKeyFilter] = useKept("samples.key", "");
+  const [nearTempo, setNearTempo] = useKept("samples.nearTempo", false);
+  const [sort, setSort] = useKept<BrowserQuery["sort"]>("samples.sort", "name");
   const [found, setFound] = useState<BrowserEntry[]>([]);
   const [count, setCount] = useState(0);
   /** The header clicked in a list with an order of its own ("sounds like", recent); none: that order. */
   const [ownSort, setOwnSort] = useState<BrowserQuery["sort"] | null>(null);
   const [folderEntries, setFolderEntries] = useState<BrowserEntry[]>([]);
   const [status, setStatus] = useState<BrowserStatus | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [cursor, setCursor] = useKept<string | null>("samples.cursor", null);
   const [playing, setPlaying] = useState<string | null>(null);
   const [settings, setSettingsState] = useState<Settings>(loadSettings);
   const [error, setError] = useState<string | null>(null);
@@ -162,6 +163,11 @@ export function SampleBrowser() {
   const folder = view.kind === "place" ? (view.folder ?? "") : "";
   const folders = useMemo(() => subfolders(folderEntries, folder), [folderEntries, folder]);
   const current = entries.find((e) => e.path === cursor) ?? null;
+
+  // Back from another tab or workspace: the sample picked before is in sight again.
+  useEffect(() => {
+    if (listed && cursor) listRef.current?.querySelector(`[data-path="${CSS.escape(cursor)}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [listed]);
 
   const play = useCallback(
     (e: BrowserEntry) => {

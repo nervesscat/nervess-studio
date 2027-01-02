@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useKept } from "../../lib/useKept";
 import { soundbanksApi } from "../../api/soundbanks";
 import type { DiscoverySource, Soundbank, SoundbankFormat, SoundbankStatus } from "../../api/types";
 import { Segmented } from "../../components/Segmented";
@@ -29,9 +30,9 @@ export function Soundbanks() {
   const [banks, setBanks] = useState<Soundbank[]>([]);
   const [status, setStatus] = useState<SoundbankStatus | null>(null);
   const [sources, setSources] = useState<DiscoverySource[]>([]);
-  const [text, setText] = useState("");
-  const [family, setFamily] = useState("");
-  const [scope, setScope] = useState<Scope>("all");
+  const [text, setText] = useKept("banks.text", "");
+  const [family, setFamily] = useKept("banks.family", "");
+  const [scope, setScope] = useKept<Scope>("banks.scope", "all");
   const [selected, setSelected] = useState<string | null>(null);
   const [programs, setPrograms] = useState<string[]>([]);
   const [preset, setPreset] = useState("");

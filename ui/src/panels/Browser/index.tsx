@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useKept } from "../../lib/useKept";
 import type { DeviceInfoWithPresets } from "../../api/types";
 import { addDevice, defaultTarget, presetParams, setDevicePayload, type DevicePayload } from "../../lib/devices";
 import { useStudio } from "../../store";
@@ -26,7 +27,7 @@ export function Browser() {
   const project = useStudio((s) => s.project);
   const selectedTrack = useStudio((s) => s.selectedTrack);
   const selectedDevice = useStudio((s) => s.selectedDevice);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useKept("devices.query", "");
   const [tab, setTab] = useState<"devices" | "samples" | "soundbanks">(() => {
     try {
       const t = localStorage.getItem("nervess.browserTab");
@@ -43,8 +44,8 @@ export function Browser() {
       /* private mode */
     }
   };
-  const [flipped, setFlipped] = useState<Set<string>>(new Set());
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [flipped, setFlipped] = useKept<Set<string>>("devices.flipped", new Set());
+  const [cursor, setCursor] = useKept<string | null>("devices.cursor", null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const rows = useMemo(() => buildRows(devices, query, flipped), [devices, query, flipped]);

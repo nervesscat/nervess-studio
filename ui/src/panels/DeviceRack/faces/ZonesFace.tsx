@@ -86,13 +86,13 @@ function ZoneMap({ device, info, value, set, usual, control: rackControl, format
     <div className="fx-face fx-zones-face">
       <div className="fx-zones-main">
         <div className="fx-zones-bar">
-          <span className="fx-zones-count">{`${zones.length} ${zones.length === 1 ? "zone" : "zones"}`}</span>
+          {zones.length > 0 && <span className="fx-zones-count">{`${zones.length} ${zones.length === 1 ? "zone" : "zones"}`}</span>}
           {source && (
             <span className="fx-zones-source" title={source}>
               + {sfz ? "SFZ" : "folder"} {baseName(source)}
             </span>
           )}
-          <span className="fx-zones-hint">Drop samples on a key (Alt: fill the gap)</span>
+          <span className="fx-zones-hint">{zones.length || !sfz ? "Drop samples on a key (Alt: fill the gap)" : "Drop samples on a key, or a SoundFont or SFZ file"}</span>
         </div>
         <div
           className={`fx-zones-map${over !== null ? " is-over" : ""}`}
@@ -160,7 +160,7 @@ function ZoneMap({ device, info, value, set, usual, control: rackControl, format
         </div>
       </div>
       <section className="fx-zone-edit" aria-label="Zone settings">
-        {!zone && <div className="fx-panel-name">{zones.length ? "Click a zone to edit it" : "No zones yet: drop samples on the keys"}</div>}
+        {!zone && zones.length > 0 && <div className="fx-panel-name">Click a zone to edit it</div>}
         {zone && (
           <>
             <div className="fx-panel-name">

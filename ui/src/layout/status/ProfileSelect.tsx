@@ -18,7 +18,7 @@ export function ProfileSelect() {
   }, []);
   const current = status?.profile ?? "balanced";
   return (
-    <label className="status-seg status-profile" title={PROFILE_HINT[current]} data-hint={PROFILE_HINT[current]}>
+    <label className="status-seg status-profile" title={PROFILE_HINT[current]}>
       Performance
       <select
         value={current}

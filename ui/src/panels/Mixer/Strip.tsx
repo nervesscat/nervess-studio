@@ -240,7 +240,7 @@ function StripView(p: StripProps) {
             key={d.id}
             draggable
             className={`mx-insert${d.bypass ? " is-bypassed" : ""}${selectedDevice === d.id ? " is-selected" : ""}${isMissing(d, devices) ? " is-missing" : ""}`}
-            data-hint="Click: open in the rack · Drag: reorder, or onto another strip (Alt-drag copies) · Dot: bypass"
+            data-hint="Click: open in the rack · Drag: move (Alt: copy) · Dot: bypass"
             title={`${slotName(d, devices)}${d.bypass ? " (bypassed)" : ""}${missingNote(d, false)}: click to open, drag to reorder or onto another strip (Alt-drag copies), right-click for more`}
             onClick={() => openDevice(d.id)}
             onContextMenu={(e) => {

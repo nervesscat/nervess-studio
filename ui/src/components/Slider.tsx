@@ -53,7 +53,7 @@ export function Slider({ value, min, max, default: def, unit, label, height = 64
     <div
       className={`w-slider${active ? " is-active" : ""}${disabled ? " is-disabled" : ""}${automated ? " is-automated" : ""}`}
       title={title}
-      data-hint={`${label ? `${label}: ` : ""}drag or wheel to change (Shift: fine) · double-click: default · Ctrl-click or Enter: type a value${u !== undefined ? " · U: where you usually leave it" : ""}`}
+      data-hint={`${label ? `${label}: ` : ""}drag or wheel (Shift: fine) · double-click: default · Ctrl-click: type${u !== undefined ? " · U: your usual" : ""}`}
     >
       <div
         className="w-slider-track"

@@ -37,8 +37,9 @@ export function StatusBar() {
     <footer className="status-bar">
       {connected || !project ? (
         <>
-          <span className={`dot ${connected ? "ok" : "off"}`} />
-          <span>{connected ? "Connected" : "Offline: reconnecting…"}</span>
+          <span className={`dot ${connected ? "ok" : "off"}`} title={connected ? "Connected" : undefined} />
+          {/* Its room goes to the hint: the dot still says it. */}
+          {!(hint && connected) && <span>{connected ? "Connected" : "Offline: reconnecting…"}</span>}
         </>
       ) : (
         // The song still shows, and looks as if it could be worked on: say that it cannot.

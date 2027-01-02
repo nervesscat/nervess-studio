@@ -47,7 +47,7 @@ export function Fader({ value, height = 140, label, disabled, onChange, onCommit
     <div
       className={`w-fader${active ? " is-active" : ""}${disabled ? " is-disabled" : ""}`}
       title={label ? `${label}: ${text}` : text}
-      data-hint={`${label ? `${label}: ` : ""}drag or wheel to change (Shift: fine) · double-click or Alt-click: 0 dB · Ctrl-click or Enter: type a value`}
+      data-hint={`${label ? `${label}: ` : ""}drag or wheel (Shift: fine) · double-click: 0 dB · Ctrl-click: type`}
     >
       <div
         className="w-fader-track"

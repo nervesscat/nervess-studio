@@ -1639,7 +1639,7 @@ export function Playlist() {
           <div
             className="pl-lanes"
             ref={wrapRef}
-            data-hint="Double-click a lane: new clip · Drag: move · Ctrl-drag: copy · Right-click: delete · Shift+right-click: menu"
+            data-hint="Double-click: new clip · Ctrl-drag: copy · Right-click: delete (Shift: menu)"
           >
             <canvas
               ref={lanesRef}

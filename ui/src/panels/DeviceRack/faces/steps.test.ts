@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { extendStroke } from "./useStepPaint";
 import type { Clip, ParamInfo } from "../../../api/types";
 import { faceFor, FACE_HINTS } from "./detect";
-import { accentStep, clearRow, drumLayout, newPatternStart, padRow, paintSteps, patternClip, playStep, stepCount, toggleStep } from "./steps";
+import { barLength, meterRuns } from "../../../lib/meter";
+import { accentStep, clearRow, drumLayout, newPattern, padRow, pageSteps, paintSteps, patternClip, playStep, stepCount, toggleStep } from "./steps";
 
 const p = (id: string, name: string, group: string): ParamInfo => ({ id, name, group, min: 0, max: 1, default: 0.5, unit: "normal", choices: [] });
 const kit = [
@@ -70,7 +71,7 @@ describe("drum face model", () => {
     const [kick] = drumLayout(kit, pads).pads;
     const c = clip([{ id: 1, pitch: 36, start: 0 }, { id: 2, pitch: 36, start: 4 }, { id: 3, pitch: 38, start: 0 }], { length: 8 });
     expect(accentStep(c, kick, 0)).toEqual([{ type: "update_note", clip: 7, note: 1, velocity: 1 }]);
-    expect(clearRow(c, kick, 0)).toEqual({ type: "remove_notes", clip: 7, notes: [1] });
+    expect(clearRow(c, kick, 0, 16)).toEqual({ type: "remove_notes", clip: 7, notes: [1] });
     expect(stepCount(c)).toBe(32);
   });
 
@@ -81,9 +82,20 @@ describe("drum face model", () => {
     expect(patternClip([a, b, other], 1, null)?.id).toBe(2);
     expect(patternClip([a, b, other], 1, 1)?.id).toBe(1);
     expect(patternClip([a, b, other], 1, 3)?.id).toBe(2);
-    expect(newPatternStart([a, b], 1, 4)).toBe(8);
-    expect(newPatternStart([], 1, 4)).toBe(0);
+    const four = meterRuns([4, 4]);
+    expect(newPattern([a, b], 1, four)).toEqual({ start: 8, length: 4 });
+    expect(newPattern([], 1, four)).toEqual({ start: 0, length: 4 });
     expect(playStep(a, 4.6)).toBe(2);
     expect(playStep(a, 3)).toBe(-1);
+  });
+
+  it("a page is a bar of the song's meter, and no step is offered past the clip's end", () => {
+    const seven = meterRuns([7, 8], [{ beat: 7, numerator: 3, denominator: 4 }]);
+    expect(pageSteps(barLength(seven, 0))).toBe(14);
+    expect(pageSteps(barLength(seven, 7))).toBe(12);
+    expect(stepCount(clip([], { length: 3.5 }))).toBe(14);
+    // A new pattern is a bar of the meter where it goes.
+    expect(newPattern([], 1, seven)).toEqual({ start: 0, length: 3.5 });
+    expect(newPattern([clip([], { start: 0, length: 9 })], 1, seven)).toEqual({ start: 10, length: 3 });
   });
 });

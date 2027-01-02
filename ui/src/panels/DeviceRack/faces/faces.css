@@ -82,7 +82,7 @@
 .fx-drums-bar .w-seg-wrap { flex-direction: row-reverse; align-items: center; gap: 4px; }
 .fx-drums-clip { font: 600 var(--fs-tiny) var(--mono); color: var(--text); }
 .fx-drums-new { border-color: var(--line-2); color: var(--text); }
-.fx-drums-grid { display: grid; grid-template-columns: auto repeat(16, 18px); gap: 2px 2px; align-items: center; }
+.fx-drums-grid { display: grid; grid-template-columns: auto repeat(var(--steps, 16), 18px); gap: 2px 2px; align-items: center; }
 .fx-drums-row { display: contents; }
 .fx-drums-pad { display: flex; align-items: center; gap: 4px; padding-right: 6px; }
 .fx-drums-head { flex: none; width: 90px; display: flex; align-items: center; }
@@ -101,7 +101,7 @@ span.fx-drums-name { cursor: default; color: var(--muted); }
 .fx-step:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 0; }
 .fx-step.is-out { visibility: hidden; }
 .fx-step:hover:not(.is-on) { background: var(--hover); }
-.fx-drums-empty { grid-column: span 16; }
+.fx-drums-empty { grid-column: 2 / -1; }
 /* A control named on the first row is not named on the others (the value still shows while turning);
    what only one sound has keeps its name. */
 .fx-drums-row:not(:first-child) .fx-drums-knobs { align-items: center; }

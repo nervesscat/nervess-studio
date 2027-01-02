@@ -3,6 +3,7 @@
 // the face renders them and sends what they return through `run`.
 
 import type { Beats, Clip, Command, Id, Note, ParamInfo } from "../../../api/types";
+import { barAt, barLength, barStart, type MeterRun } from "../../../lib/meter";
 import { groupParams } from "../helpers";
 
 export interface Pad {
@@ -23,8 +24,8 @@ export interface DrumLayout {
 
 /** A step is a sixteenth note. */
 export const STEP: Beats = 0.25;
-/** Steps on one page of the grid: a bar of 4/4. */
-export const PAGE = 16;
+/** Steps on one page of the grid: a bar of `bar` beats (16 in 4/4, 14 in 7/8), up to two bars of 4/4. */
+export const pageSteps = (bar: Beats) => Math.max(1, Math.min(32, Math.round(bar / STEP)));
 /** A new step's velocity, and an accented one's. */
 export const VELOCITY = 0.8;
 export const ACCENT = 1.0;
@@ -50,8 +51,8 @@ export function drumLayout(params: readonly ParamInfo[], padNotes: Record<string
 /** The step a note starts in. */
 export const stepOf = (start: Beats) => Math.floor(start / STEP + 1e-6);
 
-/** Steps the clip spans, at least one page. */
-export const stepCount = (clip: Clip) => Math.max(PAGE, Math.ceil(clip.length / STEP - 1e-6));
+/** Steps the clip spans. What starts past its end does not sound, so no step is offered there. */
+export const stepCount = (clip: Clip) => Math.max(1, Math.ceil(clip.length / STEP - 1e-6));
 
 export const clipNotes = (clip: Clip): Note[] => (clip.content.type === "midi" ? clip.content.notes : []);
 
@@ -104,10 +105,10 @@ export function accentStep(clip: Clip, pad: Pad, step: number): Command[] {
   return here.map((n) => ({ type: "update_note", clip: clip.id, note: n.id, velocity: loud ? VELOCITY : ACCENT }));
 }
 
-/** Clears the pad's row on one page. */
-export function clearRow(clip: Clip, pad: Pad, page: number): Command | null {
+/** Clears the pad's row on one page of `size` steps. */
+export function clearRow(clip: Clip, pad: Pad, page: number, size: number): Command | null {
   const ids = clipNotes(clip)
-    .filter((n) => pad.notes.includes(n.pitch) && Math.floor(stepOf(n.start) / PAGE) === page)
+    .filter((n) => pad.notes.includes(n.pitch) && Math.floor(stepOf(n.start) / size) === page)
     .map((n) => n.id);
   return ids.length ? { type: "remove_notes", clip: clip.id, notes: ids } : null;
 }
@@ -118,10 +119,12 @@ export function patternClip(clips: readonly Clip[], track: Id, selected: Id | nu
   return mine.find((c) => c.id === selected) ?? [...mine].sort((a, b) => a.start - b.start)[0] ?? null;
 }
 
-/** Where a new one-bar pattern goes: the first bar after the track's last clip. */
-export function newPatternStart(clips: readonly Clip[], track: Id, beatsPerBar: number): Beats {
+/** A new one-bar pattern: the first bar after the track's last clip, in the meter there. */
+export function newPattern(clips: readonly Clip[], track: Id, runs: readonly MeterRun[]): { start: Beats; length: Beats } {
   const end = Math.max(0, ...clips.filter((c) => c.track === track).map((c) => c.start + c.length));
-  return Math.max(0, Math.ceil(end / beatsPerBar - 1e-6)) * beatsPerBar;
+  const { bar, into } = barAt(runs, end);
+  const start = barStart(runs, into > 1e-6 ? bar + 1 : bar);
+  return { start, length: barLength(runs, start) };
 }
 
 /** The step under the playhead while playing, or -1 when it is outside the clip. */

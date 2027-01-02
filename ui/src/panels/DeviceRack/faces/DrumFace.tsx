@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Clip, ParamInfo } from "../../../api/types";
 import { ParamControl, Segmented, noteEventThrottled, onFrame } from "../../../components";
-import { barAt, meterRuns } from "../../../lib/meter";
-import { beatsPerBar } from "../../../lib/time";
+import { barAt, barLength, meterAt, meterRuns } from "../../../lib/meter";
+import { sigBeat } from "../../../lib/time";
 import { currentBeat, useStudio } from "../../../store";
 import type { FaceHint } from "./detect";
 import { PlayPad, usePadPlay } from "./PlayPad";
-import { ACCENT, PAGE, VELOCITY, accentStep, clearRow, drumLayout, newPatternStart, padRow, paintSteps, patternClip, playStep, stepCount, toggleStep, type Pad } from "./steps";
+import { ACCENT, STEP, VELOCITY, accentStep, clearRow, drumLayout, newPattern as nextPattern, padRow, pageSteps, paintSteps, patternClip, playStep, stepCount, toggleStep, type Pad } from "./steps";
 import type { FaceProps } from "./types";
 import { useStepPaint, type StepStroke } from "./useStepPaint";
 
@@ -29,7 +29,7 @@ function usePlayStep(clip: Clip | null): number {
 }
 
 /**
- * A drum machine's face: one row per sound, its knobs on the left and sixteen steps of the
+ * A drum machine's face: one row per sound, its knobs on the left and a bar of the
  * track's pattern clip on the right. A step is a sixteenth note of the sound's note; clicking
  * writes or clears it (one command), a drag along the row draws or wipes several (one command
  * too), Shift-click or A accents it. Arrow keys move between
@@ -45,7 +45,12 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
   const clip = project && track ? patternClip(project.clips, track.id, selectedClip) : null;
   // With several clips on the track, which one is open: its bar on the ruler.
   const several = !!clip && !!project && project.clips.filter((c) => c.track === clip.track && c.content.type === "midi").length > 1;
-  const place = several ? barAt(meterRuns(project.time_signature, project.meter_changes), clip.start).bar : null;
+  const runs = useMemo(() => meterRuns(project?.time_signature ?? [4, 4], project?.meter_changes), [project?.time_signature, project?.meter_changes]);
+  const place = several ? barAt(runs, clip.start).bar : null;
+  // A page is a bar of the meter the clip stands in; its beats are shaded.
+  const at = clip?.start ?? 0;
+  const PAGE = pageSteps(barLength(runs, at));
+  const beat = Math.max(1, Math.round(sigBeat(meterAt(runs, at)) / STEP));
   const steps = clip ? stepCount(clip) : PAGE;
   const pages = Math.ceil(steps / PAGE);
   const [pageWanted, setPage] = useState(0);
@@ -59,7 +64,7 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
   // Follow the playhead across pages while playing.
   useEffect(() => {
     if (playing >= 0) setPage(Math.floor(playing / PAGE));
-  }, [playing]);
+  }, [playing, PAGE]);
 
   const control = (p: ParamInfo) => rackControl?.(p, 24) ?? (
     <ParamControl key={p.id} param={p} value={value(p)} size={24} usual={usual?.(p)} onCommit={(v) => set(p, v)} />
@@ -67,8 +72,7 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
 
   const newPattern = async () => {
     if (!project || !track) return;
-    const bar = beatsPerBar(project.time_signature);
-    const created = await run({ type: "add_midi_clip", track: track.id, start: newPatternStart(project.clips, track.id, bar), length: bar, name: "Pattern" });
+    const created = await run({ type: "add_midi_clip", track: track.id, ...nextPattern(project.clips, track.id, runs), name: "Pattern" });
     const id = created[0]?.[0];
     if (id !== undefined) select({ selectedTrack: track.id, selectedClip: id, selectedClips: [id] });
   };
@@ -108,6 +112,7 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
     let pg = page;
     if (step < 0) [step, pg] = page > 0 ? [PAGE - 1, page - 1] : [0, page];
     else if (step >= PAGE) [step, pg] = page < pages - 1 ? [0, page + 1] : [PAGE - 1, page];
+    step = Math.min(step, steps - pg * PAGE - 1); // a clip may end inside its last bar
     setFocus([row, step]);
     const target = () => grid.current?.querySelector<HTMLElement>(`[data-cell="${row}:${step}"]`)?.focus();
     // Same page: the button is there now; another page renders first.
@@ -132,7 +137,7 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
             </button>
           )}
         </div>
-        <div ref={grid} className="fx-drums-grid" role="grid" aria-label={`${info.name} steps${clip ? `, ${clip.name}` : ""}`} aria-rowcount={rows.length} aria-colcount={PAGE}>
+        <div ref={grid} className="fx-drums-grid" style={{ ["--steps" as string]: PAGE }} role="grid" aria-label={`${info.name} steps${clip ? `, ${clip.name}` : ""}`} aria-rowcount={rows.length} aria-colcount={PAGE}>
           {layout.pads.map((pad) => {
             const r = rows.indexOf(pad);
             const row = clip && r >= 0 ? padRow(clip, pad, steps) : null;
@@ -147,13 +152,13 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
                         {pad.name}
                       </PlayPad>
                     )}
-                    {clip && row && clearRow(clip, pad, page) && (
+                    {clip && row && clearRow(clip, pad, page, PAGE) && (
                       <button
                         type="button"
                         className="fx-pad-clear"
                         title={`Clear ${pad.name} on this bar`}
                         onClick={() => {
-                          const cmd = clearRow(clip, pad, page);
+                          const cmd = clearRow(clip, pad, page, PAGE);
                           if (cmd) void run(cmd);
                         }}
                       >
@@ -182,7 +187,7 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
                         <button
                           type="button"
                           data-cell={`${r}:${i}`}
-                          className={`fx-step${v > 0 ? " is-on" : ""}${v >= 1 - 1e-3 ? " is-accent" : ""}${s === playing ? " is-play" : ""}${i % 4 === 0 ? " is-beat" : ""}`}
+                          className={`fx-step${v > 0 ? " is-on" : ""}${v >= 1 - 1e-3 ? " is-accent" : ""}${s === playing ? " is-play" : ""}${i % beat === 0 ? " is-beat" : ""}`}
                           style={v > 0 ? { ["--vel" as string]: v } : undefined}
                           aria-pressed={v > 0}
                           aria-label={`${pad.name} step ${s + 1}${v >= 1 - 1e-3 ? ", accent" : ""}`}

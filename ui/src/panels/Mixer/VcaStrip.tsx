@@ -77,7 +77,7 @@ export function VcaStrip({ vca, project, faderHeight, underFader, first, spilled
         </button>
       )}
       <div className="mx-buttons">
-        <Toggle on={vca.mute} label="M" color="var(--accent)" title="Mute every track on this VCA" onChange={(mute) => void run({ type: "set_vca_mute", vca: vca.id, mute })} />
+        <Toggle on={vca.mute} label="M" color="var(--mute)" title="Mute every track on this VCA" onChange={(mute) => void run({ type: "set_vca_mute", vca: vca.id, mute })} />
       </div>
       <div className="mx-fader" style={{ marginBottom: underFader }}>
         <Fader value={vca.volume_db} height={faderHeight} label={vca.name} onCommit={(volume_db) => void run({ type: "set_vca_volume", vca: vca.id, volume_db })} />

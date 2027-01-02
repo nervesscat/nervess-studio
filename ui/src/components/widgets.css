@@ -123,3 +123,7 @@
 /* Icons (components/Icon.tsx) sit on the text baseline's centre inside any button. */
 .icon { display: inline-block; flex: none; vertical-align: middle; }
 button > .icon { pointer-events: none; }
+
+/* A track other solos never silence: its S is dashed, in the mixer and the playlist. */
+.solo-btn { display: contents; }
+.solo-btn.is-safe .w-toggle { box-shadow: inset 0 0 0 1px var(--solo); border-style: dashed; }

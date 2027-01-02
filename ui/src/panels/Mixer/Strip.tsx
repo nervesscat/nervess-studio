@@ -303,14 +303,14 @@ function StripView(p: StripProps) {
         {p.track !== null && (
           <>
             <Learnable target={{ type: "track_mute", track: p.track }} altClick={false}>
-              <Toggle on={!!p.mute} label="M" color="var(--accent)" title="Mute (Ctrl/Cmd-click: mute all others, Alt-click: all tracks)" onChange={(_, e) => p.onMute?.(clickMode(e))} />
+              <Toggle on={!!p.mute} label="M" color="var(--mute)" title="Mute (Ctrl/Cmd-click: mute all others, Alt-click: all tracks)" onChange={(_, e) => p.onMute?.(clickMode(e))} />
             </Learnable>
             <Learnable target={{ type: "track_solo", track: p.track }} altClick={false}>
-              <span className={`mx-solo${p.soloSafe ? " is-safe" : ""}`}>
+              <span className={`solo-btn${p.soloSafe ? " is-safe" : ""}`}>
                 <Toggle
                   on={!!p.solo}
                   label="S"
-                  color="var(--accent-2)"
+                  color="var(--solo)"
                   title={`Solo (Ctrl/Cmd-click: solo only this, Alt-click: all tracks, Shift-click: solo safe${p.soloSafe ? ", now on" : ""})`}
                   onChange={(_, e) => (e.shiftKey ? p.onSoloSafe?.(!p.soloSafe) : p.onSolo?.(clickMode(e)))}
                 />
@@ -321,8 +321,8 @@ function StripView(p: StripProps) {
                 <Toggle
                   on={!!p.armed}
                   label="●"
-                  color="var(--danger)"
-                  title="Arm for recording"
+                  color="var(--arm)"
+                  title="Record arm"
                   onChange={(armed) => p.track !== null && void run({ type: "set_track_armed", track: p.track, armed })}
                 />
               </Learnable>

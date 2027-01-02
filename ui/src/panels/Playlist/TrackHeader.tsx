@@ -200,9 +200,10 @@ function TrackHeaderView({
         )}
         <Toggle
           on={track.mute}
+          sweep={{ kind: "mute", track: track.id }}
           label="M"
           color="var(--mute)"
-          title="Mute (Ctrl/Cmd-click: mute all others, Alt-click: all tracks)"
+          title="Mute (Drag over others: mute them too, Ctrl/Cmd-click: mute all others, Alt-click: all tracks)"
           onChange={(_, e) => {
             const p = useStudio.getState().project;
             if (p) void run(...muteCommands(p, track.id, clickMode(e)));
@@ -211,9 +212,10 @@ function TrackHeaderView({
         <span className={`solo-btn${track.solo_safe ? " is-safe" : ""}`}>
           <Toggle
             on={track.solo}
+            sweep={{ kind: "solo", track: track.id }}
             label="S"
             color="var(--solo)"
-            title={`Solo (Ctrl/Cmd-click: solo only this, Alt-click: all tracks, Shift-click: solo safe${track.solo_safe ? ", now on" : ""})`}
+            title={`Solo (Drag over others: solo them too, Ctrl/Cmd-click: solo only this, Alt-click: all tracks, Shift-click: solo safe${track.solo_safe ? ", now on" : ""})`}
             onChange={(solo, e) => {
               if (e.shiftKey) return void run({ type: "set_track_solo_safe", track: track.id, safe: !track.solo_safe });
               const p = useStudio.getState().project;
@@ -225,9 +227,10 @@ function TrackHeaderView({
         {!isGroup && track.kind !== "return" && (
           <Toggle
             on={track.armed}
+            sweep={{ kind: "armed", track: track.id }}
             label="●"
             color="var(--arm)"
-            title="Record arm"
+            title="Record arm (Drag over others: arm them too)"
             onChange={(armed) => void run({ type: "set_track_armed", track: track.id, armed })}
           />
         )}

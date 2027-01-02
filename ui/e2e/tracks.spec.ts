@@ -45,3 +45,19 @@ test("Tab onto a track below the edge scrolls its lane along", async ({ studio: 
   const top = (await headers.nth(7).boundingBox())!.y - (await lanes.boundingBox())!.y;
   expect(Math.abs(top - (7 * rowH - scrolled))).toBeLessThan(3);
 });
+
+test("a drag over the mute buttons mutes every track it passes, in one undo step", async ({ studio: page, request }) => {
+  for (let i = 0; i < 3; i++) await addTrackFromUi(page, request);
+  const mutes = page.locator('[data-testid="track-header"] [data-sweep^="mute"]');
+  const middle = async (i: number) => {
+    const b = (await mutes.nth(i).boundingBox())!;
+    return [b.x + b.width / 2, b.y + b.height / 2] as const;
+  };
+  await page.mouse.move(...(await middle(0)));
+  await page.mouse.down();
+  await page.mouse.move(...(await middle(2)), { steps: 2 });
+  await page.mouse.up();
+  await expectProject(request, (p) => p.tracks.every((t) => t.mute), "all three muted");
+  await page.keyboard.press("Control+z");
+  await expectProject(request, (p) => p.tracks.every((t) => !t.mute), "one undo takes it all back");
+});

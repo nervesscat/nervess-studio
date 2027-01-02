@@ -33,7 +33,7 @@ down for the rest, or make the area taller to have it all in this order.
 | Add an effect (menu) | Appends an effect to this chain. |
 | Pan | Double-click centres. Not on the master. |
 | **Mono** | Sum the strip to mono, after its width. On the master: listen to the whole mix in mono. |
-| **M** / **S** / **●** | Mute, solo, record arm (not on the master; arm sets the track that records). Ctrl-click (or Alt-click) **M** mutes every other track and unmutes this one; Ctrl-click **S** solos only this track, or clears all solos if it already was the only one; Shift-click **S** makes the track solo safe (a dashed outline): other solos never silence it. |
+| **M** / **S** / **●** | Mute, solo, record arm (not on the master; arm sets the track that records). Ctrl-click (or Alt-click) **M** mutes every other track and unmutes this one; Ctrl-click **S** solos only this track, or clears all solos if it already was the only one; Shift-click **S** makes the track solo safe (a dashed outline): other solos never silence it. Press **M**, **S** or **●** and drag over other tracks to set them all the same way, here and in the playlist (one undo step). |
 | **IN** | On an armed audio track: input monitoring, hear the selected audio input through it (the studio's one monitoring switch; disabled until an audio input is chosen in the Input tab). |
 | Peak readout | Highest peak since reset, in dB; click to reset. |
 | Fader + meter | Volume on a console curve, down to −inf. Double-click: 0 dB; Ctrl-click, Enter or a double-click on the readout to type (`-6`, `-inf`); Shift-drag for fine moves. |

@@ -305,15 +305,16 @@ function StripView(p: StripProps) {
         {p.track !== null && (
           <>
             <Learnable target={{ type: "track_mute", track: p.track }} altClick={false}>
-              <Toggle on={!!p.mute} label="M" color="var(--mute)" title="Mute (Ctrl/Cmd-click: mute all others, Alt-click: all tracks)" onChange={(_, e) => p.onMute?.(clickMode(e))} />
+              <Toggle on={!!p.mute} sweep={{ kind: "mute", track: p.track }} label="M" color="var(--mute)" title="Mute (Drag over others: mute them too, Ctrl/Cmd-click: mute all others, Alt-click: all tracks)" onChange={(_, e) => p.onMute?.(clickMode(e))} />
             </Learnable>
             <Learnable target={{ type: "track_solo", track: p.track }} altClick={false}>
               <span className={`solo-btn${p.soloSafe ? " is-safe" : ""}`}>
                 <Toggle
                   on={!!p.solo}
+                  sweep={{ kind: "solo", track: p.track }}
                   label="S"
                   color="var(--solo)"
-                  title={`Solo (Ctrl/Cmd-click: solo only this, Alt-click: all tracks, Shift-click: solo safe${p.soloSafe ? ", now on" : ""})`}
+                  title={`Solo (Drag over others: solo them too, Ctrl/Cmd-click: solo only this, Alt-click: all tracks, Shift-click: solo safe${p.soloSafe ? ", now on" : ""})`}
                   onChange={(_, e) => (e.shiftKey ? p.onSoloSafe?.(!p.soloSafe) : p.onSolo?.(clickMode(e)))}
                 />
               </span>
@@ -322,9 +323,10 @@ function StripView(p: StripProps) {
               <Learnable target={{ type: "track_armed", track: p.track }} altClick={false}>
                 <Toggle
                   on={!!p.armed}
+                  sweep={{ kind: "armed", track: p.track }}
                   label="●"
                   color="var(--arm)"
-                  title="Record arm"
+                  title="Record arm (Drag over others: arm them too)"
                   onChange={(armed) => p.track !== null && void run({ type: "set_track_armed", track: p.track, armed })}
                 />
               </Learnable>

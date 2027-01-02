@@ -1,4 +1,5 @@
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
+import { startSweep, sweepMark, type Sweep } from "./sweep";
 import "./widgets.css";
 
 export interface ToggleProps {
@@ -13,10 +14,12 @@ export interface ToggleProps {
   disabled?: boolean;
   /** Wider pill instead of a square. */
   wide?: boolean;
+  /** A track's mute, solo or arm: a drag from it over others sets them too. */
+  sweep?: Sweep;
 }
 
 /** A small latching button: mute, solo, bypass, arm, on/off params. */
-export function Toggle({ on, onChange, label, color, title, disabled, wide }: ToggleProps) {
+export function Toggle({ on, onChange, label, color, title, disabled, wide, sweep }: ToggleProps) {
   const style = color ? ({ "--w-on": color } as CSSProperties) : undefined;
   return (
     <button
@@ -26,6 +29,8 @@ export function Toggle({ on, onChange, label, color, title, disabled, wide }: To
       title={title}
       disabled={disabled}
       aria-pressed={on}
+      data-sweep={sweep && sweepMark(sweep)}
+      onPointerDown={sweep && ((e) => e.button === 0 && !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) && startSweep(e, sweep, !on))}
       onClick={(e) => {
         e.stopPropagation();
         onChange(!on, e);

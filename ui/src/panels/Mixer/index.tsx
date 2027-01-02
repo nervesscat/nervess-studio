@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { silencedTracks } from "../Playlist/groups";
 import type { Command, Id, PanLaw, Project } from "../../api/types";
 import { Select, Toggle, useShared } from "../../components";
 import { useShortcuts } from "../../shortcuts";
@@ -22,7 +23,7 @@ import {
   volumeNudgeCommand,
 } from "./helpers";
 import { MasterSection } from "./MasterSection";
-import { addVcaCommand, clearSoloCommands, isHeard, linkedMuteCommands, linkedSoloCommands, linkedVolumeCommands, PAN_LAWS, spillTracks } from "./console";
+import { addVcaCommand, clearSoloCommands, linkedMuteCommands, linkedSoloCommands, linkedVolumeCommands, PAN_LAWS, spillTracks } from "./console";
 import { loadMeterMode, METER_MODES, saveMeterMode, type MeterMode } from "./meterModes";
 import { sceneKeys, Scenes } from "./Scenes";
 import { Strip } from "./Strip";
@@ -143,6 +144,7 @@ export function Mixer() {
     else if (s.right > r.right) row.scrollLeft += s.right - r.right;
   }, [selectedTrack, shown]);
 
+  const silenced = useMemo(() => silencedTracks(project?.tracks ?? [], project?.vcas), [project?.tracks, project?.vcas]);
   const anySolo = !!project?.tracks.some((t) => t.solo);
 
   const solo = (p: Project, track: Id, mode: ClickMode) => {
@@ -288,7 +290,7 @@ export function Mixer() {
                   foldCount={t.kind === "group" ? memberCount(project.tracks, t.id) : undefined}
                   onFold={t.kind === "group" ? () => toggleFold(t.id) : undefined}
                   alignSends={anySendTarget}
-                  silent={!isHeard(t, anySolo)}
+                  silent={t.mute || silenced.has(t.id)}
                   model={{ track: t, project }}
                   soloSafe={!!t.solo_safe}
                   onSoloSafe={(safe) => void run({ type: "set_track_solo_safe", track: t.id, safe })}

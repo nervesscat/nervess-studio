@@ -26,7 +26,7 @@ Each track header:
 | Colour swatch | Click to pick a colour. |
 | Number and name | Double-click the name to rename (Enter / Esc). |
 | Instrument name | Click to open the instrument in the [device rack](device-rack.md). Shows *No instrument* or *Audio*. |
-| **M** / **S** / **●** | Mute, solo, record arm, as in the [mixer](mixer.md): Ctrl-click S solos only this track, Shift-click makes it solo safe (dashed). Tracks silenced by another track's solo are dimmed. Arm is stored on the track and the track records when you press record ([Recording](recording.md)). |
+| **M** / **S** / **●** | Mute, solo, record arm, as in the [mixer](mixer.md): Ctrl-click S solos only this track, Shift-click makes it solo safe (dashed). Tracks that cannot be heard (another track's solo, a muted group or VCA) are dimmed, and so are their clips. Arm is stored on the track and the track records when you press record ([Recording](recording.md)). |
 | Volume knob | −60 to +6 dB. |
 | Pan knob | Double-click centres. Hidden on short lanes. |
 | Meter | Track level (stays at zero until live playback exists). |

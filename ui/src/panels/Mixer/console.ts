@@ -52,11 +52,6 @@ export function clearSoloCommands(project: Project): Command[] {
   return project.tracks.filter((t) => t.solo).map((t) => ({ type: "set_track_solo", track: t.id, solo: false }));
 }
 
-/** Whether a track is heard under the current solos: solo safe counts as soloed. */
-export function isHeard(track: Track, anySolo: boolean): boolean {
-  return !track.mute && (!anySolo || track.solo || !!track.solo_safe);
-}
-
 /** The VCA a track is on, if it still exists. */
 export function trackVca(project: Project, track: Track) {
   return track.vca == null ? undefined : project.vcas?.find((v) => v.id === track.vca);

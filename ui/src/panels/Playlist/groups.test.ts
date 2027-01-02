@@ -100,4 +100,28 @@ describe("silenced tracks", () => {
     );
     expect([...silencedTracks(soloDrums)]).toEqual([3]);
   });
+
+  const set = (list: Track[], id: number, patch: Partial<Track>) => list.map((t) => (t.id === id ? { ...t, ...patch } : t));
+  const silent = (list: Track[], vcas?: Parameters<typeof silencedTracks>[1]) => [...silencedTracks(list, vcas)].sort();
+
+  it("hears a solo-safe track, and what is in a safe group, through another solo", () => {
+    const solo = set(tracks, 3, { solo: true });
+    expect(silent(solo)).toEqual([1, 2, 4, 5]);
+    expect(silent(set(solo, 2, { solo_safe: true }))).toEqual([4, 5]);
+    expect(silent(set(solo, 1, { solo_safe: true }))).toEqual([]);
+    // Safe alone silences nobody.
+    expect(silent(set(tracks, 2, { solo_safe: true }))).toEqual([]);
+  });
+
+  it("keeps the returns through a track's solo, and silences the tracks for a return's", () => {
+    const withReturns = [...tracks, track(6, "return"), track(7, "return")];
+    expect(silent(set(withReturns, 3, { solo: true }))).toEqual([1, 2, 4, 5]);
+    expect(silent(set(withReturns, 6, { solo: true }))).toEqual([1, 2, 3, 4, 5, 7]);
+  });
+
+  it("follows the mute of a VCA, also through a group on it", () => {
+    const vcas = [{ id: 9, name: "Rhythm", color: "#888888", volume_db: 0, mute: true }] as Parameters<typeof silencedTracks>[1];
+    expect(silent(set(tracks, 3, { vca: 9 }), vcas)).toEqual([3]);
+    expect(silent(set(tracks, 4, { vca: 9 }), vcas)).toEqual([4, 5]);
+  });
 });

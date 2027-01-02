@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Device, Project, Track } from "../../api/types";
-import { armToggleCommand, clearCommands, clickMode, dropIndex, insertDropCommands, isAudible, isClip, levelFrom, loadNarrow, meterTicks, monitorState, muteCommands, NARROW_KEY, nudgeDb, outputCommand, outputOf, outputTargets, peakText, saveNarrow, sendTargets, soloCommands, tickLabel, unityCommand, volumeNudgeCommand } from "./helpers";
+import { armToggleCommand, clearCommands, clickMode, dropIndex, insertDropCommands, isClip, levelFrom, loadNarrow, meterTicks, monitorState, muteCommands, NARROW_KEY, nudgeDb, outputCommand, outputOf, outputTargets, peakText, saveNarrow, sendTargets, soloCommands, tickLabel, unityCommand, volumeNudgeCommand } from "./helpers";
 
 const track = (id: number, solo = false, mute = false) => ({ id, solo, mute }) as Track;
 const project = (...tracks: Track[]) => ({ tracks }) as Project;
@@ -13,13 +13,6 @@ describe("mixer helpers", () => {
     expect(levelFrom(frame, 1000, 1100, 7)).toBeNull();
     expect(levelFrom(frame, 1000, 2000, 3)).toBeNull();
     expect(levelFrom(null, 0, 0, 3)).toBeNull();
-  });
-
-  it("knows who is heard", () => {
-    expect(isAudible(track(1), false)).toBe(true);
-    expect(isAudible(track(1, false, true), false)).toBe(false);
-    expect(isAudible(track(1), true)).toBe(false);
-    expect(isAudible(track(1, true), true)).toBe(true);
   });
 
   it("solos exclusively and clears it on a second exclusive click", () => {

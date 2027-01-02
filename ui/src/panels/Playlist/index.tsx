@@ -217,7 +217,7 @@ export function Playlist() {
   const tracks = useMemo(() => display.map((r) => r.track), [display]);
   // The tracks alone (no automation rows), as the overview shows them.
   const rowTracks = useMemo(() => rows.map((r) => r.track), [rows]);
-  const silenced = useMemo(() => silencedTracks(allTracks), [allTracks]);
+  const silenced = useMemo(() => silencedTracks(allTracks, project?.vcas), [allTracks, project?.vcas]);
   const clips = project?.clips ?? [];
   const sig = project?.time_signature ?? [4, 4];
   const bpm = project?.tempo_bpm ?? 120;
@@ -430,6 +430,7 @@ export function Playlist() {
       clips: drawn,
       selected,
       selectedTrack,
+      silenced,
       loop: preview?.kind === "loop" ? preview.region : loop,
       marquee: preview?.kind === "marquee" ? preview.rect : null,
       dropRow: preview?.kind === "reorder" ? preview.to : preview?.kind === "drop" ? preview.row : null,
@@ -438,7 +439,7 @@ export function Playlist() {
       hoverClip,
     });
     drawAutomation(ctx, size.w, size.h, view, autoDraws, addRows);
-  }, [drawn, size, view, sig, meters, bpm, tracks, selected, selectedTrack, loop, preview, shownMarkers, peaksVersion, theme, overview, hoverClip, autoDraws, addRows]);
+  }, [drawn, size, view, sig, meters, bpm, tracks, selected, selectedTrack, silenced, loop, preview, shownMarkers, peaksVersion, theme, overview, hoverClip, autoDraws, addRows]);
 
   // Paint the ruler
   useEffect(() => {

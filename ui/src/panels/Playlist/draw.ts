@@ -102,6 +102,8 @@ export interface LanesScene {
   clips: readonly ClipDraw[];
   selected: ReadonlySet<Id>;
   selectedTrack: Id | null;
+  /** Tracks not heard though not muted themselves (`silencedTracks`): their clips are dimmed too. */
+  silenced?: ReadonlySet<Id>;
   loop: [number, number] | null;
   marquee: Rect | null;
   /** Row a drop would land in (drag-and-drop highlight). */
@@ -267,7 +269,7 @@ function drawClip(
   fades: Fades | null,
 ) {
   const color = t.color || p.accent;
-  const muted = t.mute;
+  const muted = t.mute || !!s.silenced?.has(t.id);
   ctx.save();
   ctx.globalAlpha = d.ghost ? 0.5 : muted ? 0.45 : 1;
   // Body

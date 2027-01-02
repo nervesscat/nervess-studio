@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { AutomationLane, AutomationPoint, Beats, Command } from "../api/types";
 import { onFrame } from "../components";
 import { askPointValue } from "./askValue";
+import { STRIP_HINT } from "./hint";
 import { currentBeat, useStudio } from "../store";
 import { snapTo } from "../lib/time";
 import { addPoint, copyRange, curveFromDrag, movePoint, pastePoints, removePoint, removeRange, secondPress, segmentAt, setCurve, setShape, SEGMENT_SHAPES, valueAt, type LaneTarget } from "./model";
@@ -244,6 +245,7 @@ export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, st
       tabIndex={0}
       role="group"
       aria-label={`Automation of ${target.label}`}
+      data-hint={STRIP_HINT}
       data-testid="automation-editor"
       data-target={target.key}
       data-px-per-beat={pxPerBeat}

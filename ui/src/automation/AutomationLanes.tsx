@@ -9,8 +9,6 @@ import { addPending, dropPending, setStripOpen, useStrip } from "./strip";
 import "./automation.css";
 
 const LANE_H = 52;
-/** What the mouse does on a lane; there only with a lane to use it on. */
-const HINT = "click: point · drag: move · double-click: type · right-click: delete · ctrl-drag: curve · shift-drag: select, then ctrl+c/x/v, del or a shape";
 
 export interface AutomationLanesProps {
   /** Width of the header column, so lanes line up with the playlist's tracks. */
@@ -75,11 +73,6 @@ export function AutomationLanes({ headerW, width, pxPerBeat, scrollX, step, snap
             options={[{ value: "", label: "+ Automate…" }, ...free.map((t) => ({ value: t.key, label: t.short, group: t.group }))]}
             onChange={(k) => k && addPending(scope, k)}
           />
-        )}
-        {open && shown.length > 0 && (
-          <span className="auto-hint" title={HINT}>
-            {HINT}
-          </span>
         )}
       </div>
       {open && (

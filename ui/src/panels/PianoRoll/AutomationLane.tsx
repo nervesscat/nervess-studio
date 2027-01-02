@@ -4,6 +4,7 @@ import { Select, Toggle } from "../../components";
 import { useStudio } from "../../store";
 import { addPoint, automatedKeys, curveFromDrag, laneOf, laneTargets, movePoint, pointsInClip, removePoint, secondPress, segmentAt, setCurve, valueAt } from "./automation";
 import { askPointValue } from "../../automation/askValue";
+import { LANE_HINT } from "../../automation/hint";
 import { KEYS_W, snapRound, type View } from "./geometry";
 
 const LANE_H = 64;
@@ -216,6 +217,7 @@ export function AutomationLane({ clip, track, view, grid }: Props) {
         height={h}
         role="group"
         aria-label={`Automation of ${target.label}`}
+        data-hint={LANE_HINT}
         data-testid="automation-lane"
         data-beat-px={view.beatPx}
         data-scroll-beat={view.scrollBeat}

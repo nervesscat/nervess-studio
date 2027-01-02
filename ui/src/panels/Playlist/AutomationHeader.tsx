@@ -1,11 +1,10 @@
 import type { AutomationLane, Track } from "../../api/types";
+import { LANE_HINT } from "../../automation/hint";
 import { Select } from "../../components";
 import { useStudio } from "../../store";
 import { describeTarget, laneTargets, targetKey, valueAt } from "./automation";
 
 const INDENT = 12;
-/** What the pointer does on a lane, for the status bar while it is over the lane's header. */
-const LANE_HINT = "Click: add · Drag: move · Double-click: type · Ctrl-drag: bend · Right-click: delete";
 
 interface LaneProps {
   track: Track;

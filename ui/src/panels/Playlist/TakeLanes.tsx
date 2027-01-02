@@ -98,6 +98,7 @@ export function TakeLanes({ clips, top, width, view, color, stepFor, onComp }: L
           onPointerUp={up}
           onPointerCancel={() => set(null)}
           onContextMenu={menu(lane)}
+          data-hint="Drag: use this part (Alt: off the grid) · Right-click: rename, delete"
           title="Drag across a take to swipe that part into the comp (Alt: off the grid). Right-click: rename, delete"
         >
           {clips.map((c) => {

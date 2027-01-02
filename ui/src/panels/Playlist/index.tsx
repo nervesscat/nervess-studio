@@ -65,6 +65,7 @@ import { TrackHeader } from "./TrackHeader";
 import { secondPress } from "../../automation/model";
 import { askPointValue } from "../../automation/askValue";
 import { AutomationLanes } from "../../automation/AutomationLanes";
+import { LANE_HINT } from "../../automation/hint";
 import { AutomationAddHeader, AutomationLaneHeader } from "./AutomationHeader";
 import { describeTarget, displayRows, dragCurve, hitPoint, segmentAt, laneCounts, movePoint, tidyPoint, valueToY, yToValue, type LaneRange } from "./automation";
 import { drawAutomation, type AutomationDraw } from "./drawAutomation";
@@ -116,6 +117,8 @@ type Preview =
   | { kind: "auto"; lane: Id; points: AutomationPoint[]; hot: number }
   | null;
 
+/** What the mouse does on the clips, for the status bar. */
+const CLIP_HINT = "Double-click: new clip · Ctrl-drag: copy · Right-click: delete (Shift: menu)";
 const VIEW_KEY = "nervess.playlist.view.v1";
 const RIPPLE_KEY = "nervess.playlist.ripple.v1";
 function loadView(): View {
@@ -1639,7 +1642,7 @@ export function Playlist() {
           <div
             className="pl-lanes"
             ref={wrapRef}
-            data-hint="Double-click: new clip · Ctrl-drag: copy · Right-click: delete (Shift: menu)"
+            data-hint={CLIP_HINT}
           >
             <canvas
               ref={lanesRef}
@@ -1654,6 +1657,7 @@ export function Playlist() {
               onPointerMove={(e) => {
                 trackDrag(e);
                 onLanesMove(e);
+                e.currentTarget.dataset.hint = laneAt(local(e, e.currentTarget).y) ? LANE_HINT : CLIP_HINT;
               }}
               onPointerUp={(e) => void onLanesUp(e)}
               onPointerCancel={cancelDrag}

@@ -16,9 +16,12 @@ export function useHoverHint(): string | null {
     const over = (e: PointerEvent) => setHint(hintAt(e.target as Element | null));
     const out = (e: PointerEvent) => !e.relatedTarget && setHint(null);
     document.addEventListener("pointerover", over, true);
+    // After the panels: one canvas says something else from row to row.
+    document.addEventListener("pointermove", over);
     document.addEventListener("pointerout", out, true);
     return () => {
       document.removeEventListener("pointerover", over, true);
+      document.removeEventListener("pointermove", over);
       document.removeEventListener("pointerout", out, true);
     };
   }, []);

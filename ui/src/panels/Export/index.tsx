@@ -430,7 +430,7 @@ export function ExportDialogBody() {
 
         {busy && (
           <div className="fd-body">
-            <ProgressView progress={job.progress} onCancel={cancel} cancelling={cancelling || job.phase === "starting"} />
+            <ProgressView progress={job.progress} />
             {job.error && <div className="fd-error">{job.error}</div>}
           </div>
         )}
@@ -443,7 +443,14 @@ export function ExportDialogBody() {
 
         <div className="fd-foot">
           {job.phase === "done" && <button onClick={() => job.reset()}>Change options</button>}
-          <button onClick={close}>{busy ? "Hide" : "Close"}</button>
+          {busy && (
+            <button onClick={cancel} disabled={cancelling || job.phase === "starting"}>
+              {cancelling ? "Cancelling…" : "Cancel export"}
+            </button>
+          )}
+          <button onClick={close} title={busy ? "Close this; the export goes on" : undefined}>
+            {busy ? "Hide" : "Close"}
+          </button>
           {showForm && (
             <button className="on" disabled={!!blocked || !formats.length} onClick={go} title="Ctrl+Enter">
               Export

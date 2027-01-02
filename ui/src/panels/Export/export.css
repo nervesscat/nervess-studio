@@ -42,7 +42,6 @@
 .exd-pct { color: var(--muted); }
 .exd-bar { height: 10px; background: var(--lcd-bg); border: 1px solid var(--line-2); border-radius: 2px; overflow: hidden; }
 .exd-bar-fill { height: 100%; background: var(--accent); transition: width .2s linear; }
-.exd-progress-foot { display: flex; justify-content: flex-end; }
 
 .exd-result { display: flex; flex-direction: column; gap: 8px; }
 .exd-files { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); max-height: 130px; overflow: auto; }

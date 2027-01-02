@@ -218,7 +218,7 @@ describe("export job", () => {
     s.receive({ type: "export", job: 3, state: "running", progress: { stage: "x", file: "x", index: 0, count: 1, fraction: 0.9 } });
     expect(useExportJob.getState().progress).toBeNull();
     s.receive({ type: "export", job: 7, state: "running", progress: { stage: "Rendering", file: "02 Bass.wav", index: 1, count: 5, fraction: 0.42 } });
-    const html = renderToStaticMarkup(<ProgressView progress={useExportJob.getState().progress} onCancel={() => {}} />);
+    const html = renderToStaticMarkup(<ProgressView progress={useExportJob.getState().progress} />);
     expect(html).toContain("Rendering");
     expect(html).toContain("2/5");
     expect(html).toContain("02 Bass.wav");

@@ -15,7 +15,7 @@ export function fmtBytes(b: number) {
 }
 
 /** The running job: what it is doing, which file of how many, and how far along. */
-export function ProgressView({ progress, onCancel, cancelling }: { progress: ExportProgress | null; onCancel: () => void; cancelling?: boolean }) {
+export function ProgressView({ progress }: { progress: ExportProgress | null }) {
   const frac = Math.max(0, Math.min(1, progress?.fraction ?? 0));
   const pct = Math.round(frac * 100);
   return (
@@ -34,11 +34,6 @@ export function ProgressView({ progress, onCancel, cancelling }: { progress: Exp
       </div>
       <div className="exd-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
         <div className="exd-bar-fill" style={{ width: `${pct}%` }} />
-      </div>
-      <div className="exd-progress-foot">
-        <button onClick={onCancel} disabled={cancelling}>
-          {cancelling ? "Cancelling…" : "Cancel"}
-        </button>
       </div>
     </div>
   );

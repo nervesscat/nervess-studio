@@ -104,6 +104,26 @@ describe("menu bar", () => {
     expect(item(edit("playlist", false), "edit", "Select all").disabled).toBeFalsy();
   });
 
+  it("greys what has nothing to act on", () => {
+    const s = (label: string): MenuShortcut => ({ label, keys: ["X"], run: vi.fn() });
+    const paste = "Paste clips at the playhead (onto the selected track)";
+    const all = [paste, "Paste at the cursor", "Select all clips", "Next marker", "Loop the section at the playhead", "Fold / unfold the selected group"].map(s);
+    const nothing = { clips: false, copiedClips: false, copiedNotes: false, group: false, markers: false, section: false };
+    const menus = (area: string, has: Partial<typeof nothing>) => buildMenus(editShortcuts(all, area, false, true, { ...nothing, ...has }), { ...state, hasTrack: true }, actions);
+    const off = (area: string, has: Partial<typeof nothing>, menu: string, label: string) => item(menus(area, has), menu, label).disabled ?? false;
+    expect(off("playlist", {}, "edit", "Paste")).toBe(true);
+    expect(off("playlist", { copiedClips: true }, "edit", "Paste")).toBe(false);
+    // In the piano roll Paste is the notes': clips copied do not turn it on.
+    expect(off("pianoroll", { copiedClips: true }, "edit", "Paste")).toBe(true);
+    expect(off("pianoroll", { copiedNotes: true }, "edit", "Paste")).toBe(false);
+    expect(off("playlist", {}, "edit", "Select all")).toBe(true);
+    expect(off("playlist", {}, "track", "Fold / unfold group")).toBe(true);
+    expect(off("playlist", { group: true }, "track", "Fold / unfold group")).toBe(false);
+    expect(off("playlist", {}, "transport", "Next marker")).toBe(true);
+    expect(off("playlist", { markers: true }, "transport", "Loop section at playhead")).toBe(true);
+    expect(off("playlist", { section: true }, "transport", "Loop section at playhead")).toBe(false);
+  });
+
   it("names the step undo and redo would make", () => {
     const menus = buildMenus(fromGlobal(), { ...state, undoLabel: "Set track volume", redoLabel: null }, actions);
     expect(item(menus, "edit", "Undo volume change").disabled).toBeFalsy();

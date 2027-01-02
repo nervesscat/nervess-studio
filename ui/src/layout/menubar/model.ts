@@ -97,11 +97,12 @@ export function shortcutItem(
   return { keys: s.keys[0] ? format(s.keys[0]) : undefined, run: s.run, ...extra, label: text };
 }
 
+const PASTE = "Paste clips at the playhead (onto the selected track)";
 /** The Edit menu's clip edits, and what each is called in the piano roll. */
 const EDITS: readonly [clips: string, notes: string][] = [
   ["Cut clips", "Cut notes"],
   ["Copy clips", "Copy notes"],
-  ["Paste clips at the playhead (onto the selected track)", "Paste at the cursor"],
+  [PASTE, "Paste at the cursor"],
   ["Duplicate clips after themselves", "Duplicate after the selection"],
   ["Delete clips", "Delete notes"],
   ["Select all clips", "Select all notes"],
@@ -109,19 +110,42 @@ const EDITS: readonly [clips: string, notes: string][] = [
 const NEED_CLIPS = ["Cut clips", "Copy clips", "Duplicate clips after themselves", "Delete clips", "Split selected clips at the playhead"];
 const RENAME = "Rename the selected clip or track";
 
+/** What there is to act on: a menu item that needs what is not there shows greyed. */
+export interface Present {
+  clips: boolean;
+  copiedClips: boolean;
+  copiedNotes: boolean;
+  /** The selected track is a group, or in one. */
+  group: boolean;
+  markers: boolean;
+  /** The playhead is in a section (a marker and something after it). */
+  section: boolean;
+}
+const ALL: Present = { clips: true, copiedClips: true, copiedNotes: true, group: true, markers: true, section: true };
+const NEEDS: readonly [keyof Present, string[]][] = [
+  ["clips", ["Select all clips"]],
+  ["copiedClips", [PASTE]],
+  ["copiedNotes", ["Paste at the cursor"]],
+  ["group", ["Ungroup: dissolve a group, or take a track out of one", "Fold / unfold the selected group"]],
+  ["markers", ["Previous marker", "Next marker"]],
+  ["section", ["Loop the section at the playhead"]],
+];
+
 /**
  * The shortcuts as the Edit menu means them: while the piano roll is in use, Cut, Copy, Delete and
- * the like are its notes', as its keys are; with no clip selected, what needs one is left out
+ * the like are its notes', as its keys are; what needs something that is not there is left out
  * (and shows greyed).
  */
-export function editShortcuts(all: readonly MenuShortcut[], area: string | null, clipSelected: boolean, trackSelected = false): MenuShortcut[] {
+export function editShortcuts(all: readonly MenuShortcut[], area: string | null, clipSelected: boolean, trackSelected = false, present: Present = ALL): MenuShortcut[] {
   const of = new Map(all.map((s) => [s.label, s]));
+  for (const [what, labels] of NEEDS) if (!present[what]) for (const label of labels) of.delete(label);
   for (const label of NEED_CLIPS) if (!clipSelected) of.delete(label);
   if (!clipSelected && !trackSelected) of.delete(RENAME);
   if (area === "pianoroll")
     for (const [clips, notes] of EDITS) {
       const s = of.get(notes);
       if (s) of.set(clips, { ...s, label: clips });
+      else if (notes === "Paste at the cursor" && !present.copiedNotes) of.delete(clips);
     }
   return [...of.values()];
 }

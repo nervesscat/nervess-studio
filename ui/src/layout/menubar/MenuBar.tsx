@@ -9,7 +9,10 @@ import { formatCombo, listShortcuts, onShortcutsChange, shortcutFor } from "../.
 import { useShallow } from "zustand/react/shallow";
 import { useStudio } from "../../store";
 import { focusArea, lastArea } from "../focus";
-import { buildMenus, editShortcuts, menuForMnemonic, ownItems, stepMenu, type MenuActions, type MenuShortcut, type MenuState, type TopMenu } from "./model";
+import { buildMenus, editShortcuts, menuForMnemonic, ownItems, stepMenu, type MenuActions, type MenuShortcut, type MenuState, type Present, type TopMenu } from "./model";
+import { copied } from "../../lib/copied";
+import { songEnd } from "../../panels/Playlist/geometry";
+import { sectionAt } from "../../panels/Playlist/markers";
 import { About, openAbout } from "./About";
 import "./menubar.css";
 import { askConfirm, askText } from "../../overlays/questions";
@@ -28,7 +31,23 @@ function currentShortcuts(): MenuShortcut[] {
     const keys = Array.isArray(def.keys) ? def.keys : [def.keys];
     out.set(def.label, { label: def.label, keys, run: () => def.run(new KeyboardEvent("keydown")) });
   }
-  return editShortcuts([...out.values()], lastArea(), useStudio.getState().selectedClips.length > 0, useStudio.getState().selectedTrack !== null);
+  return editShortcuts([...out.values()], lastArea(), useStudio.getState().selectedClips.length > 0, useStudio.getState().selectedTrack !== null, present());
+}
+
+/** What the song has right now for the menus to act on. */
+function present(): Present {
+  const { project: p, selectedTrack, transport } = useStudio.getState();
+  const clips = p?.clips ?? [];
+  const markers = p?.markers ?? [];
+  const track = p?.tracks.find((t) => t.id === selectedTrack);
+  return {
+    clips: clips.length > 0,
+    copiedClips: copied.clips > 0,
+    copiedNotes: copied.notes > 0,
+    group: track?.kind === "group" || track?.group != null,
+    markers: markers.length > 0,
+    section: !!sectionAt(markers, transport.position_beats, songEnd(clips, p?.loop_region ?? null)),
+  };
 }
 
 const st = () => useStudio.getState();

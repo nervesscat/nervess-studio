@@ -37,6 +37,7 @@ import {
   type View,
 } from "./geometry";
 import { pastePlan, pasteTarget } from "./clipboard";
+import { copied } from "../../lib/copied";
 import { canSplit, splitCommand } from "./edit";
 import { clipMenu, laneMenu } from "./menus";
 import type { RunAudioTool } from "./audioToolMenu";
@@ -1052,7 +1053,10 @@ export function Playlist() {
   };
   const loopSection = (beat: number) => {
     const s = sectionAt(markers, beat, songEnd(clips, loop));
-    if (!s) return;
+    if (!s)
+      return useStudio
+        .getState()
+        .setError(markers.some((m) => m.beat <= beat) ? "Nothing plays after this marker yet, so there is no section to loop" : "Add a marker on the ruler to make a section to loop");
     void run({ type: "set_loop_region", region: s.region });
     useStudio.getState().note("loop", { enabled: true, region: s.region, section: s.marker.name });
   };
@@ -1220,7 +1224,9 @@ export function Playlist() {
     );
   };
   const copySelected = (list = selectedList()) => {
-    if (list.length) setClipboard(list.map((c) => structuredClone(c)));
+    if (!list.length) return;
+    setClipboard(list.map((c) => structuredClone(c)));
+    copied.clips = list.length;
   };
   const cutSelected = (list = selectedList()) => {
     if (!list.length) return;

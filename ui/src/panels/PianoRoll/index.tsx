@@ -11,6 +11,7 @@ import { describeChords, snapToScale, transposeInScale } from "./harmony";
 import { useShortcuts } from "../../shortcuts";
 import { bindKeys, PIANOROLL_KEYS } from "../../shortcuts/keymap";
 import { currentBeat, useStudio } from "../../store";
+import { copied } from "../../lib/copied";
 import { glideX } from "../../lib/frameWrite";
 import { useEdgeScroll } from "../../lib/edgeScroll";
 import { draw, readPalette, type Palette } from "./draw";
@@ -632,6 +633,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     if (!sel.length) return false;
     const s0 = g.startOf(sel);
     clipboard = sel.map((n) => ({ ...spec(n), start: tidy(n.start - s0) }));
+    copied.notes = clipboard.length;
     return true;
   };
 

@@ -1316,6 +1316,19 @@ export function Playlist() {
       return top >= v.scrollY && top + v.trackH <= v.scrollY + size.h ? v : clampView({ ...v, scrollY: top - size.h / 2 });
     });
   }, [selectedTrack, selectedRow, size.h]);
+  // An editor that opens or grows takes the playlist's lower edge: the selected track stays in sight if it was.
+  const height = useRef(0);
+  useEffect(() => {
+    const was = height.current;
+    height.current = size.h;
+    if (selectedRow < 0 || size.h <= 0 || size.h >= was) return;
+    setView((v) => {
+      const top = rowTop(selectedRow, v) + v.scrollY;
+      const end = top + v.trackH;
+      const seen = end > v.scrollY && top < v.scrollY + was;
+      return !seen || end <= v.scrollY + size.h ? v : clampView({ ...v, scrollY: Math.min(top, end - size.h) });
+    });
+  }, [size.h, selectedRow, clampView]);
   const toggleAutomation = (track: Id) => {
     const next = openLanes.has(track) ? automationOpen.filter((t) => t !== track) : [...automationOpen, track];
     setUi({ automationOpen: next });

@@ -61,3 +61,21 @@ test("a drag over the mute buttons mutes every track it passes, in one undo step
   await page.keyboard.press("Control+z");
   await expectProject(request, (p) => p.tracks.every((t) => !t.mute), "one undo takes it all back");
 });
+
+test("the selected track stays in sight when an editor takes the playlist's lower half", async ({ studio: page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const names = ["A", "B", "C", "D", "E"];
+  const added = await request.post("/api/commands", { data: { commands: names.map((name) => ({ type: "add_track", name, kind: "instrument", color: null, index: null })) } });
+  expect(added.ok()).toBe(true);
+  await page.getByRole("radio", { name: "Arrange" }).click();
+  const header = page.locator('[data-testid="track-header"]').nth(2);
+  await header.click({ position: { x: 40, y: 12 } });
+  await page.getByRole("radio", { name: "Mix" }).click();
+  const lanes = page.getByTestId("playlist-lanes");
+  await expect
+    .poll(async () => {
+      const [t, l] = [(await header.boundingBox())!, (await lanes.boundingBox())!];
+      return t.y >= l.y - 2 && t.y < l.y + l.height;
+    })
+    .toBe(true);
+});

@@ -25,10 +25,10 @@ export const MAX_TOASTS = 4;
 export const TTL: Record<ToastKind, number> = { error: 7000, info: 3500, success: 3500 };
 
 /** Adds a toast (or bumps the identical one showing), keeping the newest MAX_TOASTS. */
-export function pushToast(list: readonly Toast[], kind: ToastKind, text: string, now: number, id: number, action?: ToastAction): Toast[] {
+export function pushToast(list: readonly Toast[], kind: ToastKind, text: string, now: number, id: number, action?: ToastAction, ttl = TTL[kind]): Toast[] {
   const same = list.find((t) => t.kind === kind && t.text === text);
   if (same) return list.map((t) => (t === same ? { ...t, count: t.count + 1, at: now, action } : t));
-  return [...list, { id, kind, text, count: 1, at: now, ttl: TTL[kind], action }].slice(-MAX_TOASTS);
+  return [...list, { id, kind, text, count: 1, at: now, ttl, action }].slice(-MAX_TOASTS);
 }
 
 /** The toasts still showing at `now`; `hovered` ones never expire. */
@@ -49,8 +49,9 @@ let nextId = 1;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-export function toast(text: string, kind: ToastKind = "info", action?: ToastAction) {
-  toasts = pushToast(toasts, kind, text, performance.now(), nextId++, action);
+/** `stays`: until it is clicked away, for what must not be missed. */
+export function toast(text: string, kind: ToastKind = "info", action?: ToastAction, stays = false) {
+  toasts = pushToast(toasts, kind, text, performance.now(), nextId++, action, stays ? Infinity : undefined);
   emit();
 }
 

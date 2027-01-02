@@ -44,7 +44,9 @@ function save(key: string, { collapsedGroups, automationOpen }: SongView, revisi
 export function anotherSong(prev: Project, next: Project): boolean {
   const [a, b] = [prev.file?.path ?? null, next.file?.path ?? null];
   if (a !== b) return prev.tracks !== next.tracks;
-  // An unsaved one after an unsaved one: nothing to undo or redo in it yet, and other tracks.
+  const [from, to] = [prev.file?.opened_at_ms, next.file?.opened_at_ms];
+  if (b === null && from !== undefined && to !== undefined) return from !== to;
+  // An older studio does not say when it was opened. An unsaved one after an unsaved one: nothing to undo or redo in it yet, and other tracks.
   return b === null && !next.can_undo && !next.can_redo && (!!prev.can_undo || !!prev.can_redo || prev.tracks !== next.tracks);
 }
 

@@ -48,6 +48,8 @@ export interface Project {
 export interface ProjectFileStatus {
   path: string | null;
   dirty: boolean;
+  /** Unix ms when this song was opened: another number, another opening. Older studios leave it out. */
+  opened_at_ms?: number;
 }
 
 /** `GET /api/files/current` (and the reply of new, open, recover, save, save-as). */

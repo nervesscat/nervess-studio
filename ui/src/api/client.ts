@@ -85,6 +85,7 @@ import type {
 import { decodePeaks } from "./peaksBinary";
 import { wakeFrames } from "../components/ticker";
 import { plainError, request } from "../lib/errors";
+import { openHere } from "../lib/openedHere";
 
 // Every request here says it in words when it never reaches the studio.
 const fetch = request;
@@ -253,21 +254,21 @@ export const api = {
     /** The open project's previous versions with what each holds, newest first. */
     versions: () => fetch("/api/files/versions").then((r) => json<ProjectVersion[]>(r)),
     /** Opens a previous version as unsaved changes to the open file. */
-    restoreVersion: (path: string) => post("/api/files/versions/restore", { path }).then((r) => json<FileStatus>(r)),
-    new: (name?: string) => post("/api/files/new", name ? { name } : {}).then((r) => json<FileStatus>(r)),
+    restoreVersion: (path: string) => openHere(post("/api/files/versions/restore", { path }).then((r) => json<FileStatus>(r))),
+    new: (name?: string) => openHere(post("/api/files/new", name ? { name } : {}).then((r) => json<FileStatus>(r))),
     /** Absolute, or relative to the studio's projects folder. */
-    open: (path: string) => post("/api/files/open", { path }).then((r) => json<FileStatus>(r)),
+    open: (path: string) => openHere(post("/api/files/open", { path }).then((r) => json<FileStatus>(r))),
     /** Saves to the project's file; fails (409) while it has none: use `saveAs`. */
     save: () => post("/api/files/save").then((r) => json<FileStatus>(r)),
     saveAs: (path: string) => post("/api/files/save-as", { path }).then((r) => json<FileStatus>(r)),
     /** Writes the project to another file and stays on the open one. */
     saveCopy: (path: string) => post("/api/files/save-copy", { path }).then((r) => json<{ path: string }>(r)),
     /** Opens the project's file again, dropping the unsaved changes (autosaved first). */
-    revert: () => post("/api/files/revert").then((r) => json<FileStatus>(r)),
+    revert: () => openHere(post("/api/files/revert").then((r) => json<FileStatus>(r))),
     /** Autosaves newer than their file, and whether the last session crashed. */
     unsaved: () => fetch("/api/files/unsaved").then((r) => json<UnsavedWork>(r)),
     /** Opens an autosave as unsaved changes to the file it came from. */
-    recoverUnsaved: (autosave: string) => post("/api/files/unsaved/open", { autosave }).then((r) => json<FileStatus>(r)),
+    recoverUnsaved: (autosave: string) => openHere(post("/api/files/unsaved/open", { autosave }).then((r) => json<FileStatus>(r))),
     /** Deletes one autosave, or all of them without an argument. */
     discardUnsaved: (autosave?: string) =>
       post("/api/files/unsaved/discard", autosave ? { autosave } : {}).then((r) => json<UnsavedWork>(r)),
@@ -279,7 +280,7 @@ export const api = {
     /** The demo songs built into the studio. */
     demos: () => fetch("/api/files/demos").then((r) => json<DemoEntry[]>(r)),
     /** Opens a demo unsaved, with no file: Save asks where to put it. */
-    openDemo: (id: string) => post("/api/files/demos/open", { id }).then((r) => json<FileStatus>(r)),
+    openDemo: (id: string) => openHere(post("/api/files/demos/open", { id }).then((r) => json<FileStatus>(r))),
   },
   /** Adds a MIDI file's tracks and clips (one undo step). */
   importMidi: (file: Blob, opts: MidiImportOptions = {}) => {
@@ -444,7 +445,7 @@ export const api = {
     rename: (from: string, to: string) => post("/api/templates/rename", { from, to }).then((r) => json<Template>(r)),
     delete: (name: string) => post("/api/templates/delete", { name }).then((r) => json<unknown>(r)),
     /** Replaces the open project with a new one from the template. */
-    new: (name: string) => post("/api/templates/new", { name }).then((r) => json<FileStatus>(r)),
+    new: (name: string) => openHere(post("/api/templates/new", { name }).then((r) => json<FileStatus>(r))),
   },
   /** The human's privacy controls for the action log. */
   log: {

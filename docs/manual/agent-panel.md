@@ -71,6 +71,12 @@ A request written while another song was open says so (**in Night Drive**), to y
 The **×** on an open request takes it back: it leaves the inbox and its words return to the box, to
 be changed and sent again.
 
+## When an agent opens another song
+
+An agent can start or open a song, which takes the place of the one on screen. A message says which
+agent did it. If you had unsaved changes it stays until you click it away: they were autosaved, and
+**Unsaved work…** opens the list to get them back from.
+
 ## Ask the agent
 
 Ctrl+Shift+A (also in the [command palette](window.md#command-palette), and in text fields)

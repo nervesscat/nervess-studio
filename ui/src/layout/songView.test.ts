@@ -89,4 +89,10 @@ describe("what is open in a song stays with the song", () => {
     expect(anotherSong(p, undone)).toBe(false);
     expect(anotherSong(p, { ...undone, can_redo: false })).toBe(true);
   });
+
+  it("knows an unsaved song from the next one by when it was opened, however fast it was edited", () => {
+    const at = (opened_at_ms: number, can_undo: boolean) => ({ ...song(null, 1), can_undo, file: { path: null, dirty: true, opened_at_ms } }) as unknown as Project;
+    expect(anotherSong(at(1, true), at(2, true))).toBe(true);
+    expect(anotherSong(at(1, true), at(1, false))).toBe(false);
+  });
 });

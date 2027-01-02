@@ -35,6 +35,7 @@ import { loadUserPresets } from "./lib/userPresets";
 import { installCancelDrag } from "./lib/cancelDrag";
 import { installSongPlace } from "./layout/songPlace";
 import { installSongView } from "./layout/songView";
+import { installSongReplaced } from "./overlays/songReplaced";
 import { Preferences } from "./overlays/Preferences";
 import { Toasts } from "./overlays/Toasts";
 import { toast } from "./overlays/toasts";
@@ -85,6 +86,7 @@ export function App() {
     const uninstall = installShortcuts();
     const unkeep = keepFocus();
     const unview = installSongView();
+    const untell = installSongReplaced();
     const unplace = installSongPlace();
     const unregister = registerShortcuts("global", globalShortcuts());
     // Every registered shortcut, the panels' too, so the native Track and Insert menus reach them.
@@ -94,6 +96,7 @@ export function App() {
     const uninstallGuard = installCloseGuard(() => !!useStudio.getState().project?.file?.dirty);
     return () => {
       uninstallGuard();
+      untell();
       uninstallDrop();
       uninstallMenu();
       unsubscribe();

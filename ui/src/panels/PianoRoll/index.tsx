@@ -731,7 +731,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     mute: toggleSelectionMuted,
     length: (op) => {
       const targets = selected.size ? selectedNotes() : shown;
-      if (targets.length) updateNotes(targets, applyLength(op, targets, shown));
+      if (targets.length) updateNotes(targets, applyLength(op, targets, shown, bar));
     },
   };
 

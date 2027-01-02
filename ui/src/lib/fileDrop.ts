@@ -8,7 +8,7 @@
 import type { Track } from "../api/types";
 import { transportNow, useStudio } from "../store";
 import { importFiles, isFileDrag } from "./files";
-import { beatsPerBar } from "./time";
+import { barOf } from "./meter";
 
 export interface DropTarget {
   midiAt: number;
@@ -20,9 +20,8 @@ export interface DropTarget {
 export function playheadTarget(): DropTarget {
   const s = useStudio.getState();
   const at = Math.max(0, transportNow().position_beats);
-  const bar = s.project ? beatsPerBar(s.project.time_signature) : 4;
   const track = s.project?.tracks.find((t) => t.id === s.selectedTrack) ?? null;
-  return { midiAt: Math.floor(at / bar + 1e-9) * bar, audioAt: at, track };
+  return { midiAt: barOf(s.project, at), audioAt: at, track };
 }
 
 const isProject = (f: File) => /\.nervess$/i.test(f.name);

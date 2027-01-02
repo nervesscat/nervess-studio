@@ -481,6 +481,33 @@ async fn malformed_requests_answer_json_errors() {
 }
 
 #[tokio::test]
+async fn an_agents_new_song_leaves_the_unsaved_ones_alone() {
+    let (app, _dir) = studio("agent-new");
+    let track =
+        json!({ "commands": [{ "type": "add_track", "name": "Mine", "kind": "instrument" }] });
+    let new = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                      "params": { "name": "new_project", "arguments": {} } });
+    let mut kept = Vec::new();
+    for _ in 0..2 {
+        call(&app, "POST", "/api/commands", Some(track.clone())).await;
+        let (_, before) = call(&app, "GET", "/api/project", None).await;
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let (_, r) = call(&app, "POST", "/mcp", Some(new.clone())).await;
+        let to = &r["result"]["structuredContent"]["previous_autosave"];
+        kept.push(to.as_str().expect("the old song is autosaved").to_string());
+        let (_, after) = call(&app, "GET", "/api/project", None).await;
+        assert_ne!(
+            before["file"]["opened_at_ms"],
+            after["file"]["opened_at_ms"]
+        );
+    }
+    // Both were called Untitled and neither had a file.
+    assert_ne!(kept[0], kept[1]);
+    let (_, work) = call(&app, "GET", "/api/files/unsaved", None).await;
+    assert_eq!(work["items"].as_array().unwrap().len(), 2, "{work}");
+}
+
+#[tokio::test]
 async fn a_request_names_its_song_when_another_is_open() {
     let (app, _dir) = studio("inbox-song");
     let name = |n: &str| json!({ "commands": [{ "type": "set_project_name", "name": n }] });

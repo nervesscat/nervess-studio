@@ -199,12 +199,22 @@ pub(crate) fn load(
     project: Project,
     path: Option<&Path>,
 ) -> Result<Option<PathBuf>, String> {
+    let data = data_dir(ctx);
     let old = ctx.session.project();
     let previous = if old.tracks.is_empty() && old.clips.is_empty() {
         None
     } else {
-        let current = current_file(ctx);
-        Some(doc::autosave(&data_dir(ctx), current.as_deref(), old).map_err(|e| e.to_string())?)
+        let current = ctx.host.as_ref().and_then(|h| h.project_file());
+        let to = match &current {
+            Some(_) => doc::autosave_path(&data, current.as_deref(), old),
+            // Two songs with no file may have one name: never over another's unsaved work.
+            None => ctx
+                .host
+                .as_mut()
+                .and_then(|h| h.autosave_target(old))
+                .unwrap_or_else(|| doc::free_autosave_path(&data, old)),
+        };
+        Some(doc::autosave_at(&to, current.as_deref(), old).map_err(|e| e.to_string())?)
     };
     ctx.session.load(project);
     let revision = ctx.session.revision();

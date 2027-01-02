@@ -86,13 +86,20 @@ impl Studio {
         self.session.load(project);
         self.path = path;
         self.saved_revision = self.session.revision();
+        self.opened();
+        let detail = json!({ "project": self.session.project(), "path": self.path });
+        self.session
+            .note_event(actor, source, "project_loaded", detail);
+    }
+
+    /// Another project has taken the place of the open one, whoever opened it (the UI through
+    /// [`Studio::load`], an agent through its tools): what was kept of the old one's autosave is
+    /// forgotten, or the new one would be written over the old one's unsaved work.
+    pub fn opened(&mut self) {
         self.autosaved_revision = self.saved_revision;
         self.untitled_autosave = None;
         self.autosaved_at = None;
         self.opened_at_ms = now_ms();
-        let detail = json!({ "project": self.session.project(), "path": self.path });
-        self.session
-            .note_event(actor, source, "project_loaded", detail);
     }
 
     /// Where audio clips' relative sample paths resolve: next to the project's file, else in

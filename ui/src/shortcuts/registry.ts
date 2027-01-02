@@ -125,6 +125,20 @@ export function holdKeys(e: { nativeEvent: KeyboardEvent; stopPropagation: () =>
   if (shortcutFor(e.nativeEvent) || selectsPage(e.nativeEvent)) e.preventDefault();
 }
 
+/**
+ * A studio-wide key pressed in a field: what is typed there is taken first, as a click elsewhere
+ * takes it, or F7 would throw a fader's new value away and Ctrl+S would save without it. A field
+ * that is still there afterwards (a search) has the keyboard back, unless the key moved it on.
+ */
+export function takeTyped(el: HTMLElement): void {
+  if (el.tagName === "SELECT") return;
+  el.blur();
+  // A microtask: after the panel has drawn itself without the field, before the key's next listener.
+  queueMicrotask(() => {
+    if (el.isConnected && document.activeElement === document.body) el.focus({ preventScroll: true });
+  });
+}
+
 /** Installs the one window listener; returns the uninstall. */
 export function installShortcuts(): () => void {
   const onKey = (e: KeyboardEvent) => {
@@ -135,6 +149,7 @@ export function installShortcuts(): () => void {
       return;
     }
     e.preventDefault();
+    if (isTextTarget(e.target)) takeTyped(e.target as HTMLElement);
     d.run(e);
   };
   // A field that keeps its keys from the panel around it (a name, a typed value, a dropdown) still

@@ -10,7 +10,7 @@ import {
   genres,
   grouped,
   keyLabel,
-  parsePinValue,
+  pinFor,
   pinnable,
   type Change,
   type Explanation,
@@ -48,7 +48,7 @@ export function Taste() {
   // Read again when the studio is back after it was away.
   const connected = useStudio((s) => s.connected);
   const [open, setOpen] = useState<{ key: string; why: Explanation | null } | null>(null);
-  const [pinning, setPinning] = useState<{ key: string; text: string; note: string } | null>(null);
+  const [pinning, setPinning] = useState<Pinning | null>(null);
   const [genreText, setGenreText] = useState("");
   const seq = useRef(0);
 
@@ -96,8 +96,10 @@ export function Taste() {
 
   const savePin = () => {
     if (!pinning) return;
-    const value = parsePinValue(pinning.text);
-    if (value === null) return;
+    const pin = pinFor(pinning.learnt, pinning.text);
+    if (pin === null) return;
+    if ("error" in pin) return setPinning({ ...pinning, error: pin.error });
+    const { value } = pin;
     const note = pinning.note.trim();
     void run({ action: "pin", key: pinning.key, value, ...(note ? { note } : {}) });
     setPinning(null);
@@ -193,7 +195,7 @@ export function Taste() {
                 open={open?.key === f.key ? open.why && nameWhy(open.why, names) : undefined}
                 pinning={pinning?.key === f.key ? pinning : null}
                 onWhy={() => toggleWhy(f.key)}
-                onPin={() => setPinning({ key: f.key, text: String(f.value), note: "" })}
+                onPin={() => setPinning({ key: f.key, learnt: f.value, text: String(f.value), note: "" })}
                 onPinEdit={(p) => setPinning(p)}
                 onPinSave={savePin}
                 onPinCancel={() => setPinning(null)}
@@ -230,14 +232,23 @@ const nameWhy = (why: Explanation, names: ReadonlyMap<string, string>): Explanat
   because: why.because.map((b) => withNames(b, names)),
 });
 
+/** A pin being typed: what the fact's learnt value is, and what was wrong with the last try. */
+interface Pinning {
+  key: string;
+  learnt: unknown;
+  text: string;
+  note: string;
+  error?: string;
+}
+
 interface FactRowProps {
   fact: Fact;
   label: string;
   open: Explanation | null | undefined;
-  pinning: { key: string; text: string; note: string } | null;
+  pinning: Pinning | null;
   onWhy: () => void;
   onPin: () => void;
-  onPinEdit: (p: { key: string; text: string; note: string }) => void;
+  onPinEdit: (p: Pinning) => void;
   onPinSave: () => void;
   onPinCancel: () => void;
   onForget: () => void;
@@ -286,7 +297,7 @@ export function FactRow({ fact: f, label, open, pinning, onWhy, onPin, onPinEdit
       </div>
       {pinning && (
         <div className="tst-pin">
-          <input autoFocus aria-label={`Value for ${label}`} value={pinning.text} onChange={(e) => onPinEdit({ ...pinning, text: e.target.value })} onKeyDown={keys} />
+          <input autoFocus onFocus={(e) => e.target.select()} aria-label={`Value for ${label}`} aria-invalid={!!pinning.error} value={pinning.text} onChange={(e) => onPinEdit({ ...pinning, text: e.target.value, error: undefined })} onKeyDown={keys} />
           <input aria-label="Why (optional)" placeholder="why (optional)" value={pinning.note} maxLength={200} onChange={(e) => onPinEdit({ ...pinning, note: e.target.value })} onKeyDown={keys} />
           <button type="button" onClick={onPinSave}>
             Pin
@@ -294,6 +305,11 @@ export function FactRow({ fact: f, label, open, pinning, onWhy, onPin, onPinEdit
           <button type="button" onClick={onPinCancel}>
             Cancel
           </button>
+          {pinning.error && (
+            <div className="tst-pin-error" role="alert">
+              {pinning.error}
+            </div>
+          )}
         </div>
       )}
       {open !== undefined && (

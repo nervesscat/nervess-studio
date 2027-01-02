@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { genres, grouped, keyLabel, parsePinValue, pinnable, scopeQuery, withNames, type Fact } from "./model";
+import { genres, grouped, keyLabel, parsePinValue, pinFor, pinnable, scopeQuery, withNames, type Fact } from "./model";
 
 const fact = (key: string): Fact => ({ key, value: 1, text: "", evidence: 1, confidence: "low" });
 
@@ -38,6 +38,13 @@ describe("taste panel model", () => {
     expect(parsePinValue("1e3")).toBe("1e3");
     expect(parsePinValue("  ")).toBeNull();
     expect(pinnable("tempo") && !pinnable("said:3") && !pinnable("agent:claude")).toBe(true);
+  });
+
+  it("takes a number where a number was learnt, with its unit, and refuses a word", () => {
+    expect(["124", "120 bpm", "120,5", "-6 dB"].map((t) => pinFor(115, t))).toEqual([{ value: 124 }, { value: 120 }, { value: 120.5 }, { value: -6 }]);
+    expect(pinFor(115, "115fast")).toEqual({ error: "Type a number, such as 115" });
+    expect(pinFor("A minor", "D dorian")).toEqual({ value: "D dorian" });
+    expect(pinFor(115, " ")).toBeNull();
   });
 
   it("scopes and genres", () => {

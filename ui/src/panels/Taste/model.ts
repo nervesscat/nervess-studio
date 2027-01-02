@@ -2,6 +2,7 @@
 // studio_log::corrections::Corrections), the explain route (brief::Explanation) and the
 // correction requests (corrections::Change). Mirrors the Rust types.
 import { plainError, request as fetch } from "../../lib/errors";
+import { decimalPoint } from "../../components/scale";
 
 export type Confidence = "low" | "medium" | "high";
 
@@ -172,6 +173,18 @@ export function parsePinValue(text: string): number | string | null {
   if (!t) return null;
   const n = Number(t);
   return Number.isFinite(n) && /^[-+]?(\d+\.?\d*|\.\d+)$/.test(t) ? n : t;
+}
+
+/**
+ * What is typed to pin a fact whose learnt value is `learnt`. Where that is a number, so must the pin
+ * be (agents read it as one); a unit after it is understood ("120 bpm", "-6 dB"). Null: nothing typed.
+ */
+export function pinFor(learnt: unknown, text: string): { value: number | string } | { error: string } | null {
+  const t = text.trim();
+  if (!t) return null;
+  if (typeof learnt !== "number") return { value: parsePinValue(t)! };
+  const m = /^([-+−]?(?:\d+\.?\d*|\.\d+))\s*(?:bpm|dB|%)?$/i.exec(decimalPoint(t));
+  return m ? { value: Number(m[1].replace("−", "-")) } : { error: `Type a number, such as ${learnt}` };
 }
 
 /** Whether a fact can be pinned to a new value (what was said is the human's own already). */

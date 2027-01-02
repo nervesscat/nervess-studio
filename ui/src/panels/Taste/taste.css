@@ -29,8 +29,9 @@
 .tst-tools .icon-btn { height: 18px; padding: 0 5px; font-size: var(--fs-tiny); }
 .tst-row.is-forgotten .tst-key { cursor: default; text-decoration: line-through; color: var(--dim); }
 .tst-row.is-forgotten .tst-tools { visibility: visible; }
-.tst-pin { display: flex; gap: 4px; padding: 2px 6px 4px 184px; }
+.tst-pin { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 6px 4px 184px; }
 .tst-pin input:first-child { width: 120px; }
+.tst-pin-error { flex: 1 1 100%; color: var(--danger); font-size: var(--fs-small); }
 .tst-pin input + input { flex: 1; min-width: 80px; }
 .tst-why { margin: 0; padding: 2px 6px 6px 190px; list-style: none; color: var(--muted); font: var(--fs-tiny) var(--mono); white-space: normal; }
 .tst-why li { padding: 1px 0; }

@@ -1401,8 +1401,8 @@ fn note_taste(finals: &[(&Project, f64)]) -> NoteTaste {
     let mut scales: HashMap<String, usize> = HashMap::new();
     for (p, w) in finals {
         let mut pc = [0.0f64; 12];
-        // (start, pitch) of the lowest note at the earliest start: where the song sets its key.
-        let mut first: Option<(f64, u8)> = None;
+        // The notes at the earliest start: where the song sets its key.
+        let mut opening: (f64, Vec<u8>) = (f64::INFINITY, Vec::new());
         for c in &p.clips {
             let ClipContent::Midi { notes } = &c.content else {
                 continue;
@@ -1421,13 +1421,16 @@ fn note_taste(finals: &[(&Project, f64)]) -> NoteTaste {
                 if !drums {
                     pc[(n.pitch % 12) as usize] += n.length.max(0.0);
                     let at = c.start + n.start;
-                    if first.is_none_or(|(t, p)| at < t - 1e-9 || (at <= t + 1e-9 && n.pitch < p)) {
-                        first = Some((at, n.pitch));
+                    if at < opening.0 - 1e-9 {
+                        opening = (at, Vec::new());
+                    }
+                    if at <= opening.0 + 1e-9 {
+                        opening.1.push(n.pitch);
                     }
                 }
             }
         }
-        let bass = first.map(|(_, p)| p % 12);
+        let bass = opening_root(&opening.1);
         if let Some(k) = detect_key_with_bass(&pc, bass) {
             if let Some((tonic, sc)) = scale_centre(&pc, k.tonic, bass) {
                 *scales
@@ -1456,7 +1459,7 @@ fn note_taste(finals: &[(&Project, f64)]) -> NoteTaste {
         } else {
             Vec::new()
         },
-        overall_key: detect_key(&all_pc),
+        overall_key: overall_key(&all_pc, &keys),
         keys: top(&keys, TOP),
         scales: top(&scales, TOP),
         by_instrument,
@@ -1690,6 +1693,32 @@ pub fn scale_centre(pc: &[f64; 12], key_tonic: u8, bass: Option<u8>) -> Option<(
         (Some(m), None) => Some((b, m)),
         _ => at_key.map(|f| (key_tonic, f)),
     }
+}
+
+/// The pitch class a song opens on: the root of its first chord, whichever note of it is lowest (an
+/// A minor with C at the bottom is still A), else the lowest note.
+fn opening_root(pitches: &[u8]) -> Option<u8> {
+    let lowest = pitches.iter().min()? % 12;
+    let has = |pc: u8| pitches.iter().any(|p| p % 12 == pc % 12);
+    (0..12)
+        .map(|i| lowest + i)
+        .find(|r| has(*r) && has(r + 7) && (has(r + 3) || has(r + 4)))
+        .or(Some(lowest))
+        .map(|r| r % 12)
+}
+
+/// The key of all the songs together. Their notes alone do not tell a minor key from its relative
+/// major (A minor / C major); the songs, each read with its bass, do: the one more of them are in.
+fn overall_key(pc: &[f64; 12], keys: &HashMap<String, usize>) -> Option<Key> {
+    let best = detect_key(pc)?;
+    let relative = (best.tonic + if best.scale == "major" { 9 } else { 3 }) % 12;
+    let other = detect_key_with_bass(pc, Some(relative))?;
+    let songs = |k: &Key| keys.get(&k.name).copied().unwrap_or(0);
+    Some(if songs(&other) > songs(&best) {
+        other
+    } else {
+        best
+    })
 }
 
 /// Scores within this of each other are too close to call between a key and its relative.
@@ -2280,6 +2309,32 @@ mod tests {
         assert_eq!(detect_scale(&c, 0).unwrap().name, "major");
         // Every note equally: no scale.
         assert!(detect_scale(&[1.0; 12], 0).is_none());
+    }
+
+    #[test]
+    fn a_song_opens_on_the_root_of_its_first_chord() {
+        assert_eq!(opening_root(&[60, 69, 76]), Some(9)); // A minor over C
+        assert_eq!(opening_root(&[60, 64, 67]), Some(0));
+        assert_eq!(opening_root(&[43, 48]), Some(7)); // no chord: the lowest
+        assert_eq!(opening_root(&[]), None);
+    }
+
+    #[test]
+    fn the_key_over_all_songs_is_the_one_they_are_read_in() {
+        // The notes of C major and A minor, leaning to A: a song that starts on C is in C major.
+        let mut pc = [0.0; 12];
+        for s in MAJOR_SCALE {
+            pc[s] = 1.0;
+        }
+        for (s, w) in [(0, 2.0), (4, 2.0), (7, 1.5), (9, 2.3)] {
+            pc[s] = w;
+        }
+        assert_eq!(detect_key(&pc).unwrap().name, "A minor");
+        let song = detect_key_with_bass(&pc, Some(0)).unwrap().name;
+        assert_eq!(song, "C major");
+        let keys = HashMap::from([(song, 1)]);
+        assert_eq!(overall_key(&pc, &keys).unwrap().name, "C major");
+        assert_eq!(overall_key(&pc, &HashMap::new()).unwrap().name, "A minor");
     }
 
     #[test]

@@ -59,7 +59,7 @@ import { ARRANGER_H } from "./arranger";
 import { TempoLane } from "./TempoLane";
 import { rippleDelete, rippleResize } from "./ripple";
 import { tempoAt } from "../Transport/clock";
-import { barLength, formatPositionIn, meterRuns, snapInMeter } from "../../lib/meter";
+import { barLength, formatPositionIn, meterRuns, snapInMeter, stepInMeter } from "../../lib/meter";
 import { TEMPO_H } from "./tempoLane";
 import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommands } from "./groups";
 import { TrackHeader } from "./TrackHeader";
@@ -1278,9 +1278,12 @@ export function Playlist() {
     );
   };
   const nudge = (dir: 1 | -1) => {
-    const step = snapStep(snap, sig, view.pxPerBeat) || 0.25;
     const sel = selectedList();
-    if (!sel.length || (dir < 0 && Math.min(...sel.map((c) => c.start)) - step < -1e-9)) return;
+    if (!sel.length) return;
+    // A step of the grid where the first of them is going: after a meter change a bar is as long as there.
+    const at = Math.min(...sel.map((c) => c.start));
+    const step = stepInMeter(meterBars, dir < 0 ? at - 1e-6 : at, snapStep(snap, sig, view.pxPerBeat) || 0.25);
+    if (dir < 0 && at - step < -1e-9) return;
     byKey.current = true;
     void run(...sel.map((c): Command => ({ type: "move_clip", clip: c.id, start: c.start + dir * step, track: null })));
   };

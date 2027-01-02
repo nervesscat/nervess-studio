@@ -60,6 +60,13 @@ export function snapToBar(runs: readonly MeterRun[], beat: number, round = false
   return into > (next - start) / 2 ? next : start;
 }
 
+/** A grid `step` of the start meter (`snapStep`) in the meter at `beat`: a bar of 4/4 is a bar of 3/4 there. */
+export function stepInMeter(runs: readonly MeterRun[], beat: number, step: number): number {
+  const r = runAt(runs, beat);
+  const first = runs[0];
+  return step >= first.len - EPS ? (step / first.len) * r.len : (step / sigBeat(first.sig)) * sigBeat(r.sig);
+}
+
 /**
  * `snapTo` on the grid the ruler draws. `step` is a step of the start meter (`snapStep`): a bar of 4/4
  * is a bar of 3/4 after a change to it, and the lines are counted from the change.
@@ -67,8 +74,7 @@ export function snapToBar(runs: readonly MeterRun[], beat: number, round = false
 export function snapInMeter(runs: readonly MeterRun[], beat: number, step: number, mode: "round" | "floor" | "ceil" = "round"): number {
   if (!(step > 0) || runs.length < 2) return snapTo(beat, step, mode);
   const r = runAt(runs, beat);
-  const first = runs[0];
-  const own = step >= first.len - EPS ? (step / first.len) * r.len : (step / sigBeat(first.sig)) * sigBeat(r.sig);
+  const own = stepInMeter(runs, beat, step);
   const to = r.at + snapTo(beat - r.at, own, mode);
   const next = runs[runs.indexOf(r) + 1];
   return roundBeats(next ? Math.min(to, next.at) : to);

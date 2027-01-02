@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { barAt, barStart, formatPositionIn, gridLines, meterAt, meterRuns, parsePositionIn, snapInMeter, snapToBar, stepBarIn } from "./meter";
+import { barAt, barStart, formatPositionIn, gridLines, meterAt, meterRuns, parsePositionIn, snapInMeter, snapToBar, stepBarIn, stepInMeter } from "./meter";
 
 // 2 bars of 4/4, then 7/8 (3.5 beats a bar) from beat 8, then 3/4 from beat 15.
 const runs = meterRuns([4, 4], [
@@ -84,5 +84,10 @@ describe("meter", () => {
     expect(parsePositionIn(runs, "4:2")).toBe(12);
     expect(parsePositionIn(runs, "6")).toBe(18);
     expect(parsePositionIn(runs, "x")).toBeNull();
+  });
+
+  it("a grid step is as long as the meter there makes it", () => {
+    const runs = meterRuns([7, 8], [{ beat: 28, numerator: 3, denominator: 4 }]);
+    expect([stepInMeter(runs, 0, 3.5), stepInMeter(runs, 28, 3.5), stepInMeter(runs, 28, 0.5)]).toEqual([3.5, 3, 1]);
   });
 });

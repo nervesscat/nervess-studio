@@ -44,7 +44,7 @@ Each track header:
 
 | Gesture | Effect |
 | --- | --- |
-| Double-click an empty lane | New one-bar MIDI clip at that bar (instrument tracks only). |
+| Double-click an empty lane | New one-bar MIDI clip at that bar (instrument tracks; any other track says what goes there). |
 | Click | Select (narrows to that clip). Shift- or Ctrl-click adds; on a selected clip, removes it from the selection. |
 | Drag on empty space | Marquee select (Shift/Ctrl: add to the selection). |
 | Drag a clip | Move the selection in time and across tracks, on the snap grid (Alt: free). Held at the edge, the song scrolls on under it; so for a resize, a loop, a marker and a selection box. |

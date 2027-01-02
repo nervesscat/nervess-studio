@@ -40,7 +40,8 @@ import { setCurve } from "../../automation/model";
 import { onAnotherSong } from "../../lib/anotherSong";
 import { pastePlan, pasteTarget, tracksHere, type CopiedTrack } from "./clipboard";
 import { PEAK_LEVELS } from "./waveform";
-import { nothingPicked, type EditKey } from "../../lib/nothingPicked";
+import { holdsNoNotes, nothingPicked, type EditKey } from "../../lib/nothingPicked";
+import { toast } from "../../overlays/toasts";
 import { copied } from "../../lib/copied";
 import { canSplit, splitCommand } from "./edit";
 import { clipMenu, joinCommands, laneMenu } from "./menus";
@@ -855,7 +856,9 @@ export function Playlist() {
       return;
     }
     const t = tracks[yToRow(y, view)];
-    if (!t || t.kind !== "instrument") return;
+    if (!t) return;
+    const why = holdsNoNotes(t);
+    if (why) return void toast(why);
     newClipAt(t.id, Math.max(0, snapAt(xToBeat(x, view), bar, "floor")));
   };
 
@@ -871,7 +874,7 @@ export function Playlist() {
     if (!project) return;
     const sel = useStudio.getState().selectedTrack;
     const t = tracks.find((t) => t.id === sel && t.kind === "instrument") ?? tracks.find((t) => t.kind === "instrument");
-    if (!t) return;
+    if (!t) return void toast("No track here plays notes yet.", "info", { label: "Add an instrument track", run: () => void addTrack("instrument") });
     newClipAt(t.id, Math.max(0, snapAt(currentBeat(), bar, "floor")));
   };
 

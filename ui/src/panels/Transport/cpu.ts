@@ -9,12 +9,6 @@ export function cpuBand(load: number): CpuBand {
   return load < 0.6 ? "ok" : "warn";
 }
 
-/** A gauge that rises at once and falls slowly, so a short spike stays readable. */
-export function smoothLoad(prev: number, next: number, fall = 0.3): number {
-  if (!Number.isFinite(next) || next < 0) return prev;
-  return next >= prev ? next : prev + (next - prev) * fall;
-}
-
 /** "37%", clamped at 999% so a stalled device does not stretch the bar. */
 export function formatCpu(load: number): string {
   if (!Number.isFinite(load) || load < 0) return "—";

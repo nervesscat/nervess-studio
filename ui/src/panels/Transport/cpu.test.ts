@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AudioInfo } from "../../api/types";
-import { cpuBand, describeAudio, formatCpu, smoothLoad } from "./cpu";
+import { cpuBand, describeAudio, formatCpu } from "./cpu";
 
 const info: AudioInfo = { device: "Built-in", sample_rate: 48000, channels: 2, fallback: null, cpu_load: 0.3, xruns: 1, stalled: false, block_frames: 256, buffer_size: null };
 
@@ -10,14 +10,6 @@ describe("transport CPU gauge", () => {
     expect(cpuBand(0.75)).toBe("warn");
     expect(cpuBand(0.95)).toBe("hot");
     expect(cpuBand(NaN)).toBe("hot");
-  });
-  it("rises at once and falls slowly, ignoring junk", () => {
-    expect(smoothLoad(0.2, 0.8)).toBe(0.8);
-    const down = smoothLoad(0.8, 0.2);
-    expect(down).toBeGreaterThan(0.2);
-    expect(down).toBeLessThan(0.8);
-    expect(smoothLoad(0.5, NaN)).toBe(0.5);
-    expect(smoothLoad(0.5, -1)).toBe(0.5);
   });
   it("formats and clamps", () => {
     expect(formatCpu(0.374)).toBe("37%");

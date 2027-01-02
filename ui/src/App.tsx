@@ -1,3 +1,4 @@
+import { useMissingNotice } from "./lib/missingNotice";
 import { useEffect, useLayoutEffect } from "react";
 import { api, subscribe } from "./api/client";
 import { useStudio } from "./store";
@@ -49,6 +50,7 @@ function WindowTitle() {
   useEffect(() => {
     document.title = title;
   }, [title]);
+  useMissingNotice();
   return null;
 }
 

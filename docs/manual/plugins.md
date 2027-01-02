@@ -67,8 +67,9 @@ the same kinds with `create_track` and `add_effect`.
 ## When a plugin is missing
 
 A project that uses a plugin this machine does not have still opens: the device keeps its
-stored values (shown as editable numbers in the rack) and its saved state, but is not loaded:
-a missing instrument is silent. The studio reports the load failure once on its console.
+stored values and its saved state, but is not loaded: a missing instrument is silent, a missing
+effect passes the sound through. A message names what is missing, and the device is marked ⚠ in
+the playlist, the mixer and the rack.
 Install the plugin and restart (or rescan), and it sounds again with its state. Run
 `nervess doctor` to see what the install sees, and the
 [MCP reference](mcp/README.md) for the plugin tools.

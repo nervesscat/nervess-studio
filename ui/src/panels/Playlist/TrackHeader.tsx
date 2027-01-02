@@ -5,6 +5,7 @@ import { Knob, Meter, PanKnob, Toggle, memoLatest } from "../../components";
 import { useStudio } from "../../store";
 import { openTrackMenu } from "./openTrackMenu";
 import { clickMode, muteCommands, slotName, soloCommands } from "../Mixer/helpers";
+import { isMissing, missingEffect, missingWord } from "../../lib/missingDevices";
 import { formatDelay } from "../../lib/trackDelay";
 
 /** A meter frame older than this reads as silence. */
@@ -78,6 +79,7 @@ function TrackHeaderView({
     }, 350);
   };
 
+  const missing = !!track.instrument && isMissing(track.instrument, devices);
   const openDevice = (device: number) => {
     select({ selectedTrack: track.id, selectedDevice: device });
     useStudio.getState().setUi({ bottomOpen: true, bottomTab: "rack" });
@@ -162,8 +164,8 @@ function TrackHeaderView({
         {!compact && (
           <div className="pl-track-line">
             <span
-              className={`pl-track-dev${track.instrument ? " has-device" : ""}`}
-              title={track.instrument ? `${slotName(track.instrument, devices)}: click to open in the device rack` : ""}
+              className={`pl-track-dev${track.instrument ? " has-device" : ""}${missing ? " is-missing" : ""}`}
+              title={track.instrument ? `${slotName(track.instrument, devices)}: ${missing ? `${missingWord(track.instrument.kind).toLowerCase()}. ${missingEffect(true)}` : "click to open in the device rack"}` : ""}
               onClick={() => track.instrument && openDevice(track.instrument.id)}
             >
               {isGroup
@@ -173,7 +175,7 @@ function TrackHeaderView({
                   : track.kind === "return"
                     ? "Return"
                     : track.instrument
-                      ? slotName(track.instrument, devices)
+                      ? `${missing ? "⚠ " : ""}${slotName(track.instrument, devices)}`
                       : "No instrument"}
             </span>
             {!!track.bus.delay_ms && (

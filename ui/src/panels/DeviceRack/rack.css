@@ -49,6 +49,9 @@
 .rack-presets { flex: 20 1 auto; max-width: 250px; display: inline-flex; align-items: center; gap: 1px; }
 .rack-presets .w-select { flex: 1 1 130px; width: 130px; min-width: 80px; }
 .rack-swap { height: 18px; padding: 0 5px; border-style: solid; }
+.rack-missing { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; max-width: 260px; font-size: var(--fs-small); color: var(--muted); }
+.rack-missing strong { color: var(--warn-text); }
+.rack-missing .rack-unknown { align-self: stretch; }
 .rack-unknown { display: grid; gap: 3px; }
 .rack-unknown-row, .rack-data-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: var(--fs-tiny); color: var(--muted); }
 .rack-data { width: 160px; height: 20px; padding: 0 5px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); color: var(--text); font: var(--fs-tiny) var(--mono); user-select: text; }

@@ -23,6 +23,8 @@
 .mx-insert:hover { color: var(--text); background: var(--line); }
 .mx-insert.is-selected { outline: 1px solid var(--accent-2); }
 .mx-insert.is-instrument { color: var(--accent-text); }
+.mx-insert.is-missing { color: var(--warn-text); }
+.mx-insert.is-missing .mx-dot { background: var(--line); }
 .mx-insert.is-bypassed { color: var(--muted); text-decoration: line-through; }
 .mx-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
 .mx-insert.is-bypassed .mx-dot { background: var(--line); }

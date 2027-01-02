@@ -12,6 +12,7 @@ import type { FaceKind } from "./faces/detect";
 import { dataFields } from "./dataFields";
 import { isSourceDrag } from "./faces/drop";
 import { libraryDrop, loadLibraryDrop } from "./faces/soundfont";
+import { isMissing, missingEffect, missingWord } from "../../lib/missingDevices";
 import { useUsual } from "./usual";
 import { MacroStrip } from "./MacroStrip";
 import { MidiOutPort } from "./MidiOutPort";
@@ -117,7 +118,8 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
   const yours = presets.filter((p) => p.data);
   const current = info ? matchingPreset(device, info) : "";
   const isEffect = role === "effect";
-  const hosted = isHostedKind(device.kind);
+  const missing = useStudio((s) => isMissing(device, s.devices));
+  const hosted = isHostedKind(device.kind) && !missing;
   const [editorError, setEditorError] = useState<string | null>(null);
   const openEditor = () =>
     api.plugins.editor(device.id, true).then(
@@ -356,9 +358,9 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
                 onCommit={(p, value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
               />
             )}
-            {!info && <UnknownParams device={device} />}
+            {!info && missing && <Missing device={device} isEffect={isEffect} />}
             <MidiOutPort device={device} />
-            <DataFields device={device} face={info && showFace ? (faceFor(info)?.face ?? null) : null} />
+            {!missing && <DataFields device={device} face={info && showFace ? (faceFor(info)?.face ?? null) : null} />}
           </div>
         </LearnDevice.Provider>
       )}
@@ -467,22 +469,30 @@ function KnobGroups({ device, info, usual, filter, setFilter, closed, setClosed,
   );
 }
 
-/** A device whose kind the studio does not describe (a missing plugin): its stored values. */
-function UnknownParams({ device }: { device: Device }) {
+/** A device the studio cannot load: what that means, and its stored values when asked for. */
+function Missing({ device, isEffect }: { device: Device; isEffect: boolean }) {
   const run = useStudio((s) => s.run);
+  const [open, setOpen] = useState(false);
   const entries = Object.entries(device.params);
   return (
-    <div className="rack-group">
-      <div className="rack-group-name">Unknown kind “{device.kind}”</div>
-      {entries.length === 0 && <div className="muted">No stored parameters.</div>}
-      <div className="rack-unknown">
-        {entries.map(([id, v]) => (
-          <label key={id} className="rack-unknown-row">
-            <span>{id}</span>
-            <NumberDrag value={v} step={0.01} pixelsPerStep={2} width={64} onCommit={(value) => void run({ type: "set_param", device: device.id, param: id, value })} />
-          </label>
-        ))}
-      </div>
+    <div className="rack-group rack-missing">
+      <strong title={device.kind}>{missingWord(device.kind)}</strong>
+      <span>{missingEffect(!isEffect)} Its settings stay in the song.</span>
+      {entries.length > 0 && (
+        <button className="rack-group-name" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "▾" : "▸"} Stored settings
+        </button>
+      )}
+      {open && (
+        <div className="rack-unknown">
+          {entries.map(([id, v]) => (
+            <label key={id} className="rack-unknown-row">
+              <span>{id}</span>
+              <NumberDrag value={v} step={0.01} pixelsPerStep={2} width={64} onCommit={(value) => void run({ type: "set_param", device: device.id, param: id, value })} />
+            </label>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

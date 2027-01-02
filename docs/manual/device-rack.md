@@ -58,8 +58,9 @@ Some instruments get an editor face instead of knob rows, built from their own p
 Envelope curves can be dragged directly: drag a handle (Shift: fine), or focus it and use the
 arrows; double-click a handle to reset it.
 
-A device whose kind the studio does not know (for example a missing plugin) shows its stored
-values as editable numbers. Devices that keep text values (such as a sample path) show them as
+A plugin that is not installed here says so on its card, and is marked ⚠ in the playlist and the
+mixer: an instrument is then silent, an effect passes the sound through. Its settings stay in the
+song, under **Stored settings**. Devices that keep text values (such as a sample path) show them as
 text fields.
 
 For each built-in device's parameters and presets, see [Instruments and effects](devices/README.md).

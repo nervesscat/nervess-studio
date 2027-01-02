@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api } from "../../api/client";
+import { api, isMissing } from "../../api/client";
+import { errorText } from "../../overlays/toasts";
 import type { MonitoredMidi } from "../../api/types";
 import { Segmented, Select } from "../../components";
 import { EmptyState } from "../../components/EmptyState";
@@ -41,7 +42,7 @@ export function MidiMonitor() {
   const [hex, setHex] = useState(false);
   const [categories, setCategories] = useState<ReadonlySet<Category>>(ALL_CATEGORIES);
   const [port, setPort] = useState<string>("");
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const since = useRef(0);
   since.current = view.since;
 
@@ -53,10 +54,10 @@ export function MidiMonitor() {
       try {
         const page = await api.io.midiMonitor(since.current);
         if (stop) return;
-        setFailed(false);
+        setFailed(null);
         setView((v) => mergePage(v, page));
-      } catch {
-        if (!stop) setFailed(true);
+      } catch (e) {
+        if (!stop) setFailed(isMissing(e) ? "This studio has no MIDI monitor (an older server)." : `Could not read the MIDI messages, trying again: ${errorText(e)}`);
       }
       if (!stop) timer = setTimeout(poll, POLL_MS);
     };
@@ -144,7 +145,7 @@ export function MidiMonitor() {
           <span className="mmon-ch">Ch</span>
           <span>{hex ? "Bytes" : "Data"}</span>
         </div>
-        {failed && <div className="mmon-empty">This studio has no MIDI monitor (an older server).</div>}
+        {failed && <div className="mmon-empty">{failed}</div>}
         {!failed && view.messages.length === 0 && (
           <div className="mmon-empty">
             {connected ? (

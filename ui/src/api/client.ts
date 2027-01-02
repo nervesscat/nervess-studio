@@ -89,6 +89,18 @@ import { plainError, request } from "../lib/errors";
 // Every request here says it in words when it never reaches the studio.
 const fetch = request;
 
+/** The studio answered with a failure: `status` tells an older studio without the route (404) from a read that failed. */
+export class ReplyError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+/** The studio has no such route: an older one. */
+export const isMissing = (e: unknown) => e instanceof ReplyError && e.status === 404;
+
 /** A reply's JSON body; a failed one throws its `{error}` (or status) as an Error. */
 export async function json<T>(res: Response): Promise<T> {
   noteStatus(res.status);
@@ -101,7 +113,7 @@ export async function json<T>(res: Response): Promise<T> {
   }
   if (!res.ok) {
     const msg = (body as { error?: string } | null)?.error ?? (typeof body === "string" && body) ?? res.statusText;
-    throw new Error(msg ? plainError(msg) : `HTTP ${res.status}`);
+    throw new ReplyError(msg ? plainError(msg) : `HTTP ${res.status}`, res.status);
   }
   return body as T;
 }

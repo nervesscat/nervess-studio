@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { track } from "./lib/settled";
-import { api } from "./api/client";
+import { api, isMissing } from "./api/client";
 import type { Beats, Command, DeviceInfoWithPresets, Id, IoStatus, Metronome, Project, TransportState } from "./api/types";
 import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
@@ -8,7 +8,7 @@ import { nameDevices } from "./lib/deviceNames";
 import { share } from "./lib/share";
 import { ownerOf } from "./panels/DeviceRack/helpers";
 import { recordHelp } from "./lib/recordHelp";
-import { toast } from "./overlays/toasts";
+import { errorText, toast } from "./overlays/toasts";
 import { wakeFrames } from "./components/ticker";
 import { isWorkspaceId, type WorkspaceId } from "./layout/workspaces";
 
@@ -59,6 +59,10 @@ export const DEFAULT_UI: UiState = {
   automationOpen: [],
   follow: true,
 };
+
+/** A failed read of the live input is asked again after this. */
+const IO_RETRY_MS = 2000;
+let ioRetry: ReturnType<typeof setTimeout> | undefined;
 
 const UI_KEY = "nervess.ui.v1";
 
@@ -142,6 +146,8 @@ export interface StudioState {
   io: IoStatus | null;
   /** Whether the studio has `/api/io`: null until asked. IO controls hide when false. */
   ioAvailable: boolean | null;
+  /** Why the live input could not be read, while it is asked again. */
+  ioError: string | null;
   pianoKeys: PianoKeysState;
   /** The modal file dialog, if one is open. */
   dialog: "open" | "saveAs" | "saveTemplate" | "export" | "palette" | "unsaved" | "versions" | "start" | "info" | "media" | "audio" | null;
@@ -277,6 +283,7 @@ export const useStudio = create<StudioState>((set, get, store) => {
     transport: { playing: false, position_beats: 0, at: 0, counting_in: false },
     io: null,
     ioAvailable: null,
+    ioError: null,
     pianoKeys: { on: false, octave: 4, velocity: 0.8 },
     lastLoop: null,
     ui: loadUi(),
@@ -469,13 +476,18 @@ export const useStudio = create<StudioState>((set, get, store) => {
       await get().run({ type: "set_metronome", metronome: { ...m, ...patch } });
     },
 
-    setIo: (io) => set(io ? { io, ioAvailable: true } : { io: null }),
+    setIo: (io) => set(io ? { io, ioAvailable: true, ioError: null } : { io: null }),
     loadIo: async () => {
       try {
-        set({ io: await api.io.status(), ioAvailable: true });
-      } catch {
-        // An older studio (404) or no IO: the UI works without it.
-        set({ io: null, ioAvailable: false });
+        set({ io: await api.io.status(), ioAvailable: true, ioError: null });
+      } catch (e) {
+        // An older studio (404): the UI works without it.
+        if (isMissing(e)) return set({ io: null, ioAvailable: false, ioError: null });
+        // A read that failed: recording, the keys and MIDI would stay off, so it is asked again.
+        if (get().io) return;
+        set({ ioError: errorText(e) });
+        clearTimeout(ioRetry);
+        ioRetry = setTimeout(() => get().connected && !get().io && void get().loadIo(), IO_RETRY_MS);
       }
     },
     ioCall: async (call) => {

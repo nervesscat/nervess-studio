@@ -452,7 +452,7 @@ export function SampleBrowser() {
         </button>
       </div>
       <div className="sb-list" ref={listRef} tabIndex={0} onKeyDown={onKey}>
-        {error && <div className="sb-empty">{error}</div>}
+        {error && <div className="sb-empty is-error">{error}</div>}
         {!error && entries.length === 0 && (
           <div className="sb-empty">
             {generating

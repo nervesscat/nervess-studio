@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, controllersPush, midiIn } from "../../api/client";
+import { api, controllersPush, isMissing, midiIn } from "../../api/client";
 import type { ControllersStatus, ControllerStatus, IoStatus, MidiPort, ProfileSummary, SurfaceView, VelocityCurve } from "../../api/types";
 import { onFrame, Select, Toggle } from "../../components";
 import { EmptyState } from "../../components/EmptyState";
@@ -31,6 +31,7 @@ const LOG_ROWS = 10;
 export function ControllersPanel() {
   const io = useStudio((s) => s.io);
   const ioAvailable = useStudio((s) => s.ioAvailable);
+  const unread = useStudio((s) => (s.io ? null : s.ioError));
   const shown = useStudio((s) => s.ui.bottomOpen && s.ui.bottomTab === "controllers");
   const project = useStudio((s) => s.project);
   const [status, setStatus] = useState<ControllersStatus | null>(null);
@@ -47,8 +48,8 @@ export function ControllersPanel() {
     try {
       setStatus(await api.io.controllers());
       setMissing(false);
-    } catch {
-      setMissing(true);
+    } catch (e) {
+      setMissing(isMissing(e));
     } finally {
       busy.current = false;
     }
@@ -115,6 +116,7 @@ export function ControllersPanel() {
   return (
     <div className="panel ctl" data-testid="controllers-panel">
       {ioAvailable === false && <div className="io-note">This studio has no live input (an older server): hardware controllers are unavailable.</div>}
+      {unread && <div className="io-note" role="status">Could not read the inputs, trying again: {unread}</div>}
       {io && !io.hardware && <div className="io-note">Built without hardware input support: no MIDI ports to connect.</div>}
       {missing && ioAvailable && online && <div className="io-note">This studio has no controller scripts (an older server): connected ports work as plain MIDI and MIDI learn.</div>}
       <div className="io-cols">

@@ -41,6 +41,7 @@
 .sb-bpm, .sb-key, .sb-len { font: var(--fs-tiny) var(--mono); color: var(--muted); text-align: right; }
 .sb-key { text-align: center; }
 .sb-empty { color: var(--dim); font-size: var(--fs-small); padding: 8px; white-space: normal; }
+.sb-empty.is-error { color: var(--danger); }
 .sb-status { flex: none; border-top: 1px solid var(--line); padding: 3px 8px; font: var(--fs-tiny) var(--mono); color: var(--muted); background: var(--panel-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @container (max-width: 300px) {
   /* The name comes first: the waveform of the one picked is drawn under the list. */

@@ -236,6 +236,23 @@ describe("live input in the store", () => {
     }
   });
 
+  it("asks for the live input again when a read of it failed, and does not take it for an older studio", async () => {
+    vi.useFakeTimers();
+    let broken = true;
+    vi.stubGlobal("fetch", vi.fn(async () => (broken ? Response.json({ error: "the device list is busy" }, { status: 500 }) : Response.json(status()))));
+    try {
+      useStudio.setState({ io: null, ioAvailable: null, connected: true });
+      await useStudio.getState().loadIo();
+      expect(useStudio.getState()).toMatchObject({ ioAvailable: null, ioError: "The device list is busy" });
+      broken = false;
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(useStudio.getState()).toMatchObject({ ioAvailable: true, ioError: null });
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("a quick second record press stops what the first one started", async () => {
     let release: () => void = () => {};
     const fetchMock = vi.fn(async (url: string) => {

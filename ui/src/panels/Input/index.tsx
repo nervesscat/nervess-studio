@@ -39,11 +39,13 @@ export function describeMidiIn(e: MidiInEvent): string {
 export function InputPanel() {
   const io = useStudio((s) => s.io);
   const available = useStudio((s) => s.ioAvailable);
+  const unread = useStudio((s) => (s.io ? null : s.ioError));
   return (
     <div className="panel io" data-testid="input-panel">
       {available === false && (
         <div className="io-note">This studio has no live input (an older server): recording, MIDI controllers and audio input are unavailable. Mappings saved in the project are listed below.</div>
       )}
+      {unread && <div className="io-note" role="status">Could not read the inputs, trying again: {unread}</div>}
       {io && !io.hardware && (
         <div className="io-note">Built without hardware input support: the computer keyboard (⌨ in the transport bar) still plays and records.</div>
       )}

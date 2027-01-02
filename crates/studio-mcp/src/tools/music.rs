@@ -1,7 +1,7 @@
 //! Music helpers as tools: scales, chords, progressions, arpeggios, drum patterns, bass lines,
 //! humanise, quantise, transpose (built on [`crate::theory`]).
 
-use crate::notation::{self, beats_per_bar, format_notes, length_arg, round_up_to_bar, specs};
+use crate::notation::{self, format_notes, length_arg, position_arg, round_up_to_bar, specs, Bars};
 use crate::plan::{reply, Plan};
 use crate::theory::chord::{voice, Voicing};
 use crate::theory::lines::{self, Span, ARP_MODES, BASS_STYLES, CHORD_RHYTHMS};
@@ -197,8 +197,19 @@ pub(crate) fn spans(a: &Value, key: &Key, bpb: f64) -> Result<(Vec<Span>, Vec<St
     Ok((lines::layout(&prog, per), names))
 }
 
-pub(crate) fn bpb_of(ctx: &Ctx) -> f64 {
-    beats_per_bar(ctx.session.project().time_signature)
+/// The length of a bar where a writer tool's part goes: in `clip`, at `start`, else the song's first.
+pub(crate) fn bpb_of(ctx: &Ctx, a: &Value) -> f64 {
+    let p = ctx.session.project();
+    let ruler = Bars::of(p);
+    let clip = a.get("clip").filter(|v| !v.is_null());
+    let at = match clip.map(|c| resolve::clip(p, c)) {
+        Some(Ok(id)) => p.clip(id).map_or(0.0, |c| c.start),
+        _ => position_arg(a, "start", &ruler)
+            .ok()
+            .flatten()
+            .unwrap_or(0.0),
+    };
+    ruler.len_at(at)
 }
 
 /// Writes notes where a writer tool's arguments say: into `clip` (replacing its notes), onto
@@ -218,7 +229,7 @@ pub(crate) fn place(
         rhythm::humanize(&mut notes, h * 0.03, h * 0.15, seed);
     }
     notes.retain(|n| n.pitch <= 127);
-    let bpb = bpb_of(ctx);
+    let bpb = bpb_of(ctx, a);
     let count = notes.len();
     let mut plan = Plan::new(ctx);
     let mut out = json!({ "notes": count });
@@ -331,7 +342,7 @@ fn scale_info(_: &mut Ctx, a: &Value) -> Result<Value, String> {
 
 fn progression_info(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let key = key_arg(a)?;
-    let bpb = bpb_of(ctx);
+    let bpb = bpb_of(ctx, a);
     let (spans, _) = spans(a, &key, bpb)?;
     let octave = octave_arg(a, 4)?;
     let voicing = voicing_arg(a)?;
@@ -359,7 +370,7 @@ pub(crate) fn total(spans: &[Span]) -> f64 {
 
 fn write_chords(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let key = key_arg(a)?;
-    let (spans, names) = spans(a, &key, bpb_of(ctx))?;
+    let (spans, names) = spans(a, &key, bpb_of(ctx, a))?;
     let notes = lines::comp(
         &spans,
         octave_arg(a, 4)?,
@@ -375,7 +386,7 @@ fn write_chords(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 
 fn write_bassline(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let key = key_arg(a)?;
-    let (spans, names) = spans(a, &key, bpb_of(ctx))?;
+    let (spans, names) = spans(a, &key, bpb_of(ctx, a))?;
     let notes = lines::bass(
         &spans,
         &key,
@@ -389,7 +400,7 @@ fn write_bassline(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 
 fn write_arpeggio(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let key = key_arg(a)?;
-    let bpb = bpb_of(ctx);
+    let bpb = bpb_of(ctx, a);
     let (spans, names) = spans(a, &key, bpb)?;
     let rate = length_arg(a, "rate", bpb)?.unwrap_or(0.25);
     let octaves = args::opt_u64(a, "octaves")?.unwrap_or(1);
@@ -425,7 +436,7 @@ pub(crate) fn drum_kit() -> Option<&'static str> {
 
 fn write_drums(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let pattern = rhythm::drum_pattern(args::str(a, "genre")?)?;
-    let bpb = bpb_of(ctx);
+    let bpb = bpb_of(ctx, a);
     let bars = args::opt_u64(a, "bars")?.unwrap_or(4);
     if !(1..=64).contains(&bars) {
         return Err("`bars` must be 1..64".into());
@@ -514,7 +525,7 @@ fn humanize(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 }
 
 fn quantize(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
-    let grid = length_arg(a, "grid", bpb_of(ctx))?.unwrap_or(0.25);
+    let grid = length_arg(a, "grid", bpb_of(ctx, a))?.unwrap_or(0.25);
     let strength = args::in_range("strength", args::f64_or(a, "strength", 1.0)?, 0.0, 1.0)?;
     let swing = args::in_range("swing", args::f64_or(a, "swing", 0.0)?, 0.0, 1.0)?;
     let ends = args::bool_or(a, "ends", false)?;

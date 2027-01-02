@@ -1,7 +1,7 @@
 //! Tracks: create one with its instrument, preset, mix and first pattern in one call; list them;
 //! change or remove them.
 
-use crate::notation::{beats_per_bar, format_position};
+use crate::notation::{format_position, Bars};
 use crate::plan::{reply, Plan};
 use crate::tools::{clips, taste_apply};
 use crate::{args, catalog, resolve, Ctx, Tool};
@@ -289,7 +289,7 @@ fn fill_from_taste(
 
 fn list_tracks(ctx: &mut Ctx, _: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let tracks: Vec<Value> = p
         .tracks
         .iter()
@@ -298,7 +298,7 @@ fn list_tracks(ctx: &mut Ctx, _: &Value) -> Result<Value, String> {
             let end = clips.iter().map(|c| c.start + c.length).reduce(f64::max);
             let range = match (clips.first(), end) {
                 (Some(first), Some(end)) => {
-                    json!([format_position(first.start, bpb), format_position(end, bpb)])
+                    json!([format_position(first.start, &ruler), format_position(end, &ruler)])
                 }
                 _ => Value::Null,
             };

@@ -3,7 +3,7 @@
 //! transpose it independently of its speed.
 
 use super::tempo::estimate;
-use crate::notation::{beats_per_bar, format_position, parse_position};
+use crate::notation::{format_position, parse_position, Bars};
 use crate::plan::{reply, Plan};
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Value};
@@ -101,7 +101,7 @@ fn round(x: f64, places: i32) -> f64 {
 /// What get_warp answers.
 pub fn describe(p: &Project, clip: Id) -> Value {
     let (start, _, offset, w) = audio_of(p, clip);
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let markers: Vec<Value> = w
         .markers
         .iter()
@@ -111,7 +111,7 @@ pub fn describe(p: &Project, clip: Id) -> Value {
                 "id": m.id,
                 "sample_seconds": round(m.sample_seconds, 4),
                 "beat": round(m.beat, 4),
-                "at": format_position((start + m.beat).max(0.0), bpb),
+                "at": format_position((start + m.beat).max(0.0), &ruler),
             });
             if let Some(n) = w.markers.get(i + 1) {
                 let ds = n.sample_seconds - m.sample_seconds;
@@ -315,7 +315,7 @@ fn fitted_length(ctx: &Ctx, p: &Project, clip: Id) -> Result<Beats, String> {
 fn set_warp_markers(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
     let clip = audio_clip(p, a)?;
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let list = a
         .get("markers")
         .and_then(Value::as_array)
@@ -350,7 +350,7 @@ fn set_warp_markers(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         let at = |e: String| format!("markers[{i}]: {e}");
         let start = plan.project().clip(clip).map_or(0.0, |c| c.start);
         let beat = match (m.get("at"), args::opt_f64(m, "beat").map_err(at)?) {
-            (Some(v), _) if !v.is_null() => Some(parse_position(v, bpb).map_err(at)? - start),
+            (Some(v), _) if !v.is_null() => Some(parse_position(v, &ruler).map_err(at)? - start),
             (_, b) => b,
         };
         let sample_seconds = args::opt_f64(m, "sample_seconds").map_err(at)?;

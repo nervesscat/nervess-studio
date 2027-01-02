@@ -1,7 +1,7 @@
 //! Transients and slicing: find the hits in an audio clip, cut it at them, turn them into MIDI,
 //! or slice the clip into a sampler with one key per slice and a MIDI clip that plays it back.
 
-use crate::notation::{beats_per_bar, format_position};
+use crate::notation::{format_position, Bars};
 use crate::plan::{reply, Plan};
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Value};
@@ -177,7 +177,7 @@ fn detect_transients(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let clip = audio_clip(ctx.session.project(), a)?;
     let (_, found) = hits(ctx, &clip, a)?;
     let p = ctx.session.project();
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let list: Vec<Value> = found
         .iter()
         .map(|t| {
@@ -186,7 +186,7 @@ fn detect_transients(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             json!({
                 "at_seconds": (s * 10_000.0).round() / 10_000.0,
                 "beat": (beat * 10_000.0).round() / 10_000.0,
-                "at": format_position(beat, bpb),
+                "at": format_position(beat, &ruler),
                 "strength": (t.strength * 100.0).round() / 100.0,
             })
         })

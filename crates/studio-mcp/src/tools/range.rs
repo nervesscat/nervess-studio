@@ -2,7 +2,7 @@
 //! clear it, ripple-delete it, copy it elsewhere (onto other tracks too) or move it. Each tool
 //! call is one undoable step. Markers, tempo and the tracks not named never move.
 
-use crate::notation::{beats_per_bar, format_position, position_arg};
+use crate::notation::{format_position, position_arg, Bars};
 use crate::plan::{reply, Plan};
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Value};
@@ -86,13 +86,13 @@ struct Range {
     start: Beats,
     end: Beats,
     tracks: Vec<Id>,
-    bpb: f64,
+    ruler: Bars,
 }
 
 fn range(p: &Project, a: &Value) -> Result<Range, String> {
-    let bpb = beats_per_bar(p.time_signature);
-    let start = position_arg(a, "start", bpb)?.ok_or("`start` is required")?;
-    let end = position_arg(a, "end", bpb)?.ok_or("`end` is required")?;
+    let ruler = Bars::of(p);
+    let start = position_arg(a, "start", &ruler)?.ok_or("`start` is required")?;
+    let end = position_arg(a, "end", &ruler)?.ok_or("`end` is required")?;
     if end <= start {
         return Err("`end` must come after `start`".into());
     }
@@ -104,7 +104,7 @@ fn range(p: &Project, a: &Value) -> Result<Range, String> {
         start,
         end,
         tracks,
-        bpb,
+        ruler,
     })
 }
 
@@ -125,7 +125,7 @@ fn clear_range(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     plan.commit(ctx)?;
     let p = ctx.session.project();
     let out = json!({
-        "cleared": { "from": format_position(r.start, r.bpb), "to": format_position(r.end, r.bpb) },
+        "cleared": { "from": format_position(r.start, &r.ruler), "to": format_position(r.end, &r.ruler) },
         "tracks": names(p, &r.tracks),
     });
     Ok(reply(ctx, out))
@@ -143,7 +143,7 @@ fn ripple_delete(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
     let out = json!({
         "removed": r.end - r.start,
-        "from": format_position(r.start, r.bpb),
+        "from": format_position(r.start, &r.ruler),
         "tracks": names(p, &r.tracks),
     });
     Ok(reply(ctx, out))
@@ -169,7 +169,7 @@ fn to_tracks(p: &Project, a: &Value, r: &Range) -> Result<Vec<Id>, String> {
 fn copy_range(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
     let r = range(p, a)?;
-    let to = position_arg(a, "to", r.bpb)?.unwrap_or(r.end);
+    let to = position_arg(a, "to", &r.ruler)?.unwrap_or(r.end);
     let dest = to_tracks(p, a, &r)?;
     let times = args::opt_u64(a, "times")?.unwrap_or(1);
     if !(1..=64).contains(&times) {
@@ -190,8 +190,8 @@ fn copy_range(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
     let onto = if dest.is_empty() { &r.tracks } else { &dest };
     let out = json!({
-        "from": format_position(to, r.bpb),
-        "end": format_position(to + times as f64 * d, r.bpb),
+        "from": format_position(to, &r.ruler),
+        "end": format_position(to + times as f64 * d, &r.ruler),
         "tracks": names(p, onto),
     });
     Ok(reply(ctx, out))
@@ -200,7 +200,7 @@ fn copy_range(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 fn move_range(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
     let r = range(p, a)?;
-    let to = position_arg(a, "to", r.bpb)?.ok_or("`to` is required")?;
+    let to = position_arg(a, "to", &r.ruler)?.ok_or("`to` is required")?;
     let dest = to_tracks(p, a, &r)?;
     let d = r.end - r.start;
     let mut plan = Plan::new(ctx);
@@ -227,8 +227,8 @@ fn move_range(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
     let onto = if dest.is_empty() { &r.tracks } else { &dest };
     let out = json!({
-        "from": format_position(to, r.bpb),
-        "end": format_position(to + d, r.bpb),
+        "from": format_position(to, &r.ruler),
+        "end": format_position(to + d, &r.ruler),
         "tracks": names(p, onto),
     });
     Ok(reply(ctx, out))

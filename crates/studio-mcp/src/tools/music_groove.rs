@@ -32,7 +32,7 @@ fn round3(x: f64) -> f64 {
 }
 
 fn apply_groove(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
-    let bpb = bpb_of(ctx);
+    let bpb = bpb_of(ctx, a);
     let (groove, source, default_vel) = match (
         args::opt_str(a, "groove")?,
         a.get("from_clip").filter(|v| !v.is_null()),

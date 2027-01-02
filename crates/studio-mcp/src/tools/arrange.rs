@@ -1,7 +1,7 @@
 //! Song-level tools: the song's settings in one call, and laying a loop out as a song structure
 //! (intro, verse, drop...) with markers, so an agent can go from a 4-bar idea to a full track.
 
-use crate::notation::{beats_per_bar, format_position, num, parse_length, position_arg};
+use crate::notation::{format_position, num, parse_length, position_arg, Bars};
 use crate::plan::{reply, Plan};
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Value};
@@ -79,7 +79,7 @@ fn set_song(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     } else {
         args
     };
-    let mut bpb = beats_per_bar(ctx.session.project().time_signature);
+    let mut ruler = Bars::of(ctx.session.project());
     let mut commands = Vec::new();
     if let Some(name) = args::opt_str(args, "name")? {
         commands.push(Command::SetProjectName { name: name.into() });
@@ -92,7 +92,9 @@ fn set_song(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     if let Some(ts) = args.get("time_signature").filter(|v| !v.is_null()) {
         let (numerator, denominator) = time_signature(ts)?;
         // Bar positions in `loop` count in the new meter.
-        bpb = beats_per_bar((numerator, denominator));
+        let mut p = ctx.session.project().clone();
+        p.time_signature = (numerator, denominator);
+        ruler = Bars::of(&p);
         commands.push(Command::SetTimeSignature {
             numerator,
             denominator,
@@ -102,8 +104,8 @@ fn set_song(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         let region = if l.is_null() {
             None
         } else {
-            let from = position_arg(l, "from", bpb)?.ok_or("`loop` needs `from` and `to`")?;
-            let to = position_arg(l, "to", bpb)?.ok_or("`loop` needs `from` and `to`")?;
+            let from = position_arg(l, "from", &ruler)?.ok_or("`loop` needs `from` and `to`")?;
+            let to = position_arg(l, "to", &ruler)?.ok_or("`loop` needs `from` and `to`")?;
             if to <= from + EPS {
                 return Err("`loop`: `to` must be after `from`".into());
             }
@@ -116,12 +118,11 @@ fn set_song(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     }
     crate::plan::run(ctx, commands)?;
     let p = ctx.session.project();
-    let bpb = beats_per_bar(p.time_signature);
     let mut out = json!({
         "name": p.name,
         "tempo": p.tempo_bpm,
         "time_signature": format!("{}/{}", p.time_signature.0, p.time_signature.1),
-        "loop": p.loop_region.map(|(a, b)| json!({ "from": format_position(a, bpb), "to": format_position(b, bpb) })),
+        "loop": p.loop_region.map(|(a, b)| json!({ "from": format_position(a, &ruler), "to": format_position(b, &ruler) })),
     });
     if !applied.is_empty() {
         out["taste_applied"] = Value::Object(applied);
@@ -223,20 +224,23 @@ fn material_end(p: &Project, track: Id, from: Beats) -> Beats {
 
 fn arrange(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let sections = args
         .get("sections")
         .and_then(Value::as_array)
         .filter(|s| !s.is_empty())
         .ok_or("`sections` is a non-empty list of {name, bars, tracks}")?;
-    let source = position_arg(args, "source_from", bpb)?.unwrap_or(0.0);
-    let at = position_arg(args, "at", bpb)?.unwrap_or(source);
+    let source = position_arg(args, "source_from", &ruler)?.unwrap_or(0.0);
+    let at = position_arg(args, "at", &ruler)?.unwrap_or(source);
     let replace = args::bool_or(args, "replace", true)?;
+    // A bar of the loop that is arranged.
+    let bpb = ruler.len_at(source);
 
     // Every track a section names, in project order.
     let all: Vec<Id> = p.tracks.iter().map(|t| t.id).collect();
     let mut plan_sections = Vec::new();
     let mut used: Vec<Id> = Vec::new();
+    let mut ends = at;
     for (i, s) in sections.iter().enumerate() {
         let bars = args::opt_u64(s, "bars")?
             .filter(|b| (1..=512).contains(b))
@@ -251,7 +255,9 @@ fn arrange(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
                 used.push(part.track);
             }
         }
-        plan_sections.push((name, bars as f64 * bpb, ps));
+        let start = ends;
+        ends = ruler.after(start, bars as f64);
+        plan_sections.push((name, ends - start, ps));
     }
     used.sort_by_key(|id| all.iter().position(|t| t == id));
 
@@ -278,7 +284,7 @@ fn arrange(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         let name = p.track(*t).map_or("?", |t| t.name.as_str());
         return Err(format!(
             "track {name:?} has no notes from {} for {} bars to arrange; write its loop first",
-            format_position(source, bpb),
+            format_position(source, &ruler),
             num(source_len / bpb)
         ));
     }
@@ -352,8 +358,8 @@ fn arrange(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         }
         out_sections.push(json!({
             "name": name,
-            "start": format_position(start, bpb),
-            "bars": num(len / bpb),
+            "start": format_position(start, &ruler),
+            "bars": num(ruler.between(start, start + len)),
             "clips": clips,
         }));
         start += len;
@@ -362,10 +368,10 @@ fn arrange(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     Ok(reply(
         ctx,
         json!({
-            "source": { "from": format_position(source, bpb), "bars": num(source_len / bpb) },
+            "source": { "from": format_position(source, &ruler), "bars": num(source_len / bpb) },
             "sections": out_sections,
-            "song_bars": num(song_len / bpb),
-            "ends": format_position(end, bpb),
+            "song_bars": num(ruler.between(at, end)),
+            "ends": format_position(end, &ruler),
         }),
     ))
 }

@@ -1,11 +1,11 @@
 //! Harmony tools on [`studio_music::harmony`]: name the chords a clip (or a set of pitches)
 //! spells, add a diatonic harmony line to a melody, and re-voice chords already written.
 
-use crate::notation::{self, format_position, length_arg, specs};
+use crate::notation::{self, format_position, length_arg, specs, Bars};
 use crate::theory::chord::Chord;
 use crate::theory::progression::roman_label;
 use crate::theory::scale::{parse_key, Key};
-use crate::tools::music::{bpb_of, key_arg, rewrite};
+use crate::tools::music::{key_arg, rewrite};
 use crate::tools::notes::midi_notes;
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Value};
@@ -122,9 +122,10 @@ fn name_chords(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             .collect::<Vec<_>>());
         return Ok(out);
     }
-    let bpb = bpb_of(ctx);
     let p = ctx.session.project();
     let clip = resolve::clip_arg(p, a, "clip")?;
+    let ruler = Bars::in_clip(p, p.clip(clip).map_or(0.0, |c| c.start));
+    let bpb = ruler.len_at(0.0);
     let notes = specs(midi_notes(p, clip)?);
     let length = p
         .clip(clip)
@@ -142,7 +143,7 @@ fn name_chords(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
                 Some(g) => describe(g, key.as_ref()),
                 None => json!({ "chord": null }),
             };
-            v["at"] = json!(format_position(s.start, bpb));
+            v["at"] = json!(format_position(s.start, &ruler));
             v["start"] = json!(s.start);
             v["length"] = json!(s.length);
             v

@@ -8,7 +8,7 @@
 //! id. Values are in the target's own units: dB for volumes and sends, -1..1 for pan, the
 //! parameter's range for device params.
 
-use crate::notation::{beats_per_bar, format_position, length_arg, num, parse_position};
+use crate::notation::{format_position, length_arg, num, parse_position, Bars};
 use crate::plan::{reply, Plan};
 use crate::tools::devices::{param, param_value};
 use crate::{args, catalog, resolve, Ctx, Tool};
@@ -357,7 +357,7 @@ fn value_clamped(t: &Target, a: &Value, key: &str) -> Result<(f32, bool), String
         .map_err(|e| format!("`{key}`: {e}"))
 }
 
-fn points_arg(t: &Target, a: &Value, bpb: f64) -> Result<Vec<AutomationPoint>, String> {
+fn points_arg(t: &Target, a: &Value, ruler: &Bars) -> Result<Vec<AutomationPoint>, String> {
     let list = a
         .get("points")
         .and_then(Value::as_array)
@@ -384,7 +384,7 @@ fn points_arg(t: &Target, a: &Value, bpb: f64) -> Result<Vec<AutomationPoint>, S
                 ))
             }
         };
-        let beat = parse_position(b, bpb).map_err(at)?;
+        let beat = parse_position(b, ruler).map_err(at)?;
         let value = value(t, v).map_err(at)?;
         let curve = match c.filter(|c| !c.is_null()) {
             None => 0.0,
@@ -414,8 +414,8 @@ fn shape_arg(v: Option<&Value>) -> Result<CurveShape, String> {
     }
 }
 
-fn point_json(q: &AutomationPoint, bpb: f64) -> Value {
-    let mut v = json!({ "beat": q.beat, "at": format_position(q.beat, bpb), "value": q.value });
+fn point_json(q: &AutomationPoint, ruler: &Bars) -> Value {
+    let mut v = json!({ "beat": q.beat, "at": format_position(q.beat, ruler), "value": q.value });
     if q.curve != 0.0 {
         v["curve"] = json!(q.curve);
     }
@@ -440,7 +440,7 @@ fn target_json(t: &Target) -> Value {
 }
 
 fn lane_json(p: &Project, l: &AutomationLane, with_points: bool) -> Value {
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let t = describe(p, &l.target);
     let mut v = json!({
         "id": l.id,
@@ -449,10 +449,13 @@ fn lane_json(p: &Project, l: &AutomationLane, with_points: bool) -> Value {
         "count": l.points.len(),
     });
     if let (Some(a), Some(b)) = (l.points.first(), l.points.last()) {
-        v["range"] = json!([format_position(a.beat, bpb), format_position(b.beat, bpb)]);
+        v["range"] = json!([
+            format_position(a.beat, &ruler),
+            format_position(b.beat, &ruler)
+        ]);
     }
     if with_points {
-        v["points"] = l.points.iter().map(|q| point_json(q, bpb)).collect();
+        v["points"] = l.points.iter().map(|q| point_json(q, &ruler)).collect();
     }
     v
 }
@@ -563,9 +566,9 @@ fn done(
 
 fn set_automation(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let mut plan = Plan::new(ctx);
-    let bpb = beats_per_bar(plan.project().time_signature);
+    let ruler = Bars::of(plan.project());
     let t = target_arg(plan.project(), a)?;
-    let points = points_arg(&t, a, bpb)?;
+    let points = points_arg(&t, a, &ruler)?;
     let (lane, created) = write_lane(&mut plan, &t.target, points)?;
     if let Some(enabled) = args::opt_bool(a, "enabled")? {
         if plan.project().automation_lane(lane).map(|l| l.enabled) != Some(enabled) {
@@ -577,9 +580,9 @@ fn set_automation(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 
 fn add_automation_points(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let mut plan = Plan::new(ctx);
-    let bpb = beats_per_bar(plan.project().time_signature);
+    let ruler = Bars::of(plan.project());
     let t = target_arg(plan.project(), a)?;
-    let points = points_arg(&t, a, bpb)?;
+    let points = points_arg(&t, a, &ruler)?;
     if points.is_empty() {
         return Err("no points given".into());
     }
@@ -605,11 +608,11 @@ fn existing_lane(p: &Project, t: &Target) -> Result<Id, String> {
 fn clear_automation(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let mut plan = Plan::new(ctx);
     let p = plan.project();
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let t = target_arg(p, a)?;
     let lane = existing_lane(p, &t)?;
-    let from = crate::notation::position_arg(a, "from", bpb)?;
-    let to = crate::notation::position_arg(a, "to", bpb)?;
+    let from = crate::notation::position_arg(a, "from", &ruler)?;
+    let to = crate::notation::position_arg(a, "to", &ruler)?;
     if from.is_none() && to.is_none() {
         plan.push(Command::RemoveAutomationLane { lane })?;
         plan.commit(ctx)?;
@@ -646,11 +649,11 @@ fn enable_automation(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 }
 
 /// `from` (default 0) and `to` (or `from + length`), in beats.
-fn range_arg(a: &Value, bpb: f64) -> Result<(Beats, Beats), String> {
-    let from = crate::notation::position_arg(a, "from", bpb)?.unwrap_or(0.0);
+fn range_arg(a: &Value, ruler: &Bars) -> Result<(Beats, Beats), String> {
+    let from = crate::notation::position_arg(a, "from", ruler)?.unwrap_or(0.0);
     let to = match (
-        crate::notation::position_arg(a, "to", bpb)?,
-        length_arg(a, "length", bpb)?,
+        crate::notation::position_arg(a, "to", ruler)?,
+        length_arg(a, "length", ruler.len_at(from))?,
     ) {
         (Some(to), _) => to,
         (None, Some(len)) => from + len,
@@ -865,11 +868,12 @@ fn snap(t: &Target, points: &mut [AutomationPoint]) {
 fn automate_lfo(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let mut plan = Plan::new(ctx);
     let p = plan.project();
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let t = target_arg(p, a)?;
     let shape = Shape::parse(args::str(a, "shape")?)?;
-    let (from, to) = range_arg(a, bpb)?;
-    let rate = length_arg(a, "rate", bpb)?.ok_or("missing argument `rate` (beats per cycle)")?;
+    let (from, to) = range_arg(a, &ruler)?;
+    let rate = length_arg(a, "rate", ruler.len_at(from))?
+        .ok_or("missing argument `rate` (beats per cycle)")?;
     let (min, c1) = value_clamped(&t, a, "min")?;
     let (max, c2) = value_clamped(&t, a, "max")?;
     let phase = args::f64_or(a, "phase", 0.0)?;
@@ -906,9 +910,9 @@ fn automate_lfo(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 fn automate_ramp(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let mut plan = Plan::new(ctx);
     let p = plan.project();
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let t = target_arg(p, a)?;
-    let (from, to) = range_arg(a, bpb)?;
+    let (from, to) = range_arg(a, &ruler)?;
     let (v0, c1) = value_clamped(&t, a, "from_value")?;
     let (v1, c2) = value_clamped(&t, a, "to_value")?;
     let curve = args::f64_or(a, "curve", 0.0)?;

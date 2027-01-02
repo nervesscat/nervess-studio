@@ -3,7 +3,7 @@
 //! under a true-peak ceiling, tags, a loudness report against the streaming platforms' targets,
 //! and the export presets as starting points. Not edits; logged as `render`.
 
-use crate::notation::{beats_per_bar, position_arg};
+use crate::notation::{position_arg, Bars};
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -157,14 +157,14 @@ fn options(
         Some(Value::String(s)) if s == "32" => BitDepth::Float32,
         _ => enum_arg(args, "bit_depth")?.unwrap_or(base.bit_depth),
     };
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let range = match args::opt_str(args, "range")? {
         None => base.range.clone(),
         Some("song") => Range::Song,
         Some("loop") => Range::Loop,
         Some("selection") => Range::Selection {
-            from_beats: position_arg(args, "from", bpb)?.unwrap_or(0.0),
-            to_beats: position_arg(args, "to", bpb)?.ok_or("`range: selection` needs `to`")?,
+            from_beats: position_arg(args, "from", &ruler)?.unwrap_or(0.0),
+            to_beats: position_arg(args, "to", &ruler)?.ok_or("`range: selection` needs `to`")?,
         },
         Some(r) => return Err(format!("`range` is song, loop or selection, got {r:?}")),
     };

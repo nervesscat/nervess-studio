@@ -6,7 +6,7 @@
 //! song (name, tempo map, time signature, markers, master), into a project with content just
 //! the tracks and clips. Embedded audio is unpacked into `<data>/imports/<name> <time>/`.
 
-use crate::notation::{beats_per_bar, position_arg};
+use crate::notation::{position_arg, Bars};
 use crate::plan::{self, reply};
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Value};
@@ -92,7 +92,7 @@ fn import_dawproject(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         return Err(format!("no file at {}", path.display()));
     }
     let p = ctx.session.project();
-    let at = position_arg(args, "at", beats_per_bar(p.time_signature))?
+    let at = position_arg(args, "at", &Bars::of(p))?
         .unwrap_or(0.0)
         .max(0.0);
     let stem = path
@@ -170,7 +170,7 @@ fn import_project_file(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         return Err(format!("no file at {}", path.display()));
     }
     let p = ctx.session.project();
-    let at = position_arg(args, "at", beats_per_bar(p.time_signature))?
+    let at = position_arg(args, "at", &Bars::of(p))?
         .unwrap_or(0.0)
         .max(0.0);
     let stem = path

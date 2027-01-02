@@ -9,7 +9,7 @@
 //! undo history) and log `project_loaded`; imports run as commands, one undo step each.
 
 use super::analysis::{db, lufs};
-use crate::notation::{beats_per_bar, position_arg};
+use crate::notation::{position_arg, Bars};
 use crate::plan::{self, reply, Plan};
 use crate::{args, catalog, resolve, Ctx, Tool};
 use serde_json::{json, Value};
@@ -349,7 +349,7 @@ fn instrument_arg(args: &Value, key: &str) -> Result<Option<String>, String> {
 fn import_midi(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let path = resolve_path(ctx, args::str(args, "path")?)?;
     let p = ctx.session.project();
-    let at = position_arg(args, "at", beats_per_bar(p.time_signature))?
+    let at = position_arg(args, "at", &Bars::of(p))?
         .unwrap_or(0.0)
         .max(0.0);
     let target = match args.get("track") {
@@ -559,8 +559,8 @@ fn import_sample(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
             Some(id)
         }
     };
-    let bpb = beats_per_bar(p.time_signature);
-    let start = position_arg(args, "start", bpb)?;
+    let ruler = Bars::of(p);
+    let start = position_arg(args, "start", &ruler)?;
     let length = args::opt_f64(args, "length")?;
     let info = samples::import_file(&data_dir(ctx), &path).map_err(|e| e.to_string())?;
     let mut out = json!({ "sample": info });

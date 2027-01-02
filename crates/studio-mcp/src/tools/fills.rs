@@ -3,7 +3,7 @@
 //! groove still lands), lands a crash on the next downbeat, and goes where you say: at a
 //! position, or into the last bar(s) before each named section.
 
-use crate::notation::{beats_per_bar, format_position, length_arg, position_arg, specs};
+use crate::notation::{format_position, length_arg, position_arg, specs, Bars};
 use crate::plan::{reply, Plan};
 use crate::tools::notes::midi_notes;
 use crate::{args, resolve, Ctx, Tool};
@@ -97,8 +97,8 @@ pub fn fill_notes(style: &str, len: f64) -> Result<Vec<NoteSpec>, String> {
 }
 
 /// Where the fills go: every `at` position, or the span ending at each marker in `before`.
-fn starts(p: &Project, a: &Value, len: f64, bpb: f64) -> Result<Vec<f64>, String> {
-    if let Some(at) = position_arg(a, "at", bpb)? {
+fn starts(p: &Project, a: &Value, len: f64, ruler: &Bars) -> Result<Vec<f64>, String> {
+    if let Some(at) = position_arg(a, "at", ruler)? {
         return Ok(vec![at]);
     }
     let Some(before) = a.get("before").filter(|v| !v.is_null()) else {
@@ -164,7 +164,13 @@ fn clip_at(p: &Project, track: Id, beat: f64) -> Option<Id> {
 
 fn write_fill(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
+    // A bar of the meter where the fill goes: at `at`, or just before the first section named.
+    let place = match position_arg(a, "at", &ruler)? {
+        Some(at) => at,
+        None => (starts(p, a, 0.0, &ruler)?.first().copied().unwrap_or(0.0) - 1e-3).max(0.0),
+    };
+    let bpb = ruler.len_at(place);
     let track = resolve::track(p, a.get("track").unwrap_or(&json!("Drums")))?;
     let style = args::str(a, "style")?;
     let len = length_arg(a, "length", bpb)?.unwrap_or(bpb);
@@ -173,7 +179,7 @@ fn write_fill(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     }
     let crash = args::bool_or(a, "crash", true)?;
     let fill = fill_notes(style, len)?;
-    let at = starts(p, a, len, bpb)?;
+    let at = starts(p, a, len, &ruler)?;
 
     let mut plan = Plan::new(ctx);
     let mut out = Vec::new();
@@ -249,7 +255,7 @@ fn write_fill(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             }
         }
         out.push(json!({
-            "at": format_position(s, bpb),
+            "at": format_position(s, &ruler),
             "clip": clip,
             "replaced": removed,
             "notes": fill.len(),

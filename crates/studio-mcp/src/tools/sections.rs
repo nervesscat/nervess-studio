@@ -1,6 +1,6 @@
 //! The arrangement's sections: markers laid out in one call and read back with their lengths.
 
-use crate::notation::{beats_per_bar, format_position, parse_position};
+use crate::notation::{format_position, parse_position, Bars, Meter};
 use crate::plan::{reply, Plan};
 use crate::{args, Ctx, Tool};
 use serde_json::{json, Value};
@@ -33,7 +33,7 @@ pub fn tools() -> Vec<Tool> {
 
 /// The markers in time order, each with its length to the next one (the last to the song's end).
 pub fn sections(p: &Project) -> Vec<Value> {
-    let bpb = beats_per_bar(p.time_signature);
+    let ruler = Bars::of(p);
     let mut markers: Vec<_> = p.markers.iter().collect();
     markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
     let end = p.length_beats();
@@ -46,17 +46,17 @@ pub fn sections(p: &Project) -> Vec<Value> {
             json!({
                 "id": m.id,
                 "name": m.name,
-                "start": format_position(m.beat, bpb),
+                "start": format_position(m.beat, &ruler),
                 "start_beats": m.beat,
-                "bars": (beats / bpb * 100.0).round() / 100.0,
-                "seconds": (p.beats_to_seconds(beats) * 10.0).round() / 10.0,
+                "bars": (ruler.between(m.beat, next.max(m.beat)) * 100.0).round() / 100.0,
+                "seconds": ((p.beats_to_seconds(m.beat + beats) - p.beats_to_seconds(m.beat)) * 10.0).round() / 10.0,
             })
         })
         .collect()
 }
 
 fn set_sections(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
-    let bpb = beats_per_bar(ctx.session.project().time_signature);
+    let ruler = Bars::of(ctx.session.project());
     let list = a
         .get("sections")
         .and_then(Value::as_array)
@@ -72,8 +72,8 @@ fn set_sections(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         let at = |e: String| format!("sections[{i}]: {e}");
         let name = args::str(s, "name").map_err(at)?.to_string();
         let beat = match (s.get("bar").and_then(Value::as_u64), s.get("at")) {
-            (Some(bar), _) if bar >= 1 => (bar - 1) as f64 * bpb,
-            (None, Some(v)) if !v.is_null() => parse_position(v, bpb).map_err(at)?,
+            (Some(bar), _) if bar >= 1 => ruler.bar(bar as f64).0,
+            (None, Some(v)) if !v.is_null() => parse_position(v, &ruler).map_err(at)?,
             _ => return Err(at("give `bar` (1-based) or `at`".into())),
         };
         let color = args::opt_str(s, "color").map_err(at)?.map(str::to_string);
@@ -129,5 +129,31 @@ mod tests {
             .contains("sections[0]"));
         let l = s.ok("list_sections", json!({}));
         assert_eq!(l["sections"][0]["name"], "Intro");
+    }
+
+    #[test]
+    fn a_section_bar_is_the_bar_the_ruler_shows_after_a_meter_change() {
+        let mut s = Studio::new();
+        s.ok("set_song", json!({ "time_signature": "7/8", "tempo": 120 }));
+        s.ok(
+            "set_meter_map",
+            json!({ "changes": [{ "bar": 9, "time_signature": [3, 4] }] }),
+        );
+        s.ok(
+            "set_tempo_map",
+            json!({ "changes": [{ "bar": 9, "bpm": 60 }] }),
+        );
+        let out = s.ok(
+            "set_sections",
+            json!({ "sections": [{ "name": "A", "bar": 9 }, { "name": "B", "bar": 12 }] }),
+        );
+        let (a, b) = (&out["sections"][0], &out["sections"][1]);
+        assert_eq!((&a["start_beats"], &a["bars"]), (&json!(28.0), &json!(3.0)));
+        // Nine beats at the tempo there.
+        assert_eq!(a["seconds"], json!(9.0));
+        assert_eq!(
+            (&b["start_beats"], &b["start"]),
+            (&json!(37.0), &json!("12.1"))
+        );
     }
 }

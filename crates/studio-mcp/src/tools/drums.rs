@@ -2,7 +2,7 @@
 //! the pads of `synth.drummachine` and `synth.drumsampler`. Every edit is a `SetDeviceData` (or
 //! `SetParam`) command, one undo step per call.
 
-use crate::notation::{beats_per_bar, position_arg};
+use crate::notation::{position_arg, Bars};
 use crate::plan::{reply, Plan};
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Map, Value};
@@ -571,7 +571,7 @@ fn pattern_to_clip(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             NAMES[index]
         ));
     }
-    let at = position_arg(a, "at", beats_per_bar(p.time_signature))?.unwrap_or(0.0);
+    let at = position_arg(a, "at", &Bars::of(p))?.unwrap_or(0.0);
     if !(at.is_finite() && at >= 0.0) {
         return Err(format!(
             "`at` is a position at or after the song start, got {at}"

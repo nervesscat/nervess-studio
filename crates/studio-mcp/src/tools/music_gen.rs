@@ -147,7 +147,7 @@ fn layer(a: &Value, defaults: &Value) -> Result<(u8, Vec<bool>, f32), String> {
 }
 
 fn write_euclid(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
-    let bpb = bpb_of(ctx);
+    let bpb = bpb_of(ctx, a);
     let step = length_arg(a, "step", bpb)?.unwrap_or(0.25);
     if !(step > 0.0 && step <= 16.0) {
         return Err("`step` must be above 0 and at most 16 beats".into());
@@ -191,7 +191,7 @@ fn write_euclid(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 
 fn write_melody(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let key = key_arg(a)?;
-    let bpb = bpb_of(ctx);
+    let bpb = bpb_of(ctx, a);
     let mut chords = Vec::new();
     let mut names = Vec::new();
     let mut length = None;
@@ -276,7 +276,7 @@ fn melodic_transform(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let mode = args::str(a, "mode")?.to_string();
     let axis = pitch_arg(a, "axis")?;
     let scale = scale_of(&key_arg(a)?);
-    let bpb = bpb_of(ctx);
+    let bpb = bpb_of(ctx, a);
     let p = ctx.session.project();
     let clip = resolve::clip_arg(p, a, "clip")?;
     let mut notes = specs(midi_notes(p, clip)?);

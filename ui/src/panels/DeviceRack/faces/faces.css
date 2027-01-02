@@ -85,7 +85,7 @@
 .fx-drums-grid { display: grid; grid-template-columns: auto repeat(16, 18px); gap: 2px 2px; align-items: center; }
 .fx-drums-row { display: contents; }
 .fx-drums-pad { display: flex; align-items: center; gap: 4px; padding-right: 6px; }
-.fx-drums-head { flex: none; width: 76px; display: flex; align-items: center; }
+.fx-drums-head { flex: none; width: 90px; display: flex; align-items: center; }
 .fx-drums-pad:not(:hover) > .fx-drums-head > .fx-pad-clear:not(:focus-visible) { opacity: 0; }
 .fx-drums-name { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: 600 var(--fs-tiny) var(--font); text-align: left; text-transform: uppercase; letter-spacing: .04em; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 span.fx-drums-name { cursor: default; color: var(--muted); }
@@ -102,11 +102,13 @@ span.fx-drums-name { cursor: default; color: var(--muted); }
 .fx-step.is-out { visibility: hidden; }
 .fx-step:hover:not(.is-on) { background: var(--hover); }
 .fx-drums-empty { grid-column: span 16; }
-/* Tune/Decay/Level are labelled once, on the first row (the value still shows while turning);
-   a sound's extra knobs keep their labels. */
-.fx-drums-row:not(:first-child) .fx-drums-knobs > .w-knob:nth-child(-n + 3) { position: relative; }
-.fx-drums-row:not(:first-child) .fx-drums-knobs > .w-knob:nth-child(-n + 3) .w-knob-label { position: absolute; top: 100%; z-index: 1; padding: 0 2px; background: var(--panel); visibility: hidden; }
-.fx-drums-row:not(:first-child) .fx-drums-knobs > .w-knob:nth-child(-n + 3) .w-knob-label.is-value { visibility: visible; }
+/* A control named on the first row is not named on the others (the value still shows while turning);
+   what only one sound has keeps its name. */
+.fx-drums-row:not(:first-child) .fx-drums-knobs { align-items: center; }
+.fx-drums-knob { display: flex; }
+.fx-drums-knob.is-named { position: relative; }
+.fx-drums-knob.is-named :is(.w-knob-label, .w-param-label) { position: absolute; top: 100%; z-index: 1; padding: 0 2px; background: var(--panel); visibility: hidden; }
+.fx-drums-knob.is-named .w-knob-label.is-value { visibility: visible; }
 /* Operators wrap (a 6-op DX takes two rows of three on a narrow rack); labels stay inside their knob. */
 .fx-fm-ops { display: flex; flex-wrap: wrap; gap: 4px; align-items: flex-start; align-content: flex-start; min-width: 0; flex: 1; }
 .fx-fm-op .w-knob-label { max-width: 100%; }

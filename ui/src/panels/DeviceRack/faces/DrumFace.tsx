@@ -161,7 +161,14 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
                       </button>
                     )}
                   </div>
-                  <div className="fx-drums-knobs">{pad.params.map(control)}</div>
+                  {/* What the first row names in the same place is not named again under it. */}
+                  <div className="fx-drums-knobs">
+                    {pad.params.map((p, i) => (
+                      <span key={p.id} className={pad !== layout.pads[0] && layout.pads[0].params[i]?.name === p.name ? "fx-drums-knob is-named" : "fx-drums-knob"}>
+                        {control(p)}
+                      </span>
+                    ))}
+                  </div>
                 </div>
                 {!row && <span className="fx-drums-empty" role="gridcell" />}
                 {row &&

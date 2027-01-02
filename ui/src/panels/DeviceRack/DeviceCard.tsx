@@ -24,7 +24,7 @@ import { SidechainPicker } from "./SidechainPicker";
 import { Sf2PresetField } from "./Sf2PresetField";
 import { PluginCrashStrip, PluginSandboxSwitch } from "./PluginCrash";
 import { Vst3PresetPicker } from "./Vst3Presets";
-import { editorTrouble, abCopyAToB, abSwitch, defaultsOf, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetCommands, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset, type Preset } from "./helpers";
+import { editorTrouble, abCopyAToB, abHeard, abSwitch, defaultsOf, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetCommands, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset, type Preset } from "./helpers";
 import { askSavePreset } from "../Presets/SavePreset";
 import { loadUserPresets, useUserPresets } from "../../lib/userPresets";
 import { Icon } from "../../components/Icon";
@@ -98,7 +98,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
   const [knobs, setKnobs] = useState(() => knobKinds().has(device.kind));
   const showFace = hasFace && !knobs;
   const usual = useUsual(device.kind);
-  const ab = useAb(device.id);
+  const ab = abHeard(useAb(device.id), device, info);
   const applyAb = (step: typeof abSwitch) => {
     if (!info) return;
     const { ab: next, command } = step(ab, device, info);

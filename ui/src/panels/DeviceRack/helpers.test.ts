@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Device, DeviceInfo, ParamInfo, Project } from "../../api/types";
-import { editorTrouble, abCopyAToB, abSwitch, byCategory, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, ownerOf, presetCommands, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { editorTrouble, abCopyAToB, abHeard, abSwitch, byCategory, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, ownerOf, presetCommands, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 import { useUserPresets } from "../../lib/userPresets";
 
 const param = (id: string, group: string, def = 0.5): ParamInfo => ({ id, name: id, min: 0, max: 1, default: def, unit: "normal", choices: [], group });
@@ -76,6 +76,18 @@ describe("A/B compare", () => {
     expect(back.ab.active).toBe("a");
     expect(back.ab.b).toEqual({ a: 0.9, b: 0.1, c: 0 });
     expect(back.command).toEqual({ type: "set_params", device: 9, params: { a: 0.2, b: 0.5 } });
+  });
+
+  it("shows the slot that is heard after the switch was undone, and keeps both", () => {
+    const onB = abSwitch(emptyAb(), device({ a: 0.2 }), info).ab;
+    const back = abSwitch(onB, device({ a: 0.9 }), info).ab;
+    expect(abHeard(back, device({ a: 0.2 }), info).active).toBe("a");
+    const undone = abHeard(back, device({ a: 0.9 }), info);
+    expect(undone.active).toBe("b");
+    const again = abSwitch(undone, device({ a: 0.9 }), info);
+    expect(again.command).toEqual({ type: "set_params", device: 9, params: { a: 0.2 } });
+    // Turned by hand on A: still A.
+    expect(abHeard(back, device({ a: 0.4 }), info).active).toBe("a");
   });
 
   it("copies A to B, applying it when B is live", () => {

@@ -179,6 +179,20 @@ export function snapshotParams(device: Device, info: DeviceInfo): Record<string,
 }
 
 /**
+ * The state as it is heard: an undo (or redo) of a switch brings the other slot's settings back to
+ * the device, so that slot is the one that is on. Left as it was, the letter lied and the next
+ * switch wrote the one slot's settings over the other's.
+ */
+export function abHeard(ab: AbState, device: Device, info: DeviceInfo | undefined): AbState {
+  const other = ab.active === "a" ? "b" : "a";
+  const [on, off] = [ab[ab.active], ab[other]];
+  if (!info || !on || !off) return ab;
+  const live = snapshotParams(device, info);
+  const same = (slot: Record<string, number>) => info.params.every((p) => slot[p.id] === live[p.id]);
+  return same(off) && !same(on) ? { ...ab, active: other } : ab;
+}
+
+/**
  * Switch to the other slot: the live params go into the active slot, the other slot's
  * params become the device's (an empty slot starts as a copy, so nothing changes).
  * Returns the new state and the one command to run (`null` when nothing differs).

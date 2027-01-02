@@ -164,6 +164,10 @@ span.fx-drums-name { cursor: default; color: var(--muted); }
 .fx-zone:hover rect { fill: color-mix(in srgb, var(--accent) 42%, transparent); }
 .fx-zone.is-selected rect { fill: color-mix(in srgb, var(--accent-2) 40%, transparent); stroke: var(--text-bright); }
 .fx-zone-root { stroke: var(--text-bright); stroke-width: 1.5; pointer-events: none; }
+.fx-zone-edge { fill: transparent; touch-action: none; }
+.fx-zone-edge.is-lo, .fx-zone-edge.is-hi { cursor: ew-resize; }
+.fx-zone-edge.is-velLo, .fx-zone-edge.is-velHi { cursor: ns-resize; }
+.fx-zone-edge:hover { fill: var(--text-bright); opacity: .7; }
 .fx-zone text { fill: var(--text); font: 600 var(--fs-micro) var(--font); pointer-events: none; }
 .fx-zones-drop { fill: color-mix(in srgb, var(--accent-2) 55%, transparent); pointer-events: none; }
 .fx-zones-key { fill: var(--panel-3); }

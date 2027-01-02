@@ -9,7 +9,7 @@ import { isSourceDrag, readDrop, resolveDrop } from "./drop";
 import { libraryDrop } from "./soundfont";
 import { baseName } from "./pads";
 import type { FaceProps } from "./types";
-import { dropZoneCommands, editOpcodeCommand, editZoneCommand, opcode, parseOpcodes, zoneFormat, zonesOf, type Zone, type ZoneFormat } from "./zones";
+import { dragZoneEdge, dropZoneCommands, editOpcodeCommand, editZoneCommand, opcode, parseOpcodes, zoneFormat, zonesOf, type Zone, type ZoneEdge, type ZoneFormat } from "./zones";
 
 /** Pixels per key across the map, and the map's height (velocity 0 at the bottom). */
 const KEY_W = 5;
@@ -32,6 +32,7 @@ const velY = (v: number) => MAP_H - ((v + 1) / 128) * MAP_H;
  * A sampler's zone map: keys across, velocity up, every zone a rectangle with a mark on its
  * root key. Click a zone to select it and edit its ranges, root, tune, volume and pan (and on
  * the multisampler, its loop and trigger); every edit rewrites that zone's one data entry.
+ * Drag the selected zone's edges to change its keys and velocities.
  * Drop samples on a key to make zones there (Alt spreads one over the free keys around it).
  */
 export function ZonesFace(props: FaceProps) {
@@ -44,7 +45,10 @@ function ZoneMap({ device, info, value, set, usual, control: rackControl, format
   const run = useStudio((s) => s.run);
   const setError = useStudio((s) => s.setError);
   const data = useMemo(() => device.data ?? {}, [device.data]);
-  const zones = useMemo(() => zonesOf(format, data), [format, data]);
+  const stored = useMemo(() => zonesOf(format, data), [format, data]);
+  // The zone whose edge is being dragged, as it would be if let go now.
+  const [dragged, setDragged] = useState<Zone | null>(null);
+  const zones = dragged ? stored.map((z) => (z.key === dragged.key ? dragged : z)) : stored;
   const [sel, setSelState] = useState<string | null>(() => selection.get(device.id) ?? null);
   const [over, setOver] = useState<number | null>(null);
   const select = (key: string | null) => {
@@ -63,6 +67,34 @@ function ZoneMap({ device, info, value, set, usual, control: rackControl, format
 
   const edit = (z: Zone, patch: Partial<Zone>) => void run(editZoneCommand(device.id, format, data[z.key] ?? "", { ...z, ...patch }));
   const editOp = (z: Zone, set: Record<string, string | undefined>) => void run(editOpcodeCommand(device.id, z.key, data[z.key] ?? "", set));
+
+  const edgeAt = (e: React.PointerEvent, edge: ZoneEdge) => {
+    const r = (e.currentTarget as SVGElement).ownerSVGElement!.getBoundingClientRect();
+    return edge === "lo" || edge === "hi" ? Math.floor((e.clientX - r.left) / KEY_W) : Math.round((1 - (e.clientY - r.top) / MAP_H) * 128) - (edge === "velHi" ? 1 : 0);
+  };
+  /** One edge of the selected zone: a strip a little wider than its line, past the zone so that a zone of one key has both. */
+  const handle = (z: Zone, edge: ZoneEdge, x: number, y: number, w: number, h: number) => (
+    <rect
+      key={edge}
+      className={`fx-zone-edge is-${edge}`}
+      x={x}
+      y={y}
+      width={w}
+      height={h}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDragged(z);
+      }}
+      onPointerMove={(e) => dragged && setDragged(dragZoneEdge(z, edge, edgeAt(e, edge)))}
+      onPointerUp={() => {
+        const was = stored.find((s) => s.key === z.key);
+        if (dragged && was && dragged[edge] !== was[edge]) edit(was, { [edge]: dragged[edge] });
+        setDragged(null);
+      }}
+      onPointerCancel={() => setDragged(null)}
+    />
+  );
 
   const control = (p: ParamInfo) => rackControl?.(p, 24) ?? <ParamControl key={p.id} param={p} value={value(p)} size={24} usual={usual?.(p)} onCommit={(v) => set(p, v)} />;
 
@@ -145,6 +177,14 @@ function ZoneMap({ device, info, value, set, usual, control: rackControl, format
                 </g>
               );
             })}
+            {zone &&
+              (() => {
+                const x = zone.lo * KEY_W;
+                const w = (zone.hi - zone.lo + 1) * KEY_W;
+                const y = velY(zone.velHi);
+                const h = velY(zone.velLo - 1) - y;
+                return [handle(zone, "velHi", x, y - 2, w, 6), handle(zone, "velLo", x, y + h - 4, w, 6), handle(zone, "lo", x - 5, y, 7, h), handle(zone, "hi", x + w - 2, y, 7, h)];
+              })()}
             {over !== null && <rect className="fx-zones-drop" x={over * KEY_W} y={0} width={KEY_W} height={MAP_H} />}
             {Array.from({ length: 128 }, (_, k) => (
               <rect key={k} className={`fx-zones-key${isBlackKey(k) ? " is-black" : ""}${zone && k >= zone.lo && k <= zone.hi ? " is-in" : ""}`} x={k * KEY_W} y={MAP_H + 1} width={KEY_W - 0.5} height={isBlackKey(k) ? KEYS_H * 0.6 : KEYS_H - 1} />

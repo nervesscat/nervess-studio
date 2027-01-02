@@ -54,6 +54,9 @@ Some instruments get an editor face instead of knob rows, built from their own p
   (Chip, Game Boy, SID).
 - **FM**: an operator algorithm diagram plus per-operator sections, for devices with operator
   groups and an *Algorithm* choice (such as FM4).
+- **Zones**: the Sampler's and Multisampler's map of samples, keys across and velocity up. Drop
+  samples on a key (Alt: the sample fills the free keys around it), click a zone for its
+  settings, and drag its edges to change the keys and velocities it plays.
 
 A panel or a set of knob groups too long for the rack goes on more lines when the rack is tall
 enough: drag the rack's upper edge, or use the Sound workspace.

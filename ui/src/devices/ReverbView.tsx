@@ -1,6 +1,6 @@
 import type { ParamInfo } from "../api/types";
 import { clamp, formatValue } from "../components";
-import { useStudio } from "../store";
+import { useTempoHere } from "../lib/tempoHere";
 import { linePath } from "./curves";
 import { earlyTimes, niceSpan, reverbDb, reverbLayout, timeEdit, timeMs, toDb } from "./echoes";
 import type { DeviceViewProps } from "./types";
@@ -21,7 +21,7 @@ const OCTAVE_PX = 60;
  */
 export function ReverbView({ info, value, setMany }: DeviceViewProps) {
   const l = reverbLayout(info.params)!;
-  const bpm = useStudio((s) => s.project?.tempo_bpm ?? 120);
+  const { bpm } = useTempoHere();
   const d = useParamDrag(value, setMany);
   const v = d.shown;
   const pre = l.predelay ? timeMs(l.predelay, v, bpm, l.sync, l.division) : 0;

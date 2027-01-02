@@ -1,6 +1,6 @@
 import type { ParamInfo } from "../api/types";
 import { clamp, formatValue } from "../components";
-import { useStudio } from "../store";
+import { useTempoHere } from "../lib/tempoHere";
 import { delayLayout, delayTaps, echoModeOf, niceSpan, timeEdit, timeMs, toDb, type Tap } from "./echoes";
 import type { DeviceViewProps } from "./types";
 import { useParamDrag } from "./useParamDrag";
@@ -21,7 +21,7 @@ const tapH = (db: number) => (1 - clamp(db, FLOOR_DB, 0) / FLOOR_DB) * (MID - 6)
  */
 export function DelayView({ info, value, setMany }: DeviceViewProps) {
   const l = delayLayout(info.params)!;
-  const bpm = useStudio((s) => s.project?.tempo_bpm ?? 120);
+  const { bpm } = useTempoHere();
   const d = useParamDrag(value, setMany);
   const v = d.shown;
   const ms = timeMs(l.time, v, bpm, l.sync, l.division);

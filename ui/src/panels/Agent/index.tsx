@@ -4,9 +4,9 @@ import type { ActionEntry } from "../../api/types";
 import { useStudio } from "../../store";
 import { toast } from "../../overlays/toasts";
 import { runShortcut } from "../../shortcuts";
-import { namesIn } from "../ActionLog/names";
+import { namesIn, otherSong } from "../ActionLog/names";
 import { relTime } from "../ActionLog/nav";
-import { itemLines, otherSong, pendingTurn, plural, review, turns, verdictDetail, type Review, type Turn } from "./turns";
+import { itemLines, pendingTurn, plural, review, turns, verdictDetail, type Review, type Turn } from "./turns";
 import "./agent.css";
 import { clock, stamp } from "../../lib/when";
 
@@ -196,7 +196,7 @@ export function AgentPanel() {
             {list.slice(0, TURNS_SHOWN).map((t) => {
               const r = reviews.get(t.id)!;
               const all = expanded.has(t.id);
-              const elsewhere = otherSong(t, project?.file?.path);
+              const elsewhere = otherSong(names, t.id);
               const lines = itemLines(t, ctx);
               const items = all || !folds(lines.length) ? lines : lines.slice(0, ITEMS_SHOWN);
               return (
@@ -209,7 +209,7 @@ export function AgentPanel() {
                     </span>
                     <span
                       className={`agent-state is-${r.state}`}
-                      title={elsewhere ? `Made in another song, “${elsewhere}”: this song does not have these edits` : r.reason}
+                      title={elsewhere ? `Made in ${elsewhere === "another song" ? elsewhere : `another song, “${elsewhere}”`}: this song does not have these edits` : r.reason}
                     >
                       {elsewhere ? `in ${elsewhere}` : STATE_LABEL[r.state]}
                     </span>

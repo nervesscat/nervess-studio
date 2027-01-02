@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ActionEntry, Command } from "../../api/types";
-import { itemLines, otherSong, pendingTurn, review, turns, verdictDetail } from "./turns";
+import { namesIn, otherSong } from "../ActionLog/names";
+import { itemLines, pendingTurn, review, turns, verdictDetail } from "./turns";
 
 const ctx = { project: null, devices: [] };
 let seq = 0;
@@ -141,7 +142,18 @@ describe("turns made in another song", () => {
   it("know their song, and say so only when it is not the one open", () => {
     reset();
     const opened = (path: string | null) => e(human, "event", { what: "project_loaded", detail: { path } });
-    const t = turns([e(agent(), "command"), opened("/s/beat.nervess"), e(agent(), "command"), opened(null), e(agent(), "command"), opened("/s/neon.nervess"), e(agent(), "command")], ctx);
-    expect(t.map((x) => otherSong(x, "/s/neon.nervess"))).toEqual([null, "a song not saved", "beat", null]);
+    const songs = (log: ActionEntry[]) => turns(log, ctx).map((x) => otherSong(namesIn(log), x.id));
+    expect(songs([e(agent(), "command"), opened("/s/beat.nervess"), e(agent(), "command"), opened(null), e(agent(), "command"), opened("/s/neon.nervess"), e(agent(), "command")])).toEqual([
+      null,
+      "another song",
+      "beat",
+      null,
+    ]);
+    // One unsaved song is not the next one, unless its work was brought back.
+    const two = [opened(null), e(agent(), "command"), opened(null)];
+    expect(songs(two)).toEqual(["another song"]);
+    expect(songs([...two, e(human, "event", { what: "unsaved_work_recovered" })])).toEqual([null]);
+    // Work done before a song's first save is still that song's.
+    expect(songs([opened(null), e(agent(), "command"), e(human, "event", { what: "project_saved", detail: { path: "/s/new.nervess" } })])).toEqual([null]);
   });
 });

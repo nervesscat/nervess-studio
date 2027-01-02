@@ -22,6 +22,8 @@ interface Load {
   from: number;
   /** The file that was open until the next load; null for a song not saved. */
   song: string | null;
+  /** It brought back unsaved work, so an earlier song without a file may be this one. */
+  recovered?: boolean;
   /** What the song held then, by id, as far as the log speaks of it. */
   held: Record<string, { name?: string; kind?: string }>;
 }
@@ -57,6 +59,7 @@ export function namesIn(entries: readonly ActionEntry[]): Names {
       if (RESET_EVENTS.includes(e.what ?? "")) loads.push({ from: (start = e.seq), song: d.path ?? null, held: d.names ?? {} });
       else if (loads.length) loads[loads.length - 1].song = d.path ?? null;
     }
+    if (e.action === "event" && e.what === "unsaved_work_recovered" && loads.length) loads[loads.length - 1].recovered = true;
     const c = e.command as Record<string, unknown> | undefined;
     if (e.action !== "command" || !c) continue;
     const made = e.outcome?.created?.[0];
@@ -107,6 +110,15 @@ export function elsewhere(names: Names | undefined, seq: number): boolean {
   const load = loadAt(names, seq);
   // Before the first load the log was read from, there is no telling.
   return load !== undefined && (load.song === null || load.song !== last.song);
+}
+
+/** The song entry `seq` was made in, in words, when that is not the one open now; else null. */
+export function otherSong(names: Names, seq: number): string | null {
+  const last = names.loads.at(-1);
+  const load = loadAt(names, seq);
+  if (!last || !load || load === last) return null;
+  if (load.song === null) return last.recovered ? null : "another song";
+  return load.song === last.song ? null : load.song.split(/[\\/]/).pop()!.replace(/\.nervess$/i, "");
 }
 
 /**

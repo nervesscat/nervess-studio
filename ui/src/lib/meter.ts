@@ -64,7 +64,9 @@ export function snapToBar(runs: readonly MeterRun[], beat: number, round = false
 export function stepInMeter(runs: readonly MeterRun[], beat: number, step: number): number {
   const r = runAt(runs, beat);
   const first = runs[0];
-  return step >= first.len - EPS ? (step / first.len) * r.len : (step / sigBeat(first.sig)) * sigBeat(r.sig);
+  if (step >= first.len - EPS) return (step / first.len) * r.len;
+  // Quarters in a meter of eighths are quarters everywhere.
+  return step > sigBeat(first.sig) + EPS ? Math.min(step, r.len) : (step / sigBeat(first.sig)) * sigBeat(r.sig);
 }
 
 /**
@@ -72,12 +74,16 @@ export function stepInMeter(runs: readonly MeterRun[], beat: number, step: numbe
  * is a bar of 3/4 after a change to it, and the lines are counted from the change.
  */
 export function snapInMeter(runs: readonly MeterRun[], beat: number, step: number, mode: "round" | "floor" | "ceil" = "round"): number {
-  if (!(step > 0) || runs.length < 2) return snapTo(beat, step, mode);
+  if (!(step > 0)) return beat;
   const r = runAt(runs, beat);
   const own = stepInMeter(runs, beat, step);
-  const to = r.at + snapTo(beat - r.at, own, mode);
-  const next = runs[runs.indexOf(r) + 1];
-  return roundBeats(next ? Math.min(to, next.at) : to);
+  // Inside a bar the lines are counted from its start: a bar of 7/8 holds three quarters and a half.
+  const inBar = own < r.len - EPS;
+  const from = inBar ? r.at + Math.floor((beat - r.at) / r.len + EPS) * r.len : r.at;
+  let to = from + snapTo(beat - from, own, mode);
+  const line = Math.min(inBar ? from + r.len : Infinity, runs[runs.indexOf(r) + 1]?.at ?? Infinity);
+  if (to > line || (mode === "round" && line - beat < Math.abs(beat - to))) to = line;
+  return roundBeats(to);
 }
 
 /** The length of the bar `beat` is in. */
@@ -111,23 +117,24 @@ export interface GridLine {
 }
 
 /**
- * The grid lines from `from` to `to` beats: every `step` beats inside bars when `step` is shorter
- * than a bar, else every `everyBars` bars (bar lines only), following the meter changes.
+ * The grid lines from `from` to `to` beats: every `step` (in the meter there, `stepInMeter`) inside bars when it is
+ * shorter than a bar, else every `everyBars` bars (bar lines only), following the meter changes.
  */
 export function gridLines(runs: readonly MeterRun[], from: number, to: number, step: number, everyBars = 1): GridLine[] {
   const out: GridLine[] = [];
   for (let i = 0; i < runs.length; i++) {
     const r = runs[i];
     const end = runs[i + 1]?.at ?? Infinity;
+    const own = stepInMeter(runs, r.at, step);
     if (end < from || r.at > to) continue;
     const first = Math.max(0, Math.floor((from - r.at) / r.len));
     for (let n = first; ; n++) {
       const b0 = r.at + n * r.len;
       if (b0 > to || b0 >= end - EPS) break;
       const number = r.firstBar + n;
-      if (step < r.len - EPS) {
+      if (own < r.len - EPS) {
         out.push({ beat: b0, bar: true, number });
-        for (let b = b0 + step; b < Math.min(b0 + r.len, end) - EPS; b += step) out.push({ beat: b, bar: false, number });
+        for (let b = b0 + own; b < Math.min(b0 + r.len, end) - EPS; b += own) out.push({ beat: b, bar: false, number });
       } else if ((number - 1) % Math.max(1, everyBars) === 0 || n === 0) {
         out.push({ beat: b0, bar: true, number });
       }

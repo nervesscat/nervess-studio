@@ -40,7 +40,8 @@ export function snapStep(snap: SnapId, sig: TimeSig = [4, 4], pxPerBeat?: number
       const unit = sigBeat(sig);
       if (!pxPerBeat) return unit;
       const bar = beatsPerBar(sig);
-      const steps = [unit / 16, unit / 8, unit / 4, unit / 2, unit, bar, bar * 2, bar * 4, bar * 8, bar * 16];
+      // Under eighths too narrow to tell apart, quarters before whole bars (7/8, 6/8).
+      const steps = [unit / 16, unit / 8, unit / 4, unit / 2, unit, ...(unit < 1 && bar > 1 ? [1] : []), bar, bar * 2, bar * 4, bar * 8, bar * 16];
       return steps.find((s) => s * pxPerBeat >= minPx) ?? steps[steps.length - 1];
     }
     case "none":

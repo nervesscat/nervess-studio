@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { snapStep } from "./time";
 import { barAt, barStart, formatPositionIn, gridLines, meterAt, meterRuns, parsePositionIn, snapInMeter, snapToBar, stepBarIn, stepInMeter } from "./meter";
 
 // 2 bars of 4/4, then 7/8 (3.5 beats a bar) from beat 8, then 3/4 from beat 15.
@@ -72,7 +73,7 @@ describe("meter", () => {
     ]);
     // Beats inside a 7/8 bar stop at the bar's end.
     const inside = gridLines(runs, 8, 11.5, 1).map((l) => l.beat);
-    expect(inside).toEqual([8, 9, 10, 11, 11.5]);
+    expect(inside).toEqual([8, 8.5, 9, 9.5, 10, 10.5, 11, 11.5]);
     // Every second bar when zoomed out (the first bar of a meter always shows).
     expect(gridLines(runs, 0, 18, 100, 2).map((l) => l.number)).toEqual([1, 3, 5]);
   });
@@ -89,5 +90,17 @@ describe("meter", () => {
   it("a grid step is as long as the meter there makes it", () => {
     const runs = meterRuns([7, 8], [{ beat: 28, numerator: 3, denominator: 4 }]);
     expect([stepInMeter(runs, 0, 3.5), stepInMeter(runs, 28, 3.5), stepInMeter(runs, 28, 0.5)]).toEqual([3.5, 3, 1]);
+  });
+
+  it("draws lines exactly where Auto snaps", () => {
+    for (const px of [1, 6, 11, 14, 22, 30, 60, 200]) {
+      const step = snapStep("auto", [4, 4], px);
+      for (const l of gridLines(runs, 0, 30, step, Math.round(step / 4))) expect(snapInMeter(runs, l.beat, step)).toBeCloseTo(l.beat, 6);
+    }
+    const seven = meterRuns([7, 8]);
+    for (const l of gridLines(seven, 0, 14, 1)) expect(snapInMeter(seven, l.beat, 1)).toBeCloseTo(l.beat, 6);
+    expect([snapInMeter(seven, 3.4, 1), snapInMeter(seven, 3.2, 1), snapInMeter(seven, 3.4, 1, "floor"), snapInMeter(seven, 3.2, 1, "ceil")]).toEqual([3.5, 3, 3, 3.5]);
+    // 7/8 zoomed out: quarters, not straight to whole bars.
+    expect(snapStep("auto", [7, 8], 22)).toBe(1);
   });
 });

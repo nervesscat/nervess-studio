@@ -1,7 +1,7 @@
 // Canvas painting for the playlist: lanes with grid and clips, and the ruler.
 
 import type { AudioClipProps, Clip, Id, Marker, MeterChange, Note, SamplePeaks, TempoChange, Track, Warp } from "../../api/types";
-import { beatsPerBar, type TimeSig } from "../../lib/time";
+import { beatsPerBar, snapStep, type TimeSig } from "../../lib/time";
 import { gridLines, meterRuns } from "../../lib/meter";
 import { beatsToSeconds, tempoAt } from "../Transport/clock";
 import { beatToX, clipRect, gainY, gridStep, labelEvery, noteRange, rowTop, type Rect, type View } from "./geometry";
@@ -180,7 +180,8 @@ export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
 
   // Grid
   const bar = beatsPerBar(s.sig);
-  const step = gridStep(v.pxPerBeat, bar);
+  // The lines are where a drag snaps to in Auto: a line nothing lands on would mislead.
+  const step = snapStep("auto", s.sig, v.pxPerBeat);
   const runs = meterRuns(s.sig, s.meters);
   const lines = gridLines(runs, v.scrollX / v.pxPerBeat - step, (v.scrollX + w) / v.pxPerBeat, step, Math.round(step / bar));
   // The selected lane is as light as the beat lines: there the lines are drawn lighter still.

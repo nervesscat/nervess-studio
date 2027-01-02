@@ -11,6 +11,7 @@ import { describeChords, snapToScale, transposeInScale } from "./harmony";
 import { useShortcuts } from "../../shortcuts";
 import { bindKeys, PIANOROLL_KEYS } from "../../shortcuts/keymap";
 import { currentBeat, useStudio } from "../../store";
+import { nothingPicked, type EditKey } from "../../lib/nothingPicked";
 import { copied } from "../../lib/copied";
 import { glideX } from "../../lib/frameWrite";
 import { useEdgeScroll } from "../../lib/edgeScroll";
@@ -766,16 +767,20 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     keys.release();
   };
 
+  /** An edit key with no note to act on: says so, and offers to select them all. */
+  const noNote = (key: EditKey) =>
+    nothingPicked(key, "note", key === "paste" || !notes.length ? undefined : { label: "Select all notes", run: () => setSelected(new Set(notes.map((n) => n.id))) });
+
   useShortcuts(
     "pianoroll",
     bindKeys(PIANOROLL_KEYS, {
-      "Delete notes": () => removeNotes([...selected]),
+      "Delete notes": () => (selected.size ? removeNotes([...selected]) : noNote("delete")),
       "Select all notes": () => setSelected(new Set(notes.map((n) => n.id))),
       "Invert note selection": () => setSelected(invertSelection(notes, selected)),
-      "Copy notes": () => void copy(),
-      "Cut notes": () => copy() && removeNotes([...selected]),
-      "Paste at the cursor": paste,
-      "Duplicate after the selection": duplicate,
+      "Copy notes": () => void (copy() || noNote("copy")),
+      "Cut notes": () => (copy() ? removeNotes([...selected]) : noNote("cut")),
+      "Paste at the cursor": () => (clipboard.length ? paste() : noNote("paste")),
+      "Duplicate after the selection": () => (selected.size ? duplicate() : noNote("duplicate")),
       "Loop the selected notes (or the clip)": loopSelection,
       "Quantise starts": () => doQuantise(false),
       "Quantise starts and ends": () => doQuantise(true),

@@ -38,6 +38,7 @@ import {
 } from "./geometry";
 import { setCurve } from "../../automation/model";
 import { pastePlan, pasteTarget } from "./clipboard";
+import { nothingPicked, type EditKey } from "../../lib/nothingPicked";
 import { copied } from "../../lib/copied";
 import { canSplit, splitCommand } from "./edit";
 import { clipMenu, laneMenu } from "./menus";
@@ -1344,14 +1345,25 @@ export function Playlist() {
     setView((v) => clampView({ ...v, pxPerBeat: Math.max(2, Math.min(400, (size.w - 20) / end)), scrollX: 0 }));
   };
 
+  /** An edit key with no clip to act on: says so, and offers the same for the selected track. */
+  const noClip = (key: EditKey) => {
+    const t = tracks.find((x) => x.id === selectedTrack);
+    const instead =
+      !t ? undefined
+      : key === "delete" ? { label: `Delete track ${t.name}…`, run: () => void removeTrack() }
+      : key === "duplicate" ? { label: `Duplicate track ${t.name}`, run: () => void duplicateTrack() }
+      : undefined;
+    nothingPicked(key, "clip", instead);
+  };
+
   useShortcuts(
     "playlist",
     bindKeys(PLAYLIST_KEYS, {
-      "Delete clips": removeSelected,
-      "Duplicate clips after themselves": () => void duplicateSelected(),
-      "Copy clips": () => copySelected(),
-      "Cut clips": () => cutSelected(),
-      "Paste clips at the playhead (onto the selected track)": () => void paste(),
+      "Delete clips": () => (selectedClips.length ? removeSelected() : noClip("delete")),
+      "Duplicate clips after themselves": () => (selectedClips.length ? void duplicateSelected() : noClip("duplicate")),
+      "Copy clips": () => (selectedClips.length ? copySelected() : noClip("copy")),
+      "Cut clips": () => (selectedClips.length ? cutSelected() : noClip("cut")),
+      "Paste clips at the playhead (onto the selected track)": () => (clipboard.length ? void paste() : noClip("paste")),
       "Select all clips": () => select({ selectedClips: clips.map((c) => c.id), selectedClip: clips[0]?.id ?? null }),
       "Nudge clips left": () => nudge(-1),
       "Nudge clips right": () => nudge(1),

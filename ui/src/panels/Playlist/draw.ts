@@ -87,6 +87,8 @@ export interface OverviewBar {
   color: string;
   lane: number;
   lanes: number;
+  /** Its track is not heard: drawn dim, as its clips are. */
+  muted?: boolean;
 }
 
 export interface LanesScene {
@@ -158,9 +160,9 @@ export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
       const by = y + 4 + o.lane * laneH;
       const bh = Math.max(1, laneH - 1);
       ctx.fillStyle = o.color;
-      ctx.globalAlpha = 0.5;
+      ctx.globalAlpha = o.muted ? 0.18 : 0.5;
       ctx.fillRect(x0 + 0.5, by, Math.max(1, x1 - x0 - 1), bh);
-      ctx.globalAlpha = 0.95;
+      ctx.globalAlpha = o.muted ? 0.35 : 0.95;
       ctx.fillRect(x0 + 0.5, by, Math.max(1, x1 - x0 - 1), Math.min(2, bh));
     }
     ctx.globalAlpha = 1;

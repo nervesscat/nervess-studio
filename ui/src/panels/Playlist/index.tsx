@@ -302,12 +302,12 @@ export function Playlist() {
       const lanes = Math.min(8, withClips.length);
       withClips.forEach((t, i) => {
         for (const c of clips) {
-          if (c.track === t.id) out.push({ row, start: c.start, length: c.length, color: t.color, lane: i % 8, lanes });
+          if (c.track === t.id) out.push({ row, start: c.start, length: c.length, color: t.color, lane: i % 8, lanes, muted: t.mute || silenced.has(t.id) });
         }
       });
     });
     return out;
-  }, [display, allTracks, clips]);
+  }, [display, allTracks, clips, silenced]);
 
   // Automation lanes as drawn, with a point drag applied.
   const autoDraws = useMemo<AutomationDraw[]>(() => {

@@ -92,6 +92,9 @@ export interface OverviewBar {
   muted?: boolean;
 }
 
+/** Where a clip's name `wide` px wide is written when the clip starts left of the view: at its edge, until the clip ends. */
+export const stickyX = (r: Pick<Rect, "x" | "w">, inset: number, wide: number): number => Math.max(r.x + inset, Math.min(4, r.x + r.w - wide - inset));
+
 export interface LanesScene {
   width: number;
   height: number;
@@ -297,12 +300,14 @@ function drawClip(
     const label = d.clip.link !== undefined ? `∞ ${name}` : name;
     // An audio clip's first corner is its fade handle's.
     const inset = d.clip.content.type === "audio" && showsHandles(r) ? HANDLE_PX + 3 : 4;
-    ctx.fillText(label, r.x + inset, r.y + 2);
+    // Scrolled past the clip's start, the name stays at the edge of the view as long as there is clip for it.
+    const at = r.x + inset >= 4 ? r.x + inset : stickyX(r, inset, ctx.measureText(label).width);
+    ctx.fillText(label, at, r.y + 2);
     // A warped or transposed audio clip says so at the strip's right end, room permitting.
     const badge = d.clip.content.type === "audio" ? warpBadge(d.clip.content.warp) : "";
     if (badge) {
       const bw = ctx.measureText(badge).width;
-      if (r.w > ctx.measureText(label).width + bw + 2 * inset + 8) {
+      if (r.x + r.w - at > ctx.measureText(label).width + bw + inset + 8) {
         ctx.fillStyle = dark ? "rgba(16,18,22,.75)" : "rgba(255,255,255,.6)";
         ctx.fillText(badge, r.x + r.w - bw - inset, r.y + 2);
       }

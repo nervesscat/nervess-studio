@@ -142,6 +142,8 @@ export function ArrangerLane({ markers, songEnd, bar, view, width, run, show }: 
             style={{
               left: x + (dragging ? preview.dx : 0),
               width: w,
+              // Its name stays in sight while the section does.
+              paddingLeft: x < 0 && !dragging ? 5 - x : undefined,
               background: s.marker.color || undefined,
             }}
             onPointerDown={onDown(i)}

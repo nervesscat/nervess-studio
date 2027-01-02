@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Clip, Note, Track } from "../../api/types";
-import { darkInkOn, drawLanes, shade, type LanesScene } from "./draw";
+import { darkInkOn, drawLanes, shade, stickyX, type LanesScene } from "./draw";
 
 beforeAll(() => {
   // draw.ts reads its palette from the document's CSS tokens.
@@ -103,5 +103,14 @@ describe("playlist clip previews", () => {
     expect(["#d0563b", "#4ea1d3", "#b07cd8"].map(darkInkOn)).toEqual([false, false, false]);
     expect(shade("#fff", -0.5)).toBe("rgb(128, 128, 128)");
     expect(shade("nope", 0.2)).toBe("nope");
+  });
+});
+
+describe("a clip's name", () => {
+  it("stays at the edge of the view while the clip is in it", () => {
+    expect(stickyX({ x: -300, w: 800 }, 4, 50)).toBe(4);
+    // The clip's last stretch pushes it out; a clip shorter than its name keeps it at its start.
+    expect(stickyX({ x: -300, w: 330 }, 4, 50)).toBe(-24);
+    expect(stickyX({ x: -10, w: 40 }, 4, 50)).toBe(-6);
   });
 });

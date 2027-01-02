@@ -29,7 +29,8 @@ These are handled by the widget itself, so they are not in the keyboard map.
 
 | Where | Keys | Action |
 | --- | --- | --- |
-| Device rack (focused) | Delete, Backspace | Remove the selected device |
+| Device rack (focused) | Delete, Backspace | Remove the selected device; on a step, a pad, a zone or a band of an EQ: clear that |
+| Drum steps (focused) | Arrows, Space / Enter (Shift: accent), A, Delete / Backspace | Walk the steps, set or clear one, accent, clear |
 | Menu bar | Alt+F / E / V / I / K / R / H, ← / → while open | Open File, Edit, View, Insert, Track, Transport or Help; move along the bar |
 | Automation lane (focused) | Delete, Backspace; Ctrl+C / Ctrl+X / Ctrl+V; Esc | Remove, copy, cut the selected range, paste at it (else at the pointer); clear the range |
 | Automation point (focused) | ↑ / ↓ (Shift: coarser), ← / →, Delete, Backspace | Change the value, move by a snap step, remove the point |

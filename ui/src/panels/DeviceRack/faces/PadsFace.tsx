@@ -76,6 +76,7 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer
     const src = padSource(p, data, p.sound ? value(p.sound) : undefined);
     const choke = chokeLabel(p, p.choke ? value(p.choke) : undefined);
     const own = data[`pad.${p.n}`] ?? "";
+    const clear = () => void (own && run(dataCommand(device.id, `pad.${p.n}`, "")));
     return (
       <div
         key={p.n}
@@ -92,6 +93,7 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer
           note={p.note}
           play={play}
           onPress={() => setView({ pad: p.n })}
+          onDelete={clear}
         >
           <span className="fx-pad-top">
             <span className="fx-pad-num">{p.n}</span>
@@ -101,7 +103,7 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer
           <span className="fx-pad-name">{src.label}</span>
         </PlayPad>
         {own && (
-          <button type="button" className="fx-pad-clear" title={`Clear pad ${p.n} (back to ${data.kit ? "the kit" : "its Sound"})`} onClick={() => void run(dataCommand(device.id, `pad.${p.n}`, ""))}>
+          <button type="button" className="fx-pad-clear" title={`Clear pad ${p.n} (back to ${data.kit ? "the kit" : "its Sound"})`} onClick={clear}>
             ✕
           </button>
         )}

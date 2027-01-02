@@ -57,6 +57,7 @@ function ZoneMap({ device, info, value, set, usual, control: rackControl, format
     setSelState(key);
   };
   const zone = zones.find((z) => z.key === sel) ?? null;
+  const remove = () => zone && void run({ type: "set_device_data", device: device.id, key: zone.key, value: "" }).then(() => select(null));
   const sfz = format.prefix === "region.";
   const source = sfz ? data.sfz : data.folder;
 
@@ -155,7 +156,21 @@ function ZoneMap({ device, info, value, set, usual, control: rackControl, format
             });
           }}
         >
-          <svg width={WIDTH} height={MAP_H + KEYS_H} className="fx-zones-svg" role="img" aria-label={`${info.name} zone map`}>
+          <svg
+            width={WIDTH}
+            height={MAP_H + KEYS_H}
+            className="fx-zones-svg"
+            role="img"
+            aria-label={`${info.name} zone map`}
+            tabIndex={0}
+            // The zone picked here, not the device it is in.
+            onKeyDown={(e) => {
+              if (e.key !== "Delete" && e.key !== "Backspace") return;
+              e.preventDefault();
+              e.stopPropagation();
+              if (zone) remove();
+            }}
+          >
             {Array.from({ length: 11 }, (_, o) => (
               <line key={o} className="fx-zones-octave" x1={o * 12 * KEY_W} x2={o * 12 * KEY_W} y1={0} y2={MAP_H} />
             ))}
@@ -205,7 +220,7 @@ function ZoneMap({ device, info, value, set, usual, control: rackControl, format
           <>
             <div className="fx-panel-name">
               {zone.key.slice(format.prefix.length)}
-              <button type="button" className="fx-pad-clear" title="Delete this zone" onClick={() => void run({ type: "set_device_data", device: device.id, key: zone.key, value: "" }).then(() => select(null))}>
+              <button type="button" className="fx-pad-clear" title="Delete this zone" onClick={remove}>
                 ✕
               </button>
             </div>

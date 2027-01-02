@@ -85,3 +85,25 @@ test("drum machine face: a step grid that writes the pattern clip", async ({ stu
   await expect(grid.getByRole("button", { name: "Kick step 5", exact: true })).toHaveAttribute("aria-pressed", "true");
   expect((await project(request)).tracks.find((t) => t.id === track)?.instrument?.kind).toBe("synth.drums");
 });
+
+test("the step grids share their keys, and Delete on a step never takes the device away", async ({ studio: page, request }) => {
+  const send = (...commands: object[]) => request.post("/api/commands", { data: { commands } }).then((r) => r.json());
+  const track = (await send({ type: "add_track", name: "Beat", kind: "instrument" })).outcomes[0].created[0] as number;
+  await send({ type: "set_instrument", track, kind: "synth.drummachine" });
+  const own = (p: Awaited<ReturnType<typeof project>>) => p.tracks.find((t) => t.id === track)?.instrument;
+  await page.locator(`[data-testid="track-header"][data-track-id="${track}"]`).click();
+  await page.getByRole("tab", { name: /Device rack/ }).click();
+  await page.getByRole("radio", { name: "Pattern", exact: true }).click();
+  const grid = page.getByRole("grid", { name: /pattern A/ });
+  await grid.locator('[data-cell="0:0"]').click();
+  await expectProject(request, (p) => /^1:x/.test(String(own(p)?.data?.["pattern.A"])), "a click sets the first step");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Space");
+  await expectProject(request, (p) => /^1:x\.x/.test(String(own(p)?.data?.["pattern.A"])), "arrows and Space set the third");
+  await page.keyboard.press("Delete");
+  await expect(grid.locator('[data-cell="0:2"]')).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("Delete");
+  const p = await expectProject(request, (p) => /^1:x\.\./.test(String(own(p)?.data?.["pattern.A"])), "Delete clears the step");
+  expect(own(p)?.kind).toBe("synth.drummachine");
+});

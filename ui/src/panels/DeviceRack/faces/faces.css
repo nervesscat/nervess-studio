@@ -161,6 +161,7 @@ span.fx-drums-name { cursor: default; color: var(--muted); }
 .fx-zones-map { flex: none; border: 1px solid var(--line-2); border-radius: 2px; background: var(--bg); }
 .fx-zones-map.is-over { border-color: var(--accent-2); }
 .fx-zones-svg { display: block; }
+.fx-zones-svg:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -2px; }
 .fx-zones-octave { stroke: var(--line); stroke-width: 1; }
 .fx-zone { cursor: pointer; }
 .fx-zone rect { fill: color-mix(in srgb, var(--accent) 28%, transparent); stroke: var(--accent); stroke-width: 1; }

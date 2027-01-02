@@ -20,11 +20,13 @@ export interface PlayPadProps extends Omit<ButtonHTMLAttributes<HTMLButtonElemen
   play: (note: number, on: boolean) => void;
   /** Called as it is pressed, before the sound. */
   onPress?: () => void;
+  /** Delete on the pad: what is on it goes, not the device it is in. */
+  onDelete?: () => void;
   children: ReactNode;
 }
 
 /** A button that sounds a drum for as long as it is held, with the mouse, Space or Enter. */
-export function PlayPad({ note, play, onPress, children, ...rest }: PlayPadProps) {
+export function PlayPad({ note, play, onPress, onDelete, children, ...rest }: PlayPadProps) {
   const isKey = (e: React.KeyboardEvent) => e.key === " " || e.key === "Enter";
   return (
     <button
@@ -38,6 +40,12 @@ export function PlayPad({ note, play, onPress, children, ...rest }: PlayPadProps
       onPointerUp={() => play(note, false)}
       onPointerLeave={() => play(note, false)}
       onKeyDown={(e) => {
+        if (onDelete && (e.key === "Delete" || e.key === "Backspace")) {
+          e.preventDefault();
+          e.stopPropagation();
+          onDelete();
+          return;
+        }
         if (!isKey(e)) return;
         // Handled here so the global Space (play) never sees it.
         e.preventDefault();

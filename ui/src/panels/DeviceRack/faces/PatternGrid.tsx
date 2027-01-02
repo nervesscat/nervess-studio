@@ -8,6 +8,7 @@ import { MAX_STEPS, padSteps, patternLength, setLength, setStep, stepValue, togg
 import { dataCommand, padSource, type SamplerPad } from "./pads";
 import { PlayPad, usePadPlay } from "./PlayPad";
 import type { FaceProps } from "./types";
+import { useStepGrid } from "./useStepGrid";
 import { useStepPaint } from "./useStepPaint";
 
 const PAGE = 16;
@@ -35,6 +36,7 @@ export function PatternGrid({ device, info, value, set, pads, sequencer }: Pick<
 
   const write = (next: string) => (next !== text ? run(dataCommand(device.id, key, next)) : undefined);
 
+  const { grid, focus, setFocus, onKey } = useStepGrid({ rows: pads.length, steps: length, size: PAGE, page, pages, setPage });
   const paint = useStepPaint((s) => {
     const pad = pads[s.row];
     const steps = padSteps(text, pad.n);
@@ -61,7 +63,7 @@ export function PatternGrid({ device, info, value, set, pads, sequencer }: Pick<
         </label>
         {pages > 1 && <Segmented value={page} options={Array.from({ length: pages }, (_, i) => String(i + 1))} label="Page" onChange={setPage} />}
       </div>
-      <div className="fx-drums-grid fx-pattern-grid" role="grid" aria-label={`${info.name} pattern ${names[shown]}`}>
+      <div ref={grid} className="fx-drums-grid fx-pattern-grid" role="grid" aria-label={`${info.name} pattern ${names[shown]}`}>
         {pads.map((p, r) => {
           const steps = padSteps(text, p.n);
           const label = padSource(p, data, p.sound ? value(p.sound) : undefined).label;
@@ -83,11 +85,14 @@ export function PatternGrid({ device, info, value, set, pads, sequencer }: Pick<
                   <span key={i} role="gridcell">
                     <button
                       type="button"
+                      data-cell={`${r}:${i}`}
                       className={`fx-step${v > 0 ? " is-on" : ""}${v >= 2 ? " is-accent" : ""}${i % 4 === 0 ? " is-beat" : ""}`}
                       style={v > 0 ? { ["--vel" as string]: Math.min(1, v) } : undefined}
                       aria-pressed={v > 0}
                       aria-label={`${p.group} step ${s + 1}${v >= 2 ? ", accent" : ""}`}
                       title={steps[s] && v > 0 && v < 1 ? `${Math.round(v * 100)} % chance` : undefined}
+                      tabIndex={focus[0] === r && focus[1] === i ? 0 : -1}
+                      onFocus={() => setFocus([r, i])}
                       onPointerDown={(e) => {
                         if (e.button !== 0) return;
                         e.currentTarget.releasePointerCapture?.(e.pointerId);
@@ -96,7 +101,8 @@ export function PatternGrid({ device, info, value, set, pads, sequencer }: Pick<
                         else paint.start(r, s, was === 0, e.shiftKey);
                       }}
                       onPointerEnter={() => paint.over(r, s)}
-                      // A press without a pointer: the keyboard's, or a screen reader's.
+                      onKeyDown={(e) => onKey(e, r, i, was > 0, (accent) => void write(setStep(text, p.n, s, toggled(steps[s], accent), length)))}
+                      // A press without a pointer: a screen reader's.
                       onClick={(e) => e.detail === 0 && void write(setStep(text, p.n, s, toggled(steps[s], e.shiftKey), length))}
                     />
                   </span>

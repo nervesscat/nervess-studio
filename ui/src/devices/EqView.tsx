@@ -118,6 +118,15 @@ export function EqView({ info, value, setMany }: DeviceViewProps) {
               d.nudge(qStep(b, e.key === "PageUp" ? 1 : -1, e.shiftKey));
               return;
             }
+            // The band, not the device it is in: off, or flat where it has no switch.
+            if (e.key === "Delete" || e.key === "Backspace") {
+              e.preventDefault();
+              e.stopPropagation();
+              if (b.on) enabled(b) && d.set({ [b.on.id]: 0 });
+              else if (b.gain) d.set({ [b.gain.id]: b.gain.default });
+              else d.set({ [b.freq.id]: b.freq.default });
+              return;
+            }
             const step = e.shiftKey ? 1 : 6;
             const mv = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
             if (!mv) return;

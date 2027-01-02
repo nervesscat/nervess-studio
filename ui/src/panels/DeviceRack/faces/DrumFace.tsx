@@ -10,6 +10,7 @@ import { PlayPad, usePadPlay } from "./PlayPad";
 import { ACCENT, STEP, VELOCITY, accentStep, clearRow, drumLayout, newPattern as nextPattern, padRow, pageSteps, paintSteps, patternClip, playStep, stepCount, toggleStep, type Pad } from "./steps";
 import type { FaceProps } from "./types";
 import { useStepPaint, type StepStroke } from "./useStepPaint";
+import { useStepGrid } from "./useStepGrid";
 
 /** Up to this many bars have a button each. */
 const MAX_TABS = 16;
@@ -67,8 +68,6 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
   const page = Math.min(pageWanted, pages - 1);
   const playing = usePlayStep(clip);
   const play = usePadPlay(track?.id);
-  const [focus, setFocus] = useState<[number, number]>([0, 0]);
-  const grid = useRef<HTMLDivElement>(null);
   const rows = layout.pads.filter((p) => p.note !== null);
 
   // Follow the playhead across pages while playing.
@@ -132,22 +131,7 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
 
   const knobs = Math.max(1, ...layout.pads.map((pad) => pad.params.length));
 
-  const moveFocus = (r: number, s: number) => {
-    const row = Math.max(0, Math.min(rows.length - 1, r));
-    let step = s;
-    let pg = page;
-    if (step < 0) [step, pg] = page > 0 ? [PAGE - 1, page - 1] : [0, page];
-    else if (step >= PAGE) [step, pg] = page < pages - 1 ? [0, page + 1] : [PAGE - 1, page];
-    step = Math.min(step, steps - pg * PAGE - 1); // a clip may end inside its last bar
-    setFocus([row, step]);
-    const target = () => grid.current?.querySelector<HTMLElement>(`[data-cell="${row}:${step}"]`)?.focus();
-    // Same page: the button is there now; another page renders first.
-    if (pg === page) target();
-    else {
-      setPage(pg);
-      requestAnimationFrame(target);
-    }
-  };
+  const { grid, focus, setFocus, onKey } = useStepGrid({ rows: rows.length, steps, size: PAGE, page, pages, setPage });
 
   return (
     <div className="fx-face fx-drums">
@@ -231,23 +215,7 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
                           onPointerEnter={() => paint.over(r, s)}
                           // A press without a pointer: a screen reader's.
                           onClick={(e) => e.detail === 0 && void hit(pad, s, e.shiftKey)}
-                          onKeyDown={(e) => {
-                            const d = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key];
-                            if (d) {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              moveFocus(r + d[0], i + d[1]);
-                            } else if (e.key === " " || e.key === "Enter") {
-                              // Handled here so the global Space (play) never sees it.
-                              e.preventDefault();
-                              e.stopPropagation();
-                              if (!e.repeat) hit(pad, s, e.shiftKey);
-                            } else if (e.key === "a" || e.key === "A") {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              hit(pad, s, true);
-                            }
-                          }}
+                          onKeyDown={(e) => onKey(e, r, i, v > 0, (accent) => void hit(pad, s, accent))}
                         />
                       </span>
                     );

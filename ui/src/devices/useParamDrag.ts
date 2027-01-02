@@ -41,6 +41,8 @@ export function useParamDrag(value: (p: ParamInfo) => number, setMany: (values: 
     e.preventDefault();
     e.stopPropagation();
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    // The keys go to the handle that was taken, not to the list or the clip used before it.
+    (e.currentTarget as SVGElement).focus?.({ preventScroll: true });
     drag.current = { x: e.clientX, y: e.clientY, start: Object.fromEntries(params.map((p) => [p.id, shown(p)])) };
     return true;
   };

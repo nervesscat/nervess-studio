@@ -133,16 +133,24 @@ export function Mixer() {
   // A track selected from elsewhere (the playlist, just added, the arrow keys) brings its strip into view.
   const pressed = usePressed();
   const shown = selectedTrack !== null && split.tracks.concat(split.returns).some((t) => t.id === selectedTrack);
-  useEffect(() => {
-    if (!shown || pressed.current) return;
-    const strip = body.current?.querySelector<HTMLElement>(`.mx-tracks [data-track-id="${selectedTrack}"]`);
+  const showStrip = (selector: string) => {
+    const strip = body.current?.querySelector<HTMLElement>(`.mx-tracks ${selector}`);
     const row = strip?.parentElement;
     if (!strip || !row) return;
     const s = strip.getBoundingClientRect();
     const r = row.getBoundingClientRect();
     if (s.left < r.left) row.scrollLeft += s.left - r.left;
     else if (s.right > r.right) row.scrollLeft += s.right - r.right;
+  };
+  useEffect(() => {
+    if (shown && !pressed.current) showStrip(`[data-track-id="${selectedTrack}"]`);
   }, [selectedTrack, shown]);
+  // So does a VCA just added: it stands after every track.
+  const [newVca, setNewVca] = useState<Id | null>(null);
+  const vcaThere = newVca !== null && !!project?.vcas?.some((v) => v.id === newVca);
+  useEffect(() => {
+    if (vcaThere) showStrip(`[data-vca-id="${newVca}"]`);
+  }, [newVca, vcaThere]);
 
   const silenced = useMemo(() => silencedTracks(project?.tracks ?? [], project?.vcas), [project?.tracks, project?.vcas]);
   const anySolo = !!project?.tracks.some((t) => t.solo);
@@ -159,10 +167,20 @@ export function Mixer() {
     const n = project.tracks.filter((t) => t.kind === kind).length + 1;
     const name = kind === "return" ? `Return ${String.fromCharCode(64 + Math.min(26, n))}` : `${kind === "audio" ? "Audio" : "Track"} ${n}`;
     const cmd: Command = { type: "add_track", name, kind, color: null, index: null };
+    // What is added is shown, also when its kind was hidden or a VCA's tracks were alone in view.
+    setView(kind === "return" ? { returns: true } : { tracks: true });
+    setSpill(null);
     void run(cmd).then((created) => {
       const id = created[0]?.[0];
       if (id !== undefined) select({ selectedTrack: id });
     });
+  };
+
+  const addVca = () => {
+    if (!project) return;
+    const on = project.tracks.some((t) => t.id === selectedTrack && t.kind !== "return");
+    setView({ vcas: true });
+    void run(addVcaCommand(on && selectedTrack !== null ? [selectedTrack] : [])).then((created) => setNewVca(created[0]?.[0] ?? null));
   };
 
   const step = (dir: number) => {
@@ -221,7 +239,7 @@ export function Mixer() {
         <button
           className="mx-head-btn"
           title="Add a VCA fader (with the selected track on it)"
-          onClick={() => project && void run(addVcaCommand(selectedTrack !== null && project.tracks.some((t) => t.id === selectedTrack && t.kind !== "return") ? [selectedTrack] : []))}
+          onClick={addVca}
         >
           + VCA
         </button>

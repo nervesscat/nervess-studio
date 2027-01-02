@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import { useDialogKeys } from "../components/DialogClose";
+import { setAskDraft, useAskDraft } from "../lib/askDraft";
 import { GLOBAL, useShortcuts } from "../shortcuts";
 import { ASK_AGENT_KEYS, bindKeys } from "../shortcuts/keymap";
 import { useStudio } from "../store";
@@ -14,7 +15,7 @@ import "./overlays.css";
  */
 export function AskAgent() {
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
+  const { text } = useAskDraft();
   const [sending, setSending] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const before = useRef<HTMLElement | null>(null);
@@ -44,7 +45,7 @@ export function AskAgent() {
     try {
       await api.inbox.post(t, useStudio.getState().selectedTrack ?? undefined);
       toast("Sent to the agent inbox", "success");
-      setText("");
+      setAskDraft({ text: "" });
       close();
     } catch (e) {
       toast(`Could not send: ${errorText(e)}`, "error");
@@ -77,7 +78,7 @@ export function AskAgent() {
           rows={3}
           placeholder="e.g. Add a darker pad under the chorus and sidechain it to the kick"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => setAskDraft({ text: e.target.value })}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.shiftKey) return;
             e.preventDefault();

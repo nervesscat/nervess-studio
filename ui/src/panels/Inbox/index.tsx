@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import type { InboxRequest } from "../../api/types";
 import { Select } from "../../components";
 import { Icon } from "../../components/Icon";
+import { setAskDraft, useAskDraft } from "../../lib/askDraft";
 import { useStudio } from "../../store";
 import { ordered } from "./order";
 import { newlyHandled, replyText } from "../../overlays/inboxReplies";
@@ -27,7 +28,7 @@ export function Inbox() {
   const project = useStudio((s) => s.project);
   const setError = useStudio((s) => s.setError);
   const [list, setList] = useState<InboxRequest[]>([]);
-  const [text, setText] = useState("");
+  const { text, track } = useAskDraft();
   const [closed, setClosed] = useState(loadClosed);
   const toggle = () => {
     setClosed(!closed);
@@ -37,7 +38,6 @@ export function Inbox() {
       /* no storage */
     }
   };
-  const [track, setTrack] = useState<number>(-1);
   const inflight = useRef(false);
   const last = useRef<InboxRequest[] | null>(null);
   const lastKey = useRef("");
@@ -86,7 +86,7 @@ export function Inbox() {
     api.inbox
       .post(t, tracks.some((x) => x.id === track) ? track : undefined)
       .then(() => {
-        setText("");
+        setAskDraft({ text: "" });
         refresh.current();
       })
       .catch((e: Error) => setError(e.message))
@@ -101,8 +101,7 @@ export function Inbox() {
       .then(() => {
         setList((l) => l.filter((x) => x.id !== r.id));
         if (!text.trim()) {
-          setText(r.text);
-          setTrack(r.song === undefined ? (r.track ?? -1) : -1);
+          setAskDraft({ text: r.text, track: r.song === undefined ? (r.track ?? -1) : -1 });
           field.current?.focus();
         }
       })
@@ -137,7 +136,7 @@ export function Inbox() {
               aria-label="Ask an agent"
               value={text}
               maxLength={2000}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => setAskDraft({ text: e.target.value })}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
@@ -151,7 +150,7 @@ export function Inbox() {
               value={track}
               title="The track it is about"
               options={[{ value: -1, label: "Any track" }, ...tracks.map((t) => ({ value: t.id, label: t.name }))]}
-              onChange={setTrack}
+              onChange={(track) => setAskDraft({ track })}
             />
           </div>
           <div className="inbox-list">

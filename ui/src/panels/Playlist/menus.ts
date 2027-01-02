@@ -9,6 +9,7 @@ import { canSplit } from "./edit";
 import { audioToolItems, type RunAudioTool } from "./audioToolMenu";
 import { DEFAULT_PROPS, FADE_CURVES, propsCommand, type PropsChange } from "../AudioClip/geometry";
 import { deleteTrackAsk } from "../../lib/deleteTrack";
+import { formatDelay } from "../../lib/trackDelay";
 
 export interface TrackMenuDeps {
   run: (...cmds: Command[]) => void;
@@ -28,6 +29,8 @@ export interface TrackMenuDeps {
   colorAll?: () => void;
   /** Freezes (true) or unfreezes (false) the track through the studio, which renders it. */
   freeze?: (on: boolean) => void;
+  /** Asks for the track's delay in milliseconds. */
+  delay?: () => void;
   /** Saves the track as a track preset (with its clips: a track template). */
   savePreset?: (keepClips: boolean) => void;
   /** The saved track presets, to add one as a new track below this one. */
@@ -83,6 +86,7 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
       (track.frozen
         ? { label: "Unfreeze", run: () => d.freeze!(false) }
         : { label: "Freeze (render to audio)", run: () => d.freeze!(true) }),
+    d.delay && { label: "Delay…", keys: track.bus.delay_ms ? formatDelay(track.bus.delay_ms) : undefined, run: d.delay },
     SEPARATOR,
     d.colorAll && { label: "Colour all tracks by type", run: d.colorAll },
     SEPARATOR,

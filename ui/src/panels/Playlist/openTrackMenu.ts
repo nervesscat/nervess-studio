@@ -12,6 +12,7 @@ import { keyHint } from "../../shortcuts/tip";
 import { useStudio } from "../../store";
 import { colorByType } from "./colors";
 import { trackMenu } from "./menus";
+import { formatDelay, MAX_DELAY_MS, parseDelay } from "../../lib/trackDelay";
 
 export interface TrackMenuPlace {
   /** Starts the inline rename. */
@@ -51,6 +52,14 @@ export function trackMenuOf(track: Track, place: TrackMenuPlace, presets: readon
     },
     confirm: (message, action, hint) => askConfirm(message, action, { hint, danger: true }),
     freeze: place.freeze ?? ((on) => void st().freezeTrack(track.id, on)),
+    delay: async () => {
+      let ms: number | null = null;
+      await askText(`Delay of “${track.name}”`, formatDelay(track.bus.delay_ms ?? 0), "Set", `Plays it later, or earlier with a minus: up to ${MAX_DELAY_MS} ms`, (text) => {
+        ms = parseDelay(text);
+        if (ms === null) throw new Error("Type milliseconds, such as 12 or -5");
+      });
+      if (ms !== null && ms !== (track.bus.delay_ms ?? 0)) void st().run({ type: "set_track_delay", track: track.id, delay_ms: ms });
+    },
     noteSolo: () => st().note("solo_listen", { track: track.id }),
     colorAll: () => {
       const cmds = colorByType(tracks());

@@ -70,6 +70,7 @@
 .pl-drop-at span { position: absolute; left: 6px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; background: var(--accent); color: var(--on-accent); border-radius: var(--radius); font-size: var(--fs-small); font-weight: 600; }
 .pl-drop-new { display: flex; align-items: center; justify-content: center; border: 1px dashed var(--accent); color: var(--accent-text); font-size: var(--fs-small); margin: 2px; }
 .pl-pos { min-width: 64px; color: var(--muted); font-size: var(--fs-tiny); }
+.pl-track-delay { flex: none; color: var(--accent); font-size: var(--fs-tiny); white-space: nowrap; }
 .pl-track-dev.has-device { cursor: pointer; }
 .pl-track-dev.has-device:hover { color: var(--accent-2); text-decoration: underline; }
 

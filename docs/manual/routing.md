@@ -56,7 +56,8 @@ On every strip, and the master, after the effects and before the fader:
 
 ## Track delay
 
-Each channel can be nudged in time by −100 to +100 ms (agents: `mix` with `delay_ms`). A
+Each channel can be nudged in time by −100 to +100 ms: **Delay…** in its right-click menu, in the
+playlist or the mixer (agents: `mix` with `delay_ms`). Its track header then shows it. A
 positive delay plays it later. A negative one plays it earlier: delay compensation holds the
 rest of the mix back to make room, so a sample that speaks late can be pulled onto the beat.
 

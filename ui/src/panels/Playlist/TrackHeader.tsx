@@ -5,6 +5,7 @@ import { Knob, Meter, PanKnob, Toggle, memoLatest } from "../../components";
 import { useStudio } from "../../store";
 import { openTrackMenu } from "./openTrackMenu";
 import { clickMode, muteCommands, slotName, soloCommands } from "../Mixer/helpers";
+import { formatDelay } from "../../lib/trackDelay";
 
 /** A meter frame older than this reads as silence. */
 const STALE_MS = 300;
@@ -175,6 +176,11 @@ function TrackHeaderView({
                       ? slotName(track.instrument, devices)
                       : "No instrument"}
             </span>
+            {!!track.bus.delay_ms && (
+              <span className="pl-track-delay" title={`Plays ${formatDelay(Math.abs(track.bus.delay_ms)).slice(1)} ${track.bus.delay_ms > 0 ? "later" : "earlier"} than the song (Delay… in the track's menu)`}>
+                {formatDelay(track.bus.delay_ms)}
+              </span>
+            )}
           </div>
         )}
       </div>

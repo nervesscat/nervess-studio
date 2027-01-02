@@ -20,6 +20,13 @@ describe("key detection", () => {
     expect(detectKey(riff)).toMatchObject({ root: 9, scale: "Minor pentatonic" });
   });
 
+  it("tells a minor key from its relative major by the chord the notes open on", () => {
+    const chords = (...of: number[][]): Note[] => of.flatMap((ch, i) => ch.map((pitch) => ({ id: ++id, pitch, start: i * 4, length: 4, velocity: 0.8 })));
+    const [Am, F, C, G] = [[60, 69, 76], [60, 69, 77], [60, 67, 76], [59, 67, 74]]; // A minor with C at the bottom
+    expect(detectKey(chords(Am, F, C, G))).toMatchObject({ root: 9, scale: "Minor" });
+    expect(detectKey(chords(C, G, Am, F))).toMatchObject({ root: 0, scale: "Major" });
+  });
+
   it("needs three pitch classes", () => {
     expect(detectKey(line([60, 64, 60]))).toBeNull();
   });

@@ -34,8 +34,22 @@ export interface DetectedKey {
   confidence: number;
 }
 
+/** The pitch class the notes open on: the root of their first chord, whichever note of it is lowest, else the lowest note. */
+function openingRoot(notes: readonly Note[]): number {
+  const start = Math.min(...notes.map((n) => n.start));
+  const first = notes.filter((n) => n.start <= start + 1e-6).map((n) => n.pitch);
+  const has = (pc: number) => first.some((p) => p % 12 === pc % 12);
+  const low = Math.min(...first) % 12;
+  const root = Array.from({ length: 12 }, (_, i) => (low + i) % 12).find((r) => has(r) && has(r + 7) && (has(r + 3) || has(r + 4)));
+  return root ?? low;
+}
+
+/** Fits within this of each other are too close to call between a key and its relative. */
+const RELATIVE_MARGIN = 0.15;
+
 /**
- * The best key for the notes: major or minor by profile, then, keeping that tonic's notes, a
+ * The best key for the notes: major or minor by profile (of a key and its relative, which share
+ * their notes, the one the notes open on, as the taste profile has it), then, keeping that tonic's notes, a
  * named scale (mode, pentatonic, blues) that holds every pitch class the notes use, if one is
  * a tighter fit. Null for fewer than three pitch classes.
  */
@@ -44,12 +58,22 @@ export function detectKey(notes: readonly Note[]): DetectedKey | null {
   const used = h.map((v, i) => (v > 0 ? i : -1)).filter((i) => i >= 0);
   if (used.length < 3) return null;
   let best: DetectedKey = { root: 0, scale: "Major", confidence: -2 };
+  const fit = (r: number, prof: readonly number[]) =>
+    correlate(
+      h.map((_, i) => h[(i + r) % 12]),
+      prof,
+    );
   for (let r = 0; r < 12; r++) {
-    const rot = h.map((_, i) => h[(i + r) % 12]);
     for (const [scale, prof] of [["Major", MAJOR], ["Minor", MINOR]] as const) {
-      const c = correlate(rot, prof);
+      const c = fit(r, prof);
       if (c > best.confidence + 1e-9) best = { root: r, scale, confidence: c };
     }
+  }
+  const relative = (best.root + (best.scale === "Major" ? 9 : 3)) % 12;
+  if (openingRoot(notes) === relative) {
+    const scale = best.scale === "Major" ? "Minor" : "Major";
+    const c = fit(relative, scale === "Major" ? MAJOR : MINOR);
+    if (c >= best.confidence - RELATIVE_MARGIN) best = { root: relative, scale, confidence: c };
   }
   // A smaller named scale on the same tonic that holds every note used, and that the notes
   // fill out, says more (A minor pentatonic rather than A minor for a five-note riff).

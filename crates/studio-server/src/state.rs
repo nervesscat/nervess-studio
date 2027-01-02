@@ -26,6 +26,14 @@ pub struct Studio {
     pub untitled_autosave: Option<PathBuf>,
     /// Unix seconds of the last autosave of this project since it was loaded or saved.
     pub autosaved_at: Option<u64>,
+    /// Unix milliseconds when the project was opened, whatever it has been called since.
+    pub opened_at_ms: u64,
+}
+
+pub(crate) fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 impl Studio {
@@ -40,6 +48,7 @@ impl Studio {
             autosaved_revision: 0,
             untitled_autosave: None,
             autosaved_at: None,
+            opened_at_ms: now_ms(),
         }
     }
 
@@ -80,6 +89,7 @@ impl Studio {
         self.autosaved_revision = self.saved_revision;
         self.untitled_autosave = None;
         self.autosaved_at = None;
+        self.opened_at_ms = now_ms();
         let detail = json!({ "project": self.session.project(), "path": self.path });
         self.session
             .note_event(actor, source, "project_loaded", detail);

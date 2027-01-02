@@ -481,6 +481,26 @@ async fn malformed_requests_answer_json_errors() {
 }
 
 #[tokio::test]
+async fn a_request_names_its_song_when_another_is_open() {
+    let (app, _dir) = studio("inbox-song");
+    let name = |n: &str| json!({ "commands": [{ "type": "set_project_name", "name": n }] });
+    let ask = json!({ "text": "make the bass darker" });
+    call(&app, "POST", "/api/commands", Some(name("First"))).await;
+    let (_, r) = call(&app, "POST", "/api/inbox", Some(ask)).await;
+    assert!(r.get("song").is_none());
+    // Renamed since: still this song.
+    call(&app, "POST", "/api/commands", Some(name("Better name"))).await;
+    let (_, list) = call(&app, "GET", "/api/inbox", None).await;
+    assert!(list[0].get("song").is_none(), "{list}");
+    // The clock of the log is in milliseconds.
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let (s, _) = call(&app, "POST", "/api/files/new", Some(json!({}))).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, list) = call(&app, "GET", "/api/inbox", None).await;
+    assert_eq!(list[0]["song"], "First");
+}
+
+#[tokio::test]
 async fn inbox_posts_lists_and_shows_replies() {
     let (app, dir) = studio("inbox");
     let (s, r) = call(

@@ -29,11 +29,24 @@ pub struct Request {
     /// The track it is about, if the human picked one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub track: Option<Id>,
+    /// The name of the song it was written in; [`Request::seen_in`] leaves it out for the song open.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub song: String,
     /// Who posted it ("human", or an agent's name).
     pub by: String,
     pub at_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handled: Option<Handled>,
+}
+
+impl Request {
+    /// As it reads while `song` is open: it names its song only when that is another one.
+    pub fn seen_in(mut self, song: &str) -> Self {
+        if self.song == song {
+            self.song.clear();
+        }
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -59,6 +72,7 @@ pub fn requests(entries: &[Entry]) -> Vec<Request> {
                 id,
                 text: text("text").into(),
                 track: detail.get("track").and_then(|v| v.as_u64()),
+                song: e.project.clone(),
                 by: e.actor.name.clone(),
                 at_ms: e.at_ms,
                 handled: None,

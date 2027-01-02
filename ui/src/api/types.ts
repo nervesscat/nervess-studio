@@ -760,6 +760,8 @@ export interface InboxRequest {
   id: number;
   text: string;
   track?: Id;
+  /** The song it was written in, when that is not the one open: `track` is one of that song's. */
+  song?: string;
   /** Who posted it: "human" or an agent's name. */
   by: string;
   at_ms: number;

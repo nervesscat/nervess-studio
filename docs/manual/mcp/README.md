@@ -320,7 +320,7 @@ Sent with `initialize`; what an agent reads first:
 
 | Tool | What it does |
 | --- | --- |
-| [`inbox`](inbox.md) | Requests the human posted to agents from the UI, oldest first: {id, text, track?, by, at_ms, handled?}. |
+| [`inbox`](inbox.md) | Requests the human posted to agents from the UI, oldest first: {id, text, track?, song?, by, at_ms, handled?}. |
 | [`inbox_done`](inbox_done.md) | Mark an inbox request handled, with a short reply the human sees next to it (what you did, or why you could not). |
 
 ### Translation

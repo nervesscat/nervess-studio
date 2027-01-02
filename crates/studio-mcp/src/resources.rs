@@ -92,8 +92,10 @@ pub fn all() -> Vec<Resource> {
             description: "The requests the human posted to agents that are still open, oldest first, as JSON (same as the inbox tool): do them, then mark each with inbox_done.",
             mime_type: "application/json",
             read: |ctx| {
+                let song = ctx.session.project().name.clone();
                 let open: Vec<_> = studio_log::inbox::read(&crate::tools::taste::log_path(ctx))
                     .into_iter()
+                    .map(|r| r.seen_in(&song))
                     .filter(|r| r.handled.is_none())
                     .collect();
                 serde_json::to_string_pretty(&open).map_err(|e| e.to_string())

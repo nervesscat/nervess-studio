@@ -102,7 +102,7 @@ export function Inbox() {
         setList((l) => l.filter((x) => x.id !== r.id));
         if (!text.trim()) {
           setText(r.text);
-          setTrack(r.track ?? -1);
+          setTrack(r.song === undefined ? (r.track ?? -1) : -1);
           field.current?.focus();
         }
       })
@@ -168,8 +168,13 @@ export function Inbox() {
                 )}
                 <span className="inbox-meta">
                   #{r.id}
-                  {r.track !== undefined && ` ${trackName(r.track) ?? `track ${r.track}`}`}
+                  {r.song === undefined && r.track !== undefined && ` ${trackName(r.track) ?? `track ${r.track}`}`}
                 </span>
+                {r.song !== undefined && (
+                  <span className="inbox-song" title={`Written while “${r.song}” was open`}>
+                    in {r.song}
+                  </span>
+                )}
                 {r.text}
                 {r.handled && (
                   <span className="inbox-reply">

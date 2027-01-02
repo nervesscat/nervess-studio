@@ -17,5 +17,6 @@
 .inbox-back { float: right; display: grid; place-items: center; width: 16px; height: 15px; margin: 0 -2px 0 6px; padding: 0; border: 0; border-radius: 2px; background: none; color: var(--dim); cursor: pointer; }
 .inbox-back:hover, .inbox-back:focus-visible { color: var(--text); background: var(--hover); }
 .inbox-meta { margin-right: 5px; font: var(--fs-micro) var(--mono); color: var(--muted); }
+.inbox-song { margin-right: 5px; padding: 0 4px; border: 1px solid var(--line); border-radius: 2px; font-size: var(--fs-tiny); color: var(--muted); }
 .inbox-reply { display: block; padding-left: 10px; font-style: italic; overflow-wrap: anywhere; }
 .inbox-reply b { font-style: normal; font-weight: 600; color: var(--accent-2); }

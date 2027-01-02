@@ -10,7 +10,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "inbox",
-            description: "Requests the human posted to agents from the UI, oldest first: {id, text, track?, by, at_ms, handled?}. Open ones only by default. Check it at the start of a session and after finishing a task; do what an open request asks, then mark it with inbox_done.",
+            description: "Requests the human posted to agents from the UI, oldest first: {id, text, track?, song?, by, at_ms, handled?}. Open ones only by default. `song` is there only when the request was written in a song of another name than the one open: its track and bars are that song's, so do not do it here unless this is that song renamed. Check it at the start of a session and after finishing a task; do what an open request asks, then mark it with inbox_done.",
             input_schema: || {
                 json!({
                     "type": "object",
@@ -41,8 +41,10 @@ pub fn tools() -> Vec<Tool> {
 
 fn list(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let all = args.get("include_handled").and_then(Value::as_bool) == Some(true);
+    let song = ctx.session.project().name.clone();
     let requests: Vec<_> = inbox::read(&super::taste::log_path(ctx))
         .into_iter()
+        .map(|r| r.seen_in(&song))
         .filter(|r| all || r.handled.is_none())
         .collect();
     serde_json::to_value(requests).map_err(|e| e.to_string())
@@ -60,6 +62,7 @@ fn done(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let path = super::taste::log_path(ctx);
     let actor = ctx.actor.clone();
     let r = inbox::mark_handled(ctx.session, &path, &actor, Source::Mcp, id, reply)?;
+    let r = r.seen_in(&ctx.session.project().name);
     serde_json::to_value(r).map_err(|e| e.to_string())
 }
 
@@ -82,6 +85,7 @@ mod tests {
         let open = s.ok("inbox", json!({}));
         assert_eq!(open.as_array().unwrap().len(), 2);
         assert_eq!(open[0]["text"], "make the bass darker");
+        assert!(open[0].get("song").is_none(), "written in this song");
 
         let r = s.ok(
             "inbox_done",
@@ -103,6 +107,15 @@ mod tests {
         assert_eq!(open[0]["id"], 2);
         let all = s.ok("inbox", json!({ "include_handled": true }));
         assert_eq!(all[0]["handled"]["reply"], "Lowered the cutoff.");
+
+        // The same log while another song is open: each says where it was written.
+        let other = Project {
+            name: "Other".into(),
+            ..Default::default()
+        };
+        s.session = Session::new(other);
+        let open = s.ok("inbox", json!({}));
+        assert_eq!(open[0]["song"], Project::default().name);
         let _ = std::fs::remove_dir_all(&s.data_dir);
     }
 }

@@ -67,6 +67,7 @@ counts the **open** requests.
 The list shows open requests first, oldest first (the order agents take them), then handled
 ones, newest first, each with its number, track and text. When an agent handles one, its name
 and reply appear under the request, and a toast shows the reply wherever you are looking.
+A request written while another song was open says so (**in Night Drive**), to you and to the agent.
 The **×** on an open request takes it back: it leaves the inbox and its words return to the box, to
 be changed and sent again.
 

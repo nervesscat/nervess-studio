@@ -28,6 +28,16 @@ export function dbPos(db: number, min = LEVEL_MIN_DB, max = LEVEL_MAX_DB): numbe
 /** Tick marks for the level scale, in dB. */
 export const LEVEL_TICKS: readonly number[] = [6, 0, -3, -6, -12, -18, -24, -36, -48, -60];
 
+/** The ticks with room for their number on a scale `height` px tall: 0 and the ends first, then from the top down. */
+export function labelledTicks(height: number, lineHeight: number): number[] {
+  const at = (db: number) => dbPos(db) * height;
+  const out: number[] = [];
+  for (const t of [0, LEVEL_MAX_DB, LEVEL_MIN_DB, ...LEVEL_TICKS]) {
+    if (!out.includes(t) && out.every((o) => Math.abs(at(o) - at(t)) >= lineHeight)) out.push(t);
+  }
+  return out;
+}
+
 /** What the panel shows of the master, or null when the frame is missing or stale. */
 export interface MasterReading {
   peak: StereoLevel;

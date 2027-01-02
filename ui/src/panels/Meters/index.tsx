@@ -15,6 +15,7 @@ import {
   fmtWidth,
   holdPeaks,
   LABELLED_BANDS,
+  labelledTicks,
   LEVEL_TICKS,
   LOUDNESS_SLOTS,
   readMaster,
@@ -118,13 +119,14 @@ function LevelBars({ hold, onClip }: { hold: ClipHold; onClip: (peak: [number, n
     ctx.font = `${Math.round(9 * dpr)}px ui-monospace, monospace`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
+    const named = labelledTicks(bottom - top, 9 * dpr);
     for (const t of LEVEL_TICKS) {
       const ty = Math.round(y(t)) + 0.5;
       ctx.fillStyle = col.line;
       ctx.fillRect(pad, ty, barW, 1);
       ctx.fillRect(pad + barW + scaleW, ty, barW, 1);
       ctx.fillStyle = t === 0 ? col.mid : col.dim;
-      ctx.fillText(t > 0 ? `+${t}` : String(t), pad + barW + scaleW / 2, ty);
+      if (named.includes(t)) ctx.fillText(t > 0 ? `+${t}` : String(t), pad + barW + scaleW / 2, ty);
     }
     const zones: [number, number, string][] = [
       [-60, -12, col.low],

@@ -132,6 +132,20 @@ export const barBeats = ([num, den]: readonly [number, number]): number => (num 
 /** The grid step in beats for a snap option (0 = off). */
 export const gridOf = (snap: number, ts: readonly [number, number]): number => (snap < 0 ? barBeats(ts) : snap);
 
+/** A length as the clip's Length field shows it: "2 bars", or "1:2.5" for a bar and two and a half beats. */
+export function barsText(beats: number, bar: number): string {
+  const bars = Math.floor(beats / bar + 1e-9);
+  const rest = Math.round((beats - bars * bar) * 100) / 100;
+  return rest ? `${bars}:${rest}` : `${bars} bar${bars === 1 ? "" : "s"}`;
+}
+
+/** A typed length in beats: bars when nothing else is said ("4", "4 bars"), "1:2.5", or "6 beats"; else NaN. */
+export function parseBars(text: string, bar: number): number {
+  const m = /^(\d*\.?\d+)\s*(?::\s*(\d*\.?\d+)|(b(?:ars?)?)|(beats?))?$/i.exec(text.trim());
+  if (!m) return NaN;
+  return m[4] ? Number(m[1]) : Number(m[1]) * bar + Number(m[2] ?? 0);
+}
+
 const tidy = (b: number): number => Math.round(b * 1e6) / 1e6;
 
 export const snapRound = (beat: number, grid: number): number => (grid > 0 ? tidy(Math.round(beat / grid) * grid) : beat);

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Note } from "../../api/types";
 import { NumberDrag, Select, Toggle } from "../../components";
-import { NOTE_NAMES, parsePitch, pitchName, SCALES, SNAPS } from "./geometry";
+import { barsText, NOTE_NAMES, parseBars, parsePitch, pitchName, SCALES, SNAPS } from "./geometry";
 import { CHORD_NAMES, FUNCTIONS, type NoteFunction } from "./tools";
 import { TOOLS, type Tool } from "./toolset";
 
@@ -72,12 +72,6 @@ export interface ToolbarProps {
 }
 
 const pct = (v: number) => `${v}%`;
-
-const fmtBeats = (bar: number) => (b: number) => {
-  const bars = Math.floor(b / bar + 1e-9);
-  const rest = Math.round((b - bars * bar) * 100) / 100;
-  return rest ? `${bars}:${rest}` : `${bars} bar${bars === 1 ? "" : "s"}`;
-};
 
 /** Tools, snap, scale, clip length and quantise; chord stamp, functions and the note inspector. */
 export function Toolbar(p: ToolbarProps) {
@@ -216,7 +210,7 @@ function MainBar(p: ToolbarProps) {
       />
       <label className="pr-field" title="Clip length (drag the orange marker on the ruler too)">
         Length
-        <NumberDrag value={p.clipLength} min={0.25} max={4096} step={0.25} pixelsPerStep={2} format={fmtBeats(p.bar)} width={64} onCommit={p.onLength} />
+        <NumberDrag value={p.clipLength} min={0.25} max={4096} step={0.25} pixelsPerStep={2} format={(b) => barsText(b, p.bar)} parse={(s) => parseBars(s, p.bar)} width={64} onCommit={p.onLength} />
       </label>
       <button className="pr-btn" title="Quantise the selection, or every note, to the grid (Q; Shift+Q also ends)" onClick={p.onQuantise}>
         Quantise

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Note } from "../../api/types";
 import {
+  barsText, parseBars,
   beatToX, clampShift, clampTranspose, gridOf, hitNote, inScale, KEYS_W, notesInRect, parsePitch, pitchName, pitchToY,
   quantise, RULER_H, swingRound, snapFloor, snapRound, xToBeat, yToPitch, clampView, noteUpdates, overlayCaughtUp, type View,
 } from "./geometry";
@@ -128,5 +129,11 @@ describe("overlayCaughtUp", () => {
     expect(overlayCaughtUp(held(note(-1, 60, 0, 1)), [note(3, 62, 0, 1)])).toBe(true);
     // The studio stores velocity as f32: a rounding difference still counts as caught up.
     expect(overlayCaughtUp(held(note(1, 60, 0, 1)), [{ ...note(1, 60, 0, 1), velocity: 0.800000011920929 }])).toBe(true);
+  });
+
+  it("reads a clip length the way it is shown, in bars", () => {
+    expect([parseBars("4", 4), parseBars("4 bars", 4), parseBars("1:2.5", 4), parseBars("6 beats", 4), parseBars("2", 3)]).toEqual([16, 16, 6.5, 6, 6]);
+    for (const b of [0.25, 4, 6.5, 32]) expect(parseBars(barsText(b, 4), 4)).toBe(b);
+    expect(parseBars("long", 4)).toBeNaN();
   });
 });

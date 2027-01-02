@@ -17,7 +17,7 @@ Top row:
 | ✎ / ⬚ | Draw tool (B) / select tool (V). |
 | **Snap** | Bar, 1/2, 1/4, 1/8, 1/16 (default), 1/32, 1/4T, 1/8T, 1/16T, Off. Its own setting, separate from the playlist's. Hold Alt while dragging to bypass. |
 | **Scale** | Root note and scale: Chromatic (none), Major, Minor, Dorian, Phrygian, Lydian, Mixolydian, Harmonic minor, Melodic minor, Major pentatonic, Minor pentatonic, Blues. Rows in the scale are highlighted; *Fold to scale* uses it. |
-| **Length** | The clip's length (drag or click it and type). You can also drag the orange clip-end marker on the ruler. |
+| **Length** | The clip's length (drag, or click it and type bars: `4`, or `1:2` for a bar and two beats). You can also drag the orange clip-end marker on the ruler. |
 | **Quantise** | Snap note starts to the grid (Q); Shift+Q also snaps ends. Works on the selection, or every note when nothing is selected. |
 | Note count | `selected / total notes`. |
 | − / + | Zoom time (also Ctrl + wheel). |
